@@ -1,0 +1,23 @@
+name: Prepare public Android verification tools
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cove-signing-tools.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Collect Ubuntu's open source APK signing tools and licenses
+        run: |
+          sudo apt-get update -qq
+          apt-get download apksigner libapksig-java
+          for pkg in *.deb; do dpkg-deb -x "$pkg" tools; done
+          java -jar tools/usr/share/java/apksigner.jar version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-tools
+          path: tools/usr/share/
+          retention-days: 1
