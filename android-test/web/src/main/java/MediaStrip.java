@@ -20,7 +20,10 @@ final class MediaStrip {
     int s,n,draftS,draftN,token;
     JSONObject counts=new JSONObject();
     final Runnable clear;
-    final Runnable hide=()->setEdge(false);
+    final Runnable hide=()->{if(editing)setEdge(true);else setEdge(false);};
+    private String lastTitle="";
+    private boolean lastEdit,lastLive;
+    private int lastSeason,lastNumber;
     MediaStrip(BrowserActivity activity,FrameLayout root,TextView clock){
         a=activity;prefs=a.getPreferences(0);
         row=new LinearLayout(a);row.setGravity(Gravity.CENTER);row.setVisibility(View.GONE);
@@ -52,15 +55,17 @@ final class MediaStrip {
     void paint(boolean visible,String detected){
         row.setVisibility(visible?View.VISIBLE:View.GONE);
         row.setTranslationY(a.bar.visible()?a.toolbar.getBottom()+a.dp(4):a.dp(6));
-        if(!visible){editing=false;return;}
+        if(!visible){editing=false;lastTitle="";return;}
         if(!manual&&!editing&&detected.matches("S[0-9]+ E[0-9]+")){
             String[] code=detected.substring(1).split(" E");s=Integer.parseInt(code[0]);n=Integer.parseInt(code[1]);
         }
         update();
     }
     void update(){
+        if(!lastTitle.isEmpty()&&lastEdit==editing&&lastLive==live&&lastSeason==(editing?draftS:s)&&lastNumber==(editing?draftN:n))return;
+        lastEdit=editing;lastLive=live;lastSeason=editing?draftS:s;lastNumber=editing?draftN:n;
         String title="S"+(editing?draftS:Math.max(1,s))+" E"+(editing?draftN:Math.max(1,n));
-        episode.setText(editing?"Edit "+title:s>0&&n>0?title:"Set episode");
+        lastTitle=title;episode.setText(editing?"Edit "+title:s>0&&n>0?title:"Set episode");
         episode.setContentDescription("Edit season and episode, "+episode.getText());
         episode.setTextColor(editing?0xff073728:episode.hasFocus()?0xff092435:Color.WHITE);
         if(!editing)a.glass(episode);
@@ -70,6 +75,22 @@ final class MediaStrip {
     void edit(){
         if(!editing){
             draftS=Math.max(1,s);draftN=Math.max(1,n);editing=true;
+            if(a.mouse){
+                NumberPicker season=new NumberPicker(a),number=new NumberPicker(a);
+                LinearLayout selectors=new LinearLayout(a);selectors.setGravity(Gravity.CENTER);
+                season.setMinValue(1);season.setMaxValue(999);season.setValue(draftS);season.setWrapSelectorWheel(false);
+                number.setMinValue(1);number.setMaxValue(Math.max(1,counts.optInt(""+draftS,9999)));number.setValue(draftN);number.setWrapSelectorWheel(false);
+                season.setOnValueChangedListener((v,old,value)->{draftS=value;number.setMaxValue(Math.max(1,counts.optInt(""+value,9999)));});
+                for(NumberPicker picker:new NumberPicker[]{season,number}){
+                    picker.setContentDescription(picker==season?"Season":"Episode");
+                    selectors.addView(picker,a.dp(120),a.dp(170));
+                }
+                new AlertDialog.Builder(a).setTitle("Season   /   Episode").setView(selectors)
+                    .setPositiveButton("Save",(d,i)->{selectors.clearFocus();draftS=season.getValue();draftN=number.getValue();
+                        if(counts.length()>0&&counts.optInt(""+draftS,0)<draftN){editing=false;update();a.message("Unknown season or episode");return;}
+                        editing=true;edit();}).setNegativeButton("Cancel",null)
+                    .setOnDismissListener(d->{editing=false;update();}).show();return;
+            }
             a.message("Up/down • Episode     Left/right • Season     OK • Save     Back • Cancel");
         }else{
             s=draftS;n=draftN;manual=true;editing=false;a.manualChanged();
@@ -95,6 +116,7 @@ final class MediaStrip {
         }
         if(!ok&&!back&&(k<19||k>22))return false;
         if(!down)return true;
+        a.activity(false);if(edge)setEdge(true);
         a.armBar();
         if(editing){
             if(back){editing=false;update();}

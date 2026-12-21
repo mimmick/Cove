@@ -39,7 +39,7 @@ public final class BrowserActivity extends Activity {
             idle=false;mouse=physical;
             surface.setPointerIcon(physical?PointerIcon.getSystemIcon(this,PointerIcon.TYPE_ARROW):null);
             pointer.setAlpha(mouse||idle?0f:1f);arrow.setVisibility(View.INVISIBLE);
-            if(!mouse)updateArrow(pointer.getX(),pointer.getY());
+            if(scrollMode)pointer.setAlpha(0f);else if(!mouse)updateArrow(pointer.getX(),pointer.getY());
         }
         surface.removeCallbacks(idleTimer);
         if(foreground)surface.postDelayed(idleTimer,3000);
@@ -398,12 +398,13 @@ public final class BrowserActivity extends Activity {
         if(shortcut!=null)mode.putExtra("url",shortcut).putExtra("label",shortcutName);
         if(sourceId!=null)mode.setAction("tv.cove.PICK_SOURCE").putExtra("titleId",sourceId).putExtra("startUrl",sourceStart);
         mode.putExtra("coveSeason",getIntent().getIntExtra("coveSeason",0)).putExtra("coveEpisode",getIntent().getIntExtra("coveEpisode",0));
+        mode.putExtra("coveCounts",getIntent().getStringExtra("coveCounts"));
         if(visit!=null)mode.putExtra("coveVisit",visit).putExtra("coveElapsed",elapsed);
         state.putParcelable("launchMode",mode);
     }
     @Override protected void onNewIntent(android.content.Intent intent){
         super.onNewIntent(intent);
-        if(sourceId==null&&!declined)viewing.report(this);viewing=new Viewing();episodeChange=new EpisodeChange();
+        if(sourceId==null&&!declined&&!strip.manual)viewing.report(this);viewing=new Viewing();episodeChange=new EpisodeChange();
         String value=shortcutUrl(intent);
         String target=sourceTarget(intent);
         if(value==null&&target==null&&!android.content.Intent.ACTION_MAIN.equals(intent.getAction()))return;
@@ -444,7 +445,7 @@ public final class BrowserActivity extends Activity {
     boolean pendingStart;
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
-        if(!focus){stopMotion();toolbar.removeCallbacks(timeout);}
+        if(!focus){cancelHold();stopMotion();toolbar.removeCallbacks(timeout);}
         else if(bar.visible())armBar();
         else if(pendingStart){pendingStart=false;if(!active)startHome();}
     }
@@ -665,8 +666,8 @@ public final class BrowserActivity extends Activity {
     long lastScroll;
     float scrollX,scrollY;
     void stopMotion(){
-        stopPad();motion.stop();scrollX=scrollY=0;
-        Choreographer.getInstance().removeFrameCallback(frame);
+        if(analog)stopPad();scrollX=scrollY=0;
+        if(motion.direction()!=0){motion.stop();Choreographer.getInstance().removeFrameCallback(frame);}
     }
     void advance(long nanos){
         int direction=motion.direction();
@@ -713,6 +714,10 @@ public final class BrowserActivity extends Activity {
         int k=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
         if(k==KeyEvent.KEYCODE_BUTTON_B)k=KeyEvent.KEYCODE_ESCAPE;
         if(strip!=null&&strip.key(k,down,e.getRepeatCount()))return true;
+        if(full&&(k==KeyEvent.KEYCODE_MENU||k==KeyEvent.KEYCODE_CAPTIONS)&&playing){
+            if(down&&e.getRepeatCount()==0){stopMotion();strip.setEdge(true);strip.cc.requestFocus();}
+            return true;
+        }
         if(k==KeyEvent.KEYCODE_BUTTON_START||k==KeyEvent.KEYCODE_F6)k=KeyEvent.KEYCODE_MENU;
         if(k==KeyEvent.KEYCODE_BUTTON_Y)k=KeyEvent.KEYCODE_SEARCH;
         if(!full){
@@ -804,7 +809,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onPause(){cancelHold();if(!strip.waiting){if(sourceId==null&&!declined&&!strip.manual)viewing.report(this);reportVisit();}updates.pause();stopMotion();toolbar.removeCallbacks(timeout);menu.cancel();foreground=false;paintStatus();hideCursor();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
     @Override protected void onResume(){super.onResume();if(visit!=null)started=SystemClock.elapsedRealtime();session.setPriorityHint(GeckoSession.PRIORITY_HIGH);session.setActive(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
-    @Override protected void onStop(){if(strip!=null)strip.stop();super.onStop();}
+    @Override protected void onStop(){if(strip!=null&&!strip.waiting)strip.stop();super.onStop();}
     @Override protected void onDestroy(){
         toolbar.removeCallbacks(askEpisode);if(episodeDialog!=null)episodeDialog.dismiss();status.removeCallbacks(refreshStatus);updates.close();toolbar.removeCallbacks(timeout);menu.cancel();surface.removeCallbacks(idleTimer);session.setMediaSessionDelegate(null);
         extensions.setPromptDelegate(null);extensions.setExtensionProcessDelegate(null);
