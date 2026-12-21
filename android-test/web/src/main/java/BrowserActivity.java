@@ -50,7 +50,7 @@ public final class BrowserActivity extends Activity {
     Button address,shield;
     private EpisodeChange episodeChange=new EpisodeChange();
     private MediaSession activeMedia;
-    private AlertDialog episodeDialog;
+    private Dialog episodeDialog;
     private int confirmedSteps;
     private boolean declined;
     private final Runnable askEpisode=()->{
@@ -59,23 +59,58 @@ public final class BrowserActivity extends Activity {
         String code=episodeChange.take(this.viewing.watched());
         if(code==null)return;
         stopMotion();m.pause();
-        episodeDialog=new AlertDialog.Builder(this)
-            .setTitle("Did the next episode start?")
-            .setMessage(code.isEmpty()?"The player changed titles and restarted near the beginning.":"The player now shows "+code+".")
-            .setPositiveButton("Yes, next episode",(d,i)->{confirmedSteps++;declined=false;if(this.strip.manual){if(this.strip.n>=this.strip.counts.optInt(""+this.strip.s,9999)){this.strip.s++;this.strip.n=1;}else this.strip.n++;confirmedSteps=0;this.strip.update();}})
-            .setNegativeButton("No, same episode",(d,i)->declined=true).create();
+        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar);
+        episodeDialog=dialog;
+        Window window=dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        window.setDimAmount(.46f);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(28),dp(23),dp(28),dp(24));
+        GradientDrawable frost=pane(0xe637435f,0xf00d1429,0x8288e9ee);
+        frost.setCornerRadius(dp(23));panel.setBackground(frost);
+        TextView badge=new TextView(this);
+        badge.setText("COVE   /   PLAYBACK PAUSED");badge.setLetterSpacing(.14f);
+        badge.setTextSize(12);badge.setTextColor(0xff94f7e2);
+        panel.addView(badge);
+        TextView heading=new TextView(this);
+        heading.setText("Did the next episode start?");
+        heading.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        heading.setTextSize(25);heading.setTextColor(Color.WHITE);
+        heading.setPadding(0,dp(9),0,dp(6));panel.addView(heading);
+        TextView detail=new TextView(this);
+        detail.setText(code.isEmpty()?"The player restarted near the beginning.":"The player now shows "+code+".");
+        detail.setTextSize(17);detail.setTextColor(0xffd3dfef);
+        detail.setPadding(0,0,0,dp(14));panel.addView(detail);
+        Button yes=episodeButton(panel,"Yes, next episode");
+        Button no=episodeButton(panel,"No, same episode");
+        yes.setOnClickListener(v->{
+            confirmedSteps++;declined=false;
+            if(this.strip.manual){
+                if(this.strip.n>=this.strip.counts.optInt(""+this.strip.s,9999)){this.strip.s++;this.strip.n=1;}else this.strip.n++;
+                confirmedSteps=0;this.strip.update();
+            }
+            dialog.dismiss();
+        });
+        no.setOnClickListener(v->{declined=true;dialog.dismiss();});
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);
+        dialog.setContentView(scroll);
         episodeDialog.setOnDismissListener(d->{
             episodeDialog=null;
             if(foreground&&activeMedia==m&&m.isActive()&&!isFinishing()&&!isDestroyed())m.play();
         });
         episodeDialog.show();
-        for(int which:new int[]{-1,-2}){
-            Button button=episodeDialog.getButton(which);
-            button.setSingleLine(false);button.setMinHeight(dp(56));button.setAllCaps(false);
-            button.setLayoutParams(new LinearLayout.LayoutParams(-1,-2));
-            if(button.getParent() instanceof LinearLayout)((LinearLayout)button.getParent()).setOrientation(LinearLayout.VERTICAL);
-        }
+        window.setLayout(Math.min(dp(520),(int)(getResources().getDisplayMetrics().widthPixels*.90f)),WindowManager.LayoutParams.WRAP_CONTENT);
+        yes.requestFocus();
     };
+    private Button episodeButton(LinearLayout panel,String label){
+        Button b=new Button(this);
+        b.setText(label);b.setTextSize(18);b.setAllCaps(false);b.setSingleLine(false);
+        b.setMinHeight(dp(54));b.setFocusable(true);glass(b);animateFocus(b);
+        b.setPadding(dp(14),dp(10),dp(14),dp(10));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=dp(10);panel.addView(b,lp);return b;
+    }
     private void checkEpisode(){
         if(sourceId!=null)return;
         episodeChange.title(WatchLabel.episode("",viewing.media,viewing.page,viewing.file,viewing.album),
