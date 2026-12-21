@@ -1,0 +1,32 @@
+name: Cove Android test builds
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['android-test/**']
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+      - name: Compile unsigned APKs
+        working-directory: android-test
+        run: gradle --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cove-unsigned
+          path: android-test/**/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 3
