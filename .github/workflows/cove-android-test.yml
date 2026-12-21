@@ -21,9 +21,21 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
+      - name: Verify input, timing and episode controls
+        working-directory: android-test
+        run: bash test-controls.sh
       - name: Compile unsigned APKs
         working-directory: android-test
         run: gradle --no-daemon assembleRelease
+      - name: Verify launcher gallery and browser native libraries
+        working-directory: android-test
+        run: |
+          set -eu
+          unzip -tq app/build/outputs/apk/release/*.apk 'assets/art/carina.jpg'
+          for abi in armeabi-v7a arm64-v8a; do
+            apk=$(find web/build/outputs/apk/release -name "*$abi*.apk" | head -1)
+            unzip -tq "$apk" "lib/$abi/libcovecc.so" "lib/$abi/libxul.so"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Cove-unsigned
