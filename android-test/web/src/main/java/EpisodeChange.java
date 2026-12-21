@@ -1,0 +1,34 @@
+package tv.cove.browser;
+
+// Only run on title changes or a jump back near the start, never poll the page.
+final class EpisodeChange {
+    String current="",candidate="",previousTitle="";
+    long baseline,asked=-1,nearEnd=-1,restarted=-1;
+    boolean changed;
+    void title(String code,String title,long watched){
+        if(!title.isEmpty()){
+            if(!previousTitle.isEmpty()&&!previousTitle.equals(title))changed=true;
+            previousTitle=title;
+        }
+        if(!code.startsWith("S")||code.equals(current))return;
+        if(!current.isEmpty()&&watched-baseline>=25000&&next(current,code))candidate=code;
+        current=code;baseline=watched;
+    }
+    static boolean next(String from,String to){
+        String[] a=from.substring(1).split(" E"),b=to.substring(1).split(" E");
+        int s=Integer.parseInt(a[0]),n=Integer.parseInt(a[1]),t=Integer.parseInt(b[0]),m=Integer.parseInt(b[1]);
+        return s==t&&m==n+1||t==s+1&&m==1;
+    }
+    void position(double pos,double duration,long watched){
+        if(duration<300||pos<0)return;
+        if(pos>=duration*.85){nearEnd=watched;restarted=-1;changed=false;}
+        if(restarted<0&&pos<100&&nearEnd>=0&&watched-nearEnd<120000&&watched>=120000)restarted=watched;
+    }
+    String take(long watched){
+        if(asked>=0&&watched-asked<25000){candidate="";return null;}
+        if(candidate.isEmpty()&&!(changed&&restarted>=0&&watched-restarted<12000))return null;
+        String result=candidate;
+        asked=watched;candidate="";changed=false;nearEnd=restarted=-1;
+        return result;
+    }
+}

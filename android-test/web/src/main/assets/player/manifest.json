@@ -1,0 +1,6 @@
+{
+ "manifest_version":2,"name":"Cove Lite feeds","version":"1.3.1",
+ "browser_specific_settings":{"gecko":{"id":"player@cove.browser"}},
+ "permissions":["geckoViewAddons","nativeMessaging","nativeMessagingFromContent"],
+ "content_scripts":[{"matches":["http://*/*","https://*/*"],"all_frames":false,"js":["feed.js","player.js"],"run_at":"document_start"}]
+}

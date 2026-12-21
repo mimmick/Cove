@@ -1,0 +1,5 @@
+GeckoView 162.0.1 by Mozilla, MPL 2.0. Source https://hg.mozilla.org/releases/mozilla-release/rev/fdd738b6e67272b321ff9d63b5fe032badd32d90
+Mozilla Public License https://mozilla.org/MPL/2.0/
+uBlock Origin by Raymond Hill and contributors, GPLv3, installed separately from addons.mozilla.org. https://github.com/gorhill/uBlock
+AndroidX, Kotlin, Guava, SnakeYAML and Media3 are licensed under Apache 2.0. https://www.apache.org/licenses/LICENSE-2.0
+Google Play services https://developers.google.com/android/guides/overview
