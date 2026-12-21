@@ -43,7 +43,7 @@ final class MediaStrip {
     }
     boolean buttonsShown(){return cc.getVisibility()==View.VISIBLE;}
     void showButtons(boolean show){
-        if(!show&&(cc.hasFocus()||settings.hasFocus()))episode.requestFocus();
+        highlight(null);
         cc.setVisibility(show?View.VISIBLE:View.GONE);
         settings.setVisibility(show?View.VISIBLE:View.GONE);
     }
@@ -54,8 +54,8 @@ final class MediaStrip {
     }
     Button chip(String text,String label,Runnable action){
         Button b=new Button(a);b.setText(text);b.setAllCaps(false);b.setTextSize(15);b.setSingleLine(true);
-        b.setFocusable(true);b.setFocusableInTouchMode(true);a.glass(b);a.animateFocus(b);
-        b.setContentDescription(label);b.setOnClickListener(v->{v.requestFocus();action.run();});
+        b.setFocusable(false);a.glass(b);a.animateFocus(b);
+        b.setContentDescription(label);b.setOnClickListener(v->{action.run();});
         b.setOnHoverListener((v,e)->{if(e.getActionMasked()!=MotionEvent.ACTION_HOVER_EXIT){a.armBar();if(edge)setEdge(true);}return false;});
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,a.dp(44));lp.leftMargin=a.dp(5);row.addView(b,lp);return b;
     }
@@ -67,7 +67,7 @@ final class MediaStrip {
     void paint(boolean visible,String detected){
         row.setVisibility(visible?View.VISIBLE:View.GONE);
         row.setTranslationY(a.bar.visible()?a.toolbar.getBottom()+a.dp(4):a.dp(6));
-        if(!visible){editing=false;lastTitle="";return;}
+        if(!visible){highlight(null);editing=false;lastTitle="";return;}
         if(!manual&&!editing&&detected.matches("S[0-9]+ E[0-9]+")){
             String[] code=detected.substring(1).split(" E");s=Integer.parseInt(code[0]);n=Integer.parseInt(code[1]);
         }
@@ -119,26 +119,39 @@ final class MediaStrip {
         draftN=Math.max(1,Math.min(draftN,Math.min(9999,counts.optInt(""+draftS,9999))));
         update();
     }
-    boolean key(int k,boolean down,int repeats){
-        if(!row.isShown())return false;
-        boolean ok=k==23||k==66||k==96,back=k==4||k==111;
-        if(!row.hasFocus()){
-            if(a.bar.visible()&&k==20){if(down&&repeats==0){a.armBar();episode.requestFocus();}return true;}
-            return false;
+    Button hot;
+    void highlight(Button target){
+        if(hot==target)return;
+        if(hot!=null)hot.setHovered(false);
+        hot=target;
+        if(hot!=null)hot.setHovered(true);
+    }
+    Button aim(){
+        Button target=null;
+        View cursor=a.pointer;
+        if(row.isShown()&&!a.mouse&&!a.idle&&!a.scrollMode&&cursor.getVisibility()==View.VISIBLE
+                &&a.arrow.getVisibility()!=View.VISIBLE&&!a.bar.visible()){
+            float x=cursor.getX()+cursor.getWidth()*.5f-row.getX();
+            float y=cursor.getY()+cursor.getHeight()*.5f-row.getY();
+            for(int i=1;i<row.getChildCount();i++){
+                View v=row.getChildAt(i);
+                if(v.isShown()&&x>=v.getLeft()&&x<v.getRight()&&y>=v.getTop()&&y<v.getBottom()){
+                    target=(Button)v;break;
+                }
+            }
         }
+        highlight(target);
+        return target;
+    }
+    boolean key(int k,boolean down,int repeats){
+        if(!editing||!row.isShown())return false;
+        boolean ok=k==23||k==66||k==96,back=k==4||k==111;
         if(!ok&&!back&&(k<19||k>22))return false;
         if(!down)return true;
-        a.activity(false);if(edge)setEdge(true);
-        a.armBar();
-        if(editing){
-            if(back){editing=false;update();}
-            else if(ok){if(repeats==0)edit();}
-            else adjust(k);
-        }else if(ok){if(repeats==0)row.findFocus().performClick();}
-        else if(k==21)(settings.hasFocus()?cc:episode).requestFocus();
-        else if(k==22)(buttonsShown()?(episode.hasFocus()?cc:settings):episode).requestFocus();
-        else if(k==19&&a.bar.visible())a.home.requestFocus();
-        else {a.capturedKey=k;setEdge(false);if(a.bar.visible())a.closeBar();else a.page.requestFocus();}
+        if(edge)setEdge(true);
+        if(back){editing=false;update();}
+        else if(ok){if(repeats==0)edit();}
+        else adjust(k);
         return true;
     }
     void style(){

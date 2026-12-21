@@ -30,11 +30,12 @@ public final class BrowserActivity extends Activity {
     void keepAwake(){page.setKeepScreenOn(foreground&&playing&&full);}
     void hideCursor(){
         surface.removeCallbacks(idleTimer);
+        if(strip!=null)strip.highlight(null);
         idle=true;pointer.setAlpha(0f);arrow.setVisibility(View.INVISIBLE);
         surface.setPointerIcon(PointerIcon.getSystemIcon(this,PointerIcon.TYPE_NULL));
     }
     void activity(boolean physical){
-        if(physical)scrollMode=false;
+        if(physical){scrollMode=false;if(strip!=null)strip.highlight(null);}
         if(idle||physical!=mouse){
             idle=false;mouse=physical;
             surface.setPointerIcon(physical?PointerIcon.getSystemIcon(this,PointerIcon.TYPE_ARROW):null);
@@ -273,6 +274,8 @@ public final class BrowserActivity extends Activity {
         status=new TextView(this);status.setTextSize(15);status.setSingleLine(true);
         status.setPadding(dp(12),0,dp(8),0);
         strip=new MediaStrip(this,stage,status);
+        pointer.bringToFront();
+        strip.row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->strip.aim());
         toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->paintStatus());
         setContentView(stage);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -739,6 +742,7 @@ public final class BrowserActivity extends Activity {
         if(py!=pointer.getY())pointer.setY(py);
         if(py<=dp(8)&&!bar.visible()&&!mouse)strip.setEdge(true);
         if(py==0||arrow.getVisibility()==View.VISIBLE)updateArrow(px,py);
+        if(strip.row.isShown())strip.aim();
         if(full||(nx==px&&ny==py)||(x==0&&y==0))return;
         scrollX+=(nx-px)/density;scrollY+=(ny-py)/density;
         long now=SystemClock.uptimeMillis();
@@ -770,11 +774,8 @@ public final class BrowserActivity extends Activity {
         }
         if(k==KeyEvent.KEYCODE_BUTTON_B)k=KeyEvent.KEYCODE_ESCAPE;
         if(strip!=null&&strip.key(k,down,e.getRepeatCount())){
+            if(!down&&capturedKey==k)capturedKey=-1;
             if(!down&&motion.direction()==k)stopMotion();
-            return true;
-        }
-        if(full&&(k==KeyEvent.KEYCODE_MENU||k==KeyEvent.KEYCODE_CAPTIONS)&&playing){
-            if(down&&e.getRepeatCount()==0){stopMotion();strip.setEdge(true);(strip.buttonsShown()?strip.cc:strip.episode).requestFocus();}
             return true;
         }
         if(k==KeyEvent.KEYCODE_BUTTON_START||k==KeyEvent.KEYCODE_F6)k=KeyEvent.KEYCODE_MENU;
@@ -820,8 +821,12 @@ public final class BrowserActivity extends Activity {
             if(ok){if(first)edit();return true;}
         }
         if(pointer.getVisibility()!=View.VISIBLE)return super.dispatchKeyEvent(e);
-        if(ok&&strip.row.isShown()&&!bar.visible()&&arrow.getVisibility()!=View.VISIBLE){
-            if(first){stopMotion();strip.episode.requestFocus();strip.setEdge(true);}return true;
+        if(ok&&first&&strip.row.isShown()&&!scrollMode){
+            Button hit=strip.aim();
+            if(hit!=null){
+                capturedKey=k;stopMotion();cancelHold();strip.setEdge(true);
+                hit.performClick();return true;
+            }
         }
         if(ok&&arrow.getVisibility()==View.VISIBLE){
             if(first){capturedKey=k;controls();}return true;
