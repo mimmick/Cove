@@ -1,6 +1,5 @@
 plugins { id 'com.android.application' version '9.2.1' }
 android {
-    externalNativeBuild { cmake { path file("src/main/cpp/CMakeLists.txt") } }
     splits { abi { enable true; reset(); include "armeabi-v7a", "arm64-v8a"; universalApk false } }
     namespace 'tv.cove.browser'
     compileSdk { version = release(37) { minorApiLevel = 2 } }
@@ -8,9 +7,8 @@ android {
         applicationId 'tv.cove.player'
         minSdk 26
         targetSdk 35
-        versionCode 26
-        externalNativeBuild { cmake { abiFilters "armeabi-v7a", "arm64-v8a" } }
-        versionName '1.11.1'
+        versionCode 27
+        versionName '1.11.2'
     }
 }
 dependencies { implementation 'androidx.core:core:1.19.1'

@@ -30,12 +30,11 @@ public final class BrowserActivity extends Activity {
     void keepAwake(){page.setKeepScreenOn(foreground&&playing&&full);}
     void hideCursor(){
         surface.removeCallbacks(idleTimer);
-        if(strip!=null)strip.highlight(null);
         idle=true;pointer.setAlpha(0f);arrow.setVisibility(View.INVISIBLE);
         surface.setPointerIcon(PointerIcon.getSystemIcon(this,PointerIcon.TYPE_NULL));
     }
     void activity(boolean physical){
-        if(physical){scrollMode=false;if(strip!=null)strip.highlight(null);}
+        if(physical)scrollMode=false;
         if(idle||physical!=mouse){
             idle=false;mouse=physical;
             surface.setPointerIcon(physical?PointerIcon.getSystemIcon(this,PointerIcon.TYPE_ARROW):null);
@@ -62,7 +61,7 @@ public final class BrowserActivity extends Activity {
         episodeDialog=new AlertDialog.Builder(this)
             .setTitle("Did the next episode start?")
             .setMessage(code.isEmpty()?"The player changed titles and restarted near the beginning.":"The player now shows "+code+".")
-            .setPositiveButton("Yes, next episode",(d,i)->{confirmedSteps++;declined=false;if(this.strip.manual){if(this.strip.n>=this.strip.counts.optInt(""+this.strip.s,9999)){this.strip.s++;this.strip.n=1;}else this.strip.n++;confirmedSteps=0;this.strip.update();}})
+            .setPositiveButton("Yes, next episode",(d,i)->{confirmedSteps++;declined=false;})
             .setNegativeButton("No, same episode",(d,i)->declined=true).create();
         episodeDialog.setOnDismissListener(d->{
             episodeDialog=null;
@@ -85,26 +84,24 @@ public final class BrowserActivity extends Activity {
     }
     private TextView status;
     private final Runnable refreshStatus=this::paintStatus;
-    MediaStrip strip;
+    boolean edge;final Runnable hideEdge=()->{edge=false;paintStatus();};
+    void setEdge(boolean show){status.removeCallbacks(hideEdge);if(show)status.postDelayed(hideEdge,3500);if(show!=edge){edge=show;paintStatus();}}
     private long basePosition=-1,baseTime;
     private long position(){
         return basePosition<0?viewing.watched():basePosition+(playing?Math.max(0,SystemClock.elapsedRealtime()-baseTime):0);
     }
-    void manualChanged(){confirmedSteps=0;declined=false;episodeChange=new EpisodeChange();paintStatus();}
     void paintStatus(){
-        if(status==null||strip==null)return;
+        if(status==null)return;
         status.removeCallbacks(refreshStatus);
         long now=position();
-        boolean visible=foreground&&(bar.visible()||strip.edge)&&sourceId==null&&(playing||now>0||strip.s>0);
-        if(!visible){strip.paint(false,"");return;}
-        status.setText((playing?"Playing":"Paused")+"  "+WatchLabel.clock(now));
+        boolean visible=foreground&&(bar.visible()||edge)&&sourceId==null&&(playing||now>0||getIntent().getIntExtra("coveSeason",0)>0);
+        status.setVisibility(visible?View.VISIBLE:View.GONE);if(!visible)return;
+        status.setTranslationY(bar.visible()?toolbar.getBottom()+dp(4):dp(6));
+        int season=getIntent().getIntExtra("coveSeason",0),ep=getIntent().getIntExtra("coveEpisode",0);
+        String label=WatchLabel.episode(season>0&&ep>0?"S"+season+" E"+ep:"",viewing.media,viewing.page,viewing.file,viewing.album);
+        status.setText((playing?"Playing":"Paused")+"  "+WatchLabel.clock(now)+(label.isEmpty()?"":"   "+label));
         status.setTextColor(playing?0xff91f4da:0xffe1ebfa);
-        strip.paint(true,WatchLabel.episode("",viewing.media,viewing.page,viewing.file,viewing.album));
         if(playing)status.postDelayed(refreshStatus,Math.max(50,1000-now%1000));
-    }
-    @Override public void onRequestPermissionsResult(int r,String[] names,int[] grants){
-        if(r==MediaStrip.REQUEST)strip.permission(grants.length>0&&grants[0]==0);
-        else super.onRequestPermissionsResult(r,names,grants);
     }
     LinearLayout toolbar;
     TextView welcome;
@@ -116,7 +113,7 @@ public final class BrowserActivity extends Activity {
             long remaining=barDue-SystemClock.uptimeMillis();
             if(remaining>0){toolbar.postDelayed(this,remaining);return;}
             barDue=0;
-            if(bar.visible()&&hasWindowFocus()){if(strip.editing)armBar();else closeBar();}
+            if(bar.visible()&&hasWindowFocus()){closeBar();}
         }
     };
     private void cancelBarTimer(){
@@ -273,9 +270,8 @@ public final class BrowserActivity extends Activity {
         stage.addView(toolbar,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         status=new TextView(this);status.setTextSize(15);status.setSingleLine(true);
         status.setPadding(dp(12),0,dp(8),0);
-        strip=new MediaStrip(this,stage,status);
+        status.setVisibility(View.GONE);status.setGravity(Gravity.CENTER);status.setBackground(pane(0xe52a4058,0xec0b162b,0x557bdfe1));stage.addView(status,new FrameLayout.LayoutParams(-2,dp(40),Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         pointer.bringToFront();
-        strip.row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->strip.aim());
         toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->paintStatus());
         setContentView(stage);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
@@ -418,7 +414,7 @@ public final class BrowserActivity extends Activity {
     }
     @Override protected void onNewIntent(android.content.Intent intent){
         super.onNewIntent(intent);
-        if(sourceId==null&&!declined&&!strip.manual)viewing.report(this);viewing=new Viewing();episodeChange=new EpisodeChange();
+        if(sourceId==null&&!declined)viewing.report(this);viewing=new Viewing();episodeChange=new EpisodeChange();
         String value=shortcutUrl(intent);
         String target=sourceTarget(intent);
         if(value==null&&target==null&&!android.content.Intent.ACTION_MAIN.equals(intent.getAction()))return;
@@ -583,7 +579,7 @@ public final class BrowserActivity extends Activity {
         barDue=SystemClock.uptimeMillis()+TopBar.TIMEOUT;
     }
     void hideOverlay(){
-        cancelBarTimer();bar.hide();strip.setEdge(false);paintStatus();toolbar.setVisibility(View.INVISIBLE);
+        cancelBarTimer();bar.hide();setEdge(false);paintStatus();toolbar.setVisibility(View.INVISIBLE);
         arrow.setVisibility(View.INVISIBLE);pointer.setAlpha(mouse||idle?0f:1f);
     }
     void controls(){
@@ -694,9 +690,9 @@ public final class BrowserActivity extends Activity {
             if(action==MotionEvent.ACTION_HOVER_MOVE||action==MotionEvent.ACTION_HOVER_ENTER){
                 if(!mouse)stopMotion();activity(true);
                 float x=e.getX(),y=e.getY();
-                if(y<=dp(8)&&!bar.visible())strip.setEdge(true);boolean shown=arrow.getVisibility()==View.VISIBLE;
+                if(y<=dp(8)&&!bar.visible())setEdge(true);boolean shown=arrow.getVisibility()==View.VISIBLE;
                 if(bar.visible()){
-                    if(y<=toolbar.getHeight()+strip.row.getHeight()+dp(12))armBar();
+                    if(y<=toolbar.getHeight()+status.getHeight()+dp(12))armBar();
                 }else if(bar.hover(full,x,y,dp(8),shown,arrow.getX(),arrow.getWidth(),arrow.getHeight())){
                     if(!shown||y<=dp(8))arrow.setX(TopBar.left(x,page.getWidth(),arrow.getWidth()));
                     if(!shown)arrow.setVisibility(View.VISIBLE);
@@ -740,9 +736,8 @@ public final class BrowserActivity extends Activity {
         float px=Math.min(w,Math.max(0,nx)),py=Math.min(h,Math.max(0,ny));
         if(px!=pointer.getX())pointer.setX(px);
         if(py!=pointer.getY())pointer.setY(py);
-        if(py<=dp(8)&&!bar.visible()&&!mouse)strip.setEdge(true);
+        if(py<=dp(8)&&!bar.visible()&&!mouse)setEdge(true);
         if(py==0||arrow.getVisibility()==View.VISIBLE)updateArrow(px,py);
-        if(strip.row.isShown())strip.aim();
         if(full||(nx==px&&ny==py)||(x==0&&y==0))return;
         scrollX+=(nx-px)/density;scrollY+=(ny-py)/density;
         long now=SystemClock.uptimeMillis();
@@ -773,11 +768,6 @@ public final class BrowserActivity extends Activity {
             return super.dispatchKeyEvent(e);
         }
         if(k==KeyEvent.KEYCODE_BUTTON_B)k=KeyEvent.KEYCODE_ESCAPE;
-        if(strip!=null&&strip.key(k,down,e.getRepeatCount())){
-            if(!down&&capturedKey==k)capturedKey=-1;
-            if(!down&&motion.direction()==k)stopMotion();
-            return true;
-        }
         if(k==KeyEvent.KEYCODE_BUTTON_START||k==KeyEvent.KEYCODE_F6)k=KeyEvent.KEYCODE_MENU;
         if(k==KeyEvent.KEYCODE_BUTTON_Y)k=KeyEvent.KEYCODE_SEARCH;
         if(!full){
@@ -821,13 +811,6 @@ public final class BrowserActivity extends Activity {
             if(ok){if(first)edit();return true;}
         }
         if(pointer.getVisibility()!=View.VISIBLE)return super.dispatchKeyEvent(e);
-        if(ok&&first&&strip.row.isShown()&&!scrollMode){
-            Button hit=strip.aim();
-            if(hit!=null){
-                capturedKey=k;stopMotion();cancelHold();strip.setEdge(true);
-                hit.performClick();return true;
-            }
-        }
         if(ok&&arrow.getVisibility()==View.VISIBLE){
             if(first){capturedKey=k;controls();}return true;
         }
@@ -849,7 +832,6 @@ public final class BrowserActivity extends Activity {
         }
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
-        if(request==MediaStrip.REQUEST){strip.grant(result,data);return;}
         if(request==6125){
             if(result==RESULT_OK){message("Source saved to My List");if(sourceId!=null)finish();}
             return;
@@ -868,14 +850,13 @@ public final class BrowserActivity extends Activity {
             if(getPackageManager().checkSignatures(getPackageName(),"tv.cove.launcher")!=android.content.pm.PackageManager.SIGNATURE_MATCH)return;
             sendBroadcast(new android.content.Intent("tv.cove.VISIT")
                 .setClassName("tv.cove.launcher","tv.cove.home.VisitReceiver")
-                .putExtra("visit",visit).putExtra("elapsed",basePosition>=0?Math.max(1,position()):viewing.watched()>0?viewing.watched():elapsed).putExtra("timedPlayback",basePosition>=0||viewing.watched()>0).putExtra("manualS",strip.manual?strip.s:0).putExtra("manualE",strip.manual?strip.n:0).putExtra("confirmedSteps",confirmedSteps).putExtra("declined",declined));
+                .putExtra("visit",visit).putExtra("elapsed",basePosition>=0?Math.max(1,position()):viewing.watched()>0?viewing.watched():elapsed).putExtra("timedPlayback",basePosition>=0||viewing.watched()>0).putExtra("confirmedSteps",confirmedSteps).putExtra("declined",declined));
         }catch(RuntimeException ignored){}
     }
-    @Override protected void onPause(){cancelHold();if(!strip.waiting){if(sourceId==null&&!declined&&!strip.manual)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursor();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
+    @Override protected void onPause(){cancelHold(); {if(sourceId==null&&!declined)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursor();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
     @Override protected void onResume(){super.onResume();if(visit!=null)started=SystemClock.elapsedRealtime();session.setPriorityHint(GeckoSession.PRIORITY_HIGH);session.setActive(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
-    @Override protected void onStop(){if(strip!=null&&!strip.waiting)strip.stop();super.onStop();}
     @Override protected void onDestroy(){
-        toolbar.removeCallbacks(askEpisode);if(episodeDialog!=null)episodeDialog.dismiss();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(idleTimer);session.setMediaSessionDelegate(null);
+        toolbar.removeCallbacks(askEpisode);if(episodeDialog!=null)episodeDialog.dismiss();status.removeCallbacks(refreshStatus);status.removeCallbacks(hideEdge);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(idleTimer);session.setMediaSessionDelegate(null);
         extensions.setPromptDelegate(null);extensions.setExtensionProcessDelegate(null);
         page.releaseSession();session.close();super.onDestroy();
     }
