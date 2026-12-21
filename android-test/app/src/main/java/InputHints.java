@@ -5,6 +5,16 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 
 final class InputHints {
+    private static final String[][] arrows=new String[4][4];
+    static String press(String prefix,int key){
+        if(key<19||key>22)return prefix+"press("+key+")";
+        int i=prefix.equals("inputDevice('remote');")?0:prefix.equals("inputDevice('pad');")?1:
+              prefix.equals("inputDevice('keyboard');")?2:3;
+        if(arrows[i][key-19]==null)arrows[i][key-19]=prefix+"press("+key+")";
+        return arrows[i][key-19];
+    }
+    private static InputDevice previous;
+    private static String normalized="";
     static String prefix(KeyEvent e) {
         int key=e.getKeyCode();
         if(e.isFromSource(InputDevice.SOURCE_MOUSE))return "inputDevice('mouse');";
@@ -12,7 +22,8 @@ final class InputHints {
         InputDevice d=e.getDevice();
         // Android can combine DPAD, GAMEPAD and KEYBOARD bits on TV remotes.
         // Identify the sender of this press, independently of connected controllers.
-        String name=d==null?"":d.getName().toLowerCase(java.util.Locale.ROOT);
+        if(previous!=d){previous=d;normalized=d==null?"":d.getName().toLowerCase(java.util.Locale.ROOT);}
+        String name=normalized;
         if(key==KeyEvent.KEYCODE_DPAD_CENTER||name.contains("remote")||name.contains("g10")
                 ||name.contains("g20")||name.contains("google tv")||name.contains("android tv"))
             return "inputDevice('remote');";

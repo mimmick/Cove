@@ -263,19 +263,11 @@ public class MainActivity extends Activity {
     private void update(){if(ready) web.evaluateJavascript("refresh()",null);}
     // Average two narrow bands on the scan worker, not in the WebView during focus changes.
     private static String edgeArt(Bitmap image,ByteArrayOutputStream bytes){
-        int[] pixels=new int[320*8],strip=new int[32];
-        for(int side=0;side<2;side++){
-            image.getPixels(pixels,0,320,0,side==0?0:172,320,8);
-            for(int col=0;col<16;col++){
-                int r=0,g=0,b=0;
-                for(int y=0;y<8;y++)for(int x=0;x<20;x++){
-                    int c=pixels[y*320+col*20+x];
-                    r+=Color.red(c);g+=Color.green(c);b+=Color.blue(c);
-                }
-                strip[side*16+col]=Color.rgb(r/160,g/160,b/160);
-            }
-        }
-        Bitmap edge=Bitmap.createBitmap(strip,16,2,Bitmap.Config.ARGB_8888);
+        int[] pixels=new int[5152];
+        image.getPixels(pixels,0,320,0,0,320,8);
+        image.getPixels(pixels,2560,320,0,172,320,8);
+        ArtPolicy.edgeColors(pixels);
+        Bitmap edge=Bitmap.createBitmap(pixels,5120,16,16,2,Bitmap.Config.ARGB_8888);
         bytes.reset();edge.compress(Bitmap.CompressFormat.PNG,100,bytes);edge.recycle();
         return "data:image/png;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),2);
     }
@@ -794,8 +786,8 @@ public class MainActivity extends Activity {
     private final Runnable padRepeat=new Runnable(){
         public void run(){
             if(padDirection==0||InputDevice.getDevice(padDevice)==null||!ready||!resumed||!focused||gallery!=null){stopStick();return;}
-            arm();web.evaluateJavascript("inputDevice('pad');press("+padDirection+")",null);
-            web.postDelayed(this,++padTicks<4?175:145);
+            arm();web.evaluateJavascript(InputHints.press("inputDevice('pad');",padDirection),null);
+            web.postDelayed(this,Math.max(105,185-15*(padTicks=Math.min(6,padTicks+1))));
         }
     };
     private void stopStick(){padDirection=0;padTicks=0;padDevice=-1;if(web!=null)web.removeCallbacks(padRepeat);}
@@ -825,7 +817,7 @@ public class MainActivity extends Activity {
             if(gallery!=null){if(d!=0)dismissSaver();return true;}
             if(d!=padDirection){
                 stopStick();padDirection=d;padDevice=event.getDeviceId();
-                if(d!=0){if(hoverBridge!=null)hoverBridge.cancel();arm();web.evaluateJavascript("inputDevice('pad');press("+d+")",null);web.postDelayed(padRepeat,425);}
+                if(d!=0){if(hoverBridge!=null)hoverBridge.cancel();arm();web.evaluateJavascript(InputHints.press("inputDevice('pad');",d),null);web.postDelayed(padRepeat,355);}
             }
             // Do not let Android synthesize a second D-pad press from the same stick.
             return true;
@@ -878,7 +870,7 @@ public class MainActivity extends Activity {
         if(ready && ((k>=19 && k<=23)||k==66||k==4||k==96||k==97||k==82||k==99)){
             if((k==23||k==66||k==96) && e.getAction()==1){web.evaluateJavascript("releaseOK()",null);return true;}
             if(e.getAction()==0 && (e.getRepeatCount()==0 || (k>=19 && k<=22)))
-                web.evaluateJavascript(InputHints.prefix(e)+"press("+k+")",null);
+                web.evaluateJavascript(InputHints.press(InputHints.prefix(e),k),null);
             return true;
         }
         if(ready&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)

@@ -1,5 +1,6 @@
 plugins { id 'com.android.application' version '9.2.1' }
 android {
+    externalNativeBuild { cmake { path file("src/main/cpp/CMakeLists.txt") } }
     namespace 'tv.cove.home'
     compileSdk 35
     defaultConfig {

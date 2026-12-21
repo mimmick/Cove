@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+out=$(mktemp -d)
+trap 'rm -rf "$out"' EXIT
+javac -d "$out" web/src/main/java/{RemoteMotion,TopBar,EpisodeChange,WatchLabel}.java web/{Motion,TopBar,EpisodeChange,WatchLabel}Test.java
+for suite in Motion TopBar EpisodeChange WatchLabel; do java -ea -cp "$out" "tv.cove.browser.${suite}Test"; done
+for file in app/src/main/assets/*.js web/src/main/assets/player/*.js; do node --check "$file"; done
+node test-progress.js

@@ -94,7 +94,7 @@ final class MediaStrip {
             a.message("Up/down • Episode     Left/right • Season     OK • Save     Back • Cancel");
         }else{
             s=draftS;n=draftN;manual=true;editing=false;a.manualChanged();
-            a.message("Tracking S"+s+" E"+n);
+            a.message((a.getIntent().hasExtra("coveVisit")?"Tracking ":"Session only • ")+"S"+s+" E"+n);
         }
         update();
     }
@@ -111,7 +111,7 @@ final class MediaStrip {
         if(!row.isShown())return false;
         boolean ok=k==23||k==66||k==96,back=k==4||k==111;
         if(!row.hasFocus()){
-            if(a.bar.visible()&&k==20){if(down&&repeats==0)episode.requestFocus();return true;}
+            if(a.bar.visible()&&k==20){if(down&&repeats==0){a.armBar();episode.requestFocus();}return true;}
             return false;
         }
         if(!ok&&!back&&(k<19||k>22))return false;
