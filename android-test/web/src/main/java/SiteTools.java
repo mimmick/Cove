@@ -23,7 +23,12 @@ final class SiteTools implements WebExtension.MessageDelegate {
     String h=host(link);
     if(h==null||h.isEmpty()){a.message("Open a website first.");return;}
     dialog=new AlertDialog.Builder(a).setTitle(h).setItems(new String[]{
-        "Lite feeds  ·  "+(lite(h)?"On":"Off"),"Clear cached files for this site","Set as My List source"},(d,i)->{
+        "Lite feeds  ·  "+(lite(h)?"On":"Off"),"Clear cached files for this site","Set as My List source",
+        a.strip.buttonsShown()?"Hide subtitle buttons":"Show subtitle buttons",
+        a.strip.live?"Turn off live subtitles":"Turn on live subtitles","Subtitle settings"},(d,i)->{
+        if(i==3){a.strip.flipButtons();return;}
+        if(i==4){a.strip.toggle();return;}
+        if(i==5){a.strip.options();return;}
         if(i==2){a.saveSource(link);return;}
         if(i==0){
             a.getPreferences(0).edit().putBoolean("lite."+h,!lite(h)).apply();

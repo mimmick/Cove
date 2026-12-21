@@ -33,12 +33,24 @@ final class MediaStrip {
         episode=chip("S1 E1","Edit current season and episode",this::edit);
         cc=chip("CC off","Toggle live English captions",this::toggle);
         settings=chip("CC settings","English caption settings",this::options);
+        showButtons(prefs.getBoolean("captionButtons",true));
         root.addView(row,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
         line=new TextView(a);line.setGravity(Gravity.CENTER);line.setMaxLines(3);
         line.setPadding(a.dp(12),pad,a.dp(12),pad);line.setVisibility(View.GONE);
         root.addView(line);clear=()->line.setVisibility(View.GONE);style();
         s=a.getIntent().getIntExtra("coveSeason",0);n=a.getIntent().getIntExtra("coveEpisode",0);
         try{counts=new JSONObject(a.getIntent().getStringExtra("coveCounts"));}catch(Exception ignored){}
+    }
+    boolean buttonsShown(){return cc.getVisibility()==View.VISIBLE;}
+    void showButtons(boolean show){
+        if(!show&&(cc.hasFocus()||settings.hasFocus()))episode.requestFocus();
+        cc.setVisibility(show?View.VISIBLE:View.GONE);
+        settings.setVisibility(show?View.VISIBLE:View.GONE);
+    }
+    void flipButtons(){
+        boolean show=!buttonsShown();
+        prefs.edit().putBoolean("captionButtons",show).apply();
+        showButtons(show);
     }
     Button chip(String text,String label,Runnable action){
         Button b=new Button(a);b.setText(text);b.setAllCaps(false);b.setTextSize(15);b.setSingleLine(true);
@@ -124,7 +136,7 @@ final class MediaStrip {
             else adjust(k);
         }else if(ok){if(repeats==0)row.findFocus().performClick();}
         else if(k==21)(settings.hasFocus()?cc:episode).requestFocus();
-        else if(k==22)(episode.hasFocus()?cc:settings).requestFocus();
+        else if(k==22)(buttonsShown()?(episode.hasFocus()?cc:settings):episode).requestFocus();
         else if(k==19&&a.bar.visible())a.home.requestFocus();
         else {a.capturedKey=k;setEdge(false);if(a.bar.visible())a.closeBar();else a.page.requestFocus();}
         return true;

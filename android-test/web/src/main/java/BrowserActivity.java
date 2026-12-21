@@ -516,6 +516,21 @@ public final class BrowserActivity extends Activity {
             .setNeutralButton(fastSearch?"Use standard":"Use Lite",null).create();
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         dialog.show();entry.requestFocus();entry.selectAll();
+        // A hardware keyboard can suppress automatic IME display. Allow an explicit reopen.
+        entry.setOnClickListener(v->showKeyboard(entry));
+        dialog.setOnKeyListener((d,key,event)->{
+            if(key==KeyEvent.KEYCODE_BUTTON_B){
+                if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())dialog.cancel();
+                return true;
+            }
+            if(key!=KeyEvent.KEYCODE_BUTTON_A)return false;
+            if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled()){
+                View target=dialog.getCurrentFocus();
+                if(target==entry||target==null)showKeyboard(entry);
+                else target.performClick();
+            }
+            return true;
+        });
         Button mode=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
         mode.setOnClickListener(v->{
             fastSearch=!fastSearch;
@@ -533,7 +548,7 @@ public final class BrowserActivity extends Activity {
         });
         entry.setOnEditorActionListener((v,i,k)->{
             if(i==EditorInfo.IME_ACTION_SEARCH||i==EditorInfo.IME_ACTION_GO||i==EditorInfo.IME_ACTION_DONE||
-                 (k!=null&&k.getKeyCode()==KeyEvent.KEYCODE_ENTER&&k.getAction()==KeyEvent.ACTION_DOWN)){
+                 (k!=null&&(k.getKeyCode()==KeyEvent.KEYCODE_ENTER||k.getKeyCode()==KeyEvent.KEYCODE_NUMPAD_ENTER)&&k.getAction()==KeyEvent.ACTION_DOWN)){
                 go.performClick();return true;
             }
             return false;
@@ -639,7 +654,24 @@ public final class BrowserActivity extends Activity {
         if(e.isFromSource(InputDevice.SOURCE_MOUSE)){stopMotion();activity(true);}
         return super.dispatchTouchEvent(e);
     }
+    private void showKeyboard(EditText entry){
+        entry.requestFocus();
+        InputMethodManager manager=getSystemService(InputMethodManager.class);
+        if(manager!=null)manager.showSoftInput(entry,0);
+    }
+    private boolean typing(KeyEvent event){
+        if(page==null||!page.hasFocus())return false;
+        WindowInsets insets=page.getRootWindowInsets();
+        if(Build.VERSION.SDK_INT>=30&&insets!=null&&insets.isVisible(WindowInsets.Type.ime()))return true;
+        if(Build.VERSION.SDK_INT<30)return page.onCheckIsTextEditor();
+        InputDevice device=event==null?null:event.getDevice();
+        return device!=null&&device.getKeyboardType()==InputDevice.KEYBOARD_TYPE_ALPHABETIC
+                &&!event.isFromSource(InputDevice.SOURCE_GAMEPAD)&&page.onCheckIsTextEditor();
+    }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){
+        if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&typing(null)){
+            stopMotion();return super.dispatchGenericMotionEvent(e);
+        }
         if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&active&&!bar.visible()&&pointer.getVisibility()==View.VISIBLE){
             float x=stick(e.getAxisValue(MotionEvent.AXIS_X)),y=stick(e.getAxisValue(MotionEvent.AXIS_Y));
             float z=full?0:stick(e.getAxisValue(MotionEvent.AXIS_RZ));
@@ -724,13 +756,25 @@ public final class BrowserActivity extends Activity {
     }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         int k=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
+        if(!full&&typing(e)&&k!=KeyEvent.KEYCODE_MENU&&k!=KeyEvent.KEYCODE_F6&&k!=KeyEvent.KEYCODE_BUTTON_START){
+            cancelHold();stopMotion();
+            if(k==KeyEvent.KEYCODE_BUTTON_B||k==KeyEvent.KEYCODE_ESCAPE||k==KeyEvent.KEYCODE_BACK){
+                if(down&&e.getRepeatCount()==0){
+                    InputMethodManager manager=getSystemService(InputMethodManager.class);
+                    if(manager!=null)manager.hideSoftInputFromWindow(page.getWindowToken(),0);
+                    controls();
+                }
+                return true;
+            }
+            return super.dispatchKeyEvent(e);
+        }
         if(k==KeyEvent.KEYCODE_BUTTON_B)k=KeyEvent.KEYCODE_ESCAPE;
         if(strip!=null&&strip.key(k,down,e.getRepeatCount())){
             if(!down&&motion.direction()==k)stopMotion();
             return true;
         }
         if(full&&(k==KeyEvent.KEYCODE_MENU||k==KeyEvent.KEYCODE_CAPTIONS)&&playing){
-            if(down&&e.getRepeatCount()==0){stopMotion();strip.setEdge(true);strip.cc.requestFocus();}
+            if(down&&e.getRepeatCount()==0){stopMotion();strip.setEdge(true);(strip.buttonsShown()?strip.cc:strip.episode).requestFocus();}
             return true;
         }
         if(k==KeyEvent.KEYCODE_BUTTON_START||k==KeyEvent.KEYCODE_F6)k=KeyEvent.KEYCODE_MENU;
