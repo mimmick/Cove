@@ -61,7 +61,7 @@ public final class BrowserActivity extends Activity {
         episodeDialog=new AlertDialog.Builder(this)
             .setTitle("Did the next episode start?")
             .setMessage(code.isEmpty()?"The player changed titles and restarted near the beginning.":"The player now shows "+code+".")
-            .setPositiveButton("Yes, next episode",(d,i)->{confirmedSteps++;declined=false;if(strip.manual){strip.n++;strip.update();}})
+            .setPositiveButton("Yes, next episode",(d,i)->{confirmedSteps++;declined=false;if(this.strip.manual){if(this.strip.n>=this.strip.counts.optInt(""+this.strip.s,9999)){this.strip.s++;this.strip.n=1;}else this.strip.n++;confirmedSteps=0;this.strip.update();}})
             .setNegativeButton("No, same episode",(d,i)->declined=true).create();
         episodeDialog.setOnDismissListener(d->{
             episodeDialog=null;

@@ -1,0 +1,35 @@
+plugins { id 'com.android.application' version '9.2.1' }
+android {
+    namespace 'tv.cove.home'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'tv.cove.launcher'
+        minSdk 23
+        targetSdk 35
+        versionCode 60
+        versionName '0.9.37'
+    }
+}
+
+// Recover only the released gallery JPEGs if this checkout lacks the local artwork.
+def artDir = file('src/main/assets/art')
+tasks.register('restoreGallery') {
+    onlyIf { !new File(artDir,'carina.jpg').exists() }
+    doLast {
+        def source = new File(temporaryDir,'gallery.apk')
+        new URI('https://github.com/mimmick/Cove/releases/download/home-v0.9.36/Cove-0.9.36.apk').toURL().withInputStream { ins ->
+            source.withOutputStream { out -> out << ins }
+        }
+        def sha = java.security.MessageDigest.getInstance('SHA-256').digest(source.bytes).encodeHex().toString()
+        if (sha != '855f3b442df279d08ba0afbe303d70b976dbdf63567acd91ab4222e48f0f0f20') throw new GradleException('Gallery checksum mismatch')
+        artDir.mkdirs()
+        new java.util.zip.ZipFile(source).withCloseable { zip ->
+            zip.entries().each { entry ->
+                if (entry.name ==~ /assets\/art\/[a-zA-Z0-9._-]+\.jpg/) {
+                    new File(artDir,entry.name.tokenize('/').last()).withOutputStream { it << zip.getInputStream(entry) }
+                }
+            }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn('restoreGallery') }

@@ -1,0 +1,212 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' https://*.googleusercontent.com; connect-src 'self' https://api.open-meteo.com">
+<title>Cove Gallery</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;background:#06080e;color:white;overflow:hidden;font-family:Roboto,Arial,sans-serif;user-select:none}
+#pictures,.photo,#shade,#info{position:absolute;inset:0}
+.photo{width:100%;height:100%;object-fit:cover;transition:opacity 1.6s ease-in-out;opacity:0}
+#shade{background:linear-gradient(transparent 48%,rgba(0,0,0,.08) 65%,rgba(0,0,0,.56))}
+#info{display:flex;justify-content:space-between;align-items:flex-end;padding:4.6vw 5.2vw;text-shadow:0 .1vw .65vw #0009;transition:transform 2s}
+#author{font-size:1.55vw;line-height:1.4;max-width:43vw;overflow-wrap:anywhere}
+#right{text-align:right}
+#clock{font-weight:300;font-size:7.6vw;letter-spacing:-.29vw;line-height:1.08;font-variant-numeric:tabular-nums}
+#date,#weather{font-size:1.64vw;line-height:1.55;letter-spacing:.01vw}
+#weather{font-size:1.93vw}
+#source{font-size:1.04vw;color:#fffd}
+#network{position:absolute;top:5vh;right:5vw;display:flex;align-items:center;gap:.62vw;font-size:1.42vw;border-radius:3vw;padding:.5vw 1vw;background:#08111c80;text-shadow:0 1px 4px #000}
+#network:empty{display:none}
+#network span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:35vw}
+#network svg{width:1.85vw;height:1.85vw}
+#meteo{color:white;display:none;margin-right:.45vw}
+#meteo svg{width:1.65vw;vertical-align:middle}
+#meteo:has(+ #weather:not(:empty)){display:inline}
+#msg{position:fixed;top:5vh;left:4vw;width:max-content;border-radius:2vw;padding:.6vw 1.2vw;background:#0008;font-size:1.3vw;opacity:0;transition:opacity .35s}
+</style>
+<div id="pictures"></div><div id="shade"></div>
+<div id="info"><div id="author"></div><div id="right"><div id="clock"></div><div id="date"></div><div><a id="meteo" href="https://open-meteo.com/" aria-label="Weather data by Open-Meteo" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 19a5 5 0 0 1 0-10 7 7 0 0 1 13 2 4 4 0 0 1 0 8Z"/></svg></a><span id="weather"></span></div><div id="source"></div></div></div>
+<div id="network"></div><div id="msg"></div>
+<script>
+const $=key=>document.getElementById(key);
+const built=[['lake','Alpine lake  ·  Unsplash'],['peak','Mountain valley  ·  Unsplash'],['forest','Woodland  ·  Unsplash'],['hills','Sunrise  ·  Unsplash'],['mountain','Earth at night  ·  NASA'],['nebula','Milky Way  ·  NASA'],['carina','Crab Nebula  ·  NASA'],['wave','The Great Wave  ·  Katsushika Hokusai, The Met'],['irises','The Metropolitan Museum of Art']].map(([name,author])=>({url:'art/'+name+'.jpg',author}));
+const vistas=["vistac", "vistad", "vistae", "vistaf", "vistag", "vistah", "vistai", "vistaj", "vistak", "vistal", "vistam", "vistan", "vistao", "vistaq", "vistar", "vistas", "vistat", "vistau", "vistav", "vistaw", "vistax"].map(n=>({url:'art/'+n+'.jpg',author:'Unsplash'}));
+built.push(...vistas);
+let opts,deck=[],historyList=[],cursor=-1,serial=0,paused=false,timer,notice,started=false,backup=0;
+function shuffle(a){for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function note(s){clearTimeout(notice);$('msg').textContent=s;$('msg').style.opacity=1;notice=setTimeout(()=>$('msg').style.opacity=0,3200)}
+function network(label,level){
+ const box=$('network');box.textContent='';
+ if(!label)return;
+ const name=document.createElement('span');name.textContent=label;box.appendChild(name);
+ if(level<0)return;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('viewBox','0 0 24 24');
+ svg.setAttribute('aria-label','Wi-Fi signal '+level+' of 4');
+ ['M12 20h.01','M9 16Q12 13 15 16','M5.5 12Q12 6 18.5 12','M2 8Q12 -1 22 8'].forEach((d,i)=>{
+ const path=document.createElementNS(svg.namespaceURI,'path');
+ for(const [k,v] of Object.entries({d,fill:'none',stroke:'white','stroke-width':2.6,'stroke-linecap':'round',opacity:i<level?1:.28}))path.setAttribute(k,v);
+ svg.appendChild(path)
+ });box.appendChild(svg)
+}
+function time(){
+ let now=new Date();
+ setTimeout(time,60040-Date.now()%60000);
+ $('clock').textContent=opts.clock===3?'':now.toLocaleTimeString('en-US',{hour:opts.use24?'2-digit':'numeric',minute:'2-digit',hourCycle:opts.use24?'h23':'h12'}).replace(/\s*[AP]M/i,'');
+ $('date').textContent=opts.date?now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}):'';
+ $('info').style.transform='translate('+Math.sin(now.getMinutes())*.6+'vw,'+Math.cos(now.getMinutes())*.75+'vh)';
+}
+async function weather(){
+ if(!opts.city||!opts.units)return;
+ try{
+ const key='weather-v1',place=opts.lat+','+opts.lon,now=Date.now();
+ let cached=null;
+ try{cached=JSON.parse(localStorage.getItem(key))}catch(e){}
+ let data;
+ if(cached&&cached.place===place&&now>=cached.time&&now-cached.time<3600000)data=cached.data;
+ else{
+  if(!navigator.onLine)return;
+  try{
+   const last=JSON.parse(localStorage.getItem('forecastAttempt'));
+   if(last&&last.place===place&&now>=last.time&&now-last.time<300000)return;
+   localStorage.setItem('forecastAttempt',JSON.stringify({place,time:now}))
+  }catch(e){}
+  data=await (await fetch('https://api.open-meteo.com/v1/forecast?latitude='+opts.lat+'&longitude='+opts.lon+'&current=temperature_2m,weather_code,is_day')).json();
+  if(data.current&&Number.isFinite(data.current.temperature_2m)){
+   try{localStorage.setItem(key,JSON.stringify({place,time:now,data}))}catch(e){}
+  }
+ }
+ let {temperature_2m:t,weather_code:c,is_day:d}=data.current;
+ if(!Number.isFinite(t))throw Error();
+ let sky=c===0?(d?'☀':'☾'):c<3?'⛅':c===3?'☁':c<50?'Fog':c>=95?'Storm':(c>=71&&c<=77)||c>=85?'Snow':'Rain';
+ let f=Math.round(t*1.8+32)+'°F',k=Math.round(t)+'°C';
+ $('weather').textContent=sky+'  '+(opts.units===1?f:opts.units===2?k:f+' / '+k);
+ $('source').textContent=opts.city;
+ }catch(e){$('weather').textContent='';$('source').textContent=''}
+}
+function schedule(){clearTimeout(timer);if(!paused)timer=setTimeout(()=>change(1),opts.seconds*1000)}
+// Device photo IDs are session-local. Only the public remote URLs have stable identities.
+const failed=new Set(), cooldownKey='unavailable-v1';
+let cooldown={};
+try{
+ const saved=JSON.parse(localStorage.getItem(cooldownKey)||'{}');
+ for(const url of Object.keys(saved))if(saved[url]>Date.now())cooldown[url]=saved[url]
+}catch(e){}
+function available(item){return item&&item.url&&!failed.has(item.url)&&!cooldown[item.url]}
+function rejectPhoto(url){
+ failed.add(url);
+ deck=deck.filter(available);
+ let before=historyList.slice(0,cursor+1).filter(available).length;
+ historyList=historyList.filter(available);
+ cursor=before-1;
+ if(url.startsWith('https://')&&navigator.onLine){
+  cooldown[url]=Date.now()+86400000;
+  try{localStorage.setItem(cooldownKey,JSON.stringify(cooldown))}catch(e){}
+ }
+}
+function load(src){
+ return new Promise(resolve=>{
+  const img=new Image();
+  let done=false;
+  function finish(ok){
+   if(done)return;
+   done=true;clearTimeout(end);img.onload=img.onerror=null;
+   if(!ok)img.removeAttribute('src');
+   resolve(ok?img:null)
+  }
+  const end=setTimeout(()=>finish(false),4500);
+  img.onerror=()=>finish(false);
+  img.onload=async()=>{
+   try{
+    if(img.decode)await img.decode();
+    finish(img.naturalWidth>img.naturalHeight&&img.naturalHeight>1)
+   }catch(e){finish(false)}
+  };
+  img.src=src
+ })
+}
+async function change(dir){
+ clearTimeout(timer);
+ if(opts.mode===0)rotateFeatured();
+ const ticket=++serial;
+ let entry,pic,idx;
+ for(let n=0;n<4+built.length;n++){
+  idx=dir<0&&cursor>0?cursor-1:cursor+1;
+  entry=historyList[idx];
+  if(!entry){
+   if(!navigator.onLine&&deck[0]?.url.startsWith("https://")&&opts.mode===0)deck=deck.filter(x=>!x.url.startsWith("https://"));
+   const offline=n>=4||!deck.length||(n>=2&&opts.mode!==5)||!navigator.onLine&&deck[0].url.startsWith('https://');
+   if(offline){
+    const fallback=built.filter(available);
+    if(!fallback.length)break;
+    entry=fallback[backup++%fallback.length];
+    if(fallback.length>1&&cursor>=0&&entry.url===historyList[cursor].url)entry=fallback[backup++%fallback.length]
+   }else{
+    entry=deck.shift();deck.push(entry)
+   }
+  }
+  pic=await load(entry.url);
+  if(ticket!==serial)return;
+  if(pic)break;
+  rejectPhoto(entry.url)
+ }
+ if(!pic){schedule();return}
+ if(idx>=historyList.length){historyList.push(entry);if(historyList.length>50){historyList.shift();idx--}}
+ cursor=idx;
+ const root=$('pictures'),old=root.lastElementChild;
+ while(root.childElementCount>1)root.firstElementChild.remove();
+ pic.className='photo';if(opts.fit)pic.style.objectFit='contain';
+ if(!old)pic.style.transition='none';
+ root.appendChild(pic);pic.getBoundingClientRect();pic.style.opacity=1;
+ if(old)setTimeout(()=>old.remove(),1750);
+ $('author').textContent=opts.credit?(entry.author||''):'';
+ schedule()
+}
+function control(k){
+ if(k===21||k===22){change(k===21?-1:1);return}
+ paused=!paused;note(paused?'Paused':'Playing');schedule()
+}
+const period=7200000;
+let windowId=-1,archive=[];
+function rotateFeatured(){
+ const slot=Math.floor(Date.now()/period);
+ if(slot===windowId)return;
+ windowId=slot;
+ const pool=built.filter(available),n=pool.length;
+ if(!n)return;
+ const offset=(slot*7)%n;
+ const local=pool.slice(offset).concat(pool.slice(0,offset));
+ const first=archive.length?(slot*4)%archive.length:0;
+ const net=navigator.onLine?archive.concat(archive).slice(first,first+4).filter(available):[];
+ deck=[];
+ local.forEach((photo,i)=>{
+  deck.push(photo);
+  if(i%7===5&&net.length)deck.push(net.shift())
+ });
+ if(deck.length>1&&deck[0].url===historyList[cursor]?.url)deck.push(deck.shift())
+}
+async function init(o){
+ if(started)return;started=true;opts=o;
+ time();if(opts.city&&opts.units){weather();setInterval(weather,3600000)}
+ let local=shuffle(built.slice());
+ if(o.mode===2)local=shuffle(built.slice(0,4).concat(vistas));
+ if(o.mode===3)local=shuffle(built.slice(4,7));
+ if(o.mode===4)local=shuffle(built.slice(7,9));
+ if(o.mode===5){
+  try{local=await (await fetch('/photos')).json()}catch(e){local=[]}
+  if(!local.length){note('No accessible photos. Showing the offline gallery.');local=shuffle(built.slice())}
+ }
+ deck=local.slice();change(1);
+ if(o.mode===0||o.mode===6){
+  try{
+   let net=(await (await fetch('backgrounds.json')).json()).filter(x=>/^https:\/\/lh[3-6]\.googleusercontent\.com\//.test(x.url));
+   if(o.mode===0){
+    archive=net;windowId=-1;rotateFeatured();
+    if(cursor<0&&deck.length)deck.push(deck.shift())
+   }else if(net.some(available))deck=shuffle(net.filter(available))
+  }catch(e){note('Using the offline gallery')}
+ }
+}
+</script>

@@ -1,0 +1,9 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/banner"/>
+    <item>
+        <vector android:width="320dp" android:height="180dp" android:viewportWidth="320" android:viewportHeight="180">
+            <path android:fillColor="#9CFFF0" android:pathData="M266,12 H300 Q307,12 307,19 V33 Q307,40 300,40 H266 Q259,40 259,33 V19 Q259,12 266,12 Z"/>
+            <path android:fillColor="#330955" android:pathData="M265,18 H280 V22 H275 V34 H270 V22 H265 Z M281,18 H286 L290.5,29 L295,18 H300 L293,34 H288 Z"/>
+        </vector>
+    </item>
+</layer-list>

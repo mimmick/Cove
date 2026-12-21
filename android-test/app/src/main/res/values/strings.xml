@@ -1,0 +1,3 @@
+<resources>
+<string name="home_description">Opens Cove TV when the Google TV or Android TV launcher appears. Optionally opens Cove on wake. Does not read screen contents or intercept keys. Turn this service off to stop the redirect.</string>
+</resources>

@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="shortcuts.css"><div id="pin"></div>
+<script src="palette.js"></script><script src="input.js"></script><script src="objects.js"></script><script src="shortcuts.js"></script>
+<script>
+const key=k=>{remoteFocus();handle(k)};const handle=Shortcut.edit(document.getElementById('pin'),Pin.label(),Number(Pin.design()),v=>Pin.finishTile(v===null?-1:v));
+document.onkeydown=e=>{const k={ArrowUp:19,ArrowDown:20,ArrowLeft:21,ArrowRight:22,Enter:23,Escape:4,Backspace:4}[e.key];if(k){e.preventDefault();key(k)}};
+document.oncontextmenu=e=>{e.preventDefault();key(4)};
+document.onwheel=e=>{e.preventDefault();if(e.deltaY)key(e.deltaY>0?20:19)};
+</script>
