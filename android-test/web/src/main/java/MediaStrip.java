@@ -46,7 +46,7 @@ final class MediaStrip {
         row.setVisibility(visible?View.VISIBLE:View.GONE);
         row.setTranslationY(a.bar.visible()?a.toolbar.getBottom()+a.dp(4):a.dp(6));
         if(!visible){highlight(null);editing=false;lastTitle="";return;}
-        if(!manual&&!editing&&detected.matches("S[0-9]+ E[0-9]+")){
+        if(!a.linkedEpisode()&&!manual&&!editing&&detected.matches("S[0-9]+ E[0-9]+")){
             String[] code=detected.substring(1).split(" E");s=Integer.parseInt(code[0]);n=Integer.parseInt(code[1]);
         }
         update();

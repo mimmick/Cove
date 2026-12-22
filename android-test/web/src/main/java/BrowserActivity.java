@@ -86,13 +86,40 @@ public final class BrowserActivity extends Activity {
         Button no=episodeButton(panel,"No, same episode");
         yes.setOnClickListener(v->{
             confirmedSteps++;declined=false;
-            if(this.strip.manual){
+            if(this.strip.manual||linkedEpisode()){
+                this.strip.manual=true;
                 if(this.strip.n>=this.strip.counts.optInt(""+this.strip.s,9999)){this.strip.s++;this.strip.n=1;}else this.strip.n++;
                 confirmedSteps=0;this.strip.update();
             }
             dialog.dismiss();
         });
         no.setOnClickListener(v->{declined=true;dialog.dismiss();});
+        Button choose=episodeButton(panel,"Choose another episode");
+        choose.setOnClickListener(v->{
+            panel.removeView(yes);panel.removeView(no);panel.removeView(choose);
+            heading.setText("Which episode is playing?");
+            detail.setText("Season                  Episode");
+            LinearLayout fields=new LinearLayout(this);fields.setGravity(Gravity.CENTER);
+            NumberPicker season=new NumberPicker(this),number=new NumberPicker(this);
+            season.setMinValue(1);season.setMaxValue(999);season.setValue(Math.max(1,this.strip.s));
+            number.setMinValue(1);number.setMaxValue(Math.max(1,this.strip.counts.optInt(""+season.getValue(),9999)));
+            number.setValue(Math.max(1,this.strip.n));
+            season.setOnValueChangedListener((picker,old,value)->number.setMaxValue(Math.max(1,this.strip.counts.optInt(""+value,9999))));
+            for(NumberPicker picker:new NumberPicker[]{season,number}){
+                picker.setWrapSelectorWheel(false);picker.setContentDescription(picker==season?"Season":"Episode");
+                fields.addView(picker,dp(145),dp(142));
+            }
+            panel.addView(fields);
+            Button save=episodeButton(panel,"Save and resume");
+            save.setOnClickListener(view->{
+                season.clearFocus();number.clearFocus();
+                int s=season.getValue(),n=number.getValue();
+                if(this.strip.counts.length()>0&&this.strip.counts.optInt(""+s,0)<n){detail.setText("Choose an available season and episode");return;}
+                this.strip.s=s;this.strip.n=n;this.strip.manual=true;this.strip.editing=false;
+                confirmedSteps=0;declined=false;this.strip.update();paintStatus();dialog.dismiss();
+            });
+            season.requestFocus();
+        });
         ScrollView scroll=new ScrollView(this);scroll.addView(panel);
         dialog.setContentView(scroll);
         episodeDialog.setOnDismissListener(d->{
@@ -111,9 +138,12 @@ public final class BrowserActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.topMargin=dp(10);panel.addView(b,lp);return b;
     }
+    boolean linkedEpisode(){return episodeChange.linked;}
     private void checkEpisode(){
         if(sourceId!=null)return;
-        episodeChange.title(WatchLabel.episode("",viewing.media,viewing.page,viewing.file,viewing.album),
+        String code=WatchLabel.episode("",viewing.media,viewing.page,viewing.file,viewing.album);
+        if(linkedEpisode()&&code.equals("Episode uncertain"))code=WatchLabel.episode(WatchLabel.episode("",viewing.page),viewing.media);
+        episodeChange.title(code,
             viewing.media+"|"+viewing.page,viewing.watched());
         toolbar.removeCallbacks(askEpisode);
         toolbar.postDelayed(askEpisode,650);
@@ -125,7 +155,7 @@ public final class BrowserActivity extends Activity {
     private long position(){
         return basePosition<0?viewing.watched():basePosition+(playing?Math.max(0,SystemClock.elapsedRealtime()-baseTime):0);
     }
-    void manualChanged(){confirmedSteps=0;declined=false;episodeChange=new EpisodeChange();paintStatus();}
+    void manualChanged(){confirmedSteps=0;declined=false;episodeChange=new EpisodeChange();if(visit!=null)episodeChange.start(strip.s,strip.n);paintStatus();}
     void paintStatus(){
         if(status==null||strip==null)return;
         status.removeCallbacks(refreshStatus);
@@ -305,6 +335,7 @@ public final class BrowserActivity extends Activity {
         status=new TextView(this);status.setTextSize(15);status.setSingleLine(true);
         status.setPadding(dp(12),0,dp(8),0);
         strip=new MediaStrip(this,stage,status);
+        if(visit!=null)episodeChange.start(strip.s,strip.n);
         pointer.bringToFront();
         strip.row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->strip.aim());
         toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->paintStatus());

@@ -1,6 +1,10 @@
 package tv.cove.browser;
 class EpisodeChangeTest {
  public static void main(String[] args){
+  EpisodeChange x=new EpisodeChange();x.start(1,2);x.title("S1 E2","A",0);assert x.take(0)==null;
+  x.title("S1 E5","B",100);assert "S1 E5".equals(x.take(100));assert x.take(101)==null;
+  x.title("S1 E6","C",200);assert "S1 E6".equals(x.take(200));
+  EpisodeChange y=new EpisodeChange();y.start(1,1);y.position(1150,1200,0);y.position(0,1200,400);assert "".equals(y.take(400));
   EpisodeChange c=new EpisodeChange();
   c.title("S1 E2","A",0);c.title("S1 E2","A",30000);
   assert c.take(30000)==null;
