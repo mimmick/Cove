@@ -21,6 +21,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 Archived Chromecast index: https://github.com/dconnolly/chromecast-backgrounds
 Weather: Open-Meteo and GeoNames
+Sports: ESPN and TheSportsDB (thesportsdb.com)
+Movies and TV: TVmaze (tvmaze.com, CC BY-SA), Rotten Tomatoes, Metacritic and official YouTube channels
 Bundled pictures: Unsplash, NASA, The Metropolitan Museum of Art Open Access
 carina https://images-assets.nasa.gov/image/PIA03606/PIA03606~medium.jpg
 wave https://images.metmuseum.org/CRDImages/as/original/DP130155.jpg

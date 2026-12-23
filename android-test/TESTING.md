@@ -8,6 +8,12 @@ These are reconstructed sources. The launcher also needs Rust with the armv7-lin
 - Open a series from My List. Resume one near its end, both playing and paused, then open the next episode and check the prompt. Tick Autoplay and check the ring. Move the cursor to the upper edge, select the episode and check Up and Down for episodes, Left and Right for seasons, OK to save and Back to cancel. Check the large next-episode prompt. Confirm that toolbar Down returns to the page.
 - Open Games before Boostline is installed. Its tile shows Download and appears nowhere else. Install it from the tile, then check that Download is gone, the tile opens the game and it also appears on Home. The game uses game-vX.Y.Z tags and Boostline-X.Y.Z-ABI.apk files. Never mark a game release as the latest one, because the README links to the latest release.
 - While a heavy page loads and while a video plays, hold each arrow and tap it. The cursor should glide at an even speed, never leap after a hitch, and stop when the key is released. Repeat with a gamepad stick. On Android 10 and later the cursor has its own screen layer: check that it stays above the page and the playback strip, below dialogs, disappears at the top edge, when idle and with a mouse, and returns after leaving and reopening the app.
+- Open Settings, Sports banner and Movies & TV, then Timeframes in each. Change every row and check that the banner follows. Restore standards must reset only that banner.
+- Follow a team that plays within two days. After a few seconds on the sports banner its next game should say Confirmed. During a game the score should refresh every 30 seconds while the banner is selected and every minute otherwise.
+
+## Banner data
+
+ScoreFeed.java holds every address. Dates come from separate publishers and verify.js compares them: Rotten Tomatoes and Metacritic for movies, Metacritic and TVmaze for TV, ESPN and TheSportsDB for games. Refresh times in feedHours and scheduleTtl are set to keep daily data low, so check download sizes before adding a source or shortening one.
 
 ## Keyboard
 - Click the address field with a mouse or press Xbox A in it to reopen the Android keyboard. Check D-pad and A on keys, B to dismiss, mouse typing, then use physical arrows, Backspace, Ctrl+A and Enter. Repeat on a website text field. Check pointer movement resumes after dismissal.

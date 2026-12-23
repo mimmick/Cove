@@ -1,6 +1,6 @@
 // One deadline for every visible league. Sports focus bypasses only the idle gate.
 let sportTimer=0,idleFrom=Date.now(),nextPoll=Infinity,sportsFocused=true;
-const intervalMs=45000,focusedMs=20000,marks=new Map(),waitingMarks=new Map();
+const intervalMs=60000,focusedMs=30000,marks=new Map(),waitingMarks=new Map();
 let markTicket=0;
 function onHome(){
  return tab===0&&livePage&&sportsFocused&&!document.hidden&&!studio&&!menu&&!move&&board.on[0]

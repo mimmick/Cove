@@ -20,33 +20,42 @@ const TEAM: Shape = Shape(&[
     ("id", LEAF), ("displayName", LEAF), ("shortDisplayName", LEAF), ("abbreviation", LEAF),
     ("color", LEAF), ("logo", LEAF), ("logos", LOGOS), ("recordSummary", LEAF),
 ]);
-/// Scoreboards, team schedules and team lists from ESPN.
+const COMPETITIONS: Shape = Shape(&[
+    ("status", STATUS),
+    ("competitors", Shape(&[
+        ("homeAway", LEAF), ("score", Shape(&[("displayValue", LEAF)])),
+        ("records", Shape(&[("summary", LEAF)])), ("team", TEAM),
+    ])),
+]);
+/// Scoreboards, single games, team schedules and team lists from ESPN, and one match from TheSportsDB.
 const SPORTS: Shape = Shape(&[
+    ("event", Shape(&[
+        ("strEvent", LEAF), ("strTimestamp", LEAF), ("strStatus", LEAF), ("strPostponed", LEAF),
+        ("strSport", LEAF), ("strLeague", LEAF), ("intHomeScore", LEAF), ("intAwayScore", LEAF),
+    ])),
     ("team", TEAM),
     ("leagues", Shape(&[("logos", LOGOS)])),
+    ("id", LEAF), ("date", LEAF), ("name", LEAF), ("shortName", LEAF),
+    ("timeValid", LEAF), ("status", STATUS), ("competitions", COMPETITIONS),
     ("sports", Shape(&[("leagues", Shape(&[("teams", Shape(&[("team", TEAM)]))]))])),
     ("events", Shape(&[
         ("id", LEAF), ("date", LEAF), ("name", LEAF), ("shortName", LEAF),
         ("timeValid", LEAF), ("status", STATUS),
-        ("competitions", Shape(&[
-            ("status", STATUS),
-            ("competitors", Shape(&[
-                ("homeAway", LEAF), ("score", Shape(&[("displayValue", LEAF)])),
-                ("records", Shape(&[("summary", LEAF)])), ("team", TEAM),
-            ])),
-        ])),
+        ("competitions", COMPETITIONS),
     ])),
 ]);
-/// The daily TVmaze schedule, which is a top-level array.
+const CHANNEL: Shape = Shape(&[("name", LEAF), ("country", Shape(&[("code", LEAF)]))]);
+const SHOW: Shape = Shape(&[
+    ("name", LEAF), ("type", LEAF), ("language", LEAF), ("weight", LEAF),
+    ("webChannel", CHANNEL), ("network", CHANNEL),
+    ("image", Shape(&[("medium", LEAF)])),
+    ("rating", Shape(&[("average", LEAF)])),
+    ("externals", Shape(&[("imdb", LEAF)])),
+]);
+/// The daily TVmaze schedules, which are top-level arrays. Broadcast ones hold the show directly.
 const SCHEDULE: Shape = Shape(&[
     ("number", LEAF), ("season", LEAF), ("type", LEAF), ("airdate", LEAF),
-    ("_embedded", Shape(&[("show", Shape(&[
-        ("name", LEAF), ("language", LEAF),
-        ("webChannel", Shape(&[("name", LEAF), ("country", Shape(&[("code", LEAF)]))])),
-        ("image", Shape(&[("medium", LEAF)])),
-        ("rating", Shape(&[("average", LEAF)])),
-        ("externals", Shape(&[("imdb", LEAF)])),
-    ]))])),
+    ("show", SHOW), ("_embedded", Shape(&[("show", SHOW)])),
 ]);
 
 struct Copy<'a> {
