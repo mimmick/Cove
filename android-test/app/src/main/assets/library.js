@@ -179,7 +179,7 @@ const myList=(()=>{
  ];
  const plans=watchSettings.plans||(watchSettings.plans={});
  if(watchSettings.huluDisney===undefined){
-  const apps=JSON.parse(api.apps?.()||'[]');
+  const apps=api.apps?nativeApps():[];
   watchSettings.huluDisney=!apps.some(x=>services[2][1].includes(x.id))
  }
  const checking=new Set(),offerKey=t=>t.type==='series'?t.season+'x'+t.episode:'movie';
@@ -220,7 +220,7 @@ const myList=(()=>{
  }
  function installed(name){
   const ids=services.find(x=>x[0]===name)?.[1]||[];
-  const apps=JSON.parse(api.apps());
+  const apps=nativeApps();
   return ids.find(id=>apps.some(x=>x.id===id))
  }
  function clearMatches(t,changed=true){

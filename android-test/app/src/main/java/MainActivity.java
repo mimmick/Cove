@@ -225,7 +225,10 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onCreate(Bundle state) {
-        super.onCreate(state);getSharedPreferences("watchApps",0).registerOnSharedPreferenceChangeListener(playbackChanges);if(state!=null)restoreList=state.getString("listFocus","");
+        super.onCreate(state);
+        // Read saved tiles while the WebView starts, so Home opens populated.
+        worker.execute(this::restoreApps);
+        getSharedPreferences("watchApps",0).registerOnSharedPreferenceChangeListener(playbackChanges);if(state!=null)restoreList=state.getString("listFocus","");
         updater=new Updater(this);if(state==null)updater.check(false);
         web = new WebView(this);
         web.setOnHoverListener(hoverBridge=new HoverBridge(web));
@@ -271,19 +274,48 @@ public class MainActivity extends Activity {
         bytes.reset();edge.compress(Bitmap.CompressFormat.PNG,100,bytes);edge.recycle();
         return "data:image/png;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),2);
     }
+    private AppCache appCache;
+    private Map<String,AppCache.Entry> known=Collections.emptyMap();
+    private volatile int appsRevision;
+    private void restoreApps(){
+        appCache=new AppCache(getFilesDir(),android.os.Build.FINGERPRINT+"|"+Locale.getDefault());
+        known=appCache.read();
+        if(known.isEmpty())return;
+        Map<String,Intent> saved=new HashMap<>();
+        for(AppCache.Entry e:known.values())if(!e.activity.isEmpty())saved.put(e.id,launchIntent(e.id,e.activity,e.leanback));
+        targets=saved;
+        catalog=AppCache.list(known.values());appsRevision++;
+        runOnUiThread(this::update);
+    }
+    private static Intent launchIntent(String id,String activity,boolean leanback){
+        return new Intent(Intent.ACTION_MAIN).addCategory(leanback?Intent.CATEGORY_LEANBACK_LAUNCHER:Intent.CATEGORY_LAUNCHER)
+            .setClassName(id,activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+    }
+    private static long updated(PackageManager pm,String id){
+        try{return pm.getPackageInfo(id,0).lastUpdateTime;}catch(PackageManager.NameNotFoundException gone){return -1;}
+    }
     private boolean scan(){
         PackageManager pm=getPackageManager();
         Map<String,Intent> found=new HashMap<>();
-        JSONArray list=new JSONArray();
+        Map<String,AppCache.Entry> tiles=new LinkedHashMap<>();
+        boolean redrawn=false;
         Bitmap banner=null,small=null;
         ByteArrayOutputStream bytes=new ByteArrayOutputStream(16384);
         for(String category:new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER,Intent.CATEGORY_LAUNCHER}){
             Intent query=new Intent(Intent.ACTION_MAIN).addCategory(category);
+            boolean leanback=category.equals(Intent.CATEGORY_LEANBACK_LAUNCHER);
             for(ResolveInfo info:pm.queryIntentActivities(query,0)){
                 if(!resumed)return false;
                 ActivityInfo a=info.activityInfo;
                 String id=a.packageName;
                 if(!a.exported || id.equals(getPackageName()) || found.containsKey(id))continue;
+                // Drawing and compressing artwork is the slow part. Repeat it only for changed apps.
+                long updated=updated(pm,id);
+                AppCache.Entry old=known.get(id);
+                if(updated>=0&&old!=null&&old.matches(a.name,leanback,updated)){
+                    tiles.put(id,old);found.put(id,launchIntent(id,a.name,leanback));continue;
+                }
+                boolean drawn=false;
                 try {
                     JSONObject item=new JSONObject().put("id",id).put("name",info.loadLabel(pm).toString())
                         .put("game",(a.applicationInfo.flags & ApplicationInfo.FLAG_IS_GAME)!=0 ||
@@ -305,30 +337,40 @@ public class MainActivity extends Activity {
                         bytes.reset();
                         b.compress(wide?Bitmap.CompressFormat.JPEG:Bitmap.CompressFormat.PNG,92,bytes);
                         item.put("icon",(wide?"data:image/jpeg;base64,":"data:image/png;base64,")+android.util.Base64.encodeToString(bytes.toByteArray(),2));
+                        drawn=true;
                     }catch(RuntimeException ignored){}
-                    list.put(item);
-                    found.put(id,new Intent(query).setClassName(id,a.name).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                    // An app whose artwork failed gets a stamp that never matches, so the next scan retries it.
+                    tiles.put(id,new AppCache.Entry(id,a.name,leanback,drawn?updated:-1,item.toString()));
+                    found.put(id,launchIntent(id,a.name,leanback));redrawn=true;
                 }catch(Exception ignored){}
             }
         }
         if(!found.containsKey(BrowserPackage.ID) && BrowserPackage.supported()){
-            try{
+            long updated=updated(pm,getPackageName());
+            AppCache.Entry old=known.get(BrowserPackage.ID);
+            if(old!=null&&old.matches("",false,updated))tiles.put(old.id,old);
+            else try{
                 Drawable globe=getDrawable(R.drawable.web_banner);
                 if(banner==null)banner=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);
                 globe.setBounds(0,0,320,180);
                 globe.draw(new Canvas(banner));String edge=edgeArt(banner,bytes);bytes.reset();
                 banner.compress(Bitmap.CompressFormat.JPEG,92,bytes);
-                list.put(new JSONObject().put("id",BrowserPackage.ID).put("name","Cove Player Browser")
-                    .put("wide",true).put("edge",edge).put("icon","data:image/jpeg;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),2)));
+                tiles.put(BrowserPackage.ID,new AppCache.Entry(BrowserPackage.ID,"",false,updated,new JSONObject().put("id",BrowserPackage.ID).put("name","Cove Player Browser")
+                    .put("wide",true).put("edge",edge).put("icon","data:image/jpeg;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),2)).toString()));
+                redrawn=true;
             }catch(Exception ignored){}
         }
         if(banner!=null)banner.recycle();if(small!=null)small.recycle();
         targets=found;
-        String next=list.toString();
+        boolean changed=redrawn||!new ArrayList<>(tiles.keySet()).equals(new ArrayList<>(known.keySet()));
+        if(!changed)return true;
+        known=tiles;
+        String next=AppCache.list(tiles.values());
         if(!next.equals(catalog)){
-            catalog=next;
+            catalog=next;appsRevision++;
             runOnUiThread(this::update);
         }
+        appCache.write(tiles.values());
         return true;
     }
     private void ambientSettings(){
@@ -752,6 +794,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String files(){return files;}
         @JavascriptInterface public void connect(){runOnUiThread(()->{for(String p:permissions())if(checkSelfPermission(p)!=0){requestPermissions(permissions(),7);return;}requestMedia(true);});}
         @JavascriptInterface public String apps(){return catalog;}
+        @JavascriptInterface public int appsRevision(){return appsRevision;}
         @JavascriptInterface public String read(){return getPreferences(0).getString("prefs","{}");}
         @JavascriptInterface public void save(String s){getPreferences(0).edit().putString("prefs",s).apply();}
         @JavascriptInterface public void launch(String id){launchPin(id,0,0);}

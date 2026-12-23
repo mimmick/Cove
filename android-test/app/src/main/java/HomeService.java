@@ -64,13 +64,15 @@ public final class HomeService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent e){
         if(e.getEventType()!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)return;
         String pkg=String.valueOf(e.getPackageName()),cls=String.valueOf(e.getClassName());
+        // This runs for every window on the TV. Leave before any package lookup.
+        if(!pkg.equals("com.google.android.apps.tv.launcherx")&&!pkg.equals("com.google.android.tvlauncher")&&
+            !pkg.equals("com.google.android.leanbacklauncher"))return;
         boolean homeClass=cls.startsWith(pkg+".") && (cls.endsWith("MainActivity")||cls.endsWith("HomeActivity")||cls.endsWith("LauncherActivity"));
         if(!homeClass){
             android.content.pm.ResolveInfo home=getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(pkg),android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
             if(home==null||home.activityInfo==null||!cls.equals(home.activityInfo.name))return;
         }
-        if(pkg.equals("com.google.android.apps.tv.launcherx")||pkg.equals("com.google.android.tvlauncher")||
-            pkg.equals("com.google.android.leanbacklauncher"))showHome();
+        showHome();
     }
     @Override public void onInterrupt(){}
     @Override public boolean onUnbind(Intent i){

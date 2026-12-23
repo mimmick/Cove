@@ -33,7 +33,8 @@ final class Viewing {
     void pause(){
         if(since==0)return;
         long delta=SystemClock.elapsedRealtime()-since;total+=delta;session+=delta;since=0;
-        if(total<25000||(duration>0&&duration<90))return;
+        // Resuming late in an episode counts the part that was skipped.
+        if(Math.max(total,total>=3000?(long)(position*1000):0)<25000||(duration>0&&duration<90))return;
         String key=media+"|"+page+"|"+file+"|"+album;
         if(key.equals(sent)&&position<duration*.95)return;
         pending=new Intent("tv.cove.PLAYBACK").setClassName("tv.cove.launcher","tv.cove.home.VisitReceiver")

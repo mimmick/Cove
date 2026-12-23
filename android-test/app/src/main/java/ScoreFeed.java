@@ -40,7 +40,11 @@ final class ScoreFeed {
     String fetch(String key)throws Exception{
         String url=endpoint(key,System.currentTimeMillis());
         if(url==null)throw new IOException();
-        return new String(bytes(url,5*1024*1024),"UTF-8");
+        byte[] response=bytes(url,5*1024*1024);
+        // Drop unused fields here so the page parses kilobytes on its UI thread, not megabytes.
+        boolean json=!key.startsWith("film:")||url.startsWith("https://api.tvmaze.com/");
+        String small=json?NativeData.slimFeed(response):null;
+        return small!=null?small:new String(response,"UTF-8");
     }
     byte[] bytes(String url,int limit)throws Exception{
         HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();

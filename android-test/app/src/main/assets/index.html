@@ -87,8 +87,23 @@ function appIndex(){
  if(indexedApps!==apps){indexedApps=apps;appMap=new Map(apps.map(a=>[a.id,a]))}
  return appMap
 }
+// The catalog holds every tile image. Copy it across the bridge only after it changes,
+// and keep unchanged entries so their tiles stay mounted.
+let nativeCatalog=[],nativeRevision=-1;
+function nativeApps(){
+ const revision=Cove.appsRevision?Cove.appsRevision():NaN;
+ if(revision!==nativeRevision){
+  const old=new Map(nativeCatalog.map(a=>[a.id,a]));
+  nativeCatalog=JSON.parse(Cove.apps()).map(a=>{
+   const b=old.get(a.id);
+   return b&&b.icon===a.icon&&b.name===a.name&&b.edge===a.edge&&b.wide===a.wide&&b.game===a.game?b:a
+  });
+  nativeRevision=revision
+ }
+ return nativeCatalog
+}
 function refresh(){
- if(native){apps=JSON.parse(Cove.apps()).concat(Cove.sites?JSON.parse(Cove.sites()):[]);files=JSON.parse(Cove.files());apps.sort((a,b)=>a.name.localeCompare(b.name))}
+ if(native){apps=nativeApps().concat(Cove.sites?JSON.parse(Cove.sites()):[]);files=JSON.parse(Cove.files());apps.sort((a,b)=>a.name.localeCompare(b.name))}
  const map=appIndex();
  if(apps.some(a=>!a.site))order=order.filter(id=>map.has(id));let known=new Set(order);apps.forEach(a=>{if(!known.has(a.id)){if(a.site)order.unshift(a.id);else order.push(a.id)}});
  if(move&&!map.has(move))move=null;

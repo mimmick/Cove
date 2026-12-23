@@ -21,6 +21,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
+      - name: Add Rust targets for the launcher data library
+        run: rustup target add armv7-linux-androideabi aarch64-linux-android
+      - name: Verify Rust data library
+        working-directory: android-test/app/src/main/rust
+        run: cargo test --release --locked
       - name: Verify input, timing and episode controls
         working-directory: android-test
         run: bash test-controls.sh
@@ -31,7 +36,7 @@ jobs:
         working-directory: android-test
         run: |
           set -eu
-          unzip -tq app/build/outputs/apk/release/*.apk 'assets/art/carina.jpg'
+          unzip -tq app/build/outputs/apk/release/*.apk 'assets/art/carina.jpg' 'lib/armeabi-v7a/libcovedata.so' 'lib/arm64-v8a/libcovedata.so'
           for abi in armeabi-v7a arm64-v8a; do
             apk=$(find web/build/outputs/apk/release -name "*$abi*.apk" | head -1)
             unzip -tq "$apk" "lib/$abi/libxul.so"

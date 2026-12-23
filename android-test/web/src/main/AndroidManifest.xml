@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionName="1.11.3" android:versionCode="28">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionName="1.11.4" android:versionCode="29">
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="tv.cove.launcher.permission.VISIT"/>
  <uses-feature android:name="android.software.leanback" android:required="false"/>
@@ -10,7 +10,7 @@
         android:exported="false" android:grantUriPermissions="true">
     <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/installer_paths"/>
   </provider>
-  <activity android:name=".BrowserActivity" android:banner="@drawable/web_banner" android:icon="@drawable/globe" android:exported="true" android:screenOrientation="landscape" android:launchMode="singleTask" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|uiMode">
+  <activity android:name=".BrowserActivity" android:theme="@style/Start" android:banner="@drawable/web_banner" android:icon="@drawable/globe" android:exported="true" android:screenOrientation="landscape" android:launchMode="singleTask" android:configChanges="keyboard|keyboardHidden|orientation|screenSize|navigation|uiMode">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>
     <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>

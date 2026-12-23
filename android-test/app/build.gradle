@@ -7,9 +7,15 @@ android {
         applicationId 'tv.cove.launcher'
         minSdk 23
         targetSdk 35
-        versionCode 60
-        versionName '0.9.37'
+        versionCode 61
+        versionName '0.9.38'
     }
+    // R8 trims and optimizes the bytecode, which loads faster on 32-bit TVs.
+    buildTypes { release {
+        minifyEnabled true
+        shrinkResources true
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+    } }
 }
 
 // Recover only the released gallery JPEGs if this checkout lacks the local artwork.
@@ -34,3 +40,37 @@ tasks.register('restoreGallery') {
     }
 }
 tasks.named('preBuild').configure { dependsOn('restoreGallery') }
+
+// Build the Rust data library for the TV architectures. Other devices use the Java path.
+abstract class RustLibrary extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE) abstract ConfigurableFileCollection getSources()
+    @Internal abstract DirectoryProperty getCrate()
+    @Internal abstract DirectoryProperty getNdk()
+    @Internal abstract DirectoryProperty getWork()
+    @OutputDirectory abstract DirectoryProperty getOutput()
+    @Inject abstract ExecOperations getExec()
+    @TaskAction void build() {
+        def host = System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' : 'linux-x86_64'
+        [['armeabi-v7a','armv7-linux-androideabi','armv7a-linux-androideabi',' -C target-feature=+neon'],
+         ['arm64-v8a','aarch64-linux-android','aarch64-linux-android','']].each { abi, target, clang, flags ->
+            def key = target.replace('-','_').toUpperCase()
+            exec.exec {
+                workingDir crate.get().asFile
+                commandLine 'cargo','build','--release','--lib','--locked','--target',target,'--target-dir',work.get().asFile
+                environment "CARGO_TARGET_${key}_LINKER", ndk.file("toolchains/llvm/prebuilt/${host}/bin/${clang}23-clang").get().asFile.path
+                environment "CARGO_TARGET_${key}_RUSTFLAGS", '-C link-arg=-Wl,-z,max-page-size=16384' + flags
+            }
+            def dir = new File(output.get().asFile, abi); dir.mkdirs()
+            new File(dir,'libcovedata.so').bytes = new File(work.get().asFile,"${target}/release/libcovedata.so").bytes
+        }
+    }
+}
+def rust = tasks.register('buildRust', RustLibrary) {
+    crate = file('src/main/rust')
+    sources.from(fileTree('src/main/rust') { exclude 'target/**' })
+    ndk = androidComponents.sdkComponents.ndkDirectory
+    work = layout.buildDirectory.dir('rust')
+}
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    variant.sources.jniLibs.addGeneratedSourceDirectory(rust) { it.output }
+}

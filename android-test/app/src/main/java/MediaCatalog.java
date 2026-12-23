@@ -79,6 +79,9 @@ final class MediaCatalog {
             path="catalog/"+type+"/top/search="+URLEncoder.encode(query,"UTF-8").replace("+","%20");
         else if(valid(id))path="meta/"+type+"/"+id;
         else throw new IOException();
-        return parse(type,id,new String(fetch("https://v3-cinemeta.strem.io/"+path+".json",id.isEmpty()?300000:3500000),"UTF-8"));
+        byte[] response=fetch("https://v3-cinemeta.strem.io/"+path+".json",id.isEmpty()?300000:3500000);
+        // A long series is several megabytes. Rust reads it without a Java object tree.
+        String details=id.isEmpty()?null:NativeData.parseTitle(type,id,response);
+        return details!=null?details:parse(type,id,new String(response,"UTF-8"));
     }
 }

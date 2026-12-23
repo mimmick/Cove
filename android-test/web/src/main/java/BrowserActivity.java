@@ -54,12 +54,17 @@ public final class BrowserActivity extends Activity {
     private int confirmedSteps;
     private boolean declined;
     private final Runnable askEpisode=()->{
-        MediaSession m=activeMedia;
-        if(m==null||!m.isActive()||!foreground||!playing||!hasWindowFocus()||this.sourceId!=null||episodeDialog!=null)return;
+        MediaSession m=activeMedia!=null&&activeMedia.isActive()?activeMedia:null;
+        if(m==null&&!this.videos.live()||!foreground||!playing||!hasWindowFocus()||this.sourceId!=null||episodeDialog!=null)return;
         String code=episodeChange.take(this.viewing.watched());
         if(code==null)return;
-        stopMotion();m.pause();
-        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar);
+        stopMotion();if(m!=null)m.pause();else this.videos.command("pause");
+        EpisodeCountdown[] ring={null};
+        Dialog dialog=new Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar){
+            private void input(){if(ring[0]!=null&&ring[0].counting())ring[0].restart();}
+            @Override public boolean dispatchKeyEvent(KeyEvent e){input();return super.dispatchKeyEvent(e);}
+            @Override public boolean dispatchTouchEvent(MotionEvent e){input();return super.dispatchTouchEvent(e);}
+        };
         episodeDialog=dialog;
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
@@ -82,7 +87,15 @@ public final class BrowserActivity extends Activity {
         detail.setText(code.isEmpty()?"The player restarted near the beginning.":"The player now shows "+code+".");
         detail.setTextSize(17);detail.setTextColor(0xffd3dfef);
         detail.setPadding(0,0,0,dp(14));panel.addView(detail);
-        Button yes=episodeButton(panel,"Yes, next episode");
+        LinearLayout next=new LinearLayout(this);next.setGravity(Gravity.CENTER_VERTICAL);
+        // Let the focused button grow without being cut at the row edge.
+        next.setBaselineAligned(false);next.setClipChildren(false);panel.setClipChildren(false);panel.setClipToPadding(false);
+        panel.addView(next,new LinearLayout.LayoutParams(-1,-2));
+        Button yes=episodeButton(next,"Yes, next episode");
+        LinearLayout.LayoutParams wide=(LinearLayout.LayoutParams)yes.getLayoutParams();wide.width=0;wide.weight=1;
+        EpisodeCountdown countdown=ring[0]=new EpisodeCountdown(this,yes::performClick);
+        LinearLayout.LayoutParams circle=new LinearLayout.LayoutParams(dp(44),dp(44));
+        circle.leftMargin=dp(12);circle.topMargin=dp(10);next.addView(countdown,circle);
         Button no=episodeButton(panel,"No, same episode");
         yes.setOnClickListener(v->{
             confirmedSteps++;declined=false;
@@ -95,8 +108,19 @@ public final class BrowserActivity extends Activity {
         });
         no.setOnClickListener(v->{declined=true;dialog.dismiss();});
         Button choose=episodeButton(panel,"Choose another episode");
+        CheckBox auto=new CheckBox(this);
+        auto.setText("Autoplay the next episode");auto.setTextSize(16);auto.setMinHeight(dp(48));
+        auto.setPadding(dp(8),0,dp(12),0);auto.setFocusable(true);
+        glass(auto);animateFocus(auto);
+        auto.setButtonTintList(new ColorStateList(new int[][]{{android.R.attr.state_focused},{}},new int[]{0xff092435,0xff94f7e2}));
+        auto.setChecked(getPreferences(0).getBoolean("autoNext",false));
+        auto.setOnCheckedChangeListener((box,on)->{
+            getPreferences(0).edit().putBoolean("autoNext",on).apply();
+            if(on)countdown.restart();else countdown.stop();
+        });
+        LinearLayout.LayoutParams below=new LinearLayout.LayoutParams(-1,-2);below.topMargin=dp(12);panel.addView(auto,below);
         choose.setOnClickListener(v->{
-            panel.removeView(yes);panel.removeView(no);panel.removeView(choose);
+            countdown.stop();panel.removeView(next);panel.removeView(no);panel.removeView(choose);panel.removeView(auto);
             heading.setText("Which episode is playing?");
             detail.setText("Season                  Episode");
             LinearLayout fields=new LinearLayout(this);fields.setGravity(Gravity.CENTER);
@@ -124,11 +148,14 @@ public final class BrowserActivity extends Activity {
         dialog.setContentView(scroll);
         episodeDialog.setOnDismissListener(d->{
             episodeDialog=null;
-            if(foreground&&activeMedia==m&&m.isActive()&&!isFinishing()&&!isDestroyed())m.play();
+            if(!foreground||isFinishing()||isDestroyed())return;
+            if(m==null)this.videos.command("play");
+            else if(activeMedia==m&&m.isActive())m.play();
         });
         episodeDialog.show();
         window.setLayout(Math.min(dp(520),(int)(getResources().getDisplayMetrics().widthPixels*.90f)),WindowManager.LayoutParams.WRAP_CONTENT);
         yes.requestFocus();
+        if(auto.isChecked())countdown.restart();
     };
     private Button episodeButton(LinearLayout panel,String label){
         Button b=new Button(this);
@@ -141,6 +168,7 @@ public final class BrowserActivity extends Activity {
     boolean linkedEpisode(){return episodeChange.linked;}
     private void checkEpisode(){
         if(sourceId!=null)return;
+        noteProgress();
         String code=WatchLabel.episode("",viewing.media,viewing.page,viewing.file,viewing.album);
         if(linkedEpisode()&&code.equals("Episode uncertain"))code=WatchLabel.episode(WatchLabel.episode("",viewing.page),viewing.media);
         episodeChange.title(code,
@@ -151,9 +179,49 @@ public final class BrowserActivity extends Activity {
     private TextView status;
     private final Runnable refreshStatus=this::paintStatus;
     MediaStrip strip;
-    private long basePosition=-1,baseTime;
+    private final PlaybackClock clock=new PlaybackClock();
+    private final VideoReports videos=new VideoReports(this);
     private long position(){
-        return basePosition<0?viewing.watched():basePosition+(playing?Math.max(0,SystemClock.elapsedRealtime()-baseTime):0);
+        return clock.known()?clock.position(SystemClock.elapsedRealtime()):viewing.watched();
+    }
+    private void noteProgress(){
+        if(!clock.known())return;
+        double seconds=position()/1000d;
+        viewing.progress(seconds,clock.duration);
+        episodeChange.reached(seconds,clock.duration,viewing.watched());
+    }
+    private boolean played;
+    private String lateKey(){return shortcut+"|"+getIntent().getIntExtra("coveSeason",0)+"|"+getIntent().getIntExtra("coveEpisode",0);}
+    // One entry: remember whether the open My List episode was left near its end.
+    private void saveLate(){
+        if(visit==null||!episodeChange.linked||!clock.known())return;
+        android.content.SharedPreferences p=getPreferences(0);
+        boolean late=episodeChange.late()&&confirmedSteps==0&&!strip.manual;
+        if(late)p.edit().putString("late",lateKey()).apply();
+        else if(lateKey().equals(p.getString("late",null)))p.edit().remove("late").apply();
+    }
+    private void playState(boolean value){
+        playing=value;played|=value;keepAwake();
+        if(value&&foreground)viewing.play();else viewing.pause();
+    }
+    private void playPosition(double seconds,double length,double rate,boolean run){
+        noteProgress();
+        clock.set(seconds,length,rate,run,SystemClock.elapsedRealtime());
+        viewing.progress(seconds,length);
+        long before=episodeChange.restarted;
+        episodeChange.position(seconds,length,viewing.watched());
+        if(before<0&&episodeChange.restarted>=0)checkEpisode();
+    }
+    void videoReport(double seconds,double length,double rate,boolean play,boolean run){
+        boolean started=play&&!playing;
+        playPosition(seconds,length,rate,run);
+        if(play!=playing)playState(play);
+        if(started)checkEpisode();
+        paintStatus();
+    }
+    void videoGone(){
+        noteProgress();clock.run(false,SystemClock.elapsedRealtime());
+        playState(false);paintStatus();
     }
     void manualChanged(){confirmedSteps=0;declined=false;episodeChange=new EpisodeChange();if(visit!=null)episodeChange.start(strip.s,strip.n);paintStatus();}
     void paintStatus(){
@@ -247,7 +315,10 @@ public final class BrowserActivity extends Activity {
         p.setMargins(dp(3),0,dp(3),0);toolbar.addView(b,p);return b;
     }
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);if(state!=null&&state.containsKey("launchMode"))setIntent((android.content.Intent)state.getParcelable("launchMode"));
+        super.onCreate(state);
+        // Gecko loads on its own threads. Start it before building the toolbar.
+        runtime=GeckoRuntime.getDefault(getApplicationContext());
+        if(state!=null&&state.containsKey("launchMode"))setIntent((android.content.Intent)state.getParcelable("launchMode"));
         sourceMode(getIntent());
         shortcut=shortcutUrl(getIntent());
         visit=shortcut==null?null:getIntent().getStringExtra("coveVisit");
@@ -335,7 +406,10 @@ public final class BrowserActivity extends Activity {
         status=new TextView(this);status.setTextSize(15);status.setSingleLine(true);
         status.setPadding(dp(12),0,dp(8),0);
         strip=new MediaStrip(this,stage,status);
-        if(visit!=null)episodeChange.start(strip.s,strip.n);
+        if(visit!=null){
+            episodeChange.start(strip.s,strip.n);
+            if(lateKey().equals(getPreferences(0).getString("late",null)))episodeChange.resumedLate();
+        }
         pointer.bringToFront();
         strip.row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->strip.aim());
         toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->paintStatus());
@@ -345,25 +419,31 @@ public final class BrowserActivity extends Activity {
         stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if(pointer.getVisibility()==View.VISIBLE)move(0,0);
         });
-        runtime=GeckoRuntime.getDefault(getApplicationContext());
         // D-pad clicks are single taps. Avoid delaying them for double-tap zoom.
         runtime.getSettings().setDoubleTapZoomingEnabled(false);
         session=new GeckoSession(new GeckoSessionSettings.Builder().suspendMediaWhenInactive(true).build());
         session.setMediaSessionDelegate(new MediaSession.Delegate(){
-            void state(boolean value){if(basePosition>=0)basePosition=position();baseTime=SystemClock.elapsedRealtime();playing=value;keepAwake();if(value&&foreground)viewing.play();else viewing.pause();paintStatus();}
-            public void onMetadata(GeckoSession s,MediaSession m,MediaSession.Metadata meta){viewing.metadata(meta.title,meta.album);checkEpisode();paintStatus();}
-            public void onPositionState(GeckoSession s,MediaSession m,MediaSession.PositionState pos){viewing.progress(pos.position,pos.duration);
-                if(pos.position>=0&&Double.isFinite(pos.position)){basePosition=Math.round(pos.position*1000);baseTime=SystemClock.elapsedRealtime();paintStatus();}
-                long before=episodeChange.restarted;
-                episodeChange.position(pos.position,pos.duration,viewing.watched());
-                if(before<0&&episodeChange.restarted>=0)checkEpisode();}
+            // Page video reports are more exact and take priority while they last.
+            void state(boolean value){
+                if(videos.live())return;
+                noteProgress();clock.run(value,SystemClock.elapsedRealtime());playState(value);paintStatus();
+            }
+            public void onMetadata(GeckoSession s,MediaSession m,MediaSession.Metadata meta){noteProgress();viewing.metadata(meta.title,meta.album);checkEpisode();paintStatus();}
+            public void onPositionState(GeckoSession s,MediaSession m,MediaSession.PositionState pos){
+                if(videos.live()||videos.seen&&pos.duration<90||!(pos.position>=0)||Double.isInfinite(pos.position))return;
+                playPosition(pos.position,pos.duration,pos.playbackRate,playing);paintStatus();
+            }
             public void onPlay(GeckoSession s,MediaSession m){activeMedia=m;state(true);checkEpisode();}
             public void onPause(GeckoSession s,MediaSession m){state(false);}
-            public void onStop(GeckoSession s,MediaSession m){state(false);basePosition=-1;viewing.stop();}
+            public void onStop(GeckoSession s,MediaSession m){
+                if(videos.live())return;
+                state(false);viewing.stop();if(!videos.seen)clock.clear();
+            }
             public void onDeactivated(GeckoSession s,MediaSession m){state(false);}
         });
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
             public void onLocationChange(GeckoSession s,String uri,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
+                noteProgress();
                 if(episodeChange.nearEnd>=0){episodeChange.changed=true;checkEpisode();}
                 if(url.equals(uri))return;
                 url=uri==null?"":uri;
@@ -416,6 +496,7 @@ public final class BrowserActivity extends Activity {
         extensions.ensureBuiltIn("resource://android/assets/player/","player@cove.browser").accept(ext->{
             if(isDestroyed()||isFinishing())return;
             session.getWebExtensionController().setMessageDelegate(ext,menu,"coveplayer");
+            session.getWebExtensionController().setMessageDelegate(ext,videos,"covemedia");
             playerReady=true;startupReady();
         },error->{message("Lite feeds unavailable.");playerReady=true;startupReady();});
     }
@@ -700,14 +781,14 @@ public final class BrowserActivity extends Activity {
     }
     private void padTick(long time){
         if(!analog||!foreground||!hasWindowFocus()||bar.visible()||pointer.getVisibility()!=View.VISIBLE){stopPad();return;}
-        float dt=frameTime==0?.016f:Math.min(.04f,(time-frameTime)/1e9f);
+        float dt=frameTime==0?.016f:Math.min(.1f,(time-frameTime)/1e9f);
         frameTime=time;
         if(idle)activity(false);
         if(ax!=0||ay!=0){
             float t=heldSeconds/.65f,step=(340f+420f*t*t*(3-2*t))*dt*density;
             move(ax*step,ay*step);heldSeconds=Math.min(.65f,heldSeconds+dt);
         }
-        if(!full&&scrollAxis!=0)session.getPanZoomController().scrollBy(ScreenLength.fromPixels(0),ScreenLength.fromPixels(scrollAxis*dt*1050),PanZoomController.SCROLL_BEHAVIOR_AUTO);
+        if(!full&&scrollAxis!=0)scrollPage(0,scrollAxis*dt*1050);
         Choreographer.getInstance().postFrameCallback(padFrame);
     }
     private void history(boolean next){
@@ -772,10 +853,8 @@ public final class BrowserActivity extends Activity {
         return super.dispatchGenericMotionEvent(e);
     }
     final Choreographer.FrameCallback frame=this::advance;
-    long lastScroll;
-    float scrollX,scrollY;
     void stopMotion(){
-        if(analog)stopPad();scrollX=scrollY=0;
+        if(analog)stopPad();
         if(motion.direction()!=0){motion.stop();Choreographer.getInstance().removeFrameCallback(frame);}
     }
     void advance(long nanos){
@@ -789,7 +868,7 @@ public final class BrowserActivity extends Activity {
     void step(int key,float amount){
         if(scrollMode&&!full){
             float d=amount/density*1.5f;
-            session.getPanZoomController().scrollBy(ScreenLength.fromPixels(key==21?-d:key==22?d:0),ScreenLength.fromPixels(key==19?-d:key==20?d:0),PanZoomController.SCROLL_BEHAVIOR_AUTO);return;
+            scrollPage(key==21?-d:key==22?d:0,key==19?-d:key==20?d:0);return;
         }
         if(key==KeyEvent.KEYCODE_DPAD_UP)move(0,-amount);
         if(key==KeyEvent.KEYCODE_DPAD_DOWN)move(0,amount);
@@ -806,11 +885,23 @@ public final class BrowserActivity extends Activity {
         if(py==0||arrow.getVisibility()==View.VISIBLE)updateArrow(px,py);
         if(strip.row.isShown())strip.aim();
         if(full||(nx==px&&ny==py)||(x==0&&y==0))return;
-        scrollX+=(nx-px)/density;scrollY+=(ny-py)/density;
+        scrollPage((nx-px)/density,(ny-py)/density);
+    }
+    // Send wheel movement to Gecko's scrolling thread. scrollBy waits for page scripts, which
+    // stutters while a site loads or plays video.
+    private void scrollPage(float x,float y){
+        PanZoomController scroller=session.getPanZoomController();
+        float unit=scroller.getScrollFactor();
+        if(unit<=0||x==0&&y==0)return;
+        MotionEvent.PointerProperties id=new MotionEvent.PointerProperties();
+        id.id=0;id.toolType=MotionEvent.TOOL_TYPE_MOUSE;
+        MotionEvent.PointerCoords at=new MotionEvent.PointerCoords();
+        at.x=pointer.getX()+pointer.getWidth()/2f;at.y=pointer.getY()+pointer.getHeight()/2f;
+        at.setAxisValue(MotionEvent.AXIS_HSCROLL,x/unit);at.setAxisValue(MotionEvent.AXIS_VSCROLL,-y/unit);
         long now=SystemClock.uptimeMillis();
-        if(now-lastScroll<32 && motion.direction()!=0)return;
-        session.getPanZoomController().scrollBy(ScreenLength.fromPixels(scrollX),ScreenLength.fromPixels(scrollY),PanZoomController.SCROLL_BEHAVIOR_AUTO);
-        lastScroll=now;scrollX=scrollY=0;
+        MotionEvent e=MotionEvent.obtain(now,now,MotionEvent.ACTION_SCROLL,1,new MotionEvent.PointerProperties[]{id},
+            new MotionEvent.PointerCoords[]{at},0,0,1,1,0,0,InputDevice.SOURCE_MOUSE,0);
+        scroller.onMotionEvent(e);e.recycle();
     }
     void click(){
         long now=SystemClock.uptimeMillis();
@@ -899,7 +990,7 @@ public final class BrowserActivity extends Activity {
             case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_DPAD_RIGHT:
                 if(!down){if(motion.direction()==k)stopMotion();}
                 else if(e.getRepeatCount()==0){
-                    stopMotion();lastScroll=0;step(k,8*density);
+                    stopMotion();step(k,8*density);
                     motion.press(k,SystemClock.uptimeMillis());
                     Choreographer.getInstance().postFrameCallback(frame);
                 }
@@ -929,10 +1020,10 @@ public final class BrowserActivity extends Activity {
             if(getPackageManager().checkSignatures(getPackageName(),"tv.cove.launcher")!=android.content.pm.PackageManager.SIGNATURE_MATCH)return;
             sendBroadcast(new android.content.Intent("tv.cove.VISIT")
                 .setClassName("tv.cove.launcher","tv.cove.home.VisitReceiver")
-                .putExtra("visit",visit).putExtra("elapsed",basePosition>=0?Math.max(1,position()):viewing.watched()>0?viewing.watched():elapsed).putExtra("timedPlayback",basePosition>=0||viewing.watched()>0).putExtra("manualS",strip.manual?strip.s:0).putExtra("manualE",strip.manual?strip.n:0).putExtra("confirmedSteps",confirmedSteps).putExtra("declined",declined));
+                .putExtra("visit",visit).putExtra("elapsed",clock.known()&&played?Math.max(1,position()):viewing.watched()>0?viewing.watched():elapsed).putExtra("timedPlayback",clock.known()&&played||viewing.watched()>0).putExtra("manualS",strip.manual?strip.s:0).putExtra("manualE",strip.manual?strip.n:0).putExtra("confirmedSteps",confirmedSteps).putExtra("declined",declined));
         }catch(RuntimeException ignored){}
     }
-    @Override protected void onPause(){cancelHold();{if(sourceId==null&&!declined&&!strip.manual)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursor();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
+    @Override protected void onPause(){cancelHold();noteProgress();saveLate();{if(sourceId==null&&!declined&&!strip.manual)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursor();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
     @Override protected void onResume(){super.onResume();if(visit!=null)started=SystemClock.elapsedRealtime();session.setPriorityHint(GeckoSession.PRIORITY_HIGH);session.setActive(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
     @Override protected void onDestroy(){
         toolbar.removeCallbacks(askEpisode);if(episodeDialog!=null)episodeDialog.dismiss();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(idleTimer);session.setMediaSessionDelegate(null);

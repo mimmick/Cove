@@ -21,6 +21,13 @@ final class EpisodeChange {
         int s=Integer.parseInt(a[0]),n=Integer.parseInt(a[1]),t=Integer.parseInt(b[0]),m=Integer.parseInt(b[1]);
         return s==t&&m==n+1||t==s+1&&m==1;
     }
+    // The last visit to this episode stopped near its end. Some sites show no video until Play.
+    void resumedLate(){if(linked){nearEnd=0;restarted=-1;}}
+    boolean late(){return nearEnd>=0;}
+    // Players are quiet while credits run, so note how far playback got before the next change.
+    void reached(double pos,double duration,long watched){
+        if(duration>=300&&pos>=duration*.85){nearEnd=watched;restarted=-1;}
+    }
     void position(double pos,double duration,long watched){
         if(duration<300||pos<0)return;
         if(pos>=duration*.85){nearEnd=watched;restarted=-1;changed=false;}

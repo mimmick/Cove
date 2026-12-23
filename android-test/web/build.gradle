@@ -7,9 +7,15 @@ android {
         applicationId 'tv.cove.player'
         minSdk 26
         targetSdk 35
-        versionCode 28
-        versionName '1.11.3'
+        versionCode 29
+        versionName '1.11.4'
     }
+    // GeckoView supplies its own keep rules.
+    buildTypes { release {
+        minifyEnabled true
+        shrinkResources true
+        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+    } }
 }
 dependencies { implementation 'androidx.core:core:1.19.1'
     implementation 'org.mozilla.geckoview:geckoview:162.0.20261214154921' }

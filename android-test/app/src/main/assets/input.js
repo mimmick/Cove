@@ -41,7 +41,7 @@ function hintFor(node,text){
   if(i%2){item.className='guideKey';item.textContent=part}
   content.appendChild(item)
  });
- node.replaceChildren(content)
+ node.textContent="";node.append(content)
 }
 function inputDevice(kind){
  if(kind===inputKind)return;

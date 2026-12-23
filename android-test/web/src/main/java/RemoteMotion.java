@@ -10,7 +10,8 @@ final class RemoteMotion {
     int direction(){return key;}
     float distance(long time){
         if(key==0||time<=last)return 0;
-        long dt=Math.min(28,time-last);
+        // Keep real-time speed when loading or video lowers the frame rate. Bound only a full stall.
+        long dt=Math.min(100,time-last);
         last=time;
         if(time-start<=80)return 0;
         float ramp=Math.min(1f,(time-start-80)/330f);

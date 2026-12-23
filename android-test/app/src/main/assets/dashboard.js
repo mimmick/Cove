@@ -19,7 +19,7 @@ function clock(){
  clearTimeout(clockTimer);
  if(document.hidden||!clockVisible)return;
  const now=new Date(),node=$('#clock');
- const time=dash.time===2?'':dash.time===1?now.toTimeString().slice(0,5):now.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}).toLowerCase();
+ const time=dash.time===2?'':dash.time===1?now.toTimeString().slice(0,5):(now.getHours()%12||12)+':'+String(now.getMinutes()).padStart(2,'0')+(now.getHours()<12?' am':' pm');
  const date=dash.date?now.toLocaleDateString('en-US',dates[dash.date]):'';
  if(node.clockKey!==time+'|'+date){
   node.clockKey=time+'|'+date;node.textContent=time;if(date)el(node,'stamp',date)

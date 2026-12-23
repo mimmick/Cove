@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="60" android:versionName="0.9.37">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="61" android:versionName="0.9.38">
  <uses-feature android:name="android.software.leanback" android:required="false"/>
  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
@@ -38,7 +38,7 @@
   <provider android:name="tv.cove.home.UpdateFile" android:authorities="${applicationId}.update" android:exported="false" android:grantUriPermissions="true"/>
   <activity android:name="tv.cove.home.SourceActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" android:exported="true" android:screenOrientation="landscape"/>
   <activity android:name="tv.cove.home.PinActivity" android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" android:screenOrientation="landscape" android:exported="true"/>
-  <activity android:name="tv.cove.home.MainActivity" android:launchMode="singleTask" android:screenOrientation="landscape" android:exported="true">
+  <activity android:name="tv.cove.home.MainActivity" android:theme="@style/Start" android:launchMode="singleTask" android:screenOrientation="landscape" android:exported="true">
    <intent-filter>
     <action android:name="android.intent.action.MAIN"/>
     <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
