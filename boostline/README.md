@@ -17,7 +17,7 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 - Works with a gamepad, a keyboard or a TV remote. A gamepad is best
 - Wave dashes, flip resets, speed flips, half flips, stalls, ceiling shots and squishy saves all work. A flip reset sends a shock wave out from the point where the wheels met the ball
 - The ball is a shell of drifting light, in the colour of the team that touched it last
-- Synthwave sound: a drone with arpeggios and airy leads that change section by section, lightly crushed effects in a big hall, and a crowd that reacts to goals, saves, near misses and demolitions. Each has its own volume
+- Synthwave sound: a drone with arpeggios and airy leads that change section by section, lightly crushed effects in a big hall, and a crowd that reacts to goals, saves, near misses and demolitions. Each has its own volume. Music plays in the menus and in free play, and in matches too if you switch it on
 - Every button can be changed, with camera, sensitivity and deadzone sliders
 
 Boostline is a free, unofficial project. It is not connected to Psyonix or Epic Games and contains none of their files. RocketSim's author asks people not to sell games made with it, so please don't.
@@ -39,7 +39,7 @@ Most of this is about delay. The newest tick already contains what you just pres
 - The arena is generated in code. Its wall, ramp, corner and ceiling curves follow measurements of the standard arena, but it is 20% longer and 33% taller, with goals 33% taller. Every edge inside a goal is ramped, so you can drive up its walls and along its roof
 - A flip can be used for 2.75 seconds after a jump, instead of 1.25
 - A car holds up to 200 boost instead of 100, used at the usual rate. Big pads still give 100. A pad on the ceiling above each one fills the whole tank
-- After a goal, gravity is off for the 11 seconds until the next kickoff
+- After a goal, gravity is off for the 5.7 seconds until the next kickoff
 - Small pads give 36 boost instead of 12
 - The camera has the same sliders. Its distance, tilt and view width change with speed as [measured by Rocket Science](https://rocketscience.fyi/know/videos/camera-settings). It holds its heading when it looks steeply up and through back flips. Only the floor stops it: it passes through walls and goals, which are drawn as tinted glass from behind. Framing when the ball is high up is tuned by eye
 

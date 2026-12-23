@@ -8,6 +8,7 @@ struct Cmd { Sfx s; float g; };
 Cmd ring[32];
 std::atomic<unsigned> wr{0}, rd{0};
 std::atomic<float> aSpeed{0}, aThrottle{0}, aBoost{0}, aActive{0}, aCrowd{0}, aTension{0}, aFloat{0};
+std::atomic<bool> aMusic{true};
 std::atomic<float> vMaster{.8f}, vEngine{.6f}, vSfx{1}, vMusic{.6f}, vCrowd{.7f};
 
 struct Voice { Sfx s; float g, t, ph, lp; bool on; } voice[10];
@@ -282,6 +283,7 @@ void audio::engine(float speed, float throttle, bool boost, bool active) {
     aSpeed = speed; aThrottle = throttle; aBoost = boost; aActive = active;
 }
 void audio::scene(float c, float t, float f) { aCrowd = c; aTension = t; aFloat = f; }
+void audio::playMusic(bool on) { aMusic = on; }
 void audio::volumes(const Volumes& v) { vMaster = v.master; vEngine = v.engine; vSfx = v.sfx; vMusic = v.music; vCrowd = v.crowd; }
 
 void audio::render(float* out, int n, int rate) {
@@ -296,10 +298,10 @@ void audio::render(float* out, int n, int rate) {
     rd.store(r, std::memory_order_release);
 
     static float ph = 0, sp = 0, th = 0, bo = 0, ac = 0, lp1 = 0, lp2 = 0, blp = 0;
-    static float held = 0, send = 0, wet0 = 0, wet1 = 0;
+    static float tune = 0, held = 0, send = 0, wet0 = 0, wet1 = 0;
     static int hold = 0, half = 0, slow = 0;
     const float dt = 1.f / rate, tsp = aSpeed, tth = aThrottle, tbo = aBoost, tac = aActive;
-    const float m = vMaster * .8f, ve = vEngine, vs = vSfx, vm = vMusic, vc = vCrowd, full = aCrowd, tense = aTension;
+    const float m = vMaster * .8f, ve = vEngine, vs = vSfx, vm = aMusic ? vMusic.load() : 0.f, vc = vCrowd, full = aCrowd, tense = aTension;
     const int crush = rate > 32000 ? 3 : 2;  // samples per step
     for (int i = 0; i < n; i++) {
         float s = 0;
@@ -325,7 +327,8 @@ void audio::render(float* out, int n, int rate) {
                 music.tune(dt * 2, tense, aFloat);
                 crowd.tune(dt * 2, vc > 0 ? full : 0);
             }
-            const float mu = vm > 0 ? music.next() * vm : 0, cr = crowd.base > .001f || crowd.level > .001f ? crowd.next() * vc : 0;
+            tune += (vm - tune) * .0002f;  // about a quarter of a second
+            const float mu = tune > .001f ? music.next() * tune : 0, cr = crowd.base > .001f || crowd.level > .001f ? crowd.next() * vc : 0;
             wet0 = wet1;
             wet1 = mu + cr + hall.next(send * .55f + cr * .3f + mu * .25f) * .75f;
             send = 0;

@@ -5,7 +5,7 @@
 #include <cstdio>
 
 static constexpr int64_t SEC = 1000000000;
-static constexpr float CELEBRATION = 11.2f;  // seconds from a goal to the next kickoff, without gravity
+static constexpr float CELEBRATION = 5.7f;  // seconds from a goal to the next kickoff, without gravity
 static constexpr int MAX_CATCH_UP = 24;  // 200 ms: below 5 fps the game slows down instead of freezing
 
 void Game::init(const char* dir, int64_t now) {
@@ -171,6 +171,7 @@ void Game::tick() {
     if (tickCount % 12 == 0) {  // full stands in a match, hushed while it is paused, and tense at the end
         const bool match = mode == M_MATCH;
         const float late = overtime ? 1 : clock < 30 ? 1 - clock / 45 : 0;
+        audio::playMusic(!match || cfg.on(S_MATCH_MUSIC));
         audio::scene(!match ? 0 : screen == SC_NONE || phase == P_OVER ? 1 : .35f, match && phase != P_OVER ? late : 0, match && phase == P_GOAL);
     }
     if (screen != SC_NONE) { audio::engine(0, 0, false, false); return; }

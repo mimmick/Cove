@@ -63,7 +63,8 @@ const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), SLIDE("Steering sensit
                           PICK("TV remote auto-drive", S_REMOTE_ASSIST, OFF_ON, "Drives forward by itself when you play with a TV remote."),
                           DO("Reset controls", AC_RESET_CTL)};
 const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f"),
-                       SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f"), SLIDE("Crowd", S_VOL_CROWD, 0, 100, 5, "%.0f")};
+                       SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f"), SLIDE("Crowd", S_VOL_CROWD, 0, 100, 5, "%.0f"),
+                       PICK("Music in matches", S_MATCH_MUSIC, OFF_ON, "The menus and free play always have music.")};
 const Item PAUSE_[] = {DO("RESUME", AC_RESUME), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE MATCH", AC_LEAVE)};
 const Item RESULT_[] = {DO("REMATCH", AC_REMATCH), DO("MAIN MENU", AC_LEAVE)};
 const Item HELP_[] = {DO("BACK", AC_BACK)};

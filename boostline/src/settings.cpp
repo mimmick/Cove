@@ -23,6 +23,7 @@ void Settings::defaults() {
         1, 1,                                   // nameplates, unlimited boost in free play
         60, 70,                                 // music, crowd
         0,                                      // two or three views: stacked
+        0,                                      // no music during a match
     };
     memcpy(v, d, sizeof v);
     defaultBinds();

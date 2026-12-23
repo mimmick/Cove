@@ -92,7 +92,7 @@ int main() {
         physics::placeBall({2000, 0, 1500}, {10, 0, 0}); testSetCar(0, {-2000, 0, 1500}, {}, 0, 0, 0); run(.5f);
         const float ball = g.now().ballVel.z, car = g.now().cars[0].vel.z;
         printf("%s celebration lasts %.1f s, cars float (%.0f uu/s after 2 s), gravity is back afterwards (ball %.0f, car %.0f)\n",
-               fabsf(held - 11.2f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
+               fabsf(held - 5.7f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
     }
     // Frame rate must not change the simulation: the same timed input at 24, 60 and 500 fps. Input that is known
     // beforehand gives the very same drive. Input that arrives while playing may land one tick apart, no more.
@@ -199,6 +199,20 @@ int main() {
         input.releaseAll(); tap(2, key::BTN_START); shot("33-pause");
     }
     float buf[4800], peak = 0;
+    {  // Music: in the menu, not in a match, unless it is switched on
+        auto loud = [&](Mode m, bool on) {
+            cfg.v[S_MATCH_MUSIC] = on; cfg.v[S_VOL_CROWD] = cfg.v[S_VOL_ENGINE] = cfg.v[S_VOL_SFX] = 0; applyVolumes();
+            input.releaseAll(); g.numPlayers = 1; g.screen = SC_NONE; g.start(m); if (m == M_MENU) g.open(SC_MAIN);
+            run(.3f);
+            float sum = 0;
+            for (int i = 0; i < 120; i++) { audio::render(buf, 4800, 48000); if (i >= 60) for (float v : buf) sum += v * v; }
+            return sqrtf(sum / (60 * 4800));
+        };
+        Settings fresh; fresh.defaults();
+        const float menu = loud(M_MENU, false), quiet = loud(M_MATCH, false), chosen = loud(M_MATCH, true), drill = loud(M_FREE, false);
+        printf("%s music: menu %.3f, match %.3f, match with it on %.3f, free play %.3f\n", !fresh.on(S_MATCH_MUSIC) && menu > .01f && quiet < .001f && chosen > .01f && drill > .01f ? "ok  " : "FAIL", menu, quiet, chosen, drill);
+        cfg.defaults(); applyVolumes();
+    }
     for (int i = 0; i < SFX_TOTAL; i++) { audio::play(Sfx(i)); audio::engine(.8f, 1, true, true); audio::render(buf, 4800, 48000); for (float v : buf) { peak = fmaxf(peak, fabsf(v)); if (!std::isfinite(v)) printf("FAIL audio\n"); } }
     printf("%s audio peak %.2f\n", peak < 1.6f && peak > .1f ? "ok  " : "FAIL", peak);
 }

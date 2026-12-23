@@ -12,6 +12,7 @@ struct Volumes { float master, engine, sfx, music, crowd; };
 void play(Sfx s, float gain = 1);                       // game thread
 void engine(float speed, float throttle, bool boost, bool active);
 void scene(float crowd, float tension, float floating); // how full the stands sound, how tense the music is and whether gravity is off, 0 to 1
+void playMusic(bool on);                                   // fades it in or out
 void volumes(const Volumes& v);
 void render(float* mono, int frames, int rate);         // audio thread
 }
