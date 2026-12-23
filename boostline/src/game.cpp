@@ -193,7 +193,7 @@ void Game::events(const TickEvents& e) {
             if (i == 0) shake = 1;
         }
         if (c.boosting && tickCount % 2 == 0) {
-            V3 p = c.pos - c.rot.f * 58 + c.rot.u * 10;
+            V3 p = c.pos - c.rot.f * 96 + c.rot.u * 7;
             uint32_t col = tickCount % 4 == 0 ? rgba(C_YELLOW) : c.team ? rgba(0xff5a1f) : rgba(0x35c8ff);
             emit(p + V3(rnd(), rnd(), rnd()) * 5, c.vel * .75f - c.rot.f * 500, 15, .24f, col);
         } else if (c.supersonic && tickCount % 6 == 0) {
@@ -229,6 +229,7 @@ static Snapshot blend(const Snapshot& a, const Snapshot& b, float t) {
     for (int i = 0; i < b.numCars; i++) {
         o.cars[i].pos = mix(a.cars[i].pos, b.cars[i].pos);
         o.cars[i].rot = lerp(a.cars[i].rot, b.cars[i].rot, t);
+        for (int w = 0; w < 4; w++) o.cars[i].wheel[w] = lerpf(a.cars[i].wheel[w], b.cars[i].wheel[w], t);
     }
     return o;
 }
@@ -392,6 +393,11 @@ void Game::render(int w, int h) {
         gfx::text(1228, 8, 20, rgba(C_WHITE), t, 2);
     }
     gfx::end();
+    if (screen == SC_PLAY)  // the chosen car turns, the others wait at an angle
+        for (int i = 0; i < 3; i++) {
+            bool on = i == cfg.i(S_BODY);
+            gfx::preview(i, 0, on ? 2.5f + time * .8f : 2.5f, 190 + i * 304.f, 472, 292, 164, on);
+        }
 }
 
 void Game::pause() {

@@ -27,4 +27,6 @@ void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
 float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right
 void arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t color);
 void end();
+// One car on its own, drawn over a finished interface
+void preview(int body, int team, float angle, float x, float y, float w, float h, bool boosting = false);
 }

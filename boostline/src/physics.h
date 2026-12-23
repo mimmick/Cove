@@ -6,6 +6,7 @@ struct CarView {
     V3 pos, vel;
     Basis rot;
     float boost = 0, steer = 0;
+    float wheel[4] = {};  // suspension travel at each wheel, up is positive
     uint8_t body = 0, team = 0;
     bool onGround = true, boosting = false, supersonic = false, demoed = false, canFlip = false;
 };

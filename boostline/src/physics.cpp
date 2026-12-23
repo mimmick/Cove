@@ -112,6 +112,12 @@ void physics::read(Snapshot& o) {
         c.rot = {v(s.rotMat.forward), v(s.rotMat.right), v(s.rotMat.up)};
         c.boost = s.boost;
         c.steer = cars[i]->_bulletVehicle.m_wheelInfo[0].m_steerAngle;
+        for (int w = 0; w < 4; w++) {
+            const auto& wi = cars[i]->_bulletVehicle.m_wheelInfo[w];
+            const auto& wc = w < 2 ? cars[i]->config.frontWheels : cars[i]->config.backWheels;
+            float centre = wi.m_chassisConnectionPointCS.z() * BT_TO_UU - wi.m_raycastInfo.m_suspensionLength * BT_TO_UU;
+            c.wheel[w] = clampf(centre - (wc.wheelRadius - 17), -7, 7);
+        }
         c.body = bodyOf[i];
         c.team = i < blueCars ? 0 : 1;
         c.onGround = s.isOnGround;

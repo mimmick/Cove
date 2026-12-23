@@ -295,6 +295,18 @@ void Game::menuDraw() {
             if (s) { text(664, y + 6, 34, INK, "<"); text(1046, y + 6, 34, INK, ">"); }
         }
     }
+    if (screen == SC_PLAY) {  // plates behind the three cars that Game::render draws
+        static const char* const about[3] = {"Tall and quick to turn", "Long and flat for big hits", "Low, wide and stable"};
+        for (int i = 0; i < 3; i++) {
+            bool on = i == cfg.i(S_BODY);
+            float x = 190 + i * 304.f;
+            if (on) rect(x - 5, 461, 302, 238, Y, 0);
+            rect(x, 466, 292, 228, on ? rgba(0x4a3cb0) : rgba(0x2b2459), 0);
+            rect(x, 640, 292, 54, on ? Y : rgba(0x221c4c), 0);
+            text(x + 146, 640, 28, on ? INK : W, BODY[i], 1);
+            text(x + 146, 668, 20, on ? INK : DIM, about[i], 1);
+        }
+    }
     if (screen == SC_VIDEO) {
         const char* n = !cfg.on(S_VSYNC) ? "Frames are shown as soon as they are ready. Physics stays at 120 ticks a second."
                                          : "Frames wait for the TV. Physics stays at 120 ticks a second.";

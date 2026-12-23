@@ -4,6 +4,8 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 
 ![Gameplay](docs/gameplay.png)
 
+![The three cars: Scout, Brawler and Wedge](docs/cars.png)
+
 - Matches against bots, 1v1 to 3v3, and free play
 - [RocketSim](https://github.com/ZealanL/RocketSim) physics at a fixed 120 ticks a second
 - 1.1 MB download for 32-bit ARM. Android 8 or newer
