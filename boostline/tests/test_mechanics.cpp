@@ -6,6 +6,8 @@ static int fails = 0;
 #define CHECK(c, ...) do { bool ok = (c); if (!ok) fails++; printf(ok ? "ok    " : "FAIL  "); printf(__VA_ARGS__); puts(""); } while (0)
 void testSetCar(int i, V3 pos, V3 vel, float yaw, float pitch, float roll);
 void testHold(float speed);
+void testLift(float z, float up);
+void testEmpty();
 void testDrive(V3 pos, V3 vel, float yaw, float pitch, float roll);  // as testSetCar, but keeps the boost it has
 static Snapshot s;
 static TickEvents ev;
@@ -230,6 +232,16 @@ static void mechanics() {
     off = 0; highest = 0;
     for (int i = 0; i < 130; i++) { run(1); if (i > 5) off += !me.onGround; highest = fmaxf(highest, me.pos.z); }
     CHECK(off == 0 && highest > GOAL_Z - 30, "drives up the side of a goal and onto its roof (z %.0f)", highest);
+    // The flip timer: 1.25 s in Rocket League, 1.5 s longer here
+    auto late = [&](float wait) {
+        put({0, 0, 17}); run(20); jump(3, 3);
+        testLift(1700, 750);
+        run(int(wait * 120));
+        in[0].pitch = -1; in[0].jump = true; run(3); in[0].jump = false; run(12);
+        return me.vel.x;
+    };
+    const float early = late(2.5f), gone = late(2.9f);
+    CHECK(early > 400 && gone < 60, "a flip still works 2.5 s after the jump (%+.0f uu/s) and not after 2.9 s (%+.0f)", early, gone);
     // Boost: 200 at most, 100 from a big pad, a full tank from the one on the ceiling above it
     physics::kickoff();
     put({-3584, -600, 17}, {0, 1200, 0}, PI / 2); run(1);
@@ -238,10 +250,17 @@ static void mechanics() {
     CHECK(low > 190, "a big pad on top of 100 gives %.0f", low);
     physics::kickoff(); run(1);
     CHECK(fabsf(me.boost - 33.33f) < 1, "a kickoff starts with %.0f", me.boost);
-    in[0] = CarInput(); in[0].boost = true; run(200);
+    testLift(1200, 300); in[0] = CarInput(); in[0].boost = true; run(140);  // away from every pad
     const float empty = me.boost;
     testDrive({-3072, 4915 - 500, H - 17}, {0, 1200, 0}, PI / 2, 0, PI); in[0] = CarInput(); in[0].throttle = 1; run(80);
     CHECK(empty == 0 && me.boost == MAX_BOOST, "a ceiling pad fills an empty tank to %.0f", me.boost);
+    int small = 0;
+    while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1) small++;
+    const V3 pad = physics::padPos(small);
+    testDrive({pad.x, pad.y - 250, 17}, {0, 900, 0}, PI / 2, 0, 0); in[0] = CarInput();
+    testLift(17, 0); testEmpty();
+    run(1); const float had = me.boost; run(40);
+    CHECK(fabsf(me.boost - had - 36) < .1f, "a small pad gives %.0f", me.boost - had);
     // Demolition, and who did it
     uint8_t b[2] = {0, 0};
     physics::newMatch(1, 1, b, .5f);
@@ -268,8 +287,8 @@ static void mechanics() {
     const int first = cross(0);
     CHECK(first == 1, "a light wall demolishes an opponent and names its owner");
     lay(2300);
-    const int late = cross(360);
-    CHECK(!late, "the wall is gone after three seconds");
+    const int after = cross(480);
+    CHECK(!after, "the wall is gone after four seconds");
     lay(1200);
     const int slow = cross(0);
     CHECK(!slow, "boosting below supersonic speed leaves nothing to hit");

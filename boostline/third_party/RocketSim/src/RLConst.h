@@ -96,7 +96,7 @@ namespace RLConst {
 		JUMP_MIN_TIME = 0.025f,
 		JUMP_RESET_TIME_PAD = (1 / 40.f),
 		JUMP_MAX_TIME = 0.2f,
-		DOUBLEJUMP_MAX_DELAY = 1.25f, // Can be at most 1.25 seconds after the jump is finished
+		DOUBLEJUMP_MAX_DELAY = 2.75f, // How long after the jump a flip can be used. Boostline: was 1.25
 
 		// Mostly from: https://github.com/samuelpmish/RLUtilities/blob/develop/src/mechanics/dodge.cc
 		FLIP_Z_DAMP_120 = 0.35f,
@@ -264,7 +264,7 @@ namespace RLConst {
 			COOLDOWN_SMALL = 4,
 
 			BOOST_AMOUNT_BIG = 100,
-			BOOST_AMOUNT_SMALL = 12;
+			BOOST_AMOUNT_SMALL = 36;  // Boostline: 12 in Rocket League
 
 		constexpr int
 			LOCS_AMOUNT_SMALL_SOCCAR = 28,

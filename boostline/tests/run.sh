@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 O=build/test; mkdir -p $O
-F="-std=c++20 -O2 -DNDEBUG -DRS_DONT_LOG -DRS_MAX_SPEED -DBOOSTLINE_TEST -w"
+F="-std=c++20 -O2 -DNDEBUG -DRS_DONT_LOG -DRS_MAX_SPEED -DBOOSTLINE_TEST -fno-access-control -w"
 export F O
 { find third_party/RocketSim -name '*.cpp'; ls src/*.cpp tests/*.cpp | grep -v main_android; } |
     xargs -P "$(nproc)" -I{} sh -c 'o=$O/$(echo {} | tr / _).o; [ $o -nt {} ] || clang++ $F -c {} -o $o'

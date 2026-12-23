@@ -22,6 +22,7 @@ void Settings::defaults() {
         0.1f,                                   // look stick
         1, 1,                                   // nameplates, unlimited boost in free play
         60, 70,                                 // music, crowd
+        0,                                      // two or three views: stacked
     };
     memcpy(v, d, sizeof v);
     defaultBinds();
@@ -81,7 +82,7 @@ void Settings::load(const char* dir) {
         for (float x : t.v) ok &= std::isfinite(x) && fabsf(x) < 1000;
         ok &= t.i(S_FPS_LIMIT) >= 0 && t.i(S_FPS_LIMIT) < 9 && t.i(S_RESOLUTION) >= 0 && t.i(S_RESOLUTION) < 4 &&
               t.i(S_MSAA) >= 0 && t.i(S_MSAA) < 3 && t.i(S_TEAM_SIZE) >= 0 && t.i(S_TEAM_SIZE) < 3 &&
-              t.i(S_BODY) >= 0 && t.i(S_BODY) < 3 && t.i(S_BOT_SKILL) >= 0 && t.i(S_BOT_SKILL) < BOT_SKILLS;
+              t.i(S_BODY) >= 0 && t.i(S_BODY) < NUM_BODIES && t.i(S_BOT_SKILL) >= 0 && t.i(S_BOT_SKILL) < BOT_SKILLS && t.i(S_SPLIT) >= 0 && t.i(S_SPLIT) < 2;
         if (ok) *this = t;
     }
     fclose(f);

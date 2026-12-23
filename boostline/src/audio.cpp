@@ -7,7 +7,7 @@ namespace {
 struct Cmd { Sfx s; float g; };
 Cmd ring[32];
 std::atomic<unsigned> wr{0}, rd{0};
-std::atomic<float> aSpeed{0}, aThrottle{0}, aBoost{0}, aActive{0}, aCrowd{0}, aTension{0};
+std::atomic<float> aSpeed{0}, aThrottle{0}, aBoost{0}, aActive{0}, aCrowd{0}, aTension{0}, aFloat{0};
 std::atomic<float> vMaster{.8f}, vEngine{.6f}, vSfx{1}, vMusic{.6f}, vCrowd{.7f};
 
 struct Voice { Sfx s; float g, t, ph, lp; bool on; } voice[10];
@@ -54,6 +54,14 @@ bool run(Voice& v, float dt, float& out) {
     case SFX_SONIC: len = .6f; f = 60 + 260 * t; s = low(noise(), .06f + .5f * t) * .85f * end() * fminf(1, t * 30) + low(saw(v.ph), .1f) * .3f * end(); break;
     case SFX_RESET: len = .5f; f = t < .06f ? 659 : t < .12f ? 988 : 1319; s = bell(2, .4f) * .27f * end() * end(); break;
     case SFX_WARN: len = .7f; f = t < .2f ? 440 : 587; s = low(saw(v.ph) + saw(v.ph * 1.007f), .16f) * .27f * end(); break;
+    case SFX_FLOAT: {  // the power goes: everything falls, and a shimmer rises out of it
+        len = 2.6f;
+        f = 34 + 260 * fall(2.4f);
+        const float up = fminf(1, t * 1.2f);
+        s = low(saw(v.ph) + saw(v.ph * 1.01f) + noise() * .8f, .03f + .2f * fall(2)) * .42f * end() + osc(t * (900 + 340 * t) + osc(t * 6) * .6f) * .05f * up * end() + osc(t * (1350 + 510 * t)) * .035f * up * end();
+        break;
+    }
+    case SFX_LAND: len = .9f; f = 50 + 330 * t * t; s = low(saw(v.ph) + saw(v.ph * 1.5f), .05f + .2f * t) * .3f * end() * fminf(1, t * 20) + osc(t * 52) * .7f * fall(7) * end(); break;
     default: return false;
     }
     v.ph += f * dt;
@@ -73,28 +81,115 @@ struct Band {  // a band-pass filter: k is 2 sin(pi f / rate)
     float next(float x, float k, float damp) { l += k * b; b += k * (x - l - damp * b); return b; }
 };
 
-// Low chords that change every eight seconds, breathing slowly
+// The score. Every layer comes and goes on its own, section by section, so that it keeps
+// changing: a slow pad, an arpeggio with an echo, an airy lead, a pulsing bass and a soft tick.
 struct Music {
-    Osc o[7];
-    float beat = 0, l1 = 0, l2 = 0, wob = 0, tense = 0;
-    void tune(float dt) {  // every 32 samples
-        static const float chords[4][4] = {{55, 82.4f, 130.8f, 164.8f}, {43.65f, 87.3f, 130.8f, 174.6f}, {65.4f, 98, 130.8f, 196}, {49, 73.4f, 123.5f, 146.8f}};
-        beat += dt * 32;
-        if (beat >= 32) beat -= 32;
-        const float* c = chords[int(beat / 8) & 3];
-        const float drift = 1 + .0022f * osc(beat * .1875f);
-        const float f[7] = {c[0], c[0] * 2.006f * drift, c[1] * .998f, c[2] * drift, c[2] * 1.006f, c[3] / drift, c[3] * 1.005f};
-        for (int i = 0; i < 7; i++) o[i].d += int32_t(uint32_t(f[i] * dt * 4294967296.f) - o[i].d) / 12;  // glides to the next chord
-        wob = .062f + .03f * osc(beat * .09375f) + .05f * tense;
-        const float pulse = beat * 4 - floorf(beat * 4);  // eighths at 120, only when it matters
-        duck = 1 - .55f * tense * (1 - pulse);
+    static constexpr float BPM = 100;
+    Osc pad[4], low[2], arp[2], lead[3];
+    float gain[5] = {}, want[5] = {};       // PAD, ARP, LEAD, BASS, TICK
+    float step = 0, wob = 0, tense = 0, drift = 0;
+    int at = -1;                             // sixteenths since the start
+    uint32_t dice = 5;
+    float l1 = 0, l2 = 0, a1 = 0, a2 = 0, arpEnv = 0, bassEnv = 0, b1 = 0, tickEnv = 0, leadEnv = 0, leadTo = 0, leadHz = 440, leadNow = 440, vib = 0, air = 0, out1 = 0, out2 = 0, cut = 1;
+    int leadLeft = 0, tone = 2;
+    int16_t echo[12000] = {};
+    int head = 0, gap = 10800;
+    Band breath;
+
+    static float hz(float semis) { return 55 * exp2f(semis / 12); }
+    int roll(int n) { dice = dice * 1664525 + 1013904223; return int(dice >> 16) % n; }
+    // Three progressions of four chords, in semitones above a low A
+    const int8_t* chord() const {
+        static const int8_t C[3][4][4] = {{{0, 7, 15, 19}, {-4, 8, 15, 20}, {3, 10, 15, 22}, {-2, 5, 14, 17}},
+                                          {{0, 7, 15, 19}, {1, 8, 17, 20}, {-4, 8, 15, 20}, {-5, 7, 14, 23}},
+                                          {{5, 12, 20, 24}, {0, 7, 15, 19}, {-4, 8, 15, 20}, {-5, 7, 14, 17}}};
+        const int c = (at < 0 ? 0 : at) / 32;  // two bars each
+        return C[c / 8 % 3][c % 4];
     }
-    float duck = 1;
+    void sixteenth(float dt) {
+        at++;
+        const int section = at / 128, i = at % 32;
+        const int8_t* c = chord();
+        if (at % 128 == 0) {
+            static const uint8_t PLAN[8] = {0b00011, 0b00111, 0b01011, 0b11111, 0b00101, 0b01110, 0b11011, 0b01111};  // which layers play
+            for (int k = 0; k < 5; k++) want[k] = PLAN[section & 7] >> k & 1;
+        }
+        // The arpeggio walks the chord in one of four shapes, now and then an octave up
+        static const uint8_t SHAPE[4][8] = {{0, 1, 2, 3, 2, 1, 2, 3}, {3, 2, 1, 3, 2, 1, 3, 2}, {0, 2, 1, 3, 0, 3, 1, 2}, {2, 9, 3, 9, 1, 2, 9, 3}};  // 9 rests
+        const int shape = (section + i / 16 * (section & 1)) & 3, n = SHAPE[shape][at & 7];
+        if (n < 9) {
+            const float f = hz(c[n] + 24 + (n < 2 ? 12 : 0) + (roll(7) == 0 ? 12 : 0));
+            arp[0].hz(f, dt); arp[1].hz(f * 1.006f, dt);
+            arpEnv = at % 4 ? .75f : 1;
+        }
+        if (at % 2 == 0) bassEnv = 1;
+        if (at % 4 == 2) tickEnv = 1;
+        // The lead: long notes from the chord, moving by small steps, with gaps to breathe
+        if (--leadLeft <= 0) {
+            leadLeft = 6 + 2 * roll(6);
+            leadTo = roll(4) ? 1.f : 0.f;
+            tone = tone + roll(3) - 1;
+            tone = tone < 0 ? 1 : tone > 4 ? 3 : tone;
+            leadHz = hz(c[tone & 3] + (tone > 3 ? 48 : 36));
+        } else if (leadLeft == 2) leadTo = 0;
+    }
+    void tune(float dt, float tension, float floating) {  // every 32 samples
+        const float d = dt * 32;
+        tense += (tension - tense) * d * .7f;
+        drift += (floating - drift) * d * (floating > drift ? .9f : 4);
+        step += d * BPM / 15;
+        if (step >= 1) { step -= 1; sixteenth(dt); }
+        const float need[5] = {1, tense * 1.3f, drift, tense * 1.5f, tense};  // the last seconds bring in the pulse
+        const float spare[5] = {1, 1 - drift, 1, 1 - drift, 1 - drift};       // and floating leaves only pad and lead
+        for (int k = 0; k < 5; k++) gain[k] += (fminf(fmaxf(want[k], need[k]), 1) * spare[k] - gain[k]) * d * .8f;
+        const int8_t* c = chord();
+        vib += d * 5;
+        const float bend = 1 - .055f * drift * (1 + .3f * osc(vib * .04f)), slow = osc(vib * .0375f), glide = 1 / 12.f;
+        auto to = [&](Osc& o, float f) { o.d += int32_t(int32_t(uint32_t(f * bend * dt * 4294967296.f) - o.d) * glide); };
+        to(low[0], hz(c[0])); to(low[1], hz(c[0]) * 2.006f);
+        to(pad[0], hz(c[1])); to(pad[1], hz(c[2]) * (1 + .002f * slow)); to(pad[2], hz(c[2]) * 1.006f); to(pad[3], hz(c[3]) * (1 - .002f * slow));
+        leadNow += (leadHz - leadNow) * d * 14;
+        leadEnv += (leadTo - leadEnv) * d * (leadTo > leadEnv ? 2.6f : 1.5f);
+        const float v = leadNow * (1 + .004f * osc(vib) * leadEnv);
+        to(lead[0], v); to(lead[1], v * 1.005f); to(lead[2], v * .5f);
+        air = fminf(2 * float(M_PI) * v * dt, .9f);
+        wob = .058f + .028f * slow + .03f * tense;
+        cut = 1 - .86f * drift;
+        gap = int(3 * 15 / BPM / dt);
+        if (gap > 11999) gap = 11999;
+    }
+    static float soft(float saw) { return saw * (1 - fabsf(saw)) * 4; }  // a sine-like wave from a saw
     float next() {
-        const float bass = o[0].next() * .7f + o[1].next() + o[2].next() * .7f, pad = o[3].next() + o[4].next() + o[5].next() + o[6].next();
-        l1 += (bass * .9f + pad * .42f - l1) * wob;
+        // Pad and drone
+        const float deep = low[0].next() * .7f + low[1].next();
+        l1 += ((deep * .9f + (pad[0].next() * 1.4f + pad[1].next() + pad[2].next() + pad[3].next()) * .42f) - l1) * wob;
         l2 += (l1 - l2) * (wob * 2);
-        return l2 * .27f * duck;
+        float dry = l2 * .21f * gain[0], send = 0;
+        // Bass: the drone again, plucked in eighths
+        bassEnv *= .99976f;
+        b1 += (deep - b1) * (.02f + .10f * bassEnv * bassEnv);
+        dry += b1 * bassEnv * .13f * gain[3];
+        // Arpeggio
+        arpEnv *= .99965f;
+        const float open = .03f + .26f * arpEnv * arpEnv;
+        a1 += (arp[0].next() + arp[1].next() - a1) * open;
+        a2 += (a1 - a2) * (open * 1.5f);
+        const float ar = a2 * arpEnv * .2f * gain[1];
+        dry += ar; send += ar * .8f;
+        // Lead: soft waves and a breath of noise at the same pitch
+        const float n = noise();
+        const float le = (soft(lead[0].next()) + soft(lead[1].next()) + soft(lead[2].next()) * .5f + breath.next(n, air, .12f) * .5f) * leadEnv * .07f * gain[2];
+        dry += le * .7f; send += le;
+        tickEnv *= .9975f;
+        out2 += (n - out2) * .6f;
+        dry += (n - out2) * tickEnv * .02f * gain[4];
+        // Echo, a dotted eighth later
+        const float e = echo[(head - gap + 12000) % 12000] * (1 / 32768.f);
+        echo[head] = int16_t(clampf(send * 2 + e * .5f, -1, 1) * 32767);
+        if (++head == 12000) head = 0;
+        dry += e * .33f;
+        out1 += (dry - out1) * cut;
+        return out1;
     }
 } music;
 
@@ -186,7 +281,7 @@ void audio::play(Sfx s, float g) {
 void audio::engine(float speed, float throttle, bool boost, bool active) {
     aSpeed = speed; aThrottle = throttle; aBoost = boost; aActive = active;
 }
-void audio::scene(float c, float t) { aCrowd = c; aTension = t; }
+void audio::scene(float c, float t, float f) { aCrowd = c; aTension = t; aFloat = f; }
 void audio::volumes(const Volumes& v) { vMaster = v.master; vEngine = v.engine; vSfx = v.sfx; vMusic = v.music; vCrowd = v.crowd; }
 
 void audio::render(float* out, int n, int rate) {
@@ -227,8 +322,7 @@ void audio::render(float* out, int n, int rate) {
 
         if ((half ^= 1)) {
             if (slow++ % 32 == 0) {
-                music.tense += (tense - music.tense) * dt * 64 * .7f;
-                music.tune(dt * 2);
+                music.tune(dt * 2, tense, aFloat);
                 crowd.tune(dt * 2, vc > 0 ? full : 0);
             }
             const float mu = vm > 0 ? music.next() * vm : 0, cr = crowd.base > .001f || crowd.level > .001f ? crowd.next() * vc : 0;

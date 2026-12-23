@@ -18,6 +18,7 @@ enum Role : uint8_t { FIRST, SECOND, THIRD };  // on the ball, supporting, last 
 // goal. A car that has had its go drops back behind the others by the far side.
 struct Bot {
     Role role = FIRST;
+    bool human = false;           // only there so that the bots know
     int dodge = 0, stuck = 0, reverse = 0, air = 0, flip = 0;
     float dodgePitch = 0, dodgeYaw = 0, aim = 0, flipSide = 0;
     int hop = 0;                  // ticks into a jump over a light wall

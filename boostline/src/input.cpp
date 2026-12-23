@@ -12,7 +12,7 @@ void Input::push(const InputEvent& e) {
     // Sticks report far more often than we tick, so fold repeats together when the queue is busy
     if (tail - head >= 128 && (e.code & AXIS_FLAG)) {
         InputEvent& last = q[(tail - 1) & 255];
-        if (last.code == e.code) { last = e; return; }
+        if (last.code == e.code && last.dev == e.dev) { last = e; return; }
     }
     if (tail - head < 256) q[tail++ & 255] = e;
 }
@@ -22,6 +22,19 @@ bool Input::popBefore(int64_t t, InputEvent& e) {
     return true;
 }
 void Input::apply(const InputEvent& e) {
+    Pad::apply(e);
+    int p = owner(e.dev);
+    if (p < 0 && playing && e.gamepad && !(e.code & AXIS_FLAG) && e.value > 0 && e.code >= key::BTN_A && e.code <= key::BTN_START) {
+        // A controller that was switched off comes back as a new device. It takes over from the player
+        // who has been silent for longest, if that is long enough to be the one it belongs to.
+        for (int i = 0; i < playing; i++) if (e.t - heard[i] > 10000000000 && (p < 0 || heard[i] < heard[p])) p = i;
+        if (p >= 0) assign(p, e.dev);
+    }
+    if (p < 0) return;
+    heard[p] = e.t;
+    player[p].apply(e);
+}
+void Pad::apply(const InputEvent& e) {
     if (e.code & AXIS_FLAG) {
         int a = e.code & 0xff;
         if (a >= AX_COUNT) return;
@@ -41,12 +54,16 @@ void Input::apply(const InputEvent& e) {
         if (!onRemote) onPad = e.gamepad;
     }
 }
-void Input::releaseAll() {
+void Pad::clear() {
     memset(keys, 0, sizeof keys);
     memset(axes, 0, sizeof axes);
+}
+void Input::releaseAll() {
+    clear();
+    for (Pad& p : player) p.clear();
     head = tail;
 }
-float Input::read(uint16_t c) const {
+float Pad::read(uint16_t c) const {
     if (!c) return 0;
     if (!(c & AXIS_FLAG)) {
         // Pads often send a button press along with an analogue trigger. The analogue value wins.
@@ -59,7 +76,7 @@ float Input::read(uint16_t c) const {
     float dz = a >= AX_LT ? 0.03f : cfg.v[a == AX_RX || a == AX_RY ? S_LOOK_DEADZONE : S_DEADZONE];
     return v <= dz ? 0 : fminf((v - dz) / (1 - dz), 1);
 }
-float Input::action(Action a) const {
+float Pad::action(Action a) const {
     float v = 0;
     for (uint16_t c : cfg.bind[a]) v = fmaxf(v, read(c));
     return v;

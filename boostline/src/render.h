@@ -1,7 +1,7 @@
 #pragma once
 #include "physics.h"
 
-struct Camera { V3 pos; Basis rot; float fov = 100; };
+struct Camera { V3 pos; Basis rot; float fov = 100, aspect = 16 / 9.f; };  // fov is across, in degrees
 struct Particle { V3 p, v; float size, life, span; uint32_t color; };
 constexpr int MAX_PARTICLES = 256;
 // Where a car has just been, for the light trails behind it
@@ -20,9 +20,12 @@ struct Pulse {
 };
 constexpr int MAX_PULSES = 4;
 constexpr uint32_t C_RESET = 0x7dffb2;  // the flip reset colour
+// How a car's body sits on its springs. Only for the eye: the physics and the hitbox know nothing of it.
+struct Sway { float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0; };
 struct Scene {
     Snapshot s;          // already blended between two ticks
     Camera cam;
+    int car = 0;         // the one this view belongs to
     const Trail* trails;
     const Particle* parts;
     int numParts;
@@ -30,7 +33,12 @@ struct Scene {
     bool ballHidden;
     const Pulse* pulses;
     uint8_t charged = 0;  // cars holding a flip from the ball
+    uint32_t ballHue = 0xffffff;
+    float mood = 0;       // 1 while there is no gravity
+    float waveT = 9;      // seconds since it went, and where from
+    V3 waveAt;
     float wheelSpin[MAX_CARS];
+    const Sway* sway;
 };
 constexpr uint32_t rgba(uint32_t rgb, int a = 255) {
     return (rgb >> 16 & 255) | (rgb & 0xff00) | (rgb & 255) << 16 | uint32_t(a) << 24;
@@ -44,13 +52,16 @@ bool init();                       // needs a current GL ES 2 context, waits for
 void begin(int w, int h, uint32_t background);
 void scene(const Scene& s);
 void sky(const Camera& cam);         // only the sky, behind a menu
-// Interface drawing, in a 1280x720 space whatever the real resolution is
+// Everything after this goes to one part of the screen. x, y, w and h are in 1280x720. Interface
+// drawing there covers a space of W by H, whatever the real resolution is.
+void area(float x, float y, float w, float h, float W, float H);
 void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
+void vignette(uint32_t rgb, int alpha);  // darkens or colours the edges of the screen
 float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right
 float textWidth(float size, const char* s);
 void quad(const V3* corners, uint32_t color);  // top left, top right, bottom left, bottom right
 void arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t color);
-void end();
+void end();                        // draws the interface so far
 // One car on its own, drawn over a finished interface
 void preview(int body, int team, float angle, float x, float y, float w, float h, bool boosting = false);
 }

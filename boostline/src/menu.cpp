@@ -5,7 +5,7 @@
 namespace {
 enum Kind : uint8_t { ACT, SLIDER, CHOICE };
 enum Act { AC_NONE, AC_PLAY, AC_START, AC_FREE, AC_START_FREE, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
-           AC_BINDS, AC_RESUME, AC_LEAVE, AC_BACK, AC_REMATCH, AC_RESET_CAM, AC_RESET_CTL };
+           AC_BINDS, AC_RESUME, AC_LEAVE, AC_BACK, AC_REMATCH, AC_RESET_CAM, AC_RESET_CTL, AC_JOIN, AC_START_SPLIT };
 struct Item {
     const char* label;
     Kind kind;
@@ -24,7 +24,7 @@ const char* const AA[] = {"Off", "2x", "4x"};
 const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
 const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend"};
 const char* const FREE_BOOST[] = {"Normal", "Unlimited"};
-const char* const BODY[] = {"Scout", "Brawler", "Wedge"};
+const char* const BODY[] = {"Pulse", "Mainframe", "Vertex", "Cycle", "Sentry", "Halo"};
 #define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
 #define SLIDE(label, set, lo, hi, step, fmt, ...) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
 #define DO(label, act, ...) {label, ACT, act, 0, 0, 0, nullptr, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
@@ -34,9 +34,13 @@ const char* const BODY[] = {"Scout", "Brawler", "Wedge"};
 #define TEXT_(x) #x
 #define TEXT(x) TEXT_(x)
 
-const Item MAIN_[] = {DO("PLAY", AC_PLAY), DO("FREE PLAY", AC_FREE), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
+const Item MAIN_[] = {DO("PLAY", AC_PLAY), DO("SPLIT SCREEN", AC_JOIN), DO("FREE PLAY", AC_FREE), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
 const Item PLAY_[] = {DO("START MATCH", AC_START), PICK("Teams", S_TEAM_SIZE, TEAMS), PICK("Bots", S_BOT_SKILL, SKILL),
                       SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"), PICK("Car", S_BODY, BODY)};
+const char* const SPLIT[] = {"Stacked", "Side by side"};
+const Item SPLIT_[] = {DO("START MATCH", AC_START_SPLIT), PICK("Teams", S_TEAM_SIZE, TEAMS, "Bots take the empty places. Teams grow if more of you are on one side."),
+                       PICK("Bots", S_BOT_SKILL, SKILL), SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"),
+                       PICK("Screen", S_SPLIT, SPLIT, "How two or three views share the screen. Four are always quarters.")};
 const Item FREE_[] = {DO("START", AC_START_FREE), PICK("Boost", S_FREE_BOOST, FREE_BOOST), PICK("Car", S_BODY, BODY)};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, sensitivity and deadzones"), DO("CAMERA", AC_CAMERA, "The same sliders as Rocket League"),
                           DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume")};
@@ -70,6 +74,7 @@ Page pageOf(Screen s) {
     switch (s) {
     case SC_MAIN: return page("", MAIN_);
     case SC_PLAY: return page("MATCH", PLAY_);
+    case SC_SPLIT: return page("SPLIT SCREEN", SPLIT_);
     case SC_FREE: return page("FREE PLAY", FREE_);
     case SC_SETTINGS: return page("SETTINGS", SETTINGS_);
     case SC_VIDEO: return page("VIDEO", VIDEO_);
@@ -96,7 +101,7 @@ void Game::open(Screen s) {
 void Game::back() {
     if (settingsDirty) { cfg.save(); settingsDirty = false; }
     if (depth) { screen = stack[--depth]; sel = selOf[screen]; enter = -1; }
-    else if (screen == SC_PAUSE) { screen = SC_NONE; jumpBlocked = true; }
+    else if (screen == SC_PAUSE) { screen = SC_NONE; for (Player& p : players) p.jumpBlocked = true; }
     else if (screen == SC_RESULT) activate(AC_LEAVE);
     else if (screen == SC_MAIN) sel = int(sizeof MAIN_ / sizeof *MAIN_) - 1;  // highlight Quit
 }
@@ -104,9 +109,28 @@ void Game::back() {
 void Game::activate(int act) {
     switch (act) {
     case AC_PLAY: open(SC_PLAY); break;
-    case AC_START: case AC_REMATCH: if (settingsDirty) { cfg.save(); settingsDirty = false; } screen = SC_NONE; depth = 0; start(M_MATCH); break;
+    case AC_START: case AC_REMATCH: if (settingsDirty) { cfg.save(); settingsDirty = false; } screen = SC_NONE; depth = 0; if (act == AC_START) numPlayers = 1; start(M_MATCH); break;
+    case AC_JOIN:
+        for (int p = 0; p < MAX_PLAYERS; p++) { players[p] = Player(); input.assign(p, Input::NOBODY); }
+        input.playing = 0;
+        open(SC_JOIN);
+        break;
+    case AC_START_SPLIT: {  // close the gaps, in case someone in the middle left
+        if (settingsDirty) { cfg.save(); settingsDirty = false; }
+        numPlayers = 0;
+        for (int p = 0; p < MAX_PLAYERS; p++)
+            if (players[p].in) {
+                const int32_t d = input.dev[p];
+                if (p != numPlayers) { players[numPlayers] = players[p]; players[p] = Player(); input.assign(p, Input::NOBODY); }
+                input.assign(numPlayers++, d);
+            }
+        screen = SC_NONE;
+        depth = 0;
+        start(M_MATCH);
+        break;
+    }
     case AC_FREE: open(SC_FREE); break;
-    case AC_START_FREE: if (settingsDirty) { cfg.save(); settingsDirty = false; } screen = SC_NONE; depth = 0; start(M_FREE); break;
+    case AC_START_FREE: if (settingsDirty) { cfg.save(); settingsDirty = false; } screen = SC_NONE; depth = 0; numPlayers = 1; start(M_FREE); break;
     case AC_SETTINGS: open(SC_SETTINGS); break;
     case AC_HELP: open(SC_HELP); break;
     case AC_QUIT: quit = true; break;
@@ -116,7 +140,7 @@ void Game::activate(int act) {
     case AC_AUDIO: open(SC_AUDIO); break;
     case AC_BINDS: open(SC_BINDS); break;
     case AC_RESUME: case AC_BACK: back(); break;
-    case AC_LEAVE: start(M_MENU); screen = SC_NONE; open(SC_MAIN); break;
+    case AC_LEAVE: numPlayers = 1; input.playing = 0; start(M_MENU); screen = SC_NONE; open(SC_MAIN); break;
     case AC_RESET_CAM: { Settings d; d.defaults(); for (int i = S_FOV; i <= S_CAM_SHAKE; i++) cfg.v[i] = d.v[i]; settingsDirty = true; break; }
     case AC_RESET_CTL: { Settings d; d.defaults(); for (int i = S_STEER_SENS; i <= S_REMOTE_ASSIST; i++) cfg.v[i] = d.v[i]; cfg.defaultBinds(); settingsDirty = true; break; }
     }
@@ -137,6 +161,7 @@ void Game::menuKey(const InputEvent& e) {
         audio::play(SFX_SELECT);
         return;
     }
+    if (screen == SC_JOIN && joinKey(e)) return;
     if (e.code >= DPAD_UP && e.code <= DPAD_RIGHT) {  // move on the press itself, so a quick tap is never missed
         navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
         navY = (e.code == DPAD_DOWN) - (e.code == DPAD_UP);
@@ -182,9 +207,125 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     applyVolumes();
 }
 
+// The join screen. Whoever presses a button gets the next free place, and from then on
+// that controller moves only its own player.
+bool Game::joinKey(const InputEvent& e) {
+    using namespace key;
+    const int p = input.owner(e.dev);
+    const bool yes = e.code == BTN_A || e.code == DPAD_CENTER || e.code == ENTER || e.code == NUM_ENTER || e.code == SPACE || e.code == BTN_START;
+    const bool no = e.code == BACK || e.code == ESCAPE || e.code == BTN_B;
+    if (p < 0) {
+        if (no) return false;  // someone who is not in goes back to the menu
+        if (!yes) return true;
+        for (int i = 0; i < MAX_PLAYERS; i++)
+            if (!players[i].in) {
+                int blue = 0, orange = 0;
+                for (const Player& k : players) if (k.in) (k.team ? orange : blue)++;
+                players[i] = Player();
+                players[i].in = true;
+                players[i].team = orange < blue;
+                players[i].body = uint8_t((cfg.i(S_BODY) + i) % NUM_BODIES);
+                input.assign(i, e.dev);
+                audio::play(SFX_PAD_BIG);
+                break;
+            }
+        return true;
+    }
+    Player& k = players[p];
+    if (yes) {
+        if (allReady()) { audio::play(SFX_SELECT); open(SC_SPLIT); }
+        else { k.ready = !k.ready || e.code == BTN_START; audio::play(k.ready ? SFX_COUNT_GO : SFX_BACK); }
+    } else if (no) {
+        if (k.ready) k.ready = false; else { k = Player(); input.assign(p, Input::NOBODY); }
+        audio::play(SFX_BACK);
+    } else if (e.code >= DPAD_UP && e.code <= DPAD_RIGHT) {
+        k.navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
+        k.navY = (e.code == DPAD_DOWN) - (e.code == DPAD_UP);
+        k.navTime = .3f;
+        joinMove(k, k.navX, k.navY);
+    }
+    return true;
+}
+void Game::joinMove(Player& p, int dx, int dy) {
+    if (p.ready || (!dx && !dy)) return;
+    if (dx) p.body = uint8_t((p.body + dx + NUM_BODIES) % NUM_BODIES);
+    else {
+        int there = 0;
+        for (const Player& k : players) there += k.in && k.team != p.team;
+        if (there >= MAX_CARS / 2) return;  // that team is full
+        p.team = !p.team;
+    }
+    audio::play(SFX_MOVE);
+}
+void Game::joinTick() {
+    using namespace key;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        Player& p = players[i];
+        const Pad& k = input.player[i];
+        if (!p.in) continue;
+        int x = (k.keyDown(DPAD_RIGHT) || k.axis(AX_LX) > .55f) - (k.keyDown(DPAD_LEFT) || k.axis(AX_LX) < -.55f);
+        const int y = (k.keyDown(DPAD_DOWN) || k.axis(AX_LY) > .55f) - (k.keyDown(DPAD_UP) || k.axis(AX_LY) < -.55f);
+        if (y) x = 0;
+        if (x != p.navX || y != p.navY) {
+            p.navX = x; p.navY = y;
+            p.navTime = .3f;
+            joinMove(p, x, y);
+        } else if (x && (p.navTime -= TICK_DT) <= 0) { p.navTime = .16f; joinMove(p, x, 0); }
+    }
+}
+
+void Game::joinDraw() {
+    using namespace gfx;
+    const uint32_t W = rgba(C_WHITE), INK = rgba(C_INK), Y = rgba(C_YELLOW), DIM = rgba(0xa9a5cc), ROW = rgba(0x2b2566);
+    const float in = enter * 40;
+    char t[32];
+    text(44 - in, 30, 72, W, "WHO'S PLAYING?");
+    rect(44 - in, 116, 90, 7, Y, -2);
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        const Player& p = players[i];
+        const float x = 46 + i * 300.f - in * (1 + i * .3f), y = 146, w = 288, h = 440, mid = x + w / 2;
+        const uint32_t own = PLAYER_COLOR[i];
+        snprintf(t, sizeof t, "P%d", i + 1);
+        if (!p.in) {
+            rect(x, y, w, h, rgba(0x1f1a4e));
+            rect(x, y, w, 5, rgba(own, 90));
+            text(mid, y + 18, 78, rgba(own, 70), t, 1);
+            // A gamepad, breathing
+            const uint32_t c = rgba(0x6d63b8, int(150 + 100 * sinf(time * 3 + i)));
+            const float cx = mid, cy = y + 210;
+            arc(cx - 48, cy + 10, 0, 34, 0, 6.2832f, c);
+            arc(cx + 48, cy + 10, 0, 34, 0, 6.2832f, c);
+            rect(cx - 48, cy - 24, 96, 46, c);
+            rect(cx - 58, cy - 10, 26, 8, rgba(0x1f1a4e)); rect(cx - 49, cy - 19, 8, 26, rgba(0x1f1a4e));
+            arc(cx + 52, cy - 2, 0, 6, 0, 6.2832f, rgba(0x1f1a4e)); arc(cx + 38, cy - 12, 0, 6, 0, 6.2832f, rgba(0x1f1a4e));
+            text(mid, y + 306, 40, W, "PRESS  A", 1);
+            text(mid, y + 354, 22, DIM, "on your controller to join", 1);
+            continue;
+        }
+        const uint32_t team = p.team ? C_ORANGE : C_BLUE;
+        if (p.ready) rect(x - 5, y - 5, w + 10, h + 10, rgba(own));
+        rect(x, y, w, h, ROW);
+        rect(x, y, w, 96, rgba(own));
+        text(mid, y + 2, 84, INK, t, 1);
+        rect(x + 6, y + 108, w - 12, 156, rgba(p.team ? 0x5a2c4e : 0x2a3c92));
+        text(mid, y + 270, 40, W, BODY[p.body], 1);
+        if (!p.ready) { text(x + 24, y + 270, 40, rgba(own), "<"); text(x + w - 24, y + 270, 40, rgba(own), ">", 2); }
+        rect(x + 40, y + 324, w - 80, 40, rgba(team), 0);
+        text(mid, y + 327, 30, W, p.team ? "ORANGE TEAM" : "BLUE TEAM", 1);
+        rect(x, y + h - 62, w, 62, p.ready ? rgba(own) : rgba(0x1f1a4e));
+        text(mid, y + h - 55, 42, p.ready ? INK : DIM, p.ready ? "READY!" : "A when ready", 1);
+    }
+    if (allReady()) {
+        const float k = 6 * sinf(time * 5);
+        rect(340 - k, 612, 600 + 2 * k, 62, Y, -16);
+        text(636, 618, 44, INK, "PRESS  A  TO GO ON", 1);
+    } else text(640, 628, 26, DIM, joined() ? "Left / right  changes car     Up / down  changes team     B  leaves" : "Up to four can play. Each needs a controller, a keyboard or a remote.", 1);
+}
+
 void Game::menuTick() {
     using namespace key;
     int x = 0, y = 0;
+    if (screen == SC_JOIN) { joinTick(); return; }
     if (screen != SC_NONE) {
         x = (input.keyDown(DPAD_RIGHT) || input.axis(AX_LX) > .55f) - (input.keyDown(DPAD_LEFT) || input.axis(AX_LX) < -.55f);
         y = (input.keyDown(DPAD_DOWN) || input.axis(AX_LY) > .55f) - (input.keyDown(DPAD_UP) || input.axis(AX_LY) < -.55f);
@@ -263,6 +404,7 @@ void Game::menuDraw() {
             rect(1112, 0, 3, 720, rgba(NEON[0], 120), 190);
         }
     } else rect(0, 0, 1280, 720, rgba(C_INK, 150));
+    if (screen == SC_JOIN) { joinDraw(); return; }
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = pageOf(screen);
@@ -277,14 +419,14 @@ void Game::menuDraw() {
             text(66, 130, 96, W, p.title);
             rect(70, 246, 120, 8, Y, -2);
         }
-        rect(46 - in * (1 + sel * .3f), glide(326 + sel * 64.f), 400, 56, Y, -14);
-        for (int i = 0; i < p.n; i++) text(72 - in * (1 + i * .3f), 326 + i * 64.f + 5, 42, i == sel ? INK : W, p.items[i].label);
+        rect(46 - in * (1 + sel * .3f), glide(316 + sel * 58.f), 400, 56, Y, -14);
+        for (int i = 0; i < p.n; i++) text(72 - in * (1 + i * .3f), 316 + i * 58.f + 5, 42, i == sel ? INK : W, p.items[i].label);
         return;
     }
     if (screen == SC_RESULT) {
         bool win = score[0] > score[1];
         rect(-40, 120, 1400, 230, rgba(win ? C_BLUE : C_ORANGE), 0);
-        text(640, 120, 110, W, win ? "VICTORY" : "DEFEAT", 1);
+        text(640, 120, 110, W, numPlayers > 1 ? win ? "BLUE WINS" : "ORANGE WINS" : win ? "VICTORY" : "DEFEAT", 1);
         snprintf(t, sizeof t, "%d - %d", score[0], score[1]);
         text(640, 236, 86, INK, t, 1);
         for (int i = 0; i < 2; i++) {
@@ -367,16 +509,16 @@ void Game::menuDraw() {
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
     }
     if (p.items[sel].tip) text(200, 178 + p.n * 56.f, 26, DIM, p.items[sel].tip);
-    if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the three cars that Game::render draws
-        static const char* const about[3] = {"Tall and quick to turn", "Long and flat for big hits", "Low, wide and stable"};
-        for (int i = 0; i < 3; i++) {
+    if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the cars that Game::render draws
+        static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp"};
+        for (int i = 0; i < NUM_BODIES; i++) {
             bool on = i == cfg.i(S_BODY);
-            float x = 190 + i * 304.f;
-            if (on) rect(x - 5, 461, 302, 238, Y, 0);
-            rect(x, 466, 292, 228, on ? rgba(0x5546c4) : ROW, 0);
-            rect(x, 640, 292, 54, on ? Y : ROW, 0);
-            text(x + 146, 640, 28, on ? INK : W, BODY[i], 1);
-            text(x + 146, 668, 20, on ? INK : DIM, about[i], 1);
+            float x = 67 + i * 192.f;
+            if (on) rect(x - 5, 473, 196, 204, Y, 0);
+            rect(x, 478, 186, 194, on ? rgba(0x5546c4) : ROW, 0);
+            rect(x, 618, 186, 54, on ? Y : ROW, 0);
+            text(x + 93, 618, 28, on ? INK : W, BODY[i], 1);
+            text(x + 93, 646, 20, on ? INK : DIM, about[i], 1);
         }
     }
 }

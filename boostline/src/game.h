@@ -6,7 +6,24 @@
 
 enum Mode : uint8_t { M_MENU, M_MATCH, M_FREE };
 enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER };
-enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE, SC_JOIN, SC_SPLIT };
+
+// Someone at the screen: their controller, their car, and the camera that follows it
+struct Player {
+    bool in = false, ready = false;   // on the join screen
+    uint8_t body = 0, team = 0;
+    int navX = 0, navY = 0;
+    float navTime = 0;
+    int car = 0;
+    const Pad* pad = &input;
+    Camera cam;
+    float steep = 0;                  // 1 while the view points far up, fading for a moment afterwards
+    float yaw = 0, pitch = 0;         // where the camera is headed, before the right stick is added
+    float blend = 0, run = 0, fast = 0, lookYaw = 0, lookPitch = 0, shake = 0;
+    bool ballCam = true, rear = false, camDown = false, jumpBlocked = false;
+    float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
+};
+constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};
 
 struct Stats { float fps = 0, simMs = 0, frameMs = 0; int ticks = 0; };
 
@@ -33,7 +50,10 @@ public:
 private:
     void tick();
     void kickoff();
-    void playerInput(CarInput& c);
+    void playerInput(Player& p, CarInput& c);
+    int driver(int car) const { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return autopilot ? -1 : p; return -1; }  // -1 for a bot
+    void layout();
+    float loud(V3 p) const;
     void events(const TickEvents& ev);
     void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
     void notice(const char* text);
@@ -41,11 +61,12 @@ private:
     void hideBall();
     void drill(const InputEvent& e);
     void touched(int by);
-    void nameplates(const Snapshot& s);
+    void nameplates(const Snapshot& s, const Player& p);
     void feedAdd(int by, int on, const char* what);
     void emit(V3 p, V3 v, float size, float life, uint32_t c);
-    void camera(const Snapshot& s, float dt);
-    void hud(const Snapshot& s);
+    void camera(Player& p, const Snapshot& s, float dt);
+    void hud(const Snapshot& s, const Player& p);   // what belongs to one player
+    void board();                                   // what they share
     // menus (menu.cpp)
     void open(Screen s);
     void back();
@@ -53,6 +74,12 @@ private:
     void menuMove(int dx, int dy, bool repeat);
     void menuTick();
     void menuDraw();
+    bool joinKey(const InputEvent& e);
+    void joinMove(Player& p, int dx, int dy);
+    void joinTick();
+    void joinDraw();
+    int joined() const { int n = 0; for (const Player& p : players) n += p.in; return n; }
+    bool allReady() const { for (const Player& p : players) if (p.in && !p.ready) return false; return joined() > 1; }
     bool menuCovers() const;
     void world();
     void activate(int act);
@@ -66,7 +93,7 @@ private:
     Bot bots[MAX_CARS];
     BallPath path;
     float clock = 300, phaseTime = 0;
-    bool overtime = false, clockRunning = false, jumpBlocked = false;
+    bool overtime = false, clockRunning = false;
     int lastGoal = 0;
     char banner[40] = "";
     float bannerTime = 0;
@@ -87,12 +114,16 @@ private:
     Trail trails[MAX_CARS];
     Particle parts[MAX_PARTICLES] = {};
     int partNext = 0;
+    int dustFor = 0;
+    float mood = 0, waveT = 9, dust = 0, hue = 0, hueTo = 0;  // no gravity, seconds since it went, and whose colour the ball has: -1 blue, 1 orange
+    V3 waveAt;
     uint32_t rng = 7;
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 32768.f - 1; }
-    Camera cam;
-    V3 camDir{0, 1, 0};
-    float camBlend = 0, camRun = 0, camFast = 0, lookYaw = 0, lookPitch = 0, shake = 0, time = 0, wheelSpin[MAX_CARS] = {};
-    bool ballCam = true, rearDown = false;
+    Player players[MAX_PLAYERS];
+    int numPlayers = 1;          // sharing the screen in this match
+    float time = 0, wheelSpin[MAX_CARS] = {};
+    Sway sway[MAX_CARS];
+    void springs();
 
     Screen stack[6];
     int depth = 0, sel = 0, selOf[16] = {}, bindSlot = 0, scroll = 0;

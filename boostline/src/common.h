@@ -9,6 +9,7 @@ constexpr int   TICK_HZ = 120;
 constexpr float TICK_DT = 1.f / TICK_HZ;
 constexpr int   MAX_CARS = 6;
 constexpr int   NUM_PADS = 40;       // 6 big, 28 small, then 6 on the ceiling above the big ones
+constexpr int   NUM_BODIES = 6;      // the cars to choose from
 constexpr int   CEILING_PADS = 34;   // the first of those
 constexpr float MAX_BOOST = 200;
 

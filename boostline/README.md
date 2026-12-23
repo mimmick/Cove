@@ -4,16 +4,20 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 
 ![Gameplay](docs/gameplay.png)
 
-![The three cars: Scout, Brawler and Wedge](docs/cars.png)
+![The six cars: Pulse, Mainframe, Vertex, Cycle, Sentry and Halo](docs/cars.png)
+
+![Four players on one screen](docs/split.png)
 
 - Matches against bots, 1v1 to 3v3, at four levels. Bots rotate as a team: one challenges, one supports for the pass and one covers the goal
-- Boosting while supersonic leaves a wall of light standing for three seconds. Opponents who hit it are demolished and team-mates bounce off it, so the bots jump over walls, lay them across your path and guard their boost
+- Boosting while supersonic leaves a wall of light standing for four seconds. Opponents who hit it are demolished and team-mates bounce off it, so the bots jump over walls, lay them across your path and guard their boost
+- Split screen for two to four players, against each other or together, with bots in the empty places. On the join screen everyone presses a button on their own controller, then picks a car and a team. The views always fill the whole screen
 - Free play with four ball drills: a lob, a ball on the roof, a pass and a shot to save
 - [RocketSim](https://github.com/ZealanL/RocketSim) physics at a fixed 120 ticks a second
-- 1.2 MB download for 32-bit ARM. Android 8 or newer
+- 1.3 MB download for 32-bit ARM. Android 8 or newer
 - Works with a gamepad, a keyboard or a TV remote. A gamepad is best
 - Wave dashes, flip resets, speed flips, half flips, stalls, ceiling shots and squishy saves all work. A flip reset sends a shock wave out from the point where the wheels met the ball
-- Synthwave sound: a low synth drone, lightly crushed effects in a big hall, and a crowd that reacts to goals, saves, near misses and demolitions. Each has its own volume
+- The ball is a shell of drifting light, in the colour of the team that touched it last
+- Synthwave sound: a drone with arpeggios and airy leads that change section by section, lightly crushed effects in a big hall, and a crowd that reacts to goals, saves, near misses and demolitions. Each has its own volume
 - Every button can be changed, with camera, sensitivity and deadzone sliders
 
 Boostline is a free, unofficial project. It is not connected to Psyonix or Epic Games and contains none of their files. RocketSim's author asks people not to sell games made with it, so please don't.
@@ -24,20 +28,22 @@ Boostline is a free, unofficial project. It is not connected to Psyonix or Epic 
 
 1. Wait, if an FPS limit is set
 2. Read input, with the time each press happened
-3. Run every 120 Hz physics and controls tick that is due
-4. Draw, blending between the last two ticks
+3. Run every 120 Hz physics and controls tick whose time has begun
+4. Draw the present moment inside the newest tick, once for each view
 
-With v-sync on, a frame starts on the display's own beat, so finished frames don't queue up and delay what you press.
+Most of this is about delay. The newest tick already contains what you just pressed. With v-sync on, a frame starts on the display's own beat, and on Android 13 and later as late as it can while still being finished in time. At most one frame ever waits for the graphics chip. The sound buffer starts small and grows only if the device can't keep up. The app also asks the TV for its low-latency game mode, on TVs that let apps do that.
 
 ## How close it is to Rocket League
 
-- The car physics are RocketSim's. Scout uses the Octane hitbox, which the Fennec shares. Driving, turning, boost, flip and air rotation numbers are within 1.5% of published measurements ([driving and dodges](https://github.com/samuelpmish/RLUtilities), [throttle](https://callumdevlin.github.io/ProjectPages/rlbot/ground-kinematics/)). `tests/test_mechanics.cpp` checks each one, then performs every mechanic with controller input. Air rotation follows RocketSim's constants, which are about 6% stronger than RLUtilities' older fit. Steering is nudged by up to 1% so that it agrees with both RocketSim and the published table
+- The car physics are RocketSim's. Pulse uses the Octane hitbox, which the Fennec shares. Mainframe has the Dominus one, Vertex the Plank, Cycle the Hybrid, Sentry the Merc and Halo the Breakout. Driving, turning, boost, flip and air rotation numbers are within 1.5% of published measurements ([driving and dodges](https://github.com/samuelpmish/RLUtilities), [throttle](https://callumdevlin.github.io/ProjectPages/rlbot/ground-kinematics/)). `tests/test_mechanics.cpp` checks each one, then performs every mechanic with controller input. Air rotation follows RocketSim's constants, which are about 6% stronger than RLUtilities' older fit. Steering is nudged by up to 1% so that it agrees with both RocketSim and the published table
 - The arena is generated in code. Its wall, ramp, corner and ceiling curves follow measurements of the standard arena, but it is 20% longer and 33% taller, with goals 33% taller. Every edge inside a goal is ramped, so you can drive up its walls and along its roof
+- A flip can be used for 2.75 seconds after a jump, instead of 1.25
 - A car holds up to 200 boost instead of 100, used at the usual rate. Big pads still give 100. A pad on the ceiling above each one fills the whole tank
-- After a goal, gravity is off for the 5.6 seconds until the next kickoff
-- The camera has the same sliders. Its distance, tilt and view width change with speed as [measured by Rocket Science](https://rocketscience.fyi/know/videos/camera-settings). Only the floor stops it: it passes through walls and goals, which are drawn as tinted glass from behind. Framing when the ball is high up is tuned by eye
+- After a goal, gravity is off for the 11 seconds until the next kickoff
+- Small pads give 36 boost instead of 12
+- The camera has the same sliders. Its distance, tilt and view width change with speed as [measured by Rocket Science](https://rocketscience.fyi/know/videos/camera-settings). It holds its heading when it looks steeply up and through back flips. Only the floor stops it: it passes through walls and goals, which are drawn as tinted glass from behind. Framing when the ball is high up is tuned by eye
 
-A tick only sees input that happened before it, so the car handles the same at any frame rate. `tests/headless.cpp` checks this at 24, 60 and 500 fps.
+The physics never depend on the frame rate: the same timed input gives exactly the same drive at 24, 60 and 500 fps, which `tests/headless.cpp` checks. An input that arrives while you play can take effect one tick (8 ms) earlier or later.
 
 Video settings: FPS limit from 30 to 240 or unlimited, v-sync on or off, 540p to 1080p, and anti-aliasing. With v-sync off the game never waits for the display. Android's compositor still shows whole frames at each refresh, so unlike a PC there is no tearing.
 
@@ -56,4 +62,4 @@ Set `KEYSTORE` and `KEY_PASS` to sign a release. Without them, the build makes a
 
 ## Third-party code
 
-RocketSim (MIT) with its copy of Bullet (zlib) is in `third_party`, with a few changes marked `Boostline`: the arena's length and height, the 200 boost limit, boost pads that give a set amount, and a quicker way to place the arena in the collision grid. Bullet's Apple-only NEON code is also switched off on Android. The font is Barlow Condensed (OFL), stored as a small atlas in `src/font_data.h`.
+RocketSim (MIT) with its copy of Bullet (zlib) is in `third_party`, with a few changes marked `Boostline`: the arena's length and height, the 200 boost limit, a longer flip timer, boost pads that give a set amount, and a quicker way to place the arena in the collision grid. Bullet's Apple-only NEON code is also switched off on Android. The font is Barlow Condensed (OFL), stored as a small atlas in `src/font_data.h`.

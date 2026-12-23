@@ -29,29 +29,47 @@ struct InputEvent {
     uint16_t code;   // key code, or AXIS_FLAG | axis
     bool gamepad;
     float value;     // key: 0 or 1. axis: -1..1
+    int32_t dev = 0; // which controller
 };
 
-// Timestamped events wait here until the physics tick they belong to.
-class Input {
+constexpr int MAX_PLAYERS = 4;
+
+// What is held down, on one controller or on all of them together
+class Pad {
 public:
-    void push(const InputEvent& e);
-    bool popBefore(int64_t t, InputEvent& e);
     void apply(const InputEvent& e);
-    void releaseAll();
+    void clear();
     float action(Action a) const;
     bool held(Action a) const { return action(a) > 0.5f; }
     bool keyDown(uint16_t k) const { return k < key::COUNT && (keys[k >> 5] >> (k & 31) & 1); }
     float axis(Axis a) const { return axes[a]; }
     bool onRemote = true;    // last used device was a TV remote
     bool onPad = true;       // ... or a gamepad rather than a keyboard
-    float menuX = 0, menuY = 0;
 private:
     float read(uint16_t code) const;
-    InputEvent q[256];
-    unsigned head = 0, tail = 0;
     uint32_t keys[key::COUNT / 32] = {};
     float axes[AX_COUNT] = {};
     bool analogTriggers = false;
+};
+
+// Timestamped events wait here until the physics tick they belong to. Input itself holds every
+// device together, for the menus and for one player. In split screen each player has a Pad too.
+class Input : public Pad {
+public:
+    void push(const InputEvent& e);
+    bool popBefore(int64_t t, InputEvent& e);
+    void apply(const InputEvent& e);
+    void releaseAll();
+    void assign(int p, int32_t device) { player[p].clear(); dev[p] = device; }
+    int owner(int32_t device) const { for (int p = 0; p < MAX_PLAYERS; p++) if (dev[p] == device) return p; return -1; }
+    static constexpr int32_t NOBODY = INT32_MIN;
+    Pad player[MAX_PLAYERS];
+    int32_t dev[MAX_PLAYERS] = {NOBODY, NOBODY, NOBODY, NOBODY};
+    int playing = 0;         // during a split screen match, how many there are
+private:
+    InputEvent q[256];
+    unsigned head = 0, tail = 0;
+    int64_t heard[MAX_PLAYERS] = {};
 };
 extern Input input;
 void bindName(uint16_t code, char* out, int n);

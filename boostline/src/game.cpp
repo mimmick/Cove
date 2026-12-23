@@ -1,10 +1,11 @@
 #include "game.h"
 #include "arena_mesh.h"
 #include "audio.h"
+#include <algorithm>
 #include <cstdio>
 
 static constexpr int64_t SEC = 1000000000;
-static constexpr float CELEBRATION = 5.6f;  // seconds from a goal to the next kickoff, without gravity
+static constexpr float CELEBRATION = 11.2f;  // seconds from a goal to the next kickoff, without gravity
 static constexpr int MAX_CATCH_UP = 24;  // 200 ms: below 5 fps the game slows down instead of freezing
 
 void Game::init(const char* dir, int64_t now) {
@@ -31,30 +32,43 @@ void Game::start(Mode m) {
     mode = m;
     if (m == M_MENU) return;  // nothing to simulate
     physics::init();          // built on another thread since the game opened
-    int n = m == M_FREE ? 1 : cfg.i(S_TEAM_SIZE) + 1;
+    int n = m == M_FREE ? 1 : cfg.i(S_TEAM_SIZE) + 1, count[2] = {};
+    for (int p = 0; p < numPlayers; p++) count[players[p].team]++;
+    n = std::max({n, count[0], count[1]});  // bots fill whatever is left
     uint8_t bodies[MAX_CARS];
-    for (int i = 0; i < MAX_CARS; i++) bodies[i] = uint8_t((i * 2 + 1) % 3);
-    bodies[0] = uint8_t(cfg.i(S_BODY));
-    physics::newMatch(n, m == M_FREE ? 0 : n, bodies, cfg.v[S_DODGE_DEADZONE]);
+    for (int i = 0; i < MAX_CARS; i++) bodies[i] = uint8_t((i * 5 + 1) % NUM_BODIES);
+    if (numPlayers == 1) { players[0] = Player(); players[0].body = uint8_t(cfg.i(S_BODY)); }
+    int next[2] = {0, n}, driven = 0;  // the blue cars come first
+    for (int p = 0; p < numPlayers; p++) {
+        Player& k = players[p];
+        k.car = next[k.team]++;
+        k.pad = numPlayers > 1 ? &input.player[p] : &input;
+        k.ballCam = true;
+        k.blend = k.shake = k.lookYaw = k.lookPitch = 0;
+        bodies[k.car] = k.body;
+        driven |= 1 << k.car;
+    }
+    input.playing = numPlayers > 1 ? numPlayers : 0;
+    layout();
+    physics::newMatch(n, m == M_FREE ? 0 : n, bodies, cfg.v[S_DODGE_DEADZONE], driven);
     physics::setUnlimitedBoost(m == M_FREE && cfg.on(S_FREE_BOOST));
-    for (int i = 0; i < MAX_CARS; i++) { bots[i] = Bot(); bots[i].rng = 1234567u * (i + 1) + rng; in[i] = CarInput(); }
+    for (int i = 0; i < MAX_CARS; i++) { bots[i] = Bot(); bots[i].human = driver(i) >= 0; bots[i].rng = 1234567u * (i + 1) + rng; in[i] = CarInput(); }
     rng ^= uint32_t(tickTime / 1000) | 1;  // so that matches differ
     if (!rng) rng = 7;
     uint64_t used = 0;
-    snprintf(names[0], sizeof names[0], "PLAYER 1");
-    for (int i = 1; i < MAX_CARS; i++) {
+    for (int i = 0; i < MAX_CARS; i++) {
         int k;
         do k = int((rnd() + 1) * .5f * NUM_NAMES) % NUM_NAMES; while (used >> k & 1);
         used |= 1ull << k;
         snprintf(names[i], sizeof names[i], "%s", BOT_NAMES[k]);
     }
+    for (int p = 0; p < numPlayers; p++) snprintf(names[players[p].car], sizeof names[0], "PLAYER %d", p + 1);
     for (Particle& p : parts) p.life = 0;
     shot = 0;
     goals = 0;
     score[0] = score[1] = 0;
     clock = cfg.v[S_MATCH_MIN] * 60;
     overtime = false;
-    ballCam = true;
     ev = TickEvents();
     bannerTime = noteTime = 0;
     for (Feed& f : feed) f.t = 0;
@@ -62,45 +76,73 @@ void Game::start(Mode m) {
     prev = cur;
 }
 
+// However many play, the views together fill the whole screen
+void Game::layout() {
+    const bool side = cfg.i(S_SPLIT) == 1;
+    const int n = numPlayers;
+    for (int p = 0; p < n; p++) {
+        Player& k = players[p];
+        k.x = k.y = 0; k.w = 1280; k.h = 720;
+        // Two share the screen in halves. With three, the first keeps a half and the others share the second.
+        const bool half = n == 2 || (n == 3 && p == 0);
+        const int row = n == 4 ? p / 2 : side && n == 3 ? p - 1 : p > 0, col = n == 4 ? p % 2 : side ? p > 0 : p - 1;
+        if (n > 1) {
+            if (!half || !side) { k.h = 360; k.y = half ? p * 360.f : row * 360.f; }
+            if (!half || side) { k.w = 640; k.x = half ? p * 640.f : col * 640.f; }
+        }
+        const float big = n == 1 ? 1 : half ? 1.35f : 1.55f;  // how much smaller its interface is
+        k.W = k.w * big; k.H = k.h * big;
+        k.cam.aspect = k.w / k.h;
+    }
+}
+
 void Game::kickoff() {
+    if (phase == P_GOAL && mode == M_MATCH) audio::play(SFX_LAND);
     physics::kickoff();
     physics::read(cur);
     prev = cur;
     phase = mode == M_MATCH ? P_COUNTDOWN : P_LIVE;
     phaseTime = 0;
     clockRunning = false;
-    jumpBlocked = true;
-    for (Bot& b : bots) b.dodge = b.reverse = b.stuck = b.air = b.flip = 0;
-    camDir = cur.cars[0].rot.f;
-    camRun = camFast = 0;
+    for (Bot& b : bots) b.dodge = b.reverse = b.stuck = b.air = b.flip = b.hop = 0;
+    for (Player& p : players) {
+        const V3 f = cur.cars[p.car].rot.f;
+        p.jumpBlocked = true;
+        p.yaw = atan2f(f.y, f.x);
+        p.pitch = p.run = p.fast = p.steep = 0;
+    }
     for (int t = 0; t < 2; t++) touch[t] = passer[t] = assist[t] = -1;
     memset(saveTime, 0, sizeof saveTime);
     resets = 0;
+    hueTo = 0;
+    for (Sway& w : sway) w = Sway();
     for (Pulse& p : pulses) p.t = Pulse::LIFE;
     for (Trail& t : trails) memset(t.on, 0, sizeof t.on);
 }
 
 int Game::update(int64_t now) {
     int n = 0;
-    // The tick that ends at time T sees every input that happened before T
-    while (tickTime + SEC / TICK_HZ <= now) {
+    // Ticks run as soon as the time they cover begins, with every input known so far. The picture can
+    // then show the present moment inside the newest tick, instead of trailing it by a whole tick.
+    while (tickTime < now) {
         tickTime += SEC / TICK_HZ;
         InputEvent e;
         while (input.popBefore(tickTime, e)) {
-            bool fresh = (e.code & AXIS_FLAG) || !input.keyDown(e.code);
+            const bool fresh = (e.code & AXIS_FLAG) || !input.keyDown(e.code) || screen == SC_JOIN || numPlayers > 1;
             input.apply(e);
             if (!(e.code & AXIS_FLAG) && e.value > 0 && fresh) menuKey(e);
         }
         tick();
         if (++n == MAX_CATCH_UP) { tickTime = now; break; }
     }
-    alpha = clampf(float(now - tickTime) / (SEC / TICK_HZ), 0, 1);
+    alpha = clampf(1 - float(tickTime - now) / (SEC / TICK_HZ), 0, 1);
     frameDt = clampf(float(now - lastFrame) / SEC, 0, .1f);
     lastFrame = now;
     return n;
 }
 
-void Game::playerInput(CarInput& c) {
+void Game::playerInput(Player& p, CarInput& c) {
+    const Pad& input = *p.pad;
     c = CarInput();
     const float ss = cfg.v[S_STEER_SENS], as = cfg.v[S_AIR_SENS];
     float steer = input.action(A_STEER_R) - input.action(A_STEER_L);
@@ -117,10 +159,10 @@ void Game::playerInput(CarInput& c) {
     c.jump = input.held(A_JUMP);
     if (input.onRemote && cfg.on(S_REMOTE_ASSIST)) {
         // Most TV remotes report one key at a time, so the car drives itself forward
-        c.boost |= c.throttle > .5f && cur.cars[0].onGround;
+        c.boost |= c.throttle > .5f && cur.cars[p.car].onGround;
         if (c.throttle >= 0) c.throttle = 1;
     }
-    if (jumpBlocked) { if (c.jump) c.jump = false; else jumpBlocked = false; }
+    if (p.jumpBlocked) { if (c.jump) c.jump = false; else p.jumpBlocked = false; }
 }
 
 void Game::tick() {
@@ -129,7 +171,7 @@ void Game::tick() {
     if (tickCount % 12 == 0) {  // full stands in a match, hushed while it is paused, and tense at the end
         const bool match = mode == M_MATCH;
         const float late = overtime ? 1 : clock < 30 ? 1 - clock / 45 : 0;
-        audio::scene(!match ? 0 : screen == SC_NONE || phase == P_OVER ? 1 : .35f, match && phase != P_OVER ? late : 0);
+        audio::scene(!match ? 0 : screen == SC_NONE || phase == P_OVER ? 1 : .35f, match && phase != P_OVER ? late : 0, match && phase == P_GOAL);
     }
     if (screen != SC_NONE) { audio::engine(0, 0, false, false); return; }
     phaseTime += TICK_DT;
@@ -138,14 +180,18 @@ void Game::tick() {
     for (Feed& f : feed) if (f.t > 0) f.t -= TICK_DT;
 
     if (screen == SC_NONE) {
-        static bool camDown = false, resetDown = false;
-        bool b = input.held(A_BALLCAM), r = input.held(A_RESET);
-        if (b && !camDown) { ballCam = !ballCam; camBlend = 1; }
+        static bool resetDown = false;
+        for (int p = 0; p < numPlayers; p++) {
+            Player& k = players[p];
+            const bool b = k.pad->held(A_BALLCAM);
+            if (b && !k.camDown) { k.ballCam = !k.ballCam; k.blend = 1; }
+            k.camDown = b;
+        }
+        const bool r = input.held(A_RESET);
         if (r && !resetDown && mode == M_FREE) {
             const CarView& c = cur.cars[0];
             physics::placeBall(V3(c.pos.x * .6f, clampf(c.pos.y + 1500, -5000, 5000), 400), {rnd() * 300, rnd() * 300, 500});
         }
-        camDown = b;
         resetDown = r;
     }
 
@@ -159,19 +205,19 @@ void Game::tick() {
     }
     if (phase == P_OVER) { audio::engine(0, 0, false, false); return; }
 
-    int firstBot = autopilot ? 0 : 1;
-    if (!firstBot) {} else playerInput(in[0]);
-    if (tickCount % 4 == 0 && cur.numCars > firstBot) {
+    int people = 0;
+    for (int i = 0; i < cur.numCars; i++) if (const int p = driver(i); p >= 0) { playerInput(players[p], in[i]); people++; }
+    if (tickCount % 4 == 0 && cur.numCars > people) {
         predictBall(cur, path);
         timeCars(cur, path, cfg.i(S_BOT_SKILL));
-        for (int i = firstBot; i < cur.numCars; i++) bots[i].think(cur, path, i, cfg.i(S_BOT_SKILL), bots);
+        for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) bots[i].think(cur, path, i, cfg.i(S_BOT_SKILL), bots);
     }
-    for (int i = firstBot; i < cur.numCars; i++) { bots[i].act(cur, i); in[i] = bots[i].out; }
-    if (phase == P_GOAL) in[0].jump &= !jumpBlocked;
+    for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) { bots[i].act(cur, i); in[i] = bots[i].out; }
     if (phase == P_GOAL && mode != M_FREE) hideBall();
 
     physics::tick(in, cur, ev);
     events(ev);
+    springs();
     for (int i = 0; i < cur.numCars; i++)
         wheelSpin[i] = fmodf(wheelSpin[i] + dot(cur.cars[i].vel, cur.cars[i].rot.f) * TICK_DT / 15, 2 * float(M_PI));
 
@@ -206,6 +252,32 @@ void Game::tick() {
             phase = P_OVER;
             open(SC_RESULT);
         }
+    }
+}
+
+// The body squats when it speeds up, dives when it brakes, leans out of a turn, dips on landing and
+// hangs a little higher over its wheels in the air. A damped spring for each, a few units of travel.
+void Game::springs() {
+    for (int i = 0; i < cur.numCars; i++) {
+        const CarView &c = cur.cars[i], &was = prev.cars[i];
+        Sway& w = sway[i];
+        const V3 push = c.vel - was.vel;
+        float lift = 1.8f, pitch = 0, roll = 0;
+        if (c.onGround && !c.demoed) {
+            lift = 0;
+            pitch = .034f * clampf(dot(push, c.rot.f) * TICK_HZ / 2600, -1, 1);
+            roll = .042f * clampf(dot(push, c.rot.r) * TICK_HZ / 3600, -1, 1);
+            const float hit = dot(push, c.rot.u);  // the floor pushing back, spread over a few ticks
+            if (hit > 5) w.vLift = fmaxf(w.vLift - hit * .2f, -90);
+        }
+        auto spring = [](float& x, float& v, float to) {
+            constexpr float K = 20;  // radians a second
+            v += ((to - x) * K * K - v * .9f * K) * TICK_DT;
+            x += v * TICK_DT;
+        };
+        spring(w.lift, w.vLift, lift);
+        spring(w.pitch, w.vPitch, pitch);
+        spring(w.roll, w.vRoll, roll);
     }
 }
 
@@ -296,15 +368,29 @@ void Game::touched(int by) {
     touch[team] = by;
 }
 
+float Game::loud(V3 p) const {  // for whoever is nearest
+    float near = 1e9f;
+    for (int i = 0; i < numPlayers; i++) near = fminf(near, len(p - players[i].cam.pos));
+    return 1 / (1 + near / 1800);
+}
 void Game::events(const TickEvents& e) {
-    const CarView& me = cur.cars[0];
-    auto loud = [&](V3 p) { return 1 / (1 + len(p - cam.pos) / 1800); };
-    audio::engine(clampf(len(me.vel) / 2300, 0, 1), fabsf(in[0].throttle), me.boosting, !me.demoed);
+    float speed = 0, throttle = 0;
+    bool boosting = false, alive = false;
+    for (int p = 0; p < numPlayers; p++) {  // one engine sound for everyone at the screen: the hardest at work
+        const CarView& c = cur.cars[players[p].car];
+        speed = fmaxf(speed, len(c.vel) / 2300);
+        throttle = fmaxf(throttle, fabsf(in[players[p].car].throttle));
+        boosting |= c.boosting;
+        alive |= !c.demoed;
+    }
+    audio::engine(clampf(speed, 0, 1), throttle, boosting, alive);
+    auto jolt = [&](int car, float k) { for (int p = 0; p < numPlayers; p++) if (car < 0 || players[p].car == car) players[p].shake = fmaxf(players[p].shake, k); };
+    auto isPlayer = [&](int car) { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return true; return false; };
     if (e.ballHit > 60) {
         audio::play(SFX_HIT, clampf(e.ballHit / 1500, .25f, 1) * loud(cur.ballPos) * 1.4f);
         for (int i = 0; i < int(clampf(e.ballHit / 200, 2, 10)); i++)
-            emit(cur.ballPos + norm(cam.pos - cur.ballPos) * 80, V3(rnd(), rnd(), rnd()) * 700, 16, .3f, rgba(C_WHITE));
-        if (e.lastTouch == 0 && e.ballHit > 900) shake = fmaxf(shake, .5f);
+            emit(cur.ballPos + norm(players[e.lastTouch >= 0 && driver(e.lastTouch) > 0 ? driver(e.lastTouch) : 0].cam.pos - cur.ballPos) * 80, V3(rnd(), rnd(), rnd()) * 700, 16, .3f, rgba(C_WHITE));
+        if (e.lastTouch >= 0 && e.ballHit > 900) jolt(e.lastTouch, .5f);
     }
     if (e.ballHit > 2300) crowd(SFX_OOH, .7f, 3);
     {  // off the woodwork, or just past it
@@ -314,8 +400,11 @@ void Game::events(const TickEvents& e) {
     }
     if (e.ballHit > 0) clockRunning = true;
     if (e.lastTouch >= 0) touched(e.lastTouch);
+    if (e.lastTouch >= 0) hueTo = cur.cars[e.lastTouch].team ? 1 : -1;
+    if (tickCount % 3 == 0 && phase == P_LIVE && len(cur.ballVel) > 700)  // wisps shaken off by a fast ball
+        emit(cur.ballPos + V3(rnd(), rnd(), rnd()) * 60, cur.ballVel * .35f + V3(rnd(), rnd(), rnd()) * 90, 9, .55f, tickCount % 2 ? rgba(C_WHITE) : rgba(hueTo ? NEON[hueTo > 0] : 0xb9a8ff));
     if (e.lastTouch == 0) shot = len(cur.ballVel);
-    if (e.reset & 1) audio::play(SFX_RESET);
+    for (int p = 0; p < numPlayers; p++) if (e.reset >> players[p].car & 1) audio::play(SFX_RESET);
     resets |= e.reset;
     for (int i = 0; i < cur.numCars; i++) {  // until it is used, or the car lands on the arena
         const CarView& c = cur.cars[i];
@@ -335,7 +424,7 @@ void Game::events(const TickEvents& e) {
     for (int i = 0; i < cur.numCars; i++) {
         const CarView& c = cur.cars[i];
         if (c.demoed && !(e.demoed >> i & 1)) continue;
-        float g = i ? loud(c.pos) * .8f : 1;
+        const float g = isPlayer(i) ? 1 : loud(c.pos) * .8f;
         if (e.jumped >> i & 1) audio::play(SFX_JUMP, g);
         if (e.bounced >> i & 1) audio::play(SFX_HIT, g * .8f);
         if (e.padBig >> i & 1) audio::play(SFX_PAD_BIG, g);
@@ -344,7 +433,7 @@ void Game::events(const TickEvents& e) {
             audio::play(SFX_DEMO, g * 1.5f);
             for (int k = 0; k < 26; k++)
                 emit(prev.cars[i].pos, V3(rnd() * 900, rnd() * 900, 300 + rnd() * 700), 34, .8f, k & 1 ? rgba(C_YELLOW) : rgba(C_ORANGE));
-            if (i == 0) shake = 1;
+            jolt(i, 1);
             if (mode == M_MATCH) feedAdd(e.demoBy[i], i, e.walled >> i & 1 ? "DEREZ" : "DEMO");
             crowd(SFX_GASP, 1, 1);
         }
@@ -357,7 +446,7 @@ void Game::events(const TickEvents& e) {
         }
         if (c.supersonic && !prev.cars[i].supersonic) {  // breaking through: a ring round the tail
             burst(c.pos - c.rot.f * 60, c.vel * .6f, c.rot.r, c.rot.u, 18, 650, 13, .35f, rgba(NEON[c.team]));
-            if (i == 0) audio::play(SFX_SONIC);
+            if (isPlayer(i)) audio::play(SFX_SONIC);
         }
         if (c.boosting && tickCount % 3 == 0) {
             V3 p = c.pos - c.rot.f * 96 + c.rot.u * 7;
@@ -372,19 +461,24 @@ void Game::events(const TickEvents& e) {
         phaseTime = 0;
         clockRunning = false;
         audio::play(SFX_GOAL);
-        crowd(SFX_CHEER, e.goalFor == cur.cars[0].team ? 1 : .6f, 0);
+        crowd(SFX_CHEER, numPlayers > 1 || e.goalFor == cur.cars[0].team ? 1 : .6f, 0);
         uint32_t t = e.goalFor ? C_ORANGE : C_BLUE;
         for (int k = 0; k < 110; k++)
             emit(cur.ballPos, V3(rnd() * 1700, rnd() * 1700, 300 + rnd() * 1300), 48, 1.3f, k % 3 ? rgba(t) : rgba(C_WHITE));
         physics::blast(cur.ballPos);
         physics::placeBall({0, 0, 1700}, {0, 0, 0});
-        if (mode != M_FREE) physics::gravity(false);
+        if (mode != M_FREE) {
+            physics::gravity(false);
+            audio::play(SFX_FLOAT);
+            waveT = 0;
+            waveAt = cur.ballPos;
+        }
         goals++;
         cur.ballPos = {0, 0, 1700};
-        shake = 1;
+        jolt(-1, 1);
         if (mode == M_MATCH) {
             snprintf(banner, sizeof banner, "%s SCORES!", e.goalFor ? "ORANGE" : "BLUE");
-            bannerTime = CELEBRATION - .2f;
+            bannerTime = 4.5f;
             // As in Rocket League, the goal goes to the scoring team's last touch
             const int by = touch[e.goalFor], own = touch[1 - e.goalFor];
             const int helper = assist[e.goalFor];
@@ -420,46 +514,65 @@ static Basis lookAlong(V3 f) {
 // stiffness 1), and the view widens by up to 5 degrees with speed and 5 more
 // when supersonic. A swivel speed of 1 turns 90 degrees in 1.3 seconds. Only the
 // floor stops it: it passes through walls, the ceiling and goals, which turn to glass.
-void Game::camera(const Snapshot& s, float dt) {
+//
+// It steers by a heading and a tilt, not by a direction, because a direction that points straight
+// up has no heading. The steeper the target, the more slowly the heading follows, so a ball
+// overhead or a climb up a wall cannot spin the view.
+void Game::camera(Player& p, const Snapshot& s, float dt) {
     const float D = float(M_PI) / 180;
-    const CarView& c = s.cars[0];
+    const CarView& c = s.cars[p.car];
+    const Pad& input = *p.pad;
+    Camera& cam = p.cam;
+    float &yawTo = p.yaw, &pitchTo = p.pitch;
     const float loose = 1 - cfg.v[S_CAM_STIFF];
-    const bool ball = ballCam && phase != P_GOAL;
+    const bool ball = p.ballCam && phase != P_GOAL;
+    const V3 heading(cosf(yawTo), sinf(yawTo), 0);
     V3 dir;
     if (ball) {
-        dir = s.ballPos - (c.pos + V3(0, 0, cfg.v[S_CAM_HEIGHT]));
+        dir = norm(s.ballPos - (c.pos + V3(0, 0, cfg.v[S_CAM_HEIGHT])));
+    } else if (c.onGround) {
+        dir = norm(c.rot.f - c.rot.u * (.12f * c.rot.f.z));  // lean off the wall so "up" stays away from it
     } else {
-        if (!c.onGround && len(c.vel) > 400) {
-            dir = norm(c.vel);
-            if (len(flat(dir)) < .25f) dir = norm(flat(camDir)) * .25f + dir;  // straight up or down: keep facing the same way
-        } else dir = c.rot.f - c.rot.u * (.12f * c.rot.f.z);  // lean off the wall so "up" stays away from it
+        // In the air it looks where the car is going, whatever the car is doing round its own axes.
+        // Going backwards, as after a back flip, it stays as it is until the wheels are down.
+        const float ahead = dot(c.vel, heading), over = len(flat(c.vel));
+        const V3 way = over > 300 && ahead > over * .2f ? flat(c.vel) * (1 / over) : heading;
+        dir = norm(way + V3(0, 0, c.vel.z / (fmaxf(ahead, 0) + 700)));
     }
-    dir = norm(dir);
-    bool rear = input.held(A_REAR) && screen == SC_NONE;
+    const bool rear = input.held(A_REAR) && screen == SC_NONE;
     if (rear) dir = {-dir.x, -dir.y, dir.z * .3f};
-    if (rear != rearDown) { rearDown = rear; camDir = norm(dir); }
+    const float level = len(flat(dir)), toPitch = asinf(clampf(dir.z, -1, 1));
+    float turn = level > .02f ? atan2f(dir.y, dir.x) - yawTo : 0;
+    turn -= 2 * float(M_PI) * floorf(turn / (2 * float(M_PI)) + .5f);
+    if (rear != p.rear) { p.rear = rear; yawTo += turn; pitchTo = toPitch; turn = 0; }
 
     // Ball camera stays locked on. Car camera trails the car by an amount set by stiffness.
     float rate = ball ? 24 : 6 / (loose + .06f) * (c.onGround ? 1 : .6f);
-    if (camBlend > 0) { camBlend = fmaxf(0, camBlend - dt * 2 * cfg.v[S_CAM_TRANSITION]); rate = lerpf(rate, 5 * cfg.v[S_CAM_TRANSITION], camBlend); }
-    if (dot(camDir, dir) < -.98f) camDir = norm(camDir + V3(-dir.y, dir.x, 0) * .2f);  // turn round rather than flip over
-    camDir = norm(lerp(camDir, dir, 1 - expf(-dt * rate)));
+    if (p.blend > 0) { p.blend = fmaxf(0, p.blend - dt * 2 * cfg.v[S_CAM_TRANSITION]); rate = lerpf(rate, 5 * cfg.v[S_CAM_TRANSITION], p.blend); }
+    const float sure = clampf((level - .1f) / .5f, 0, 1);
+    p.steep = fmaxf(p.steep - dt * .9f, 1 - sure);
+    const float most = lerpf(14, 3.2f, fminf(1, p.steep * 1.6f)) * dt;
+    yawTo += clampf(turn * (1 - expf(-dt * rate * sure)), -most, most);
+    yawTo = fmodf(yawTo, 2 * float(M_PI));
+    pitchTo += clampf((toPitch - pitchTo) * (1 - expf(-dt * rate)), -6 * dt, 6 * dt);
+    const V3 camDir(cosf(yawTo) * cosf(pitchTo), sinf(yawTo) * cosf(pitchTo), sinf(pitchTo));
 
     const float ease = 1 - expf(-dt * 5);
-    camRun += (clampf(dot(c.vel, camDir) / 2300, -1, 1) - camRun) * ease;  // driving at the camera closes the gap
-    camFast += (len(c.vel) / 2300 + (c.supersonic ? 1 : 0) - camFast) * ease;
-    const float dist = cfg.v[S_CAM_DIST] + loose * 114.7f * camRun;
-    const float tilt = (cfg.v[S_CAM_ANGLE] + loose * 2 * fmaxf(camRun, 0)) * D;
-    cam.fov = cfg.v[S_FOV] + 5 * camFast;
+    p.run += (clampf(dot(c.vel, camDir) / 2300, -1, 1) - p.run) * ease;  // driving at the camera closes the gap
+    p.fast += (len(c.vel) / 2300 + (c.supersonic ? 1 : 0) - p.fast) * ease;
+    const float dist = cfg.v[S_CAM_DIST] + loose * 114.7f * p.run;
+    const float tilt = (cfg.v[S_CAM_ANGLE] + loose * 2 * fmaxf(p.run, 0)) * D;
+    // A wide view sees further to the sides and a tall one further up, so neither looks through a slit
+    cam.fov = 2 * atanf(tanf((cfg.v[S_FOV] + 5 * p.fast) * D / 2) * sqrtf(cam.aspect * 9 / 16)) / D;
 
     // Right stick swivels around the car at a steady speed and springs back
     float step = 69.2f * D * cfg.v[S_CAM_SWIVEL] * dt;
     float lx = input.action(A_LOOK_R) - input.action(A_LOOK_L), ly = input.action(A_LOOK_U) - input.action(A_LOOK_D);
     if (screen != SC_NONE) lx = ly = 0;
-    lookYaw += clampf(lx * 150 * D - lookYaw, -step, step);
-    lookPitch += clampf(ly * 40 * D - lookPitch, -step, step);
+    p.lookYaw += clampf(lx * 150 * D - p.lookYaw, -step, step);
+    p.lookPitch += clampf(ly * 40 * D - p.lookPitch, -step, step);
 
-    float yaw = atan2f(camDir.y, camDir.x) + lookYaw, pitch = asinf(clampf(camDir.z, -1, 1)) + lookPitch;
+    float yaw = yawTo + p.lookYaw, pitch = pitchTo + p.lookPitch;
     // In ball camera it drops as the ball climbs. In car camera it stays straight behind,
     // and the height setting is measured along the camera's own up, so it also works on walls.
     float orbit = ball ? clampf(pitch * .85f, -.7f, 1.25f) : clampf(pitch, -1.45f, 1.45f), lift = ball ? 0 : orbit;
@@ -475,26 +588,28 @@ void Game::camera(const Snapshot& s, float dt) {
 
     float look = pitch + tilt;
     if (ball && !rear) {  // with the ball high up, keep the car at the bottom of the view and the ball at the top
-        float half = atanf(tanf(cam.fov * D / 2) * 9 / 16);
+        float half = atanf(tanf(cam.fov * D / 2) / cam.aspect);
         V3 toCar = c.pos - cam.pos, toBall = s.ballPos - cam.pos;
-        float carUp = atan2f(toCar.z, len(flat(toCar))), ballUp = atan2f(toBall.z, len(flat(toBall)));
+        // Heights above the horizon as this view sees them: a ball that has passed overhead is still up, not behind
+        float carUp = atan2f(toCar.z, len(flat(toCar))), ballUp = atan2f(toBall.z, fmaxf(dot(toBall, flatBack), 1));
         look = fmaxf(fminf(look, carUp + half * .84f), fminf(look, ballUp - half * .78f));
     }
     look = clampf(look, -1.45f, 1.45f);
-    if (shake > 0) {
+    if (p.shake > 0) {
         if (cfg.on(S_CAM_SHAKE)) {
-            float a = shake * shake * .02f;
+            float a = p.shake * p.shake * .02f;
             yaw += a * sinf(time * 71);
             look += a * sinf(time * 83);
         }
-        shake = fmaxf(0, shake - dt * 2.2f);
+        p.shake = fmaxf(0, p.shake - dt * 2.2f);
     }
     cam.rot = lookAlong({cosf(yaw) * cosf(look), sinf(yaw) * cosf(look), sinf(look)});
 }
 
 // Names above the cars, in the colour of their team. Your own shows during the countdown.
-void Game::nameplates(const Snapshot& s) {
-    const float k = 640 / tanf(cam.fov * float(M_PI) / 360);
+void Game::nameplates(const Snapshot& s, const Player& p) {
+    const Camera& cam = p.cam;
+    const float k = p.W / 2 / tanf(cam.fov * float(M_PI) / 360);
     int order[MAX_CARS];
     float far[MAX_CARS];
     for (int i = 0; i < s.numCars; i++) {  // the nearest goes on top
@@ -505,18 +620,18 @@ void Game::nameplates(const Snapshot& s) {
     for (int n = 0; n < s.numCars; n++) {
         const int i = order[n];
         const CarView& c = s.cars[i];
-        if (c.demoed || (!i && phase != P_COUNTDOWN)) continue;
-        const V3 d = c.pos + V3(0, 0, i ? 72 : 44) - cam.pos;
+        if (c.demoed || (i == p.car && phase != P_COUNTDOWN)) continue;
+        const V3 d = c.pos + V3(0, 0, i != p.car ? 72 : 44) - cam.pos;
         const float z = dot(d, cam.rot.f);
         if (z < 120) continue;
-        const float x = 640 + dot(d, cam.rot.r) * k / z, y = 360 - dot(d, cam.rot.u) * k / z;
-        if (x < -80 || x > 1360 || y < 0 || y > 760) continue;
+        const float x = p.W / 2 + dot(d, cam.rot.r) * k / z, y = p.H / 2 - dot(d, cam.rot.u) * k / z;
+        if (x < -80 || x > p.W + 80 || y < 0 || y > p.H + 40) continue;
         const float size = clampf(20000 / z, 17, 30), w = gfx::textWidth(size, names[i]) + size * .8f, h = size * 1.2f, top = y - h - size * .45f;
         const int a = int(255 * clampf((z - 120) / 120, 0, 1));
         gfx::rect(x - w / 2, top, w, h, rgba(C_INK, a * 190 / 255), -size * .22f);
         gfx::rect(x - w / 2 - size * .2f, top + h, w, size * .12f, rgba(NEON[c.team], a), 0);
-        gfx::text(x - size * .1f, top + size * .08f, size, rgba(i ? C_WHITE : C_YELLOW, a), names[i], 1);
-        if (i && c.team == s.cars[0].team) {  // how much boost a team-mate has: a small bar, and the number
+        gfx::text(x - size * .1f, top + size * .08f, size, rgba(driver(i) >= 0 ? PLAYER_COLOR[driver(i)] : C_WHITE, a), names[i], 1);
+        if (i != p.car && c.team == s.cars[p.car].team) {  // how much boost a team-mate has: a small bar, and the number
             const float bx = x + w / 2 + size * .15f, bw = size * 2.1f, full = clampf(c.boost / MAX_BOOST, 0, 1);
             const uint32_t col = c.boost > 33 ? C_YELLOW : 0xff5a3c;
             char n[8];
@@ -529,18 +644,74 @@ void Game::nameplates(const Snapshot& s) {
     }
 }
 
-void Game::hud(const Snapshot& s) {
+void Game::hud(const Snapshot& s, const Player& p) {
     char t[80];
-    const CarView& me = s.cars[0];
-    if (cfg.on(S_NAMEPLATES) && phase != P_OVER) nameplates(s);
+    const CarView& me = s.cars[p.car];
+    const Camera& cam = p.cam;
+    const float W = p.W, H = p.H, midX = W / 2, midY = H / 2;
+    if (mood > .02f) {
+        gfx::vignette(0x3a0f8c, int(210 * mood));
+        if (waveT < .45f) gfx::rect(0, 0, W, H, rgba(0xc9a8ff, int(150 * (1 - waveT / .45f))));
+        for (int i = 0; i < 9 && waveT < 1.3f; i++) {  // torn lines, as if the picture lost its signal
+            const float y = fmodf(i * 97.f + 720 - waveT * (260 + 60 * (i % 4)), 720) * H / 720, x = midX + midX * .97f * sinf(i * 2.7f + floorf(waveT * 18));
+            gfx::rect(x - 160, y, 320, 2 + i % 3 * 2.f, rgba(i & 1 ? 0x55e6ff : 0xff4fa8, int(170 * (1 - waveT / 1.3f))));
+        }
+    }
+    if (cfg.on(S_NAMEPLATES) && phase != P_OVER) nameplates(s, p);
     if (me.supersonic && screen == SC_NONE) {  // streaks at the edges of the view
         for (int i = 0; i < 16; i++) {
             float a = 2 * float(M_PI) * (i + .5f * sinf(i * 7.3f)) / 16, k = fmodf(time * 2.6f + i * .37f, 1), r0 = 470 + 260 * k, r1 = r0 + 110 + 90 * k;
-            V3 d(cosf(a), sinf(a) * .72f, 0), n(-d.y, d.x, 0), o(640, 350, 0);
+            V3 d(cosf(a) * W / 1280, sinf(a) * .72f * H / 720, 0), n(-sinf(a) * .72f, cosf(a), 0), o(midX, midY * .97f, 0);
             const V3 q[4] = {o + d * r0, o + d * r0, o + d * r1 + n * 2.6f, o + d * r1 - n * 2.6f};
             gfx::quad(q, rgba(NEON[me.team], int(150 * k * (1 - k) * 4 * .8f)));
         }
     }
+    // Boost gauge
+    const float cx = W - 132, cy = H - 128, a0 = 2.2f, a1 = a0 + 5.0f;
+    float b = me.boost / MAX_BOOST;
+    gfx::arc(cx, cy, 0, 58, a0, a0 + 2 * float(M_PI), rgba(C_INK, 120));  // so that the number stands out from light walls
+    gfx::arc(cx, cy, 58, 84, a0, a1, rgba(C_INK, 215));
+    gfx::arc(cx, cy, 86, 89, a0, a1, rgba(NEON[me.team]));
+    if (b > .005f) gfx::arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), me.boost > 33 ? rgba(C_YELLOW) : rgba(0xff5a3c));
+    snprintf(t, sizeof t, "%d", int(me.boost + .5f));
+    gfx::text(cx - 2, cy - 30, 54, rgba(C_WHITE), t, 1);
+    gfx::text(cx - 2, cy + 26, 20, rgba(C_YELLOW), "BOOST", 1);
+    if (me.supersonic) gfx::text(cx - 2, cy + 58, 22, rgba(C_WHITE), "SUPERSONIC", 1);
+    gfx::rect(52, H - 80, 134, 32, rgba(C_INK, 215), -8);
+    gfx::text(116, H - 77, 24, p.ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), p.ballCam ? "BALL CAM" : "CAR CAM", 1);
+
+    // Arrow towards the ball when it is out of view
+    if (!p.ballCam && phase == P_LIVE) {
+        V3 d = s.ballPos - cam.pos;
+        float z = dot(d, cam.rot.f), x = dot(d, cam.rot.r);
+        if (z < 0 || fabsf(x) > z * tanf(cam.fov * float(M_PI) / 360) * .95f) {
+            float e = x > 0 ? W - 74 : 74;
+            for (int i = 0; i < 2; i++) {
+                float o = (x > 0 ? 1 : -1) * i * 18.f;
+                gfx::rect(e + o - 6, midY - 20, 12, 22, rgba(C_YELLOW), x > 0 ? -12.f : 12.f);
+                gfx::rect(e + o - 6 + (x > 0 ? -12 : 12), midY + 2, 12, 22, rgba(C_YELLOW), x > 0 ? 12.f : -12.f);
+            }
+        }
+    }
+    // What the car can still do in the air
+    if (!me.onGround && !me.demoed && phase != P_COUNTDOWN) {
+        const uint32_t c = resets >> p.car & 1 ? rgba(C_RESET) : rgba(NEON[me.team]);
+        gfx::rect(midX - 84, H - 58, 168, 30, rgba(C_INK, 215), -8);
+        if (me.canFlip) gfx::rect(midX - 84, H - 32, 168 * me.flipLeft, 4, c, -1);
+        gfx::text(midX - 4, H - 57, 23, me.canFlip ? c : rgba(0x7f7ba6), resets >> p.car & 1 ? "FLIP RESET" : me.canFlip ? "FLIP READY" : "FLIP USED", 1);
+    }
+    if (me.demoed) gfx::text(midX, H * .58f, 40, rgba(C_WHITE), "DEMOLISHED", 1);
+    if (numPlayers > 1) {  // whose view this is
+        const int n = int(&p - players);
+        gfx::rect(52, H - 128, 58, 36, rgba(C_INK, 215), -8);
+        gfx::rect(44, H - 92, 58, 4, rgba(PLAYER_COLOR[n]), -1);
+        snprintf(t, sizeof t, "P%d", n + 1);
+        gfx::text(77, H - 126, 30, rgba(PLAYER_COLOR[n]), t, 1);
+    }
+}
+
+void Game::board() {
+    char t[80];
     if (mode == M_MATCH) {
         // Scoreboard
         gfx::rect(470, 34, 110, 56, rgba(C_BLUE), -14);
@@ -574,40 +745,6 @@ void Game::hud(const Snapshot& s) {
                 gfx::text(636, 563 + i * 38.f, 24, rgba(i ? 0xc9c4ec : C_WHITE, a), HINT[keys][i], 1);
             }
         }
-    }
-    // Boost gauge
-    const float cx = 1148, cy = 592, a0 = 2.2f, a1 = a0 + 5.0f;
-    float b = me.boost / MAX_BOOST;
-    gfx::arc(cx, cy, 0, 58, a0, a0 + 2 * float(M_PI), rgba(C_INK, 120));  // so that the number stands out from light walls
-    gfx::arc(cx, cy, 58, 84, a0, a1, rgba(C_INK, 215));
-    gfx::arc(cx, cy, 86, 89, a0, a1, rgba(NEON[me.team]));
-    if (b > .005f) gfx::arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), me.boost > 33 ? rgba(C_YELLOW) : rgba(0xff5a3c));
-    snprintf(t, sizeof t, "%d", int(me.boost + .5f));
-    gfx::text(cx - 2, cy - 30, 54, rgba(C_WHITE), t, 1);
-    gfx::text(cx - 2, cy + 26, 20, rgba(C_YELLOW), "BOOST", 1);
-    if (me.supersonic) gfx::text(cx - 2, cy + 58, 22, rgba(C_WHITE), "SUPERSONIC", 1);
-    gfx::rect(52, 640, 134, 32, rgba(C_INK, 215), -8);
-    gfx::text(116, 643, 24, ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), ballCam ? "BALL CAM" : "CAR CAM", 1);
-
-    // Arrow towards the ball when it is out of view
-    if (!ballCam && phase == P_LIVE) {
-        V3 d = s.ballPos - cam.pos;
-        float z = dot(d, cam.rot.f), x = dot(d, cam.rot.r);
-        if (z < 0 || fabsf(x) > z * tanf(cam.fov * float(M_PI) / 360) * .95f) {
-            float e = x > 0 ? 1206 : 74;
-            for (int i = 0; i < 2; i++) {
-                float o = (x > 0 ? 1 : -1) * i * 18.f;
-                gfx::rect(e + o - 6, 340, 12, 22, rgba(C_YELLOW), x > 0 ? -12.f : 12.f);
-                gfx::rect(e + o - 6 + (x > 0 ? -12 : 12), 362, 12, 22, rgba(C_YELLOW), x > 0 ? 12.f : -12.f);
-            }
-        }
-    }
-    // What the car can still do in the air
-    if (!me.onGround && !me.demoed && phase != P_COUNTDOWN) {
-        const uint32_t c = resets & 1 ? rgba(C_RESET) : rgba(NEON[me.team]);
-        gfx::rect(556, 662, 168, 30, rgba(C_INK, 215), -8);
-        if (me.canFlip) gfx::rect(556, 688, 168 * me.flipLeft, 4, c, -1);
-        gfx::text(636, 663, 23, me.canFlip ? c : rgba(0x7f7ba6), resets & 1 ? "FLIP RESET" : me.canFlip ? "FLIP READY" : "FLIP USED", 1);
     }
     if (mode == M_MATCH && !overtime && clock <= 10 && clock > 0 && phase == P_LIVE) {  // the last ten seconds
         const int n = int(ceilf(clock));
@@ -643,15 +780,15 @@ void Game::hud(const Snapshot& s) {
         x -= pill + 12;
         if (f.by >= 0) name(f.by, f.byTeam);
     }
-    if (me.demoed) gfx::text(640, 420, 40, rgba(C_WHITE), "DEMOLISHED", 1);
+    const float mid = numPlayers > 1 ? 360 : 250;  // on the seam between the views, clear of every car
     if (phase == P_COUNTDOWN) {
         snprintf(t, sizeof t, "%d", 3 - int(phaseTime));
         float k = phaseTime - int(phaseTime), z = 190 - 60 * fminf(1, k * 4);
-        gfx::text(640 + 5, 250 - z / 2 + 5, z, rgba(C_INK), t, 1);
-        gfx::text(640, 250 - z / 2, z, rgba(C_YELLOW), t, 1);
+        gfx::text(640 + 5, mid - z / 2 + 5, z, rgba(C_INK), t, 1);
+        gfx::text(640, mid - z / 2, z, rgba(C_YELLOW), t, 1);
     } else if (phase == P_LIVE && phaseTime < .7f && mode == M_MATCH) {
-        gfx::text(645, 195, 130, rgba(C_INK), "GO!", 1);
-        gfx::text(640, 190, 130, rgba(C_WHITE), "GO!", 1);
+        gfx::text(645, mid - 55, 130, rgba(C_INK), "GO!", 1);
+        gfx::text(640, mid - 60, 130, rgba(C_WHITE), "GO!", 1);
     }
     if (bannerTime > 0) {
         uint32_t c = phase == P_GOAL ? (lastGoal ? C_ORANGE : C_BLUE) : C_INK;
@@ -679,18 +816,32 @@ void Game::render(int w, int h) {
     }
     gfx::end();
     const int body = cfg.i(S_BODY);
+    if (screen == SC_JOIN)
+        for (int i = 0; i < MAX_PLAYERS; i++)
+            if (players[i].in) gfx::preview(players[i].body, players[i].team, 2.5f + time * .7f, 52 + i * 300.f, 256, 276, 150, players[i].ready);
     if (screen == SC_MAIN) gfx::preview(body, 0, 2.5f + time * .5f, 470, 130, 760, 460);
     if (screen == SC_PLAY || screen == SC_FREE)  // the chosen car turns, the others wait at an angle
-        for (int i = 0; i < 3; i++) gfx::preview(i, 0, i == body ? 2.5f + time * .8f : 2.5f, 190 + i * 304.f, 472, 292, 164, i == body);
+        for (int i = 0; i < NUM_BODIES; i++) gfx::preview(i, 0, i == body ? 2.5f + time * .8f : 2.5f, 67 + i * 192.f, 484, 186, 128, i == body);
 }
 
 void Game::world() {
     const bool frozen = screen != SC_NONE;
     Scene sc;
     sc.s = blend(prev, cur, frozen ? 1 : alpha);
-    camera(sc.s, frozen ? 0 : frameDt);
     if (!frozen)
         for (Pulse& p : pulses) p.t += frameDt;
+    if (!frozen) {
+        const bool floating = phase == P_GOAL && mode == M_MATCH;
+        waveT += frameDt;
+        hue += (hueTo - hue) * fminf(1, frameDt * 9);
+        mood += ((floating ? 1 : 0) - mood) * fminf(1, frameDt * (floating ? 5 : 3));
+        if (floating && waveT < .8f) mood = sinf(waveT * 47) + sinf(waveT * 31) > -.2f + waveT ? .25f : 1;  // the lights flicker out
+        if (floating && (dust += frameDt * numPlayers) > .05f) {  // and dust lifts off the floor
+            dust = 0;
+            const Camera& cam = players[dustFor++ % numPlayers].cam;
+            emit(cam.pos + cam.rot.f * (500 + 500 * rnd()) + cam.rot.r * (rnd() * 700) + V3(0, 0, rnd() * 260 - 60), V3(rnd() * 30, rnd() * 30, 130 + 60 * rnd()), 5, 2.6f, rgba(0xd9c8ff, 200));
+        }
+    }
     if (!frozen)
         for (Particle& p : parts)
             if (p.life > 0) {
@@ -699,17 +850,42 @@ void Game::world() {
                 p.v = p.v * (1 - 1.5f * frameDt);
                 if (p.p.z < 6) p.p.z = 6;
             }
-    sc.cam = cam;
     sc.trails = trails;
     sc.pulses = pulses;
     sc.charged = resets;
     sc.parts = parts;
     sc.numParts = MAX_PARTICLES;
     sc.time = time;
+    sc.mood = mood;
+    sc.waveT = waveT;
+    sc.waveAt = waveAt;
+    {  // the ball takes the colour of the team that touched it last
+        auto part = [&](int s) { const uint32_t n = 0xb9a8ff, t = NEON[hue > 0]; return uint32_t(lerpf(float(n >> s & 255), float(t >> s & 255), fabsf(hue))) << s; };
+        sc.ballHue = part(0) | part(8) | part(16);
+    }
     sc.ballHidden = phase == P_GOAL;
     memcpy(sc.wheelSpin, wheelSpin, sizeof wheelSpin);
-    gfx::scene(sc);
-    if (screen != SC_RESULT) hud(sc.s);
+    sc.sway = sway;
+    for (int i = 0; i < numPlayers; i++) {
+        Player& p = players[i];
+        camera(p, sc.s, frozen ? 0 : frameDt);
+        gfx::area(p.x, p.y, p.w, p.h, p.W, p.H);
+        sc.cam = p.cam;
+        sc.car = p.car;
+        gfx::scene(sc);
+        if (screen != SC_RESULT) hud(sc.s, p);
+    }
+    gfx::area(0, 0, 1280, 720, 1280, 720);
+    if (numPlayers > 1) {  // where the views meet
+        const bool side = cfg.i(S_SPLIT) == 1;
+        auto seam = [](float x, float y, float w, float h) {
+            gfx::rect(x - 3, y - 3, w + 6, h + 6, rgba(C_INK));
+            gfx::rect(x - .5f, y - .5f, w + 1, h + 1, rgba(0x8d7cff));
+        };
+        if (numPlayers == 4 || !side) seam(0, 360, 1280, 0); else if (numPlayers == 3) seam(640, 360, 640, 0);
+        if (numPlayers == 4 || side) seam(640, 0, 0, 720); else if (numPlayers == 3) seam(640, 360, 0, 360);
+    }
+    if (screen != SC_RESULT) board();
 }
 
 void Game::pause() {

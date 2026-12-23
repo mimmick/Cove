@@ -18,17 +18,19 @@ namespace {
 struct SV { int16_t x, y, z, w; int8_t nx, ny, nz, nw; uint32_t c; int8_t ox, oy, oz, ow; };  // static models, 20 bytes
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
 struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
-constexpr int MAX_DV = 12000, MAX_UQ = 1400;
+constexpr int MAX_DV = 14000, MAX_UQ = 1400;
 DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
 
-GLuint p3, p2, ibStatic, vbStatic, vbDyn, vbUi, ibQuad, font;
+GLuint p3, p2, pBall, ibStatic, vbStatic, vbDyn, vbUi, ibQuad, font;
+GLint uBallMvp, uEye, uHue, uPhase;
 GLint uMvp, uL, uK, uTint, uOver, uScale;
 struct Mesh { int first, count, ink; };  // the outline is drawn from the first `ink` corners
-Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mOrb, mWheel, mWheelFar, mFlame, mBody[3];
+Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mOrb, mWheel, mWheelFar, mFlame, mBody[NUM_BODIES];
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
+float uiW = 1280, uiH = 720;
 
 constexpr float CAR_SCALE = 1 / 64.f, BALL_SCALE = 1 / 128.f;
 const uint32_t TEAM[2] = {C_BLUE, C_ORANGE};
@@ -39,6 +41,25 @@ void main(){gl_Position=mvp*vec4(p+o*k.z,1.);
 float d=max(floor(max(dot(n.xyz,L),0.)*4.+.5)*.25,n.w);
 vec3 b=mix(tint.rgb*c.rgb,c.rgb,max(c.a,k.w))*(k.x+k.y*d);
 v=vec4(mix(b,over.rgb,over.a),mix(1.,c.a,k.w));})";
+// The ball: threads of light adrift in a dark liquid, under a rim like a disc's. e points
+// from the surface to the eye and d to the point on the ball, both in its own frame.
+// ph is the time, wrapped at three speeds so that it stays exact on 16-bit GPUs.
+const char* VSB = R"(attribute vec3 p;uniform mat4 mvp;uniform vec3 eye;uniform mediump vec3 ph;varying mediump vec3 d;varying mediump vec3 e;
+void main(){d=p*8.5616e-5;
+vec3 w=d*(1.+.02*sin(d.x*5.+ph.x*3.)*sin(d.y*4.-ph.x*2.)+.01*sin(d.z*9.+ph.x*4.));
+e=normalize(eye-w);gl_Position=mvp*vec4(w*11680.,1.);})";
+const char* FSB = R"(precision mediump float;varying vec3 d;varying vec3 e;uniform vec3 hue;uniform vec3 ph;
+void main(){vec3 n=normalize(d),v=normalize(e);float f=max(dot(n,v),0.);
+vec3 q=n*2.4-v*.9;
+q+=.75*sin(q.yzx*1.6+vec3(ph.x,ph.y,-ph.x));q+=.4*sin(q.zxy*2.7+vec3(-ph.y*2.,ph.x,ph.z));
+float a=abs(sin(q.x)+sin(q.y)+sin(q.z)),b=abs(sin(q.x*1.9+q.z)+sin(q.y*2.1-ph.x));
+float wisp=.12/(a+.12),thin=.045/(b+.045);
+float rim=1.-f;rim*=rim*rim;
+float band=abs(n.z),ring=smoothstep(.085,.05,band),groove=smoothstep(.15,.12,band);
+vec3 c=hue*(.10+.2*f+wisp*1.1)+vec3(.85,.95,1.)*(thin*.6+wisp*wisp*.7)+vec3(.45,.1,.35)*thin;
+c=mix(c,vec3(.01,.01,.04),groove*.85);
+c=mix(c,vec3(1.),ring*.92)+(hue*.9+.25)*rim*1.3;
+gl_FragColor=vec4(c,1.);})";
 const char* FS3 = "varying lowp vec4 v;void main(){gl_FragColor=v;}";
 const char* VS2 = R"(attribute vec2 p;attribute vec2 t;attribute float s;attribute vec4 c;uniform vec2 scale;
 varying mediump vec3 u;varying lowp vec4 v;
@@ -77,6 +98,11 @@ struct MeshBuilder {
     void begin(float s) { scale = s; start = int(out.size()); ink = 0; }
     void lights() { ink = int(out.size()) - start; }  // flat strips follow, which need no outline of their own
     Mesh end() { const int n = int(out.size()) - start; return {start, n, ink ? ink : n}; }
+    // For a backdrop built from back to front: turns the order round, see backdrop()
+    Mesh endReversed() {
+        for (size_t i = start, j = out.size() - 3; i < j; i += 3, j -= 3) std::swap_ranges(&out[i], &out[i] + 3, &out[j]);
+        return end();
+    }
     // Averages the face normals that meet at each point. Pushing points along
     // these gives an ink outline of even width with no gaps at the corners.
     Mesh endOutlined() {
@@ -106,6 +132,15 @@ struct MeshBuilder {
             const V3 p = V3(out[i].x, out[i].y, out[i].z) * (1 / scale);
             if (len(p - c) < 1.5f / scale || len(p - d) < 1.5f / scale) out[i].c = rgba(cd, GLOW);
         }
+    }
+    // A quad with a colour at each corner, always fully lit
+    void blend(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t ca, uint32_t cb, uint32_t cc, uint32_t cd) {
+        const size_t at = out.size();
+        quad(a, b, c, d, o, rgba(ca, GLOW));
+        const V3 p[4] = {a, b, c, d};
+        const uint32_t col[4] = {ca, cb, cc, cd};
+        for (size_t i = at; i < out.size(); i++)
+            for (int k = 1; k < 4; k++) if (len(V3(out[i].x, out[i].y, out[i].z) * (1 / scale) - p[k]) < 1.5f / scale) out[i].c = rgba(col[k], GLOW);
     }
     void box(V3 lo, V3 hi, uint32_t col) {
         V3 c = (lo + hi) * 0.5f;
@@ -219,8 +254,8 @@ void panel(MeshBuilder& b, float x0, float x1, float z0, float z1, float y0, flo
     b.quad({x0, -y0, z0}, {x0, y0, z0}, {x1, y1, z1}, {x1, -y1, z1}, {0, 0, 1}, col);
 }
 
-// Scout: a tall hatch with a roof blade and a full-width light bar
-void buildScout(MeshBuilder& b) {
+// Pulse: a tall hatch with a roof blade and a full-width light bar
+void buildPulse(MeshBuilder& b) {
     const Ring tub[] = {{-42, -8, 2, 8, 25, 28, 28}, {68, -8, 2, 8, 25, 28, 26}};
     loft(b, tub, 2, dark);
     const Ring sill[] = {{-16, -10, 4, 9, 36, 40, 38}, {34, -10, 4, 9, 36, 40, 38}};
@@ -258,8 +293,8 @@ void buildScout(MeshBuilder& b) {
     }
 }
 
-// Brawler: a long-bonnet muscle car with an intake and a slatted fastback
-void buildBrawler(MeshBuilder& b) {
+// Mainframe: a long-bonnet muscle car with an intake and a slatted fastback
+void buildMainframe(MeshBuilder& b) {
     const Ring tub[] = {{-52, -9, 0, 5, 25, 28, 28}, {69, -9, 0, 5, 25, 28, 26}};
     loft(b, tub, 2, dark);
     const Ring sill[] = {{-18, -11, 2, 7, 36, 40, 38}, {35, -11, 2, 7, 36, 40, 38}};
@@ -300,8 +335,8 @@ void buildBrawler(MeshBuilder& b) {
     }
 }
 
-// Wedge: a low cab-forward racer with a canopy, side pods, fin and big wing
-void buildWedge(MeshBuilder& b) {
+// Vertex: a low cab-forward racer with a canopy, side pods, fin and big wing
+void buildVertex(MeshBuilder& b) {
     const Ring tub[] = {{-50, -10, -2, 3, 23, 26, 25}, {66, -11, -6, -3, 22, 25, 23}};
     loft(b, tub, 2, dark);
     const Ring pods[] = {{-14, -12, 2, 9, 37, 41, 36}, {16, -12, 0, 6, 37, 41, 35}, {33, -12, -4, 0, 36, 39, 33}};
@@ -334,8 +369,153 @@ void buildWedge(MeshBuilder& b) {
     across(b, -64.4f, 39, 34, 35.6f, -1, TAIL);
 }
 
+// A half cowl over a wheel: dark, with a lit rim and a second, thinner arc inside it, like a light cycle's hub
+void cowl(MeshBuilder& b, float x, float z, float r, float in, float out, bool lit) {
+    const int N = 8;
+    for (float q : {-1.f, 1.f})
+        for (int i = 0; i < N; i++) {
+            const float t0 = lerpf(-.1f, float(M_PI) + .1f, float(i) / N), t1 = lerpf(-.1f, float(M_PI) + .1f, float(i + 1) / N);
+            auto P = [&](float t, float rad, float y) { return V3(x + cosf(t) * rad, q * y, z + sinf(t) * rad); };
+            auto arc = [&](float r0, float r1, float y, uint32_t col) { b.quad(P(t0, r1, y), P(t1, r1, y), P(t1, r0, y), P(t0, r0, y), {0, q, 0}, col); };
+            if (lit) {
+                arc(r + 6, r + 8.4f, out + .4f, STRIP);
+                arc(r + 1.6f, r + 2.8f, out + .4f, STRIP);
+            } else {
+                b.quad(P(t0, r + 9, in), P(t1, r + 9, in), P(t1, r + 9, out), P(t0, r + 9, out), V3(cosf((t0 + t1) / 2), 0, sinf((t0 + t1) / 2)), i & 1 ? BODY : PAINT);
+                arc(r + 1, r + 9, out, BODY3);
+            }
+        }
+}
+// A flat ring or, with r0 = 0, a plate, tilted back by `up` per unit of length
+void ringPlate(MeshBuilder& b, V3 c, float up, float r0, float r1, int N, uint32_t col) {
+    for (int i = 0; i < N; i++) {
+        const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
+        auto P = [&](float t, float r) { return c + V3(cosf(t) * r, sinf(t) * r, cosf(t) * r * up); };
+        if (r0 > 0) b.quad(P(t0, r1), P(t1, r1), P(t1, r0), P(t0, r0), {0, 0, 1}, col);
+        else b.tri(c, P(t0, r1), P(t1, r1), {0, 0, 1}, col);
+    }
+}
+
+// Cycle: a light cycle on four wheels. One arched spine of glass runs between hooded wheels
+void buildCycle(MeshBuilder& b) {
+    const Ring tub[] = {{-44, -9, 0, 5, 20, 24, 20}, {68, -9, -1, 3, 18, 22, 18}};
+    loft(b, tub, 2, dark);
+    const Ring sill[] = {{-10, -11, -3, 2, 31, 37, 33}, {28, -11, -3, 2, 31, 37, 33}};
+    loft(b, sill, 2, shell);
+    const Ring spine[] = {{-52, 3, 12, 16, 14, 18, 9}, {-40, 4, 19, 27, 17, 22, 11}, {-16, 3, 23, 37, 19, 23, 10}, {10, 2, 22, 37, 19, 23, 10},
+                          {36, 1, 17, 27, 18, 22, 10}, {58, 0, 11, 17, 16, 20, 10}, {76, -5, 2, 5, 11, 14, 8}};
+    loft(b, spine, 7, [](int i, Part p) { return p == TOP ? (i == 2 || i == 3 ? GLASS : BODY) : p == SHOULDER ? (i == 3 ? VISOR : i == 2 ? GLASS : BODY2) : p == SIDE ? BODY2 : TRIM; });
+    cowl(b, 51.25f, -4.5f, 12.5f, 24, 43, false);
+    cowl(b, -34, -2, 15, 24, 43, false);
+    for (float q : {-1.f, 1.f}) b.tri({-54, q * .5f, 17}, {-14, q * .5f, 37}, {-50, q * .5f, 39}, {0, q, 0}, PAINT);  // tail fin
+    tube(b, {-57, 0, 6}, 8, 7.5f, 9);
+    b.lights();
+    cowl(b, 51.25f, -4.5f, 12.5f, 24, 43, true);
+    cowl(b, -34, -2, 15, 24, 43, true);
+    rail(b, spine, 0, 6, UNDER, 1.9f);
+    rail(b, spine, 0, 6, OVER, 1.8f);
+    for (int i = 3; i < 6; i++) {                                           // a painted line from the canopy to the nose
+        const Ring &p = spine[i], &q = spine[i + 1];
+        b.quad({p.x, -4.5f, p.z1 + .5f}, {p.x, 4.5f, p.z1 + .5f}, {q.x, 4.5f, q.z1 + .5f}, {q.x, -4.5f, q.z1 + .5f}, {0, 0, 1}, i == 3 ? STRIP : PAINT);
+    }
+    line(b, {-12, 37.6f, -4}, {30, 37.6f, -4}, {0, 0, 2.8f}, {0, 1, 0});
+    line(b, {30, 37.4f, -4}, {40, 37.4f, 8}, {-3.4f, 0, 0}, {0, 1, 0});
+    line(b, {76.6f, 12, -2}, {76.6f, 2, -4}, {0, 0, 3.4f}, {1, 0, 0}, LAMP);
+    line(b, {-52.6f, 18, 10}, {-52.6f, 11, 3}, {0, -3, 0}, {-1, 0, 0}, TAIL);
+    line(b, {-54.4f, .9f, 17.6f}, {-50.4f, .9f, 39}, {2.4f, 0, 0}, {0, 1, 0}, TAIL);
+}
+
+// Sentry: two towers and a bridge, after the great gates that patrol the city
+void buildSentry(MeshBuilder& b) {
+    b.box({-42, -24, -7}, {62, 24, 4}, TRIM);
+    const Ring block[] = {{-38, 4, 14, 18, 25, 25, 23}, {52, 4, 12, 15, 25, 25, 21}};
+    loft(b, block, 2, dark);
+    for (float q : {-1.f, 1.f}) {                                           // the towers, stepped at both ends
+        auto B = [&](float x0, float x1, float y0, float y1, float z0, float z1, uint32_t c) { b.box({x0, fminf(q * y0, q * y1), z0}, {x1, fmaxf(q * y0, q * y1), z1}, c); };
+        B(-50, 71, 22, 40, 12, 21, BODY2);
+        B(-14, 34, 24, 40, -11, 12, BODY3);
+        B(-44, 58, 24, 38, 21, 27, BODY);
+        B(64, 73, 22, 40, -8, 12, BODY3);
+        B(-53, -50, 22, 40, -6, 18, BODY3);
+        B(-34, -8, 25, 39, 27, 31, PAINT);
+        B(28, 52, 25, 39, 27, 29.5f, PAINT);
+    }
+    const Ring head[] = {{-36, 24, 34, 41, 24, 31, 27}, {-26, 24, 36, 44, 24, 34, 30}, {14, 24, 36, 44, 24, 34, 30}, {34, 22, 28, 31, 22, 31, 27}};
+    loft(b, head, 4, [](int i, Part p) { return p == TOP ? (i == 2 ? GLASS : BODY) : p == SHOULDER ? BODY2 : p == SIDE ? BODY3 : TRIM; });
+    b.box({-24, -9, 44}, {2, 9, 47}, PAINT);
+    b.box({52, -22, 4}, {66, 22, 9}, TRIM);
+    tube(b, {-55, 0, 9}, 15, 8.5f, 10.5f);
+    b.lights();
+    rail(b, head, 0, 3, UNDER, 2.2f);
+    rail(b, head, 1, 3, OVER, 2.2f);
+    line(b, {-50, 40.5f, 15.4f}, {71, 40.5f, 15.4f}, {0, 0, 2.6f}, {0, 1, 0});
+    line(b, {-10, 40.5f, -9}, {-10, 40.5f, 15.4f}, {2.6f, 0, 0}, {0, 1, 0});  // uprights, like the slots in a gate's legs
+    line(b, {5, 40.5f, -9}, {5, 40.5f, 9}, {10, 0, 0}, {0, 1, 0}, PAINT);
+    line(b, {27.4f, 40.5f, -9}, {27.4f, 40.5f, 15.4f}, {2.6f, 0, 0}, {0, 1, 0});
+    line(b, {73.4f, 37, -5}, {73.4f, 37, 10}, {0, -3.4f, 0}, {1, 0, 0}, LAMP);  // upright lamps
+    line(b, {73.4f, 30, -5}, {73.4f, 30, 10}, {0, -2, 0}, {1, 0, 0});
+    line(b, {71.4f, 38, 16}, {71.4f, 24, 16}, {0, 0, 2.4f}, {1, 0, 0});
+    b.quad({18, -27, 42.2f}, {18, 27, 42.2f}, {21.5f, 26.6f, 39.9f}, {21.5f, -26.6f, 39.9f}, {1, 0, 1}, LAMP);  // the eye slit
+    across(b, 66.4f, 20, 5.4f, 7.6f, 1, STRIP);
+    line(b, {-53.6f, 37, -4}, {-53.6f, 37, 16}, {0, -3.4f, 0}, {-1, 0, 0}, TAIL);
+    line(b, {-53.6f, 30, -4}, {-53.6f, 30, 16}, {0, -2, 0}, {-1, 0, 0}, TAIL);
+    across(b, -36.6f, 25, 27, 29.6f, -1, SLAT);
+    across(b, -36.6f, 27, 32, 34.6f, -1, SLAT);
+}
+
+// Halo: a split-nosed blade that carries a disc of light on its back
+void buildHalo(MeshBuilder& b) {
+    const Ring tub[] = {{-50, -10, -4, 1, 24, 27, 25}, {58, -12, -8, -4, 22, 25, 22}};
+    loft(b, tub, 2, dark);
+    const Ring pods[] = {{-18, -12, -2, 5, 36, 40, 34}, {30, -13, -7, -3, 36, 39, 34}};
+    loft(b, pods, 2, shell);
+    const Ring body[] = {{-54, -2, 9, 13, 32, 36, 30}, {-40, 0, 13, 17, 34, 38, 30}, {-6, -3, 9, 15, 32, 36, 25}, {24, -7, 3, 9, 27, 31, 20}, {52, -11, -4, 1, 22, 25, 16}};
+    loft(b, body, 5, shell);
+    for (float q : {-1.f, 1.f}) {                                           // the two prongs of the nose
+        auto Q = [&](V3 v) { return V3(v.x, v.y * q, v.z); };
+        const V3 a = Q({48, 9, -12}), c = Q({48, 25, -12}), d = Q({48, 24, -2}), e = Q({48, 9, 1}), t0 = Q({80, 17, -13}), t1 = Q({80, 23, -13}), t2 = Q({80, 23, -10}), t3 = Q({80, 17, -10});
+        b.quad(e, d, t2, t3, {0, 0, 1}, PAINT);
+        b.quad(d, c, t1, t2, {0, q, 0}, BODY2);
+        b.quad(a, e, t3, t0, {0, -q, 0}, BODY3);
+        b.quad(a, c, t1, t0, {0, 0, -1}, TRIM);
+        b.quad(t0, t1, t2, t3, {1, 0, 0}, TRIM);
+        slab(b, -58, -34, 29, 19, q > 0 ? 33.f : -36.f, q > 0 ? 36.f : -33.f, 13, PAINT, BODY2);  // tail fins
+    }
+    const Ring cab[] = {{-10, 12, 16, 20, 21, 21, 13}, {4, 11, 18, 25, 21, 20, 12}, {16, 9, 15, 22, 20, 19, 11}, {44, 1, 2.5f, 4, 14, 14, 9}};
+    loft(b, cab, 4, [](int i, Part p) { return i == 0 ? BODY2 : i == 2 && p == SHOULDER ? VISOR : GLASS; });
+    arch(b, 51.5f, -3.5f, 13.5f, 26, 43, 3.6f);
+    arch(b, -35.75f, -2, 15, 26, 43, 4);
+    // The disc stands on the rear deck, tilted towards the camera
+    const V3 at(-32, 0, 23);
+    const float up = .3f;
+    const int N = 14;
+    for (int i = 0; i < N; i++) {
+        const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
+        auto P = [&](float t, float z) { return at + V3(cosf(t) * 25, sinf(t) * 25, cosf(t) * 25 * up + z); };
+        b.quad(P(t0, 0), P(t1, 0), P(t1, -3), P(t0, -3), P((t0 + t1) / 2, 0) - at, PAINT);
+    }
+    ringPlate(b, at, up, 0, 25, N, BODY3);
+    b.box({-40, -5, 12}, {-24, 5, 21}, TRIM);
+    tube(b, {-60, 0, 4}, 9, 6.5f, 8.5f);
+    b.lights();
+    ringPlate(b, at + V3(0, 0, .5f), up, 19.5f, 24, N, STRIP);
+    ringPlate(b, at + V3(0, 0, .5f), up, 12, 14, N, LAMP);
+    ringPlate(b, at + V3(0, 0, .5f), up, 0, 7, 7, PAINT);
+    rail(b, body, 0, 4, UNDER, 1.9f);
+    rail(b, cab, 0, 3, OVER, 1.8f);
+    line(b, {-16, 40.4f, -4}, {29, 39.4f, -8.4f}, {0, 0, 2.6f}, {0, 1, 0});
+    line(b, {49, 11, 1.2f}, {80.2f, 18, -9.6f}, {0, 2.4f, 0}, {0, 0, 1});
+    line(b, {80.4f, 22.6f, -12.4f}, {80.4f, 17.4f, -12.4f}, {0, 0, 2}, {1, 0, 0}, LAMP);
+    line(b, {51, 8.6f, -8}, {79, 16.4f, -12}, {0, 0, 2.2f}, {0, -1, 0});    // light inside the fork
+    across(b, 52.6f, 8, -9, -5, 1, LAMP);
+    across(b, -54.6f, 34, 5, 8, -1, TAIL);
+    line(b, {-58, 36.5f, 28}, {-34, 36.5f, 18}, {0, 0, -2.4f}, {0, 1, 0});
+    line(b, {-58.5f, 36, 28}, {-58.5f, 36, 17}, {0, -3, 0}, {-1, 0, 0}, TAIL);
+}
+
 void buildCar(MeshBuilder& b, int body) {
-    if (body == 1) buildBrawler(b); else if (body == 2) buildWedge(b); else buildScout(b);
+    static void (*const build[NUM_BODIES])(MeshBuilder&) = {buildPulse, buildMainframe, buildVertex, buildCycle, buildSentry, buildHalo};
+    build[body](b);
 }
 
 // Radius 15, axle along Y: a dark disc inside a ring of light, with three lit slots to show it turning
@@ -403,79 +583,175 @@ void clipHalf(std::vector<V3>& p, float s, float y) {  // keep s*y' >= s*y
     p.swap(o);
 }
 
-// The sky surrounds the camera at a fixed distance: dusk over a bottomless drop, with a
-// striped sun behind the orange goal and a ringed disc of light behind the blue one.
+// The sky surrounds the camera at a fixed distance: a dead city of concrete under a black
+// sky. An eclipse hangs behind the orange goal and a gate of light behind the blue one.
+// The ground below is one great circuit board, whose traces run out to the horizon.
 void buildSky(MeshBuilder& b) {
     const float R = 4000, D = float(M_PI) / 180;
     auto at = [&](float az, float el, float r) { return V3(cosf(az * D) * cosf(el * D), sinf(az * D) * cosf(el * D), sinf(el * D)) * r; };
-    b.begin(4);
-    static const struct { float el; uint32_t c; } BAND[] = {{-90, 0x090b2e}, {-40, 0x10124a}, {-14, 0x2a1a78}, {-3, 0x7a2a9e}, {1.5f, 0xf0559a},
-                                                            {7, 0xc23aa8}, {17, 0x7030b0}, {34, 0x3f249a}, {58, 0x27207a}, {90, 0x1c1a62}};
-    const int SEG = 24;
-    for (int i = 0; i + 1 < int(sizeof BAND / sizeof *BAND); i++)
-        for (int k = 0; k < SEG; k++) {
-            const float a = 360.f * k / SEG, c = 360.f * (k + 1) / SEG;
-            const V3 p = at(a, BAND[i].el, R), q = at(c, BAND[i].el, R), r = at(c, BAND[i + 1].el, R), t = at(a, BAND[i + 1].el, R);
-            b.fade(p, q, r, t, -(p + r), BAND[i].c, BAND[i + 1].c);
-        }
-    uint32_t rng = 77;
-    auto rnd = [&] { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 65535.f; };
-    for (int i = 0; i < 150; i++) {  // stars
-        const float az = rnd() * 360, el = 16 + 66 * rnd(), s = 3.5f + 7 * rnd() * rnd();
-        const V3 c = at(az, el, R - 40), r = norm(cross(V3(0, 0, 1), c)) * s, u = norm(cross(c, r)) * s;
-        b.quad(c - r, c - u, c + r, c + u, -c, rgba(i % 5 == 0 ? 0x8ff0ff : i % 7 == 0 ? 0xffc0ea : 0xe8e0ff, GLOW));
-    }
-    // Flat shapes on the sky, in degrees across and up from a centre
-    auto patch = [&](float az, float el, V3 a, V3 c, V3 d, V3 e, uint32_t ab, uint32_t cd, float r) {
-        auto P = [&](V3 p) { return at(az + p.x / cosf(el * D), el + p.y, r); };
-        b.fade(P(a), P(c), P(d), P(e), -at(az, el, 1), ab, cd);
-    };
     auto mix = [](uint32_t a, uint32_t c, float t) {
         uint32_t o = 0;
         for (int s = 0; s < 24; s += 8) o |= uint32_t(lerpf(float(a >> s & 255), float(c >> s & 255), t)) << s;
         return o;
     };
-    {  // The sun: slices, with gaps that widen towards the horizon
-        const float S = 15, EL = 14;
-        const int N = 24;
-        auto edge = [&](int i) { return -S * cosf(float(M_PI) * i / N); };  // even steps round the rim
-        for (int i = 0; i < N; i++) {
-            const float y0 = edge(i), y1 = edge(i + 1);
-            const float gap = y0 < 4 && i % 2 == 0 ? .55f - (y0 + S) / (S + 4) * .4f : 0, z = lerpf(y0, y1, gap);
-            auto w = [&](float y) { return sqrtf(fmaxf(S * S - y * y, 0)); };
-            auto col = [&](float y) { return y < 0 ? mix(0xff2f8f, 0xff8a4a, (y + S) / S) : mix(0xff8a4a, 0xffe45c, y / S); };
-            patch(90, EL, {-w(z), z, 0}, {w(z), z, 0}, {w(y1), y1, 0}, {-w(y1), y1, 0}, col(z), col(y1), R - 60);
+    auto warmth = [&](float az) { return .5f + .5f * sinf(az * D); };  // 1 towards the orange goal, 0 towards the blue one
+    b.begin(4);
+    // Each band goes from cold to warm on its way round
+    static const struct { float el; uint32_t cold, warm; } BAND[] = {{-90, 0x02030a, 0x02030a}, {-30, 0x04061a, 0x070414}, {-6, 0x070c26, 0x10081e}, {-.6f, 0x0a1433, 0x1a0b26},
+        {.4f, 0x2a6288, 0x8a2f4a}, {7, 0x1c4068, 0x561d42}, {19, 0x0f2144, 0x2a1236}, {36, 0x070d24, 0x0e0a20}, {55, 0x04071a, 0x060618}, {90, 0x03040f, 0x03040f}};
+    const int SEG = 24;
+    for (int i = 0; i + 1 < int(sizeof BAND / sizeof *BAND); i++)
+        for (int k = 0; k < SEG; k++) {
+            const float a = 360.f * k / SEG, c = 360.f * (k + 1) / SEG;
+            auto col = [&](int j, float az) { return mix(BAND[j].cold, BAND[j].warm, warmth(az)); };
+            const V3 p = at(a, BAND[i].el, R), q = at(c, BAND[i].el, R), r = at(c, BAND[i + 1].el, R), t = at(a, BAND[i + 1].el, R);
+            b.blend(p, q, r, t, -(p + r), col(i, a), col(i, c), col(i + 1, c), col(i + 1, a));
         }
-    }
-    auto ring = [&](float az, float el, float r0, float r1, uint32_t in, uint32_t out) {
-        const int N = 40;
-        for (int i = 0; i < N; i++) {
-            const float t = 2 * float(M_PI) * i / N, q = 2 * float(M_PI) * (i + 1) / N;
-            patch(az, el, V3(cosf(t), sinf(t), 0) * r0, V3(cosf(q), sinf(q), 0) * r0, V3(cosf(q), sinf(q), 0) * r1, V3(cosf(t), sinf(t), 0) * r1, in, out, R - 60);
+    uint32_t rng = 77;
+    auto rnd = [&] { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 65535.f; };
+    // Flat shapes on the sky, in degrees across and up from a centre
+    auto patch = [&](float az, float el, V3 a, V3 c, V3 d, V3 e, uint32_t ab, uint32_t cd, float r) {
+        auto P = [&](V3 p) { return at(az + p.x / cosf(el * D), el + p.y, r); };
+        b.fade(P(a), P(c), P(d), P(e), -at(az, el, 1), ab, cd);
+    };
+    // Circuit traces, etched so faintly in the sky that they read as constellations. Each ends in a ring, like a via.
+    auto trace = [&](float az, float el, float az1, float el1, float w, uint32_t c) {
+        const V3 p = at(az, el, R - 30), q = at(az1, el1, R - 30), s = norm(cross(p, q - p)) * w;
+        b.quad(p - s, q - s, q + s, p + s, -(p + q), rgba(c, GLOW));
+    };
+    auto via = [&](float az, float el, float s, uint32_t c) {
+        const V3 o = at(az, el, R - 35), r = norm(cross(V3(0, 0, 1), o)) * s, u = norm(cross(o, r)) * s;
+        for (int i = 0; i < 6; i++) {
+            const float t = i * float(M_PI) / 3, q = t + float(M_PI) / 3;
+            const V3 d = r * cosf(t) + u * sinf(t), e = r * cosf(q) + u * sinf(q);
+            b.quad(o + d * .5f, o + e * .5f, o + e, o + d, -o, rgba(c, GLOW));
         }
     };
-    ring(270, 17, .01f, 8.2f, 0x2b1f86, 0x3a2aa6);
-    ring(270, 17, 8.2f, 9.4f, 0xd8fbff, 0x55e6ff);
-    ring(270, 17, 11, 11.7f, 0x3aa0f0, 0x3aa0f0);
-    ring(270, 17, 13.2f, 14.6f, 0x55e6ff, 0x4a5fe0);
-    // Two ridges of mountains with lit edges
-    for (int k = 0; k < 2; k++) {
-        const int N = k ? 46 : 34;
-        const float r = R - 90 - 30 * k;
-        float az = 0, h = 6;
-        const float h0 = h;
+    for (int i = 0; i < 26; i++) {
+        float az = i * 360.f / 26 + 9 * rnd(), el = 20 + 8 * rnd();
+        const uint32_t c = mix(mix(0x1d4a72, 0x5a2244, warmth(az)), 0x04071a, .35f + .3f * rnd());
+        via(az, el, 17, mix(c, 0x9fe8ff, .3f));
+        for (int k = 0, n = 2 + i % 3; k < n; k++) {
+            const float up = 6 + 9 * rnd(), side = (rnd() < .5f ? -1 : 1) * (3 + 5 * rnd());
+            trace(az, el, az, el + up, 2.4f, c);
+            el += up;
+            trace(az, el, az + side / cosf(el * D), el + fabsf(side), 2.4f, c);  // traces turn by 45 degrees
+            az += side / cosf(el * D);
+            el += fabsf(side);
+        }
+        via(az, el, 13, c);
+    }
+    {  // The eclipse: a thin burning rim round nothing
+        const int N = 48;
+        const float EL = 19, S = 11;
         for (int i = 0; i < N; i++) {
-            const float az1 = 360.f * (i + 1) / N, away = fabsf(sinf((az1) * D));  // lower towards the sun and the disc
-            const float h1 = i == N - 1 ? h0 : (i & 1 ? 2.2f + 2 * rnd() : 4 + 7 * rnd()) * (k ? .62f : 1) * (1.15f - .45f * away);
-            const V3 p = at(az, -4, r), q = at(az1, -4, r), t = at(az1, h1, r), u = at(az, h, r);
-            const bool warm = az1 < 180;
-            b.fade(p, q, t, u, -(p + t), k ? 0x2a1a78 : 0x5a2596, k ? 0x24145e : 0x3d1c80);
-            const V3 up(0, 0, k ? 14 : 9), in = (p + t) * -.004f;
-            b.quad(u + in, t + in, t + in - up, u + in - up, -(p + t), rgba(warm ? (k ? 0xff6fb5 : 0xb8459e) : (k ? 0x55e6ff : 0x3f7fe0), GLOW));
-            az = az1; h = h1;
+            const float t = 2 * float(M_PI) * i / N, q = 2 * float(M_PI) * (i + 1) / N;
+            auto ring = [&](float r0, float r1, uint32_t in, uint32_t out) {
+                patch(90, EL, V3(cosf(t), sinf(t), 0) * r0, V3(cosf(q), sinf(q), 0) * r0, V3(cosf(q), sinf(q), 0) * r1, V3(cosf(t), sinf(t), 0) * r1, in, out, R - 60);
+            };
+            const float low = .5f - .5f * sinf((t + q) / 2);  // hottest at the bottom
+            ring(S * 1.03f, S * 1.55f, mix(0x33122c, 0x7a2434, low), 0x190d28);
+            ring(.01f, S, 0x020208, 0x04030c);
+            ring(S, S * (1.02f + .05f * low), mix(0xb84a38, 0xffe0b0, low), mix(0x8a2a38, 0xff8a3c, low));
         }
     }
-    mSky = b.end();
+
+    // The city, back to front. Blocks stand in degrees: left edge, width, height
+    int layer = 0;
+    auto slab = [&](float az, float w, float lo, float hi) {
+        static const uint32_t TOP[3][2] = {{0x0d1c3c, 0x210e2e}, {0x080f28, 0x140a20}, {0x03050f, 0x06040e}};
+        static const uint32_t FOOT[3][2] = {{0x1b426a, 0x5a2042}, {0x0e2144, 0x2e1130}, {0x050a1c, 0x0d0716}};
+        const float r = R - 90 - 40 * layer, m = az + w / 2, k = warmth(m);
+        const uint32_t foot = mix(FOOT[layer][0], FOOT[layer][1], k), top = mix(TOP[layer][0], TOP[layer][1], k);
+        const V3 p = at(az, lo, r), q = at(az + w, lo, r), t = at(az + w, hi, r), u = at(az, hi, r);
+        b.fade(p, q, t, u, -(p + t), mix(foot, top, clampf(lo / 14, 0, 1)), mix(foot, top, clampf(hi / 14, 0, 1)));
+    };
+    auto light = [&](float az, float w, float lo, float hi, uint32_t c) {
+        const float r = R - 100 - 40 * layer;
+        const V3 p = at(az, lo, r), q = at(az + w, lo, r), t = at(az + w, hi, r), u = at(az, hi, r);
+        b.quad(p, q, t, u, -(p + t), rgba(c, GLOW));
+    };
+    auto neon = [&](float az, float dim) { return mix(mix(0x55e6ff, 0xff7a3c, warmth(az)), 0x05060f, dim); };
+    for (layer = 0; layer < 3; layer++) {
+        const float tall = layer == 0 ? 25.f : layer == 1 ? 16.f : 8.f;
+        for (float az = 3 * layer; az < 360 + 3 * layer;) {
+            const float w = (layer == 2 ? 7 : 4) + 7 * rnd(), away = fabsf(sinf((az + w / 2) * D));  // lower towards the eclipse and the gate
+            const float h = tall * (.35f + .65f * rnd()) * (1.1f - .5f * away * away * away);
+            const int kind = int(rnd() * 5);
+            slab(az, w, -3, h * (kind == 1 ? .62f : 1));
+            if (kind == 0) slab(az + w * .22f, w * .5f, h, h * 1.28f);                               // stepped top
+            else if (kind == 1) { slab(az - w * .16f, w * 1.32f, h * .62f, h); light(az - w * .1f, w * 1.2f, h * .6f, h * .615f, neon(az, .45f)); }  // top-heavy
+            else if (kind == 2) for (int i = 0; i < 4; i++) slab(az + w * (.06f + .25f * i), w * .12f, h, h * 1.16f);  // fins
+            else if (kind == 3) { slab(az + w * .7f, w * .16f, h, h * 1.7f); light(az + w * .77f, .14f, h * 1.66f, h * 1.72f, 0xff3a4a); }           // a mast with a red lamp
+            else if (h < 9) slab(az + w, 5, h * .55f, h * .82f);                                    // a bridge to the next
+            if (layer < 2) {  // a slit of light down the face, and a few windows
+                if (rnd() < .5f) light(az + w * (.15f + .6f * rnd()), .12f + .1f * layer, h * .25f, h * .93f, neon(az, .3f + .3f * rnd()));
+                for (int i = 0; i < 3; i++) {
+                    const float x = az + w * (.08f + .7f * rnd()), z = h * (.3f + .6f * rnd());
+                    light(x, .3f + .6f * rnd(), z, z + .13f, neon(az, .5f + .25f * rnd()));
+                }
+            }
+            az += w + (layer == 2 ? 2 + 7 * rnd() : 1.5f * rnd());
+        }
+    }
+    {  // The gate behind the blue goal: two pylons and a lintel, with a beam into the dark
+        layer = 1;
+        const uint32_t core = rgba(0xe6fdff, GLOW);
+        const float r = R - 150;
+        b.fade(at(268.2f, 6, r), at(271.8f, 6, r), at(271, 78, r), at(269, 78, r), -at(270, 40, 1), 0x2f86a8, 0x04071a);
+        b.quad(at(269.65f, 6, r - 5), at(270.35f, 6, r - 5), at(270.12f, 60, r - 5), at(269.88f, 60, r - 5), -at(270, 30, 1), core);
+        layer = 2;
+        for (float s : {-1.f, 1.f}) {
+            slab(270 + (s > 0 ? 6.f : -13.f), 7, -3, 25);
+            slab(270 + (s > 0 ? 11.f : -20.f), 9, -3, 15);
+            light(270 + s * 6.3f - .15f, .3f, 1, 24.4f, 0x55e6ff);
+            light(270 + s * 12.4f - .08f, .16f, 1, 24.4f, 0x2a7f9c);
+        }
+        slab(255, 30, 21, 27.5f);
+        slab(262, 16, 27.5f, 30);
+        light(263.8f, 12.4f, 20.6f, 21, 0x55e6ff);
+    }
+    auto recognizer = [&](float az, float el, float s, uint32_t c) {  // a patrol craft: an arch that hangs in the air
+        layer = 2;
+        slab(az - 3 * s, 6 * s, el + 2.6f * s, el + 3.7f * s);
+        slab(az - 1.3f * s, 2.6f * s, el + 3.7f * s, el + 4.5f * s);
+        for (float q : {-1.f, 1.f}) {
+            slab(az + q * 2.3f * s - .7f * s, 1.4f * s, el, el + 2.6f * s);
+            slab(az + q * 2.5f * s - 1.05f * s, 2.1f * s, el - .5f * s, el);
+            light(az + q * 2.3f * s - .1f * s, .2f * s, el + .2f * s, el + 2.4f * s, c);
+        }
+        slab(az - 1.6f * s, 3.2f * s, el + 1.3f * s, el + 1.9f * s);
+        light(az - 1.1f * s, 2.2f * s, el + 2.9f * s, el + 3.1f * s, c);
+    };
+    recognizer(38, 23, 1.5f, 0xff5a3c); recognizer(141, 27, 1.1f, 0xff5a3c); recognizer(222, 25, 1.35f, 0x55e6ff); recognizer(318, 21, 1.7f, 0x55e6ff);
+
+    // The ground, seen from one unit up: concrete plates with traces between them
+    auto G = [&](float x, float y) { return norm(V3(x, y, -1)) * (R - 45); };
+    auto run = [&](float x0, float y0, float x1, float y1, float w, uint32_t c) {
+        const float l = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)), nx = -(y1 - y0) / l * w, ny = (x1 - x0) / l * w;
+        const V3 p = G(x0 - nx, y0 - ny), q = G(x1 - nx, y1 - ny), t = G(x1 + nx, y1 + ny), u = G(x0 + nx, y0 + ny);
+        b.quad(p, q, t, u, -(p + t), rgba(c, GLOW));
+    };
+    for (int i = 0; i < 44; i++) {
+        const float a = i * 2 * float(M_PI) / 44 + .05f * rnd();
+        const bool x = fabsf(cosf(a)) > fabsf(sinf(a));  // buses leave along one axis and turn by 45 degrees
+        const float sx = cosf(a) > 0 ? 1.f : -1.f, sy = sinf(a) > 0 ? 1.f : -1.f;
+        const uint32_t c = mix(neon(a / D, .5f), 0x04061a, .25f * rnd());
+        float px = 2.2f * cosf(a) * 1.4f, py = 2.2f * sinf(a) * 1.4f;
+        for (int k = 0; k < 4; k++) {
+            const float l = 1.5f + 2.6f * k * (.6f + rnd()), j = (.5f + rnd()) * (k + 1) * .7f, w = .022f + .012f * k;
+            const float ex = px + (x ? sx * l : 0), ey = py + (x ? 0 : sy * l), fx = ex + sx * j, fy = ey + sy * j;
+            run(px, py, ex, ey, w, c);
+            run(ex, ey, fx, fy, w, c);
+            px = fx; py = fy;
+        }
+        for (int k = 0; k < 6; k++) {  // a solder pad at each end
+            const float t = k * float(M_PI) / 3, q = t + float(M_PI) / 3, s = .5f;
+            const V3 o = G(px, py);
+            b.tri(o, G(px + cosf(t) * s, py + sinf(t) * s), G(px + cosf(q) * s, py + sinf(q) * s), -o, rgba(c, GLOW));
+        }
+    }
+    mSky = b.endReversed();
 
     // The drop below the arena: its outline again and again, wider and dimmer with depth,
     // over a far grid. Stored at a quarter of its size.
@@ -487,7 +763,7 @@ void buildSky(MeshBuilder& b) {
         const float G = 7600, Z = -1500;
         for (int k = -10; k <= 10; k++) {
             const float x = k * G / 10;
-            const uint32_t c = rgba(0x3a3fb8, GLOW);
+            const uint32_t c = rgba(0x16234e, GLOW);
             b.quad({x - 5, -G, Z}, {x + 5, -G, Z}, {x + 5, G, Z}, {x - 5, G, Z}, UP, c);
             b.quad({-G, x - 5, Z}, {G, x - 5, Z}, {G, x + 5, Z}, {-G, x + 5, Z}, UP, c);
         }
@@ -502,7 +778,7 @@ void buildSky(MeshBuilder& b) {
             b.quad(p + z, q + z, qo + z, po + z, UP, c);
             b.quad(p + z, q + z, q + z + V3(0, 0, s.w), p + z + V3(0, 0, s.w), p + q, c);
         }
-    mAbyss = b.end();
+    mAbyss = b.endReversed();
 }
 
 void buildModels(MeshBuilder& b) {
@@ -537,7 +813,7 @@ void buildModels(MeshBuilder& b) {
         std::vector<V3> edge, top;
         floorOutline(edge, top);
         const int BANDS = 14;
-        auto turf = [](int i) { return i < BANDS / 2 ? (i & 1 ? 0x1c46bd : 0x193dab) : (i & 1 ? 0xa033cc : 0x922bbd); };
+        auto turf = [](int i) { return i < BANDS / 2 ? (i & 1 ? 0x122c86 : 0x102676) : (i & 1 ? 0x641c88 : 0x5a187a); };
         for (int i = 0; i < BANDS; i++) {
             float y0 = -Y + 2 * Y * i / BANDS, y1 = -Y + 2 * Y * (i + 1) / BANDS;
             auto poly = edge;
@@ -589,7 +865,7 @@ void buildModels(MeshBuilder& b) {
         for (float s : {-1.f, 1.f}) {
             for (int k = 0; k < 3; k++) {  // Chevrons pointing at each goal
                 float y = s * (1800 + 744 * k);
-                uint32_t c = s < 0 ? rgba(0x2355d6) : rgba(0xb83fd8);
+                uint32_t c = s < 0 ? rgba(0x1b43ae) : rgba(0x8c2fa8);
                 for (float q : {-1.f, 1.f})
                     b.quad({0, y + s * 420, 0}, {q * 900, y - s * 80, 0}, {q * 900, y - s * 330, 0}, {0, y + s * 170, 0}, UP, c);
             }
@@ -617,25 +893,23 @@ void buildModels(MeshBuilder& b) {
         }
         mDecals = b.end();
     }
-    {  // Ball: a twice-divided icosahedron, dark patches where the 12 corners were
+    {  // Ball: a twice-divided icosahedron. Its shader does the rest
         b.begin(1 / BALL_SCALE);
         const float g = 1.618034f, R = 91.25f;
         const V3 v[12] = {{-1, g, 0}, {1, g, 0}, {-1, -g, 0}, {1, -g, 0}, {0, -1, g}, {0, 1, g}, {0, -1, -g}, {0, 1, -g}, {g, 0, -1}, {g, 0, 1}, {-g, 0, -1}, {-g, 0, 1}};
         const uint8_t f[20][3] = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2}, {10, 7, 6}, {7, 1, 8},
                                   {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
         struct Div {
-            MeshBuilder& b; const V3* v; float R;
+            MeshBuilder& b; float R;
             void go(V3 a, V3 c, V3 d, int n) {
                 if (n) {
                     V3 ac = norm(a + c), cd = norm(c + d), da = norm(d + a);
                     go(a, ac, da, n - 1); go(c, cd, ac, n - 1); go(d, da, cd, n - 1); go(ac, cd, da, n - 1);
                     return;
                 }
-                bool dark = false;
-                for (int i = 0; i < 12; i++) for (V3 p : {a, c, d}) dark |= dot(p, norm(v[i])) > .9999f;
-                b.tri(a * R, c * R, d * R, a, dark ? rgba(0x3a3560) : rgba(0xf6f4ff));
+                b.tri(a * R, c * R, d * R, a, 0);
             }
-        } div{b, v, R};
+        } div{b, R};
         for (auto& t : f) div.go(norm(v[t[0]]), norm(v[t[1]]), norm(v[t[2]]), 2);
         mBall = b.endOutlined();
     }
@@ -648,7 +922,7 @@ void buildModels(MeshBuilder& b) {
     }
     buildWheel(b);
     buildFlame(b);
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < NUM_BODIES; i++) {
         b.begin(1 / CAR_SCALE);
         buildCar(b, i);
         mBody[i] = b.endOutlined();
@@ -671,7 +945,7 @@ void bindStatic() {
 struct View { V3 pos, f, r, u; float tx, ty, ex, ey; } view;
 void look(const Camera& cam) {
     view = {cam.pos, cam.rot.f, cam.rot.r, cam.rot.u, tanf(cam.fov * float(M_PI) / 360), 0, 0, 0};
-    view.ty = view.tx * 9 / 16;
+    view.ty = view.tx / cam.aspect;
     view.ex = sqrtf(1 + view.tx * view.tx);
     view.ey = sqrtf(1 + view.ty * view.ty);
 }
@@ -700,10 +974,28 @@ void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, flo
     glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
 }
 
-void drawCar(const CarView& c, float roll, float dist, float time) {
+void drawBall(V3 at, const Basis& r, const Camera& cam, uint32_t hue, float time) {
+    const M4 mvp = mul(viewProj, model(at, r, BALL_SCALE));
+    const V3 e = (cam.pos - at) * (1 / 91.25f);
+    glUseProgram(pBall);
+    glUniformMatrix4fv(uBallMvp, 1, GL_FALSE, mvp.m);
+    glUniform3f(uEye, dot(e, r.f), dot(e, r.r), dot(e, r.u));
+    glUniform3f(uHue, (hue >> 16 & 255) / 255.f, (hue >> 8 & 255) / 255.f, (hue & 255) / 255.f);
+    const float turn = 2 * float(M_PI);
+    glUniform3f(uPhase, fmodf(time * 1.3f, turn), fmodf(time * .9f, turn), fmodf(time * 1.05f, turn));
+    glDrawElements(GL_TRIANGLES, mBall.count, GL_UNSIGNED_SHORT, (void*)(size_t(mBall.first) * 2));
+    glUseProgram(p3);
+}
+
+void drawCar(const CarView& c, const Sway& sway, float roll, float dist, float time) {
     if (!seen(c.pos, 170)) return;
     const bool far = dist > 1500;
-    draw(mBody[c.body], c.pos, c.rot, CAR_SCALE, TEAM[c.team], clampf(dist * .0022f, .9f, 9), .74f, .44f);
+    Basis body = c.rot;  // tilted by its springs, while the wheels stay on the ground
+    body.f = norm(c.rot.f + c.rot.u * sway.pitch);
+    body.r = norm(c.rot.r + c.rot.u * sway.roll);
+    body.u = cross(body.f, body.r);
+    const V3 seat = c.pos + c.rot.u * sway.lift;
+    draw(mBody[c.body], seat, body, CAR_SCALE, TEAM[c.team], clampf(dist * .0022f, .9f, 9), .74f, .44f);
     CarShape sh = physics::shape(c.body);
     for (int w = 0; w < 4; w++) {
         bool front = w < 2;
@@ -721,16 +1013,16 @@ void drawCar(const CarView& c, float roll, float dist, float time) {
         draw(far ? mWheelFar : mWheel, c.pos + c.rot.f * lp.x + c.rot.r * lp.y + c.rot.u * lp.z, b, CAR_SCALE * rad / 15, TEAM[c.team], 0, .74f, .44f);
     }
     if (c.boosting) {
-        static const V3 nozzle[3] = {{-52, 0, 9.5f}, {-62, 0, 5}, {-63, 0, 4}};
+        static const V3 nozzle[NUM_BODIES] = {{-52, 0, 9.5f}, {-62, 0, 5}, {-63, 0, 4}, {-56, 0, 6}, {-54, 0, 9}, {-59, 0, 4}};
         V3 n = nozzle[c.body];
-        Basis b = c.rot;
+        Basis b = body;
         b.f = b.f * (1 + .22f * sinf(time * 71) + .12f * sinf(time * 113));  // flicker
-        draw(mFlame, c.pos + c.rot.f * n.x + c.rot.u * n.z, b, CAR_SCALE, TEAM[c.team], 0, 1, 0);
+        draw(mFlame, seat + body.f * n.x + body.u * n.z, b, CAR_SCALE, TEAM[c.team], 0, 1, 0);
     }
 }
 
-M4 perspective(const Camera& cam, float aspect) {
-    const float N = 12, F = 18000, tx = 1 / tanf(cam.fov * float(M_PI) / 360), ty = tx * aspect;
+M4 perspective(const Camera& cam) {
+    const float N = 12, F = 18000, tx = 1 / tanf(cam.fov * float(M_PI) / 360), ty = tx * cam.aspect;
     const V3 r = cam.rot.r * tx, u = cam.rot.u * ty, f = cam.rot.f;
     const float a = (F + N) / (F - N), z = -2 * F * N / (F - N);
     return {{r.x, u.x, f.x * a, f.x, r.y, u.y, f.y * a, f.y, r.z, u.z, f.z * a, f.z,
@@ -847,7 +1139,7 @@ void trail(const Trail& t, const CarView& c, const Camera& cam) {
     if (any & 2) {
         place(0);
         for (uint8_t& k : on) k = k == 2 ? 2 : 0;       // at supersonic speed the lasting wall takes over
-        boostWall(p, up, on, 11, cam, NEON[c.team]);    // a quarter of a second
+        boostWall(p, up, on, 16, cam, NEON[c.team]);    // under half a second
     }
 }
 // A flat ring between two fractions of an ellipse
@@ -973,7 +1265,12 @@ bool gfx::init() {
     const char* a2[] = {"p", "t", "s", "c"};
     p3 = program(VS3, FS3, a3, 4);
     p2 = program(VS2, FS2, a2, 4);
-    if (!p3 || !p2) return false;
+    pBall = program(VSB, FSB, a3, 1);
+    if (!p3 || !p2 || !pBall) return false;
+    uBallMvp = glGetUniformLocation(pBall, "mvp");
+    uEye = glGetUniformLocation(pBall, "eye");
+    uHue = glGetUniformLocation(pBall, "hue");
+    uPhase = glGetUniformLocation(pBall, "ph");
     uMvp = glGetUniformLocation(p3, "mvp");
     uL = glGetUniformLocation(p3, "L");
     uK = glGetUniformLocation(p3, "k");
@@ -1015,30 +1312,50 @@ void gfx::begin(int w, int h, uint32_t background) {
     viewW = w;
     viewH = h;
     glViewport(0, 0, w, h);
-    sx = 2.f / 1280;
-    sy = 2.f / 720;
     nuv = ndv = 0;
+    sx = 2.f / (uiW = 1280);
+    sy = 2.f / (uiH = 720);
     glDepthMask(GL_TRUE);
     glClearColor((background >> 16) / 255.f, (background >> 8 & 255) / 255.f, (background & 255) / 255.f, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 
+// The backdrop fills only what is still empty. All of it has the same depth, just short of the greatest, and is
+// drawn front to back: the first triangle to reach a pixel keeps it, so no pixel is painted twice.
+void backdrop(const Camera& cam, bool abyss) {
+    glDepthFunc(GL_LESS);
+    glDepthRangef(.99995f, .99995f);
+    if (abyss) draw(mAbyss, cam.pos * .5f, {}, 2, 0, 0, 1, 0);  // four times its size, at half scale from the camera so that it stays in range
+    draw(mSky, cam.pos, {}, .25f, 0, 0, 1, 0);
+    glDepthRangef(0, 1);
+}
+
+void gfx::area(float x, float y, float w, float h, float W, float H) {
+    end();
+    const int x0 = int(x / 1280 * viewW + .5f), x1 = int((x + w) / 1280 * viewW + .5f), y0 = int(y / 720 * viewH + .5f), y1 = int((y + h) / 720 * viewH + .5f);
+    glViewport(x0, viewH - y1, x1 - x0, y1 - y0);
+    sx = 2.f / (uiW = W);
+    sy = 2.f / (uiH = H);
+}
+
 void gfx::sky(const Camera& cam) {
-    viewProj = perspective(cam, 16 / 9.f);
+    viewProj = perspective(cam);
     glUseProgram(p3);
     rgb3(uOver, 0, 0);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
-    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_DEPTH_TEST);
     bindStatic();
-    draw(mSky, cam.pos, {}, .25f, 0, 0, 1, 0);
+    backdrop(cam, false);
+    glDisable(GL_DEPTH_TEST);
 }
 
 void gfx::scene(const Scene& sc) {
     const Camera& cam = sc.cam;
     const Snapshot& s = sc.s;
-    viewProj = perspective(cam, 16 / 9.f);
+    viewProj = perspective(cam);
     look(cam);
+    ndv = 0;
     // Flat things on the floor
     for (int i = 0; i < NUM_PADS; i++) {
         bool on = s.pads >> i & 1, big = physics::padBig(i);
@@ -1064,6 +1381,8 @@ void gfx::scene(const Scene& sc) {
             shadow(c.pos, c.rot.f * 74, c.rot.r * 54);
         }
     if (!sc.ballHidden) {
+        const float low = 1 - s.ballPos.z / 700;  // its light on the floor, then its shadow
+        if (low > 0 && fabsf(s.ballPos.y) < field::Y - 120) glow({s.ballPos.x, s.ballPos.y, 0}, {260, 0, 0}, {0, 260, 0}, 14, sc.ballHue, int(170 * low));
         shadow(s.ballPos, {90, 0, 0}, {0, 90, 0});
         if (s.ballPos.z > 180 && fabsf(s.ballPos.y) < field::Y - 40) {  // landing ring
             float r0 = 105 + s.ballPos.z * .05f, r1 = r0 + 16;
@@ -1076,7 +1395,27 @@ void gfx::scene(const Scene& sc) {
         }
     }
     int floorVerts = ndv;
+    if (!sc.ballHidden && seen(s.ballPos, 260)) {
+        // A halo, and sparks that circle the ball. Their orbits come from the clock, so nothing has to be stored.
+        const V3 o = s.ballPos;
+        const float far = len(o - cam.pos), size = fmaxf(1, far / 2600);
+        glow(o, cam.rot.r * (200 * size), cam.rot.u * (200 * size), 14, sc.ballHue, 120);
+        for (int i = 0; i < 12 && far < 4500; i++) {
+            const float t = sc.time * (.7f + .13f * (i % 5)) + i * 2.4f, tilt = i * 1.3f, r = 112 + 22 * sinf(t * 1.7f + i);
+            const V3 at = o + V3(cosf(t), sinf(t) * cosf(tilt), sinf(t) * sinf(tilt)) * r;
+            const float z = fmaxf(3.4f, far * .0016f) * (.35f + .65f * fabsf(sinf(t * 2.3f + i)));  // twinkling
+            const V3 a = cam.rot.r * z, b = cam.rot.u * z;
+            const uint32_t c = rgba(i % 3 ? 0xffffff : sc.ballHue, 235);
+            dtri(at + a, at + b, at - a, c);
+            dtri(at + a, at - a, at - b, c);
+        }
+    }
     if (!sc.ballHidden) overLine(s.ballPos);
+    if (sc.waveT < 1.6f)  // gravity goes: a ring races out across the floor from the goal
+        for (int k = 0; k < 3; k++) {
+            const float t = sc.waveT - k * .13f, r = t * 8200;
+            if (t > 0) band({sc.waveAt.x, sc.waveAt.y, 8}, {r, 0, 0}, {0, r, 0}, 1 - 120 / (r + 130), 1, 40, rgba(k ? 0xb48cff : 0xffffff, int((k ? 120 : 220) * (1 - t / 1.6f))));
+        }
     for (int i = 0; i < MAX_PULSES; i++) if (sc.pulses[i].t < Pulse::LIFE) pulse(sc.pulses[i], s.ballPos, cam);
     for (int i = 0; i < s.numCars; i++) {  // a flip in hand is a ring of light under the wheels
         const CarView& c = s.cars[i];
@@ -1087,7 +1426,7 @@ void gfx::scene(const Scene& sc) {
         band(o, c.rot.f * (72 * k), c.rot.r * (58 * k), 1, 1.28f, 20, rgba(C_RESET, 70));
     }
     for (int i = 0; i < s.numCars; i++) {
-        lastingWall(physics::wall(i), s.cars[i], cam, NEON[s.cars[i].team], !i);
+        lastingWall(physics::wall(i), s.cars[i], cam, NEON[s.cars[i].team], i == sc.car);
         if (!s.cars[i].demoed) trail(sc.trails[i], s.cars[i], cam);
     }
     for (int i = 0; i < sc.numParts; i++) {
@@ -1106,6 +1445,7 @@ void gfx::scene(const Scene& sc) {
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
     // The arena is convex, so its layers go down in order with no depth
@@ -1116,26 +1456,27 @@ void gfx::scene(const Scene& sc) {
     // unless the camera is in it or beyond that end of the arena.
     const int nearGoal = cam.pos.y > field::Y ? 1 : cam.pos.y < -field::Y ? 0 : -1;
     const bool outside = nearGoal >= 0 || len(keepInside(cam.pos, 0) - cam.pos) > 1;
+    // Without gravity the lights fail, then settle into a dim violet. The shader already mixes in a colour, so this is free.
+    auto dim = [&](uint32_t c, float k) { rgb3(uOver, c, k * sc.mood); };
     bindStatic();
+    dim(0x0d0628, .5f);
     for (int i = 0; i < 2; i++) if (i != nearGoal && seen({0, i ? field::Y + 440 : -field::Y - 440, 430}, 1100)) draw(mGoals[i], {}, I, 1, 0, 0, .8f, .3f);
     draw(mShell, {}, I, 1, 0, 0, .8f, .3f);
-    // The sky fills only what is still empty, at the greatest depth there is, so no pixel is painted twice
-    glDepthFunc(GL_LEQUAL);
-    glDepthRangef(1, 1);
-    draw(mSky, cam.pos, I, .25f, 0, 0, 1, 0);
-    if (outside) draw(mAbyss, cam.pos * .5f, I, 2, 0, 0, 1, 0);  // four times its size, at half scale from the camera so that it stays in range
-    glDepthRangef(0, 1);
+    dim(0x2a0f52, .35f);
+    backdrop(cam, outside);
     glDepthFunc(GL_ALWAYS);
     // The upper walls are clear from inside: only their lights are drawn
+    dim(0xa56bff, .6f);
     draw(mDecals, {}, I, 1, 0, 0, .8f, .3f);
+    dim(0, 0);
     drawDynamic(0, floorVerts);
     bindStatic();
     if (nearGoal >= 0) draw(mGoals[nearGoal], {}, I, 1, 0, 0, .8f, .3f);
 
     glDepthFunc(GL_LEQUAL);
     for (int i = 0; i < s.numCars; i++)
-        if (!s.cars[i].demoed) drawCar(s.cars[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
-    if (!sc.ballHidden && seen(s.ballPos, 110)) draw(mBall, s.ballPos, s.ballRot, BALL_SCALE, 0, clampf(len(s.ballPos - cam.pos) * .0028f, 2, 14));
+        if (!s.cars[i].demoed) drawCar(s.cars[i], sc.sway[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
+    if (!sc.ballHidden && seen(s.ballPos, 110)) drawBall(s.ballPos, s.ballRot, cam, sc.ballHue, sc.time);
     Basis spin;
     spin.f = {cosf(sc.time * 2), sinf(sc.time * 2), 0};
     spin.r = {-spin.f.y, spin.f.x, 0};
@@ -1175,6 +1516,16 @@ static void uiQuad(const V3* p, const float* t, float s, uint32_t c) {
 static const float SOLID[4] = {1, 1, 2, 2};
 void gfx::quad(const V3* p, uint32_t c) { uiQuad(p, SOLID, 8, c); }
 
+void gfx::vignette(uint32_t rgb, int alpha) {
+    const float X[2] = {0, uiW}, Y[2] = {0, uiH}, in = uiH * .35f;
+    const V3 o[4] = {{X[0], Y[0], 0}, {X[1], Y[0], 0}, {X[1], Y[1], 0}, {X[0], Y[1], 0}}, i[4] = {{in * 1.3f, in, 0}, {uiW - in * 1.3f, in, 0}, {uiW - in * 1.3f, uiH - in, 0}, {in * 1.3f, uiH - in, 0}};
+    for (int k = 0; k < 4; k++) {
+        const V3 p[4] = {o[k], o[(k + 1) & 3], i[k], i[(k + 1) & 3]};
+        const int at = nuv;
+        uiQuad(p, SOLID, 8, rgba(rgb, alpha));
+        if (nuv == at + 4) uv[at + 2].c = uv[at + 3].c = rgba(rgb, 0);
+    }
+}
 void gfx::rect(float x, float y, float w, float h, uint32_t c, float skew) {
     const V3 p[4] = {{x + skew, y, 0}, {x + w + skew, y, 0}, {x, y + h, 0}, {x + w, y + h, 0}};
     uiQuad(p, SOLID, 8, c);
@@ -1232,6 +1583,7 @@ void gfx::end() {
     glDrawElements(GL_TRIANGLES, nuv / 4 * 6, GL_UNSIGNED_SHORT, 0);
     glDisableVertexAttribArray(3);
     glDisable(GL_BLEND);
+    nuv = 0;
 }
 
 void gfx::preview(int body, int team, float angle, float x, float y, float w, float h, bool boosting) {
@@ -1250,9 +1602,9 @@ void gfx::preview(int body, int team, float angle, float x, float y, float w, fl
     cam.rot.f = norm(V3(5, 0, 8) - cam.pos);
     cam.rot.r = norm(cross(V3(0, 0, 1), cam.rot.f));
     cam.rot.u = cross(cam.rot.f, cam.rot.r);
-    float aspect = w / h;
-    cam.fov = 2 * atanf(.185f * aspect) * 180 / float(M_PI);
-    viewProj = perspective(cam, aspect);
+    cam.aspect = w / h;
+    cam.fov = 2 * atanf(.185f * cam.aspect) * 180 / float(M_PI);
+    viewProj = perspective(cam);
     look(cam);
     glUseProgram(p3);
     rgb3(uOver, 0, 0);
@@ -1265,6 +1617,6 @@ void gfx::preview(int body, int team, float angle, float x, float y, float w, fl
     c.rot.f = {cosf(angle), sinf(angle), 0};
     c.rot.r = {-sinf(angle), cosf(angle), 0};
     c.pos = c.rot.f * -9;
-    drawCar(c, 0, 330, angle);
+    drawCar(c, Sway(), 0, 330, angle);
     glViewport(0, 0, viewW, viewH);
 }

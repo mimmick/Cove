@@ -8,7 +8,7 @@ enum Setting {
     S_VOL_MASTER, S_VOL_ENGINE, S_VOL_SFX,
     S_TEAM_SIZE, S_BOT_SKILL, S_MATCH_MIN, S_BODY,
     S_LOOK_DEADZONE,
-    S_NAMEPLATES, S_FREE_BOOST, S_VOL_MUSIC, S_VOL_CROWD,  // new settings go at the end, so that older files still load
+    S_NAMEPLATES, S_FREE_BOOST, S_VOL_MUSIC, S_VOL_CROWD, S_SPLIT,  // new settings go at the end, so that older files still load
     S_COUNT
 };
 struct Settings {

@@ -44,7 +44,7 @@ int main() {
     g.init("/tmp", now);
     run(6, true); shot("01-main");
     press(key::BTN_A); shot("02-play");
-    press(key::BTN_B); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");
+    press(key::BTN_B); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");
     press(key::BTN_A); shot("04-controls"); press(key::BTN_A); shot("05-binds");
     press(key::BTN_A); run(.4f); shot("06-bind-wait"); press(key::BTN_L1); 
     if (cfg.bind[A_THROTTLE][0] != key::BTN_L1) printf("FAIL rebind\n"); else printf("ok   rebinding a button works\n");
@@ -52,7 +52,7 @@ int main() {
     press(key::BTN_B); press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("07-camera");
     press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("08-video");
     press(key::BTN_B); press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("09-help"); press(key::BTN_B);
-    press(key::DPAD_UP); press(key::DPAD_UP); press(key::DPAD_UP); press(key::BTN_A); press(key::BTN_A);
+    press(key::DPAD_UP); press(key::DPAD_UP); press(key::DPAD_UP); press(key::DPAD_UP); press(key::BTN_A); press(key::BTN_A);
     run(1.3f, true); shot("10-countdown");
     input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); input.push({now, key::BTN_B, true, 1});
     run(2.6f, true); shot("11-kickoff"); run(.8f, true); shot("12-drive");
@@ -86,32 +86,118 @@ int main() {
         extern void testSetCar(int, V3, V3, float, float, float);
         testSetCar(0, {0, 0, 900}, {60, 0, 40}, 0, 0, 0); run(2);
         const float vz = g.now().cars[0].vel.z;
-        while (g.phase == P_GOAL && now - from < 9e9) run(.02f);
+        while (g.phase == P_GOAL && now - from < 15e9) run(.02f);
         const float held = (now - from) / 1e9f;
         run(3.2f);
         physics::placeBall({2000, 0, 1500}, {10, 0, 0}); testSetCar(0, {-2000, 0, 1500}, {}, 0, 0, 0); run(.5f);
         const float ball = g.now().ballVel.z, car = g.now().cars[0].vel.z;
         printf("%s celebration lasts %.1f s, cars float (%.0f uu/s after 2 s), gravity is back afterwards (ball %.0f, car %.0f)\n",
-               fabsf(held - 5.6f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
+               fabsf(held - 11.2f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
     }
-    // Frame rate must not change the simulation: same timed input at 24, 60 and 500 fps
-    V3 end[3]; const int fps[3] = {24, 60, 500};
-    for (int r = 0; r < 3; r++) {
-        g.autopilot = false; input.releaseAll(); srand(3); now = 1000000000000; g.resync(now);
-        g.screen = SC_NONE; g.start(M_FREE); physics::placeBall({3000, 3000, 93}, {0, 0, 0});
-        extern void testPlaceCar(); testPlaceCar();
-        int64_t t0 = now; int k = 0;
-        struct { int ms; uint16_t c; float v; } ev[] = {{33, uint16_t(AXIS_FLAG | AX_RT), 1}, {471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {903, key::BTN_A, 1}, {977, key::BTN_A, 0}, {1101, uint16_t(AXIS_FLAG | AX_LX), 0}, {1507, key::BTN_X, 1}, {1511, uint16_t(AXIS_FLAG | AX_LX), -1}};
-        while (now < t0 + 2500000000ll) {
-            now += 1000000000ll / fps[r];
-            if (now > t0 + 2500000000ll) now = t0 + 2500000000ll;
-            for (; k < 7 && t0 + ev[k].ms * 1000000ll <= now; k++) input.push({t0 + ev[k].ms * 1000000ll, ev[k].c, true, ev[k].v});
-            g.update(now);
+    // Frame rate must not change the simulation: the same timed input at 24, 60 and 500 fps. Input that is known
+    // beforehand gives the very same drive. Input that arrives while playing may land one tick apart, no more.
+    for (int live = 0; live < 2; live++) {
+        V3 end[3]; const int fps[3] = {24, 60, 500};
+        for (int r = 0; r < 3; r++) {
+            g.autopilot = false; input.releaseAll(); srand(3); now = 1000000000000; g.resync(now);
+            g.screen = SC_NONE; g.numPlayers = 1; g.start(M_FREE); physics::placeBall({3000, 3000, 93}, {0, 0, 0});
+            extern void testPlaceCar(); testPlaceCar();
+            int64_t t0 = now; int k = 0;
+            struct { int ms; uint16_t c; float v; } ev[] = {{33, uint16_t(AXIS_FLAG | AX_RT), 1}, {471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {903, key::BTN_A, 1}, {977, key::BTN_A, 0}, {1101, uint16_t(AXIS_FLAG | AX_LX), 0}, {1507, key::BTN_X, 1}, {1511, uint16_t(AXIS_FLAG | AX_LX), -1}};
+            while (now < t0 + 2500000000ll) {
+                now += 1000000000ll / fps[r];
+                if (now > t0 + 2500000000ll) now = t0 + 2500000000ll;
+                for (; k < 7 && (!live || t0 + ev[k].ms * 1000000ll <= now); k++) input.push({t0 + ev[k].ms * 1000000ll, ev[k].c, true, ev[k].v});
+                g.update(now);
+            }
+            end[r] = g.now().cars[0].pos;
+            printf("     %3d fps: car ends at %.3f %.3f %.3f\n", fps[r], end[r].x, end[r].y, end[r].z);
         }
-        end[r] = g.now().cars[0].pos;
-        printf("     %3d fps: car ends at %.3f %.3f %.3f\n", fps[r], end[r].x, end[r].y, end[r].z);
+        const float apart = len(end[0] - end[1]) + len(end[1] - end[2]);
+        printf(live ? "%s input as it arrives: at most a tick apart (%.0f uu)\n" : "%s handling is identical at every frame rate (%.0f uu)\n", apart <= (live ? 60 : 0) ? "ok  " : "FAIL", apart);
     }
-    printf("%s handling is identical at every frame rate\n", len(end[0] - end[1]) + len(end[1] - end[2]) == 0 ? "ok  " : "FAIL");
+    // How soon a press shows: the very frame that reads it already moves the car
+    {
+        input.releaseAll(); g.screen = SC_NONE; g.start(M_FREE); run(.5f); run(.2f, true);
+        const Snapshot was = g.cur;
+        input.push({now + 1000000, key::BTN_A, true, 1}); now += 16666667; g.update(now);
+        printf("%s a jump pressed during a frame is in the next picture (%.0f uu/s up)\n", g.cur.cars[0].vel.z > 200 && was.cars[0].vel.z < 50 ? "ok  " : "FAIL", g.cur.cars[0].vel.z);
+        input.releaseAll();
+    }
+    // The camera keeps its heading through a back flip, a straight climb and a ball that passes overhead
+    {
+        extern void testSetCar(int, V3, V3, float, float, float);
+        const float P = float(M_PI);
+        float most = 0, fastest = 0, yaw0 = 0, was = 0, wasLook = 0;
+        auto look = [] { return asinf(g.players[0].cam.rot.f.z); };
+        auto yawNow = [] { const V3 f = g.players[0].cam.rot.f; return atan2f(f.y, f.x); };
+        auto begin = [&] { most = fastest = 0; yaw0 = was = yawNow(); wasLook = look(); };
+        auto watch = [&](float sec) {
+            for (int i = 0; i < int(sec * 60); i++) {
+                run(.016f, true);
+                float y = yawNow(), d = y - was, e = y - yaw0;
+                d -= 2 * P * floorf(d / (2 * P) + .5f); e -= 2 * P * floorf(e / (2 * P) + .5f);
+                fastest = fmaxf(fastest, fmaxf(fabsf(d), fabsf(look() - wasLook)) * 60 * 180 / P); most = fmaxf(most, fabsf(e) * 180 / P);
+                was = y; wasLook = look();
+            }
+        };
+        for (float speed : {0.f, 1200.f}) {
+            input.releaseAll(); g.start(M_FREE); g.players[0].ballCam = false; physics::placeBall({3000, 3000, 93}, {});
+            testSetCar(0, {0, 0, 17}, {speed, 0, 0}, 0, 0, 0); run(.3f, true); g.players[0].yaw = 0; run(.1f, true); begin();
+            input.push({now, uint16_t(AXIS_FLAG | AX_LY), true, 1}); input.push({now, key::BTN_A, true, 1}); watch(.08f); input.push({now, key::BTN_A, true, 0}); watch(.08f);
+            input.push({now, key::BTN_A, true, 1}); watch(.1f); input.releaseAll(); watch(.8f);
+            printf("%s back flip at %.0f uu/s: the view turns %.0f degrees, at %.0f a second at most\n", most < 12 && fastest < 150 ? "ok  " : "FAIL", speed, most, fastest);
+        }
+        g.start(M_FREE); g.players[0].ballCam = true; testSetCar(0, {0, 0, 17}, {}, 0, 0, 0); physics::placeBall({900, 60, 900}, {-900, 0, 500}); run(.3f, true); begin(); watch(1.6f);
+        printf("%s ball overhead: the view turns at %.0f degrees a second at most\n", fastest < 420 ? "ok  " : "FAIL", fastest);
+        for (int ball = 0; ball < 2; ball++) {
+            g.start(M_FREE); g.players[0].ballCam = ball; testSetCar(0, {0, 0, 300}, {0, 0, 1500}, 0, P / 2, 0); physics::placeBall({20, 10, 2300}, {}); run(.1f, true); begin(); watch(.8f);
+            printf("%s straight up, %s camera: the view turns %.0f degrees, at %.0f a second at most\n", most < 30 && fastest < 420 ? "ok  " : "FAIL", ball ? "ball" : "car", most, fastest);
+        }
+    }
+    {  // The body moves on its springs, but never far
+        extern void testSetCar(int, V3, V3, float, float, float);
+        input.releaseAll(); g.start(M_FREE); testSetCar(0, {0, 0, 17}, {}, 0, 0, 0); run(.2f);
+        float squat = 0, lean = 0, dip = 0;
+        input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); for (int i = 0; i < 40; i++) { run(.016f); squat = fmaxf(squat, g.sway[0].pitch); }
+        input.push({now, uint16_t(AXIS_FLAG | AX_LX), true, 1}); for (int i = 0; i < 40; i++) { run(.016f); lean = fmaxf(lean, fabsf(g.sway[0].roll)); }
+        input.releaseAll(); testSetCar(0, {0, 0, 400}, {0, 0, -600}, 0, 0, 0); for (int i = 0; i < 60; i++) { run(.016f); dip = fminf(dip, g.sway[0].lift); }
+        printf("%s suspension: squats %.1f degrees, leans %.1f, dips %.1f uu on landing\n", squat > .008f && squat < .06f && lean > .008f && lean < .07f && dip < -.8f && dip > -5 ? "ok  " : "FAIL", squat * 57.3f, lean * 57.3f, dip);
+    }
+    // Split screen: controllers join, each drives only its own car, and the views leave no gap
+    {
+        const int32_t D[4] = {11, 12, 13, 14};
+        auto tap = [&](int p, int k) { input.push({now, uint16_t(k), true, 1, D[p]}); run(.05f); input.push({now, uint16_t(k), true, 0, D[p]}); run(.05f); };
+        for (int n = 2; n <= 4; n++)
+            for (int side = 0; side < (n < 4 ? 2 : 1); side++) {
+                input.releaseAll(); cfg.v[S_SPLIT] = float(side); cfg.v[S_TEAM_SIZE] = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN);
+                tap(0, key::DPAD_DOWN); tap(0, key::BTN_A);
+                for (int p = 0; p < n; p++) { tap(p, key::BTN_A); for (int k = 0; k < p; k++) tap(p, key::DPAD_RIGHT); }
+                for (int p = 1; p < n; p++) tap(p, key::BTN_A);
+                if (!side) shot("30-join-" + std::to_string(n));
+                bool ok = g.screen == SC_JOIN && g.joined() == n && !g.allReady();
+                tap(0, key::BTN_A); if (n == 4) shot("30-join-ready");
+                tap(1, key::BTN_A);
+                ok &= g.screen == SC_SPLIT; if (n == 2 && !side) shot("31-setup");
+                tap(0, key::BTN_A);
+                ok &= g.screen == SC_NONE && g.numPlayers == n;
+                run(3.1f);
+                float area = 0; bool apart = true; V3 from[4];
+                for (int p = 0; p < n; p++) { const Player& a = g.players[p]; area += a.w * a.h; from[p] = g.cur.cars[a.car].pos; for (int q = 0; q < p; q++) { const Player& b = g.players[q]; apart &= a.x >= b.x + b.w || b.x >= a.x + a.w || a.y >= b.y + b.h || b.y >= a.y + a.h; } }
+                input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1, D[n - 1]}); run(.8f, true);
+                bool own = true;
+                for (int p = 0; p < n; p++) own &= (len(g.cur.cars[g.players[p].car].pos - from[p]) > 150) == (p == n - 1);
+                shot("32-split-" + std::to_string(n) + (side ? "s" : ""));
+                printf("%s %d players%s: join, set up, one car each, and the views fill the screen\n", ok && own && apart && area == 1280 * 720 ? "ok  " : "FAIL", n, side ? ", side by side" : "");
+                if (!ok || !own) printf("     screen %d players %d own %d\n", g.screen, g.numPlayers, own);
+                input.releaseAll();
+            }
+        // A controller that comes back as another device takes over from the one that fell silent
+        run(11); for (int p = 0; p < 3; p++) tap(p, key::BTN_X);
+        input.push({now, key::BTN_A, true, 1, 99}); run(.05f);
+        printf("%s a controller that reconnects gets its car back\n", input.owner(99) == 3 ? "ok  " : "FAIL");
+        input.releaseAll(); tap(2, key::BTN_START); shot("33-pause");
+    }
     float buf[4800], peak = 0;
     for (int i = 0; i < SFX_TOTAL; i++) { audio::play(Sfx(i)); audio::engine(.8f, 1, true, true); audio::render(buf, 4800, 48000); for (float v : buf) { peak = fmaxf(peak, fabsf(v)); if (!std::isfinite(v)) printf("FAIL audio\n"); } }
     printf("%s audio peak %.2f\n", peak < 1.6f && peak > .1f ? "ok  " : "FAIL", peak);

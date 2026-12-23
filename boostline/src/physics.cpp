@@ -21,7 +21,8 @@ bool wallsOff = false;             // while everyone floats after a goal
 
 V3 v(const rs::Vec& a) { return {a.x, a.y, a.z}; }
 const rs::CarConfig& config(int body) {
-    return body == 1 ? rs::CAR_CONFIG_DOMINUS : body == 2 ? rs::CAR_CONFIG_PLANK : rs::CAR_CONFIG_OCTANE;
+    static const rs::CarConfig* const C[NUM_BODIES] = {&rs::CAR_CONFIG_OCTANE, &rs::CAR_CONFIG_DOMINUS, &rs::CAR_CONFIG_PLANK, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_MERC, &rs::CAR_CONFIG_BREAKOUT};
+    return *C[body];
 }
 // The published turning table and RocketSim's own steering curve disagree by up to
 // 2.2% at some speeds. This nudge of 1% at most lands within 1.5% of both.
@@ -106,7 +107,7 @@ void physics::init() {
     if (builder.joinable()) builder.join();
 }
 
-void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz) {
+void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz, int players) {
     // Building an arena is slow on a TV, so one is kept and only the cars change
     for (int i = 0; i < numCars; i++) arena->RemoveCar(cars[i]->id);
     numCars = blue + orange;
@@ -114,7 +115,7 @@ void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz) {
     for (int i = 0; i < numCars; i++) {
         bodyOf[i] = bodies[i];
         rs::CarConfig c = config(bodies[i]);
-        if (i == 0) c.dodgeDeadzone = dz;
+        if (players >> i & 1) c.dodgeDeadzone = dz;
         cars[i] = arena->AddCar(i < blue ? rs::Team::BLUE : rs::Team::ORANGE, c);
         wasJumping[i] = wasDemoed[i] = false;
         wasGrounded[i] = onWheels[i] = true;
@@ -368,6 +369,13 @@ void testDrive(V3 pos, V3 vel, float yaw, float pitch, float roll) {
     const float had = cars[0]->GetState().boost;
     testSetCar(0, pos, vel, yaw, pitch, roll);
     cars[0]->_internalState.boost = had;
+}
+void testEmpty() { cars[0]->_internalState.boost = 0; }
+// Lifts the car as it is, with its jump still counting
+void testLift(float z, float up) {
+    rs::CarState s = cars[0]->GetState();
+    s.pos.z = z; s.vel.z = up;
+    cars[0]->SetState(s);
 }
 // Puts a car back at the origin with its speed corrected, so a turn can be measured at a steady speed
 void testHold(float speed) {

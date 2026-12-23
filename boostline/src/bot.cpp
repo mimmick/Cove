@@ -91,8 +91,8 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
         const CarView& k = s.cars[i];
         const float ahead = (k.pos.y - s.ballPos.y) * side;
         if (!kickoff) t += clampf(ahead / 900, 0, 1.2f);
-        if (bots[i].role == FIRST && i) t -= .12f;                    // finish what you started
-        if (!i && len(k.vel) < 150 && !kickoff) t += 1;              // a player who has stopped
+        if (bots[i].role == FIRST && !bots[i].human) t -= .12f;                    // finish what you started
+        if (bots[i].human && len(k.vel) < 150 && !kickoff) t += 1;              // a player who has stopped
         return t + i * .001f;
     };
     {  // Where to meet it: the first point this car can be sure to reach, allowing nothing for turning

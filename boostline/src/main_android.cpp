@@ -2,6 +2,7 @@
 #include "audio.h"
 #include "game.h"
 #include <EGL/egl.h>
+#include <EGL/eglext.h>
 #include <aaudio/AAudio.h>
 #include <android/choreographer.h>
 #include <android/log.h>
@@ -10,6 +11,8 @@
 #include <atomic>
 #include <cerrno>
 #include <ctime>
+#include <dlfcn.h>
+#include <initializer_list>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -98,6 +101,11 @@ static AAudioStream* stream = nullptr;
 static std::atomic<bool> audioLost{false};
 static aaudio_data_callback_result_t audioData(AAudioStream* s, void*, void* out, int32_t n) {
     audio::render((float*)out, n, AAudioStream_getSampleRate(s));
+    // The buffer starts small, for a short delay, and grows only if this device cannot keep up
+    static int32_t missed = 0;
+    const int32_t x = AAudioStream_getXRunCount(s);
+    if (x > missed) AAudioStream_setBufferSizeInFrames(s, AAudioStream_getBufferSizeInFrames(s) + AAudioStream_getFramesPerBurst(s));
+    missed = x;
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 static void audioStop() {
@@ -114,25 +122,42 @@ static void audioStart() {
     AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
     AAudioStreamBuilder_setChannelCount(b, 1);
     AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
+    AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_EXCLUSIVE);  // skips the system mixer where allowed
     AAudioStreamBuilder_setDataCallback(b, audioData, nullptr);
     AAudioStreamBuilder_setErrorCallback(b, [](AAudioStream*, void*, aaudio_result_t) { audioLost = true; }, nullptr);
     if (AAudioStreamBuilder_openStream(b, &stream) != AAUDIO_OK) stream = nullptr;
-    else AAudioStream_requestStart(stream);
+    else {
+        AAudioStream_setBufferSizeInFrames(stream, 2 * AAudioStream_getFramesPerBurst(stream));
+        AAudioStream_requestStart(stream);
+        LOGI("audio %d Hz, buffer %d of %d frames", AAudioStream_getSampleRate(stream), AAudioStream_getBufferSizeInFrames(stream), AAudioStream_getBufferCapacityInFrames(stream));
+    }
     AAudioStreamBuilder_delete(b);
 }
 
 // ---- Input ----------------------------------------------------------------
-static void setAxis(int64_t t, int a, float v) {
-    static float last[AX_COUNT];
-    if (v == last[a]) return;
-    last[a] = v;
-    input.push({t, uint16_t(AXIS_FLAG | a), true, v});
+struct Device {  // what each controller last reported, since sticks and D-pads repeat themselves
+    int32_t id;
+    float last[AX_COUNT];
+    int hatX, hatY;
+};
+static Device& device(int32_t id) {
+    static Device all[8];
+    static int next = 0;
+    for (Device& d : all) if (d.id == id) return d;
+    Device& d = all[next++ & 7];
+    d = {id, {}, 0, 0};
+    return d;
 }
-static void setHat(int64_t t, int neg, int pos, float v, int& state) {
+static void setAxis(int64_t t, Device& d, int a, float v) {
+    if (v == d.last[a]) return;
+    d.last[a] = v;
+    input.push({t, uint16_t(AXIS_FLAG | a), true, v, d.id});
+}
+static void setHat(int64_t t, const Device& d, int neg, int pos, float v, int& state) {
     int s = v > .5f ? 1 : v < -.5f ? -1 : 0;
     if (s == state) return;
-    if (state) input.push({t, uint16_t(state > 0 ? pos : neg), true, 0});
-    if (s) input.push({t, uint16_t(s > 0 ? pos : neg), true, 1});
+    if (state) input.push({t, uint16_t(state > 0 ? pos : neg), true, 0, d.id});
+    if (s) input.push({t, uint16_t(s > 0 ? pos : neg), true, 1, d.id});
     state = s;
 }
 static int32_t onInput(android_app*, AInputEvent* e) {
@@ -145,30 +170,31 @@ static int32_t onInput(android_app*, AInputEvent* e) {
         if (code <= 0 || code >= key::COUNT) return 0;
         bool pad = AInputEvent_getSource(e) & (AINPUT_SOURCE_GAMEPAD & ~AINPUT_SOURCE_CLASS_BUTTON);
         if (act == AKEY_EVENT_ACTION_MULTIPLE || (act == AKEY_EVENT_ACTION_DOWN && AKeyEvent_getRepeatCount(e))) return 1;
-        input.push({AKeyEvent_getEventTime(e), uint16_t(code), pad, act == AKEY_EVENT_ACTION_DOWN ? 1.f : 0.f});
+        input.push({AKeyEvent_getEventTime(e), uint16_t(code), pad, act == AKEY_EVENT_ACTION_DOWN ? 1.f : 0.f, AInputEvent_getDeviceId(e)});
         return 1;
     }
     if ((AInputEvent_getSource(e) & AINPUT_SOURCE_JOYSTICK) != AINPUT_SOURCE_JOYSTICK) return 0;
     // Batched events carry older samples too. Each keeps its own timestamp.
     size_t hist = AMotionEvent_getHistorySize(e);
-    static int hatX = 0, hatY = 0;
+    Device& d = device(AInputEvent_getDeviceId(e));
     for (size_t i = 0; i <= hist; i++) {
         bool cur = i == hist;
         int64_t t = cur ? AMotionEvent_getEventTime(e) : AMotionEvent_getHistoricalEventTime(e, i);
         auto ax = [&](int a) { return cur ? AMotionEvent_getAxisValue(e, a, 0) : AMotionEvent_getHistoricalAxisValue(e, a, 0, i); };
-        setAxis(t, AX_LX, ax(AMOTION_EVENT_AXIS_X));
-        setAxis(t, AX_LY, ax(AMOTION_EVENT_AXIS_Y));
-        setAxis(t, AX_RX, ax(AMOTION_EVENT_AXIS_Z));
-        setAxis(t, AX_RY, ax(AMOTION_EVENT_AXIS_RZ));
-        setAxis(t, AX_LT, fmaxf(ax(AMOTION_EVENT_AXIS_LTRIGGER), ax(AMOTION_EVENT_AXIS_BRAKE)));
-        setAxis(t, AX_RT, fmaxf(ax(AMOTION_EVENT_AXIS_RTRIGGER), ax(AMOTION_EVENT_AXIS_GAS)));
-        setHat(t, key::DPAD_LEFT, key::DPAD_RIGHT, ax(AMOTION_EVENT_AXIS_HAT_X), hatX);
-        setHat(t, key::DPAD_UP, key::DPAD_DOWN, ax(AMOTION_EVENT_AXIS_HAT_Y), hatY);
+        setAxis(t, d, AX_LX, ax(AMOTION_EVENT_AXIS_X));
+        setAxis(t, d, AX_LY, ax(AMOTION_EVENT_AXIS_Y));
+        setAxis(t, d, AX_RX, ax(AMOTION_EVENT_AXIS_Z));
+        setAxis(t, d, AX_RY, ax(AMOTION_EVENT_AXIS_RZ));
+        setAxis(t, d, AX_LT, fmaxf(ax(AMOTION_EVENT_AXIS_LTRIGGER), ax(AMOTION_EVENT_AXIS_BRAKE)));
+        setAxis(t, d, AX_RT, fmaxf(ax(AMOTION_EVENT_AXIS_RTRIGGER), ax(AMOTION_EVENT_AXIS_GAS)));
+        setHat(t, d, key::DPAD_LEFT, key::DPAD_RIGHT, ax(AMOTION_EVENT_AXIS_HAT_X), d.hatX);
+        setHat(t, d, key::DPAD_UP, key::DPAD_DOWN, ax(AMOTION_EVENT_AXIS_HAT_Y), d.hatY);
     }
     return 1;
 }
 
 // ---- Lifecycle ------------------------------------------------------------
+static void fencesClear();
 static bool haveWindow = false, focused = false, resumed = false;
 static void onCmd(android_app* app, int32_t cmd) {
     switch (cmd) {
@@ -185,7 +211,7 @@ static void onCmd(android_app* app, int32_t cmd) {
         haveWindow = video.open(app->window);
         game.resync(nowNs());
         break;
-    case APP_CMD_TERM_WINDOW: haveWindow = false; video.close(false); break;
+    case APP_CMD_TERM_WINDOW: haveWindow = false; fencesClear(); video.close(false); break;
     case APP_CMD_GAINED_FOCUS: focused = true; game.resync(nowNs()); break;
     case APP_CMD_LOST_FOCUS: focused = false; game.pause(); break;
     case APP_CMD_RESUME: resumed = true; audioStart(); break;
@@ -198,7 +224,57 @@ static void onCmd(android_app* app, int32_t cmd) {
 // With v-sync on, starting each frame at the display's own beat keeps finished
 // frames from queueing up, which would show every button press a frame or two late.
 static bool beat = false;
-static void onBeat(long, void*) { beat = true; }
+static int64_t deadline = 0;  // when the frame that starts at this beat has to be finished. 0: not known
+#ifdef TEST_PACING
+static void onBeat(long, void*) { beat = true; deadline = nowNs() + 16600000; }
+#else
+static void onBeat(long, void*) { beat = true; deadline = 0; }
+#endif
+static int64_t (*finishBy)(const void*, size_t) = nullptr;
+static void onTimeline(const void* d, void*) { beat = true; deadline = finishBy(d, 0); }
+
+// Android 13 and later say when that is, so the frame can start as late as possible and still
+// make it. Everything pressed in the meantime is then on screen one refresh sooner.
+static struct Timeline {
+    void (*post)(AChoreographer*, void (*)(const void*, void*), void*) = nullptr;
+    void load() {
+        void* lib = dlopen("libandroid.so", RTLD_NOW);
+        if (!lib) return;
+        post = (decltype(post))dlsym(lib, "AChoreographer_postVsyncCallback");
+        finishBy = (decltype(finishBy))dlsym(lib, "AChoreographerFrameCallbackData_getFrameTimelineDeadlineNanos");
+    }
+    void next() {
+        AChoreographer* c = AChoreographer_getInstance();
+        if (post && finishBy) post(c, onTimeline, nullptr);
+        else AChoreographer_postFrameCallback(c, onBeat, nullptr);
+    }
+} timeline;
+
+// Fences tell when the graphics chip has finished a frame
+static struct Fences {
+    PFNEGLCREATESYNCKHRPROC make = nullptr;
+    PFNEGLDESTROYSYNCKHRPROC drop = nullptr;
+    PFNEGLCLIENTWAITSYNCKHRPROC wait = nullptr;
+    EGLSyncKHR last = EGL_NO_SYNC_KHR, before = EGL_NO_SYNC_KHR;
+    void load() {
+        make = (PFNEGLCREATESYNCKHRPROC)eglGetProcAddress("eglCreateSyncKHR");
+        drop = (PFNEGLDESTROYSYNCKHRPROC)eglGetProcAddress("eglDestroySyncKHR");
+        wait = (PFNEGLCLIENTWAITSYNCKHRPROC)eglGetProcAddress("eglClientWaitSyncKHR");
+        const char* ext = eglQueryString(eglGetDisplay(EGL_DEFAULT_DISPLAY), EGL_EXTENSIONS);
+        if (!drop || !wait || !ext || !strstr(ext, "EGL_KHR_fence_sync")) make = nullptr;
+    }
+    void clear() {
+        for (EGLSyncKHR* f : {&last, &before}) { if (*f != EGL_NO_SYNC_KHR) drop(video.dpy, *f); *f = EGL_NO_SYNC_KHR; }
+    }
+    void mark() {  // after the last draw call of a frame
+        if (!make) return;
+        if (before != EGL_NO_SYNC_KHR) drop(video.dpy, before);
+        before = last;
+        last = make(video.dpy, EGL_SYNC_FENCE_KHR, nullptr);
+    }
+    bool done(EGLSyncKHR f, int64_t ns) { return f == EGL_NO_SYNC_KHR || wait(video.dpy, f, 0, ns > 0 ? EGLTimeKHR(ns) : 0) != EGL_TIMEOUT_EXPIRED_KHR; }
+} fences;
+static void fencesClear() { fences.clear(); }
 
 void android_main(android_app* app) {
     int64_t t0 = nowNs();
@@ -206,15 +282,18 @@ void android_main(android_app* app) {
     app->onInputEvent = onInput;
     ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_FULLSCREEN, 0);
     setpriority(PRIO_PROCESS, 0, -8);
+    timeline.load();
     gfx::prepare();
     game.init(app->activity->internalDataPath, nowNs());
     LOGI("ready in %.1f ms", (nowNs() - t0) / 1e6);
+
+    fences.load();
 
     int64_t due = 0, mark = nowNs();
     int frames = 0, ticks = 0;
     int64_t simTime = 0;
     bool closing = false, beatAsked = false;
-    int64_t work = 0;
+    int64_t work = 0, cost = 1000000000;  // time on the processor, and until the graphics chip is done too
     while (!app->destroyRequested) {
         bool active = haveWindow && focused && resumed;
 
@@ -228,13 +307,17 @@ void android_main(android_app* app) {
 
         // Skipped when frames take too long to make the next beat anyway
         if (active && !limit && cfg.on(S_VSYNC) && work < 11000000) {
-            if (!beatAsked) { AChoreographer_postFrameCallback(AChoreographer_getInstance(), onBeat, nullptr); beatAsked = true; }
+            if (!beatAsked) { timeline.next(); beatAsked = true; }
             for (int64_t end = nowNs() + 25000000; !beat && nowNs() < end && !app->destroyRequested && haveWindow && focused && resumed;) {
                 android_poll_source* src = nullptr;
                 if (ALooper_pollOnce(8, nullptr, nullptr, (void**)&src) >= 0 && src) src->process(app, src);
             }
         }
-        if (beat) beat = beatAsked = false;
+        if (beat) {
+            beat = beatAsked = false;
+            const int64_t n = nowNs(), start = deadline - cost - 3000000;  // 3 ms to spare
+            if (active && deadline && start > n && start < n + 30000000) sleepUntil(start);
+        }
 
         // 2. Input and system events. Blocks, using no CPU, while in the background.
         android_poll_source* src = nullptr;
@@ -255,15 +338,27 @@ void android_main(android_app* app) {
 
         // 4. Graphics
         if (game.quit && !closing) { closing = true; ANativeActivity_finish(app->activity); }
-        if (game.videoChanged) { game.videoChanged = false; haveWindow = video.open(app->window); if (!haveWindow) continue; }
+        if (game.videoChanged) { game.videoChanged = false; fences.clear(); haveWindow = video.open(app->window); if (!haveWindow) continue; }
         if (audioLost) audioStart();
         game.render(video.w, video.h);
+        fences.mark();
         work = nowNs() - a;
         if (!eglSwapBuffers(video.dpy, video.surf)) {
             EGLint err = eglGetError();
             LOGI("swap failed %x", err);
+            fences.clear();
             if (err == EGL_CONTEXT_LOST) video.close(true);
             haveWindow = video.open(app->window);
+        } else if (fences.make) {
+            // At most one frame may wait behind the one being drawn, or input would show later and later.
+            // With time to spare before the next beat, this frame's own finish is awaited and timed.
+            fences.done(fences.before, 50000000);
+            if (!limit && cfg.on(S_VSYNC) && deadline) {
+                const bool ok = fences.done(fences.last, deadline - nowNs());
+                const int64_t took = ok ? nowNs() - a : 16000000;
+                cost = took > cost ? took : cost - (cost - took) / 32;  // quick to grow, slow to shrink
+                if (cost > 16000000) cost = 16000000;
+            }
         }
 
         frames++;
@@ -272,7 +367,7 @@ void android_main(android_app* app) {
             game.stats.fps = frames * 1e9f / span;
             game.stats.ticks = int(ticks * 1e9 / span + .5);
             game.stats.simMs = simTime / 1e6f / (ticks ? ticks : 1);
-            if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick", game.stats.fps, game.stats.ticks, game.stats.simMs);
+            if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick, frame done in %.1f ms", game.stats.fps, game.stats.ticks, game.stats.simMs, double(cost < 16000000 ? cost : work) / 1e6);
             frames = ticks = 0;
             simTime = 0;
             mark = nowNs();

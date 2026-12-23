@@ -40,10 +40,10 @@ struct CarShape {  // hitbox, for building the car model
     float frontRad, backRad;
 };
 
-// What a car leaves behind while it boosts at supersonic speed. It stands for three
+// What a car leaves behind while it boosts at supersonic speed. It stands for four
 // seconds, demolishes opponents and stops team-mates. Its owner drives through it.
 struct LightWall {
-    static constexpr int N = 90, TICKS = 4;  // one post every four ticks
+    static constexpr int N = 120, TICKS = 4;  // one post every four ticks
     static constexpr float LOW = -14, HIGH = 32, TAIL = 46;
     V3 p[N], up[N];
     uint8_t on[N] = {};  // whether the wall runs through this post
@@ -57,7 +57,7 @@ namespace physics {
 const LightWall& wall(int car);
 void prepare();                          // starts building the arena on another thread
 void init();                             // waits until it is ready
-void newMatch(int carsPerTeamBlue, int carsPerTeamOrange, const uint8_t* bodies, float playerDodgeDeadzone);
+void newMatch(int carsPerTeamBlue, int carsPerTeamOrange, const uint8_t* bodies, float playerDodgeDeadzone, int players = 1);  // players: a bit for each car driven by one
 void kickoff();                          // also turns gravity back on
 void gravity(bool on);
 void setUnlimitedBoost(bool on);
@@ -65,7 +65,7 @@ void placeBall(V3 pos, V3 vel);
 void blast(V3 centre);                   // goal explosion pushes the cars
 void tick(const CarInput* in, Snapshot& out, TickEvents& ev);
 void read(Snapshot& out);
-CarShape shape(int body);
+CarShape shape(int body);  // below NUM_BODIES
 V3 padPos(int i);
 bool padBig(int i);
 }
