@@ -114,10 +114,12 @@ void _UpdateCellsStatic(btRSBroadphase* _this, btRSBroadphaseProxy* proxy) {
 	struct BoolHitTriangleCallback : public btTriangleCallback {
 
 		bool hit = false;
+		btVector3 cellMin, cellMax;
 
 		BoolHitTriangleCallback() {}
 		virtual void processTriangle(btVector3* triangle, int partId, int triangleIndex) {
-			hit = true;
+			// Boostline: the tree reports near misses too, so test the triangle itself
+			hit = hit || TestTriangleAgainstAabb2(triangle, cellMin, cellMax);
 		}
 	};
 	BoolHitTriangleCallback callbackInst = {};
@@ -142,12 +144,16 @@ void _UpdateCellsStatic(btRSBroadphase* _this, btRSBroadphaseProxy* proxy) {
 					}
 				}
 				
-				if (isTriMesh) {
-					auto triMeshShape = (btTriangleMeshShape*)colObj->m_collisionShape;
+				// Boostline: looks triangles up in the mesh's tree instead of testing them all for every
+				// cell, and not at all when removing. The first tick of a game used to stall on this
+				if (ADD && isTriMesh) {
+					auto triMeshShape = (btBvhTriangleMeshShape*)colObj->m_collisionShape;
 					btVector3 cellMin = _this->GetCellMinPos(i, j, k);
 					btVector3 cellMax = cellMin + btVector3(_this->cellSize, _this->cellSize, _this->cellSize);
 
 					callbackInst.hit = false;
+					callbackInst.cellMin = cellMin;
+					callbackInst.cellMax = cellMax;
 					triMeshShape->processAllTriangles(&callbackInst, cellMin, cellMax);
 
 					if (!callbackInst.hit) {

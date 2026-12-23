@@ -4,7 +4,7 @@
 
 namespace {
 enum Kind : uint8_t { ACT, SLIDER, CHOICE };
-enum Act { AC_NONE, AC_PLAY, AC_START, AC_FREE, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
+enum Act { AC_NONE, AC_PLAY, AC_START, AC_FREE, AC_START_FREE, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
            AC_BINDS, AC_RESUME, AC_LEAVE, AC_BACK, AC_REMATCH, AC_RESET_CAM, AC_RESET_CTL };
 struct Item {
     const char* label;
@@ -22,7 +22,8 @@ const char* const LIMIT[] = {"30", "50", "60", "90", "120", "144", "165", "240",
 const char* const RES[] = {"540p", "720p", "900p", "1080p"};
 const char* const AA[] = {"Off", "2x", "4x"};
 const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
-const char* const SKILL[] = {"Rookie", "Pro", "All-out"};
+const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend"};
+const char* const FREE_BOOST[] = {"Normal", "Unlimited"};
 const char* const BODY[] = {"Scout", "Brawler", "Wedge"};
 #define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
 #define SLIDE(label, set, lo, hi, step, fmt, ...) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
@@ -36,12 +37,14 @@ const char* const BODY[] = {"Scout", "Brawler", "Wedge"};
 const Item MAIN_[] = {DO("PLAY", AC_PLAY), DO("FREE PLAY", AC_FREE), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
 const Item PLAY_[] = {DO("START MATCH", AC_START), PICK("Teams", S_TEAM_SIZE, TEAMS), PICK("Bots", S_BOT_SKILL, SKILL),
                       SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"), PICK("Car", S_BODY, BODY)};
+const Item FREE_[] = {DO("START", AC_START_FREE), PICK("Boost", S_FREE_BOOST, FREE_BOOST), PICK("Car", S_BODY, BODY)};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, sensitivity and deadzones"), DO("CAMERA", AC_CAMERA, "The same sliders as Rocket League"),
-                          DO("VIDEO", AC_VIDEO, "V-sync, frame rate and resolution"), DO("AUDIO", AC_AUDIO, "Volume")};
+                          DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume")};
 const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 120 ticks a second either way."),
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The physics speed never changes with the frame rate."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
-                       PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON)};
+                       PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
+                       PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 100, 400, 10, "%.0f"),
                         SLIDE("Height", S_CAM_HEIGHT, 40, 200, 10, "%.0f"), SLIDE("Angle", S_CAM_ANGLE, -15, 0, 1, "%.0f"),
                         SLIDE("Stiffness", S_CAM_STIFF, 0, 1, .05f, "%.2f", "Lower lets the camera fall back at speed. 1 keeps it fixed to the car."),
@@ -55,7 +58,8 @@ const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), SLIDE("Steering sensit
                           SLIDE("Dodge deadzone", S_DODGE_DEADZONE, .05f, 1, .01f, "%.2f", "How far the stick must be for a second jump to be a dodge."),
                           PICK("TV remote auto-drive", S_REMOTE_ASSIST, OFF_ON, "Drives forward by itself when you play with a TV remote."),
                           DO("Reset controls", AC_RESET_CTL)};
-const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f")};
+const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f"),
+                       SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f"), SLIDE("Crowd", S_VOL_CROWD, 0, 100, 5, "%.0f")};
 const Item PAUSE_[] = {DO("RESUME", AC_RESUME), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE MATCH", AC_LEAVE)};
 const Item RESULT_[] = {DO("REMATCH", AC_REMATCH), DO("MAIN MENU", AC_LEAVE)};
 const Item HELP_[] = {DO("BACK", AC_BACK)};
@@ -66,6 +70,7 @@ Page pageOf(Screen s) {
     switch (s) {
     case SC_MAIN: return page("", MAIN_);
     case SC_PLAY: return page("MATCH", PLAY_);
+    case SC_FREE: return page("FREE PLAY", FREE_);
     case SC_SETTINGS: return page("SETTINGS", SETTINGS_);
     case SC_VIDEO: return page("VIDEO", VIDEO_);
     case SC_CAMERA: return page("CAMERA", CAMERA_);
@@ -100,7 +105,8 @@ void Game::activate(int act) {
     switch (act) {
     case AC_PLAY: open(SC_PLAY); break;
     case AC_START: case AC_REMATCH: if (settingsDirty) { cfg.save(); settingsDirty = false; } screen = SC_NONE; depth = 0; start(M_MATCH); break;
-    case AC_FREE: screen = SC_NONE; depth = 0; start(M_FREE); break;
+    case AC_FREE: open(SC_FREE); break;
+    case AC_START_FREE: if (settingsDirty) { cfg.save(); settingsDirty = false; } screen = SC_NONE; depth = 0; start(M_FREE); break;
     case AC_SETTINGS: open(SC_SETTINGS); break;
     case AC_HELP: open(SC_HELP); break;
     case AC_QUIT: quit = true; break;
@@ -120,6 +126,7 @@ void Game::menuKey(const InputEvent& e) {
     using namespace key;
     if (screen == SC_NONE) {
         if (e.code == BTN_START || e.code == BACK || e.code == ESCAPE) { open(SC_PAUSE); audio::play(SFX_BACK); }
+        else if (mode == M_FREE) drill(e);
         return;
     }
     if (waitBind > 0) {
@@ -172,7 +179,7 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     settingsDirty = true;
     audio::play(SFX_MOVE);
     if (it.id <= S_MSAA && it.id != S_FPS_LIMIT) videoChanged = true;
-    audio::volumes(cfg.v[S_VOL_MASTER] / 100, cfg.v[S_VOL_ENGINE] / 100, cfg.v[S_VOL_SFX] / 100);
+    applyVolumes();
 }
 
 void Game::menuTick() {
@@ -233,6 +240,7 @@ void Game::menuDraw() {
     if (menuCovers()) {  // the screen is already cleared to the backdrop colour
         if (screen == SC_MAIN) {  // a grid of light running to the horizon
             const float HZ = 452;
+            rect(0, HZ, 1280, 720 - HZ, rgba(0x15144a));
             const float roll = fmodf(time * .35f, 1);
             for (int i = -13; i <= 13; i++) {
                 const float x0 = 850 + i * 26.f, x1 = 850 + i * 190.f;
@@ -322,11 +330,13 @@ void Game::menuDraw() {
     if (screen == SC_HELP) {
         static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Drive / reverse", "R2 / L2", "W / S", "Drives itself / Down"},
             {"Steer, tilt in the air", "Left stick", "A D W S", "Left / Right"}, {"Jump, again to dodge", "A", "Space", "OK"},
-            {"Boost", "B", "Shift", "Up"}, {"Powerslide, air roll", "X", "Ctrl", "-"}, {"Ball camera", "Y", "C", "Menu"}, {"Pause", "Start", "Esc", "Back"}};
-        for (int i = 0; i < 8; i++)
+            {"Boost", "B", "Shift", "Up"}, {"Powerslide, air roll", "X", "Ctrl", "-"}, {"Ball camera", "Y", "C", "Menu"}, {"Pause", "Start", "Esc", "Back"},
+            {"Free play drills", "D-pad", "1 2 3 4", "-"}};
+        for (int i = 0; i < 9; i++)
             for (int k = 0; k < 4; k++)
-                text(k ? 420 + k * 180.f : 200, 158 + i * 46.f, i ? 30 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
-        text(200, 542, 26, DIM, "These are the defaults. Change any of them in Settings > Controls.");
+                text(k ? 420 + k * 180.f : 200, 158 + i * 42.f, i ? 30 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
+        text(200, 536, 24, W, "Boosting while supersonic leaves a light wall. It wrecks opponents and stops team-mates.");
+        text(200, 564, 22, DIM, "These are the default buttons. Change any of them in Settings > Controls.");
         rect(200, 596, 200, 56, Y, -14);
         text(292, 601, 42, INK, "BACK", 1);
         return;
@@ -357,7 +367,7 @@ void Game::menuDraw() {
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
     }
     if (p.items[sel].tip) text(200, 178 + p.n * 56.f, 26, DIM, p.items[sel].tip);
-    if (screen == SC_PLAY) {  // plates behind the three cars that Game::render draws
+    if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the three cars that Game::render draws
         static const char* const about[3] = {"Tall and quick to turn", "Long and flat for big hits", "Low, wide and stable"};
         for (int i = 0; i < 3; i++) {
             bool on = i == cfg.i(S_BODY);

@@ -27,7 +27,7 @@ void Input::apply(const InputEvent& e) {
         if (a >= AX_COUNT) return;
         axes[a] = e.value;
         if (a >= AX_LT && e.value > 0.02f) analogTriggers = true;
-        if (fabsf(e.value) > 0.4f) onRemote = false;
+        if (fabsf(e.value) > 0.4f) { onRemote = false; onPad = true; }
         return;
     }
     if (e.code >= key::COUNT) return;
@@ -38,6 +38,7 @@ void Input::apply(const InputEvent& e) {
         bool remoteKey = (e.code >= DPAD_UP && e.code <= DPAD_CENTER) || e.code == MEDIA_PLAY_PAUSE;
         if (e.gamepad || (!remoteKey && e.code != BACK && e.code != MENU)) onRemote = false;
         else if (remoteKey) onRemote = true;
+        if (!onRemote) onPad = e.gamepad;
     }
 }
 void Input::releaseAll() {

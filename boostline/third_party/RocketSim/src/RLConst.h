@@ -12,8 +12,8 @@ namespace RLConst {
 		GRAVITY_Z = -650.f,
 
 		ARENA_EXTENT_X = 4096,
-		ARENA_EXTENT_Y = 5120, // Does not include inner-goal
-		ARENA_HEIGHT = 2048,
+		ARENA_EXTENT_Y = 6144, // Boostline: 5120 in Rocket League. Does not include inner-goal
+		ARENA_HEIGHT = 2724, // Boostline: 2048 in Rocket League
 
 		ARENA_EXTENT_X_HOOPS = (8900 / 3.f),
 		ARENA_EXTENT_Y_HOOPS = 3581,
@@ -53,12 +53,12 @@ namespace RLConst {
 		CAR_MAX_SPEED = 2300.f,
 		BALL_MAX_SPEED = 6000.f,
 
-		BOOST_MAX = 100.f,
-		BOOST_USED_PER_SECOND = BOOST_MAX / 3,
+		BOOST_MAX = 200.f, // Boostline: 100 in Rocket League. Use and spawn amounts are unchanged
+		BOOST_USED_PER_SECOND = 100.f / 3,
 		BOOST_MIN_TIME = 0.1f, // Minimum time we can be boosting for
 		BOOST_ACCEL_GROUND = 2975/3.f, // uu/s for vel (on the ground)
 		BOOST_ACCEL_AIR = 3175/3.f, // uu/s for vel (airborne)
-		BOOST_SPAWN_AMOUNT = BOOST_MAX / 3,
+		BOOST_SPAWN_AMOUNT = 100.f / 3,
 
 		RECHARGE_BOOST_PER_SECOND = 10, // Amount of boost recharged per second when recharging
 		RECHARGE_BOOST_DELAY = 0.25, // Delay after the car stops boosting

@@ -6,11 +6,20 @@ struct Particle { V3 p, v; float size, life, span; uint32_t color; };
 constexpr int MAX_PARTICLES = 256;
 // Where a car has just been, for the light trails behind it
 struct Trail {
-    static constexpr int N = 26;  // one sample every three ticks: 0.65 s
-    V3 p[N], side[N];
+    static constexpr int N = 26, TICKS = 3;  // one sample every three ticks: 0.65 s
+    V3 p[N], side[N], up[N];
     uint8_t on[N] = {};           // 1 supersonic, 2 boosting
     int head = 0;                 // the next sample to write
 };
+// A shock wave where wheels met the ball. It wraps round the ball and travels with it.
+struct Pulse {
+    V3 at, n;               // where, relative to the ball if on it, and the direction the surface faces
+    float t = 9;            // seconds since it began
+    bool onBall = false;
+    static constexpr float LIFE = .85f;
+};
+constexpr int MAX_PULSES = 4;
+constexpr uint32_t C_RESET = 0x7dffb2;  // the flip reset colour
 struct Scene {
     Snapshot s;          // already blended between two ticks
     Camera cam;
@@ -19,6 +28,8 @@ struct Scene {
     int numParts;
     float time;
     bool ballHidden;
+    const Pulse* pulses;
+    uint8_t charged = 0;  // cars holding a flip from the ball
     float wheelSpin[MAX_CARS];
 };
 constexpr uint32_t rgba(uint32_t rgb, int a = 255) {
@@ -28,9 +39,11 @@ constexpr uint32_t C_BLUE = 0x2f7bff, C_ORANGE = 0xff7a1a, C_INK = 0x14122b, C_W
 constexpr uint32_t NEON[2] = {0x55e6ff, 0xffa83d};  // light strips and trails, by team
 
 namespace gfx {
-bool init();                       // needs a current GL ES 2 context
+void prepare();                    // starts building the models on another thread
+bool init();                       // needs a current GL ES 2 context, waits for the models
 void begin(int w, int h, uint32_t background);
 void scene(const Scene& s);
+void sky(const Camera& cam);         // only the sky, behind a menu
 // Interface drawing, in a 1280x720 space whatever the real resolution is
 void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
 float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right

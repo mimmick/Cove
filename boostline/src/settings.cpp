@@ -1,12 +1,16 @@
 #include "settings.h"
+#include "audio.h"
+#include "bot.h"
 #include <cstdio>
 
 Settings cfg;
 static char path[512];
-constexpr uint32_t MAGIC = 0x424c0002 + (S_COUNT << 8) + (A_COUNT << 16);
+constexpr uint32_t magic(int version, int count) { return 0x424c0000 + version + (count << 8) + (A_COUNT << 16); }
+constexpr uint32_t MAGIC = magic(2, S_COUNT);
+constexpr int FIRST_COUNT = 26;  // settings in 1.3, the first version of this format
 // Files from 1.0 to 1.2: no look deadzone, and other defaults for the camera and sticks
 constexpr int OLD_COUNT = 25;
-constexpr uint32_t OLD_MAGIC = 0x424c0001 + (OLD_COUNT << 8) + (A_COUNT << 16);
+constexpr uint32_t OLD_MAGIC = magic(1, OLD_COUNT);
 
 void Settings::defaults() {
     const float d[S_COUNT] = {
@@ -16,6 +20,8 @@ void Settings::defaults() {
         80, 60, 100,
         0, 1, 5, 0,
         0.1f,                                   // look stick
+        1, 1,                                   // nameplates, unlimited boost in free play
+        60, 70,                                 // music, crowd
     };
     memcpy(v, d, sizeof v);
     defaultBinds();
@@ -64,16 +70,26 @@ void Settings::load(const char* dir) {
         const float old[] = {110, 270, 110, -4, 0.45f, 4, 1.2f, 1, 1, 1, 0.15f, 0.5f};
         for (int k = 0; k < 12; k++) if (fabsf(t.v[S_FOV + k] - old[k]) < 1e-4f) t.v[S_FOV + k] = v[S_FOV + k];
         for (int k = OLD_COUNT; k < S_COUNT; k++) t.v[k] = v[k];
-    } else got = got && m == MAGIC && fread(&t, sizeof t, 1, f) == 1;
+    } else {
+        const int n = m >> 8 & 0xff;  // a file from an earlier version has fewer: the rest keep their defaults
+        got = got && n >= FIRST_COUNT && n <= S_COUNT && m == magic(2, n);
+        memcpy(t.v, v, sizeof v);
+        got = got && fread(t.v, 4, n, f) == size_t(n) && fread(t.bind, sizeof t.bind, 1, f) == 1;
+    }
     if (got) {
         bool ok = true;
         for (float x : t.v) ok &= std::isfinite(x) && fabsf(x) < 1000;
         ok &= t.i(S_FPS_LIMIT) >= 0 && t.i(S_FPS_LIMIT) < 9 && t.i(S_RESOLUTION) >= 0 && t.i(S_RESOLUTION) < 4 &&
               t.i(S_MSAA) >= 0 && t.i(S_MSAA) < 3 && t.i(S_TEAM_SIZE) >= 0 && t.i(S_TEAM_SIZE) < 3 &&
-              t.i(S_BODY) >= 0 && t.i(S_BODY) < 3 && t.i(S_BOT_SKILL) >= 0 && t.i(S_BOT_SKILL) < 3;
+              t.i(S_BODY) >= 0 && t.i(S_BODY) < 3 && t.i(S_BOT_SKILL) >= 0 && t.i(S_BOT_SKILL) < BOT_SKILLS;
         if (ok) *this = t;
     }
     fclose(f);
+}
+
+void applyVolumes() {
+    auto v = [](Setting s) { return cfg.v[s] / 100; };
+    audio::volumes({v(S_VOL_MASTER), v(S_VOL_ENGINE), v(S_VOL_SFX), v(S_VOL_MUSIC), v(S_VOL_CROWD)});
 }
 
 void Settings::save() const {

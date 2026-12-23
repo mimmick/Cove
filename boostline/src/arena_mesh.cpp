@@ -53,6 +53,26 @@ struct Builder {
         tri(i, k, l, hint, s, shade);
     }
 };
+// An outline round the inside of a goal: a rectangle with rounded corners
+struct Ring { float y, inset, round; };
+constexpr int RING_SEG = 6;
+std::vector<Ring> goalRings() {
+    std::vector<Ring> o;
+    for (float d : {0.f, 70.f, 140.f, 210.f, 280.f}) { const float t = d / 280; o.push_back({Y + d, 0, GOAL_RAMP * t * t * (3 - 2 * t)}); }
+    const int SEG = 8;
+    for (int i = 0; i <= SEG; i++) {
+        const float t = float(M_PI) / 2 * i / SEG;
+        o.push_back({GOAL_Y - GOAL_RAMP * (1 - sinf(t)), GOAL_RAMP * (1 - cosf(t)), GOAL_RAMP * cosf(t)});
+    }
+    return o;
+}
+V3 ringAt(const Ring& g, int k) {
+    k %= 4 * (RING_SEG + 1);
+    const int c = k / (RING_SEG + 1);
+    const float a = float(M_PI) / 2 * (c + float(k % (RING_SEG + 1)) / RING_SEG);
+    const float w = GOAL_X - g.inset - g.round, h = GOAL_Z / 2 - g.inset - g.round;
+    return {(c == 0 || c == 3 ? w : -w) + g.round * cosf(a), g.y, GOAL_Z / 2 + (c < 2 ? h : -h) + g.round * sinf(a)};
+}
 }  // namespace
 
 void buildArena(ArenaMesh& out) {
@@ -100,24 +120,23 @@ void buildArena(ArenaMesh& out) {
                 uint16_t q = b.vert({x, sy * (Y - rows[r + 1].d * RAMP_POST), rows[r + 1].z * RAMP_POST});
                 b.tri(corner, p, q, {-sx, 0, 0}, S_POST, 0);
             }
-            b.quad({x, sy * Y, 0}, {x, sy * GOAL_Y, 0}, {x, sy * GOAL_Y, GOAL_Z}, {x, sy * Y, GOAL_Z},
-                   {-sx, 0, 0}, S_NET, 1);
         }
-        // Net: a floor that rises a little, a round back and a roof that slopes down to it
-        std::vector<V3> p = {{0, Y, 0}, {0, Y + 235, 0}};
-        const int NS = 10;
-        for (int i = 0; i <= NS; i++) {
-            float t = float(M_PI) * i / NS;
-            p.push_back({0, Y + 640 + 240 * sinf(t), 256 - 240 * cosf(t)});
-        }
-        p.push_back({0, Y + 224, 640});
-        p.push_back({0, Y, GOAL_Z});
-        for (size_t i = 0; i + 1 < p.size(); i++) {
-            V3 mid = (p[i] + p[i + 1]) * 0.5f, hint = V3(0, (Y + 300) - mid.y, GOAL_Z / 2 - mid.z);
-            hint.y *= sy;
-            b.quad({-GOAL_X, sy * p[i].y, p[i].z}, {GOAL_X, sy * p[i].y, p[i].z},
-                   {GOAL_X, sy * p[i + 1].y, p[i + 1].z}, {-GOAL_X, sy * p[i + 1].y, p[i + 1].z},
-                   hint, S_NET, uint8_t(i & 1 ? 2 : 0));
+        // The goal is a box with rounded edges. The rounding fades out towards the mouth,
+        // which stays square. At the back the outline shrinks as it curves into the end wall.
+        const std::vector<Ring> rings = goalRings();
+        const int K = 4 * (RING_SEG + 1);
+        for (size_t i = 0; i + 1 < rings.size(); i++)
+            for (int k = 0; k < K; k++) {
+                const V3 p = ringAt(rings[i], k), q = ringAt(rings[i], k + 1), r = ringAt(rings[i + 1], k + 1), t = ringAt(rings[i + 1], k);
+                if (p.z + q.z + r.z + t.z < .1f) continue;  // the floor is there already
+                const V3 mid = (p + q + r + t) * .25f, hint = V3(0, GOAL_Y - 400, GOAL_Z / 2) - mid;
+                auto side = [&](V3 v) { return V3(v.x, sy * v.y, v.z); };
+                b.quad(side(p), side(q), side(r), side(t), side(hint), S_NET, uint8_t(k % (RING_SEG + 1) == RING_SEG ? i & 1 : 2));
+            }
+        const V3 end(0, sy * GOAL_Y, GOAL_Z / 2);
+        for (int k = 0; k < K; k++) {
+            const V3 p = ringAt(rings.back(), k), q = ringAt(rings.back(), k + 1);
+            b.tri(b.vert(end), b.vert({p.x, sy * p.y, p.z}), b.vert({q.x, sy * q.y, q.z}), {0, -sy, 0}, S_NET, 1);
         }
     }
 }
@@ -136,7 +155,7 @@ void wallLines(std::vector<V3>& q, float w) {
     outline(e);
     const float s2 = sqrtf(.5f);
     for (float s : {-1.f, 1.f}) {
-        for (float y : {0.f, 731.4f, 1462.9f, 2194.3f, 2925.7f})
+        for (float y : {0.f, 877.7f, 1755.4f, 2633.1f, 3510.9f})
             for (float t : {-1.f, 1.f}) if (y || t > 0) up.push_back({s * (X - FILLET), t * y, s, 0, RAMP, false});
         for (float x : {-2194.3f, -1462.9f, -731.4f, 0.f, 731.4f, 1462.9f, 2194.3f}) up.push_back({x, s * (Y - FILLET), 0, s, RAMP_BACK, fabsf(x) < GOAL_X});
         for (float t : {-1.f, 1.f}) {  // the middle of each corner wall
@@ -161,10 +180,29 @@ void wallLines(std::vector<V3>& q, float w) {
             strip(d, RAMP_TOP * (1 - cosf(t0)), H - RAMP_TOP + RAMP_TOP * sinf(t0), RAMP_TOP * (1 - cosf(t1)), H - RAMP_TOP + RAMP_TOP * sinf(t1));
         }
     }
+    for (float y : {-3510.9f, -2633.1f, -1755.4f, -877.7f, 0.f, 877.7f, 1755.4f, 2633.1f, 3510.9f}) {  // across the open roof
+        const float x = X - RAMP_TOP;
+        for (V3 p : {V3(-x, y - w, H), V3(-x, y + w, H), V3(x, y + w, H), V3(x, y - w, H)}) q.push_back(p);
+    }
     for (size_t i = 0; i < e.size(); i++) {
         const Edge &a = e[i], &b = e[(i + 1) % e.size()];
         for (V3 p : {at(a, 0, H - RAMP_TOP - w), at(b, 0, H - RAMP_TOP - w), at(b, 0, H - RAMP_TOP + w), at(a, 0, H - RAMP_TOP + w)}) q.push_back(p);
     }
+}
+
+void goalLines(std::vector<V3>& q, int end, float w) {
+    const float s = end ? 1.f : -1.f, IN = 4;
+    auto put = [&](V3 a, V3 b, V3 c, V3 d) { for (V3 p : {a, b, c, d}) q.push_back({p.x, s * p.y, p.z}); };
+    const int K = 4 * (RING_SEG + 1);
+    for (float y : {Y + 290, Y + 600})  // hoops round it
+        for (int k = 0; k < K; k++) {
+            const V3 a = ringAt({y, IN, GOAL_RAMP - IN}, k), b = ringAt({y, IN, GOAL_RAMP - IN}, k + 1), o(0, w, 0);
+            put(a - o, b - o, b + o, a + o);
+        }
+    for (float x : {-600.f, -300.f, 0.f, 300.f, 600.f})  // up the back
+        put({x - w, GOAL_Y - IN, GOAL_RAMP}, {x + w, GOAL_Y - IN, GOAL_RAMP}, {x + w, GOAL_Y - IN, GOAL_Z - GOAL_RAMP}, {x - w, GOAL_Y - IN, GOAL_Z - GOAL_RAMP});
+    for (float t : {-1.f, 1.f})  // and along the sides
+        put({t * (GOAL_X - IN), Y, GOAL_Z / 2 - w}, {t * (GOAL_X - IN), Y, GOAL_Z / 2 + w}, {t * (GOAL_X - IN), GOAL_Y - GOAL_RAMP, GOAL_Z / 2 + w}, {t * (GOAL_X - IN), GOAL_Y - GOAL_RAMP, GOAL_Z / 2 - w});
 }
 
 V3 keepInside(V3 p, float m) {
@@ -173,7 +211,6 @@ V3 keepInside(V3 p, float m) {
     bool goal = ay > Y - m && ax < GOAL_X - m && p.z < GOAL_Z - m;
     ax = fminf(ax, X - m);
     ay = fminf(ay, goal ? GOAL_Y - m : Y - m);
-    if (goal && ay > Y) p.z = fminf(p.z, netTop(ay - Y) - m);
     float over = ax + ay - (CORNER - 1.42f * m);
     if (over > 0 && !goal) { ax -= over / 2; ay -= over / 2; }
     return {copysignf(ax, p.x), copysignf(ay, p.y), p.z};

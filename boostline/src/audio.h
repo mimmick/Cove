@@ -4,10 +4,14 @@
 // Every sound is synthesised while it plays. There are no audio files.
 enum Sfx : uint8_t { SFX_MOVE, SFX_SELECT, SFX_BACK, SFX_COUNT_LOW, SFX_COUNT_GO, SFX_JUMP, SFX_HIT, SFX_BOUNCE,
                      SFX_PAD, SFX_PAD_BIG, SFX_GOAL, SFX_DEMO, SFX_WHISTLE,
-                     SFX_SONIC, SFX_RESET, SFX_WARN, SFX_TOTAL };
+                     SFX_SONIC, SFX_RESET, SFX_WARN,
+                     SFX_CHEER, SFX_OOH, SFX_GASP, SFX_CLAP,  // the crowd: these steer it instead of starting a sound
+                     SFX_TOTAL };
 namespace audio {
+struct Volumes { float master, engine, sfx, music, crowd; };
 void play(Sfx s, float gain = 1);                       // game thread
 void engine(float speed, float throttle, bool boost, bool active);
-void volumes(float master, float engine, float sfx);
+void scene(float crowd, float tension);                 // how full the stands sound, and how tense the music is, 0 to 1
+void volumes(const Volumes& v);
 void render(float* mono, int frames, int rate);         // audio thread
 }

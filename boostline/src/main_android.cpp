@@ -206,6 +206,7 @@ void android_main(android_app* app) {
     app->onInputEvent = onInput;
     ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_FULLSCREEN, 0);
     setpriority(PRIO_PROCESS, 0, -8);
+    gfx::prepare();
     game.init(app->activity->internalDataPath, nowNs());
     LOGI("ready in %.1f ms", (nowNs() - t0) / 1e6);
 

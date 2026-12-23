@@ -6,6 +6,7 @@ static int fails = 0;
 #define CHECK(c, ...) do { bool ok = (c); if (!ok) fails++; printf(ok ? "ok    " : "FAIL  "); printf(__VA_ARGS__); puts(""); } while (0)
 void testSetCar(int i, V3 pos, V3 vel, float yaw, float pitch, float roll);
 void testHold(float speed);
+void testDrive(V3 pos, V3 vel, float yaw, float pitch, float roll);  // as testSetCar, but keeps the boost it has
 static Snapshot s;
 static TickEvents ev;
 static CarInput in[MAX_CARS];
@@ -191,7 +192,7 @@ static void mechanics() {
     for (int k = 0; k < 2; k++) { onFloor(1200); in[0].steer = 1; in[0].throttle = 1; in[0].slide = k; run(70); yaw[k] = fabsf(atan2f(me.rot.f.y, me.rot.f.x)); slip[k] = fabsf(dot(me.vel, me.rot.r)); }
     CHECK(yaw[1] > yaw[0] * 1.2f && slip[1] > slip[0] * 3, "powerslide turns %.0f degrees where steering turns %.0f", yaw[1] * 180 / PI, yaw[0] * 180 / PI);
     // Ceiling shot: driving off the ceiling keeps the flip for as long as the fall lasts
-    put({0, 0, 2048 - 17}, {1200, 0, 0}, 0, 0, PI); in[0].throttle = 1; run(2);
+    put({0, 0, field::H - 17}, {1200, 0, 0}, 0, 0, PI); in[0].throttle = 1; run(2);
     bool stuck = me.onGround;
     in[0].throttle = 0; in[0].jump = false; in[0].roll = 1; run(200);
    CHECK(stuck && !me.onGround && me.canFlip && me.flipLeft == 1, "ceiling drop keeps the flip after %.1f s", 200 / 120.f);
@@ -206,6 +207,41 @@ static void mechanics() {
     // Roof landing: a jump press rights the car
     put({0, 0, 60}, {}, 0, 0, PI); run(90); in[0].jump = true; run(5); in[0].jump = false; run(200);
     CHECK(me.rot.u.z > .95f, "a car on its roof rights itself");
+    // Inside a goal: up the back wall, round onto the roof and out over the line. As in Rocket League,
+    // a car holds on upside down only for a while, so the wheels may let go on the way out
+    using namespace field;
+    put({200, Y + 100, 17}, {0, 1000, 0}, PI / 2); in[0].throttle = 1; in[0].boost = true;
+    run(1);
+    int off = 0, n = 0;
+    float highest = 0;
+    for (; n < 360 && me.pos.y > Y - 20; n++) { run(1); if (n > 5 && (me.pos.y > Y + 500 || highest < 700)) off += !me.onGround; highest = fmaxf(highest, me.pos.z); }
+    CHECK(n < 360 && off == 0 && me.pos.z > GOAL_Z - 160, "drives up the back of a goal, along its roof (z %.0f) and out in %.1f s", highest, n / 120.f);
+    // The squishy save: jump off the goal's roof and flip into a ball that is about to cross the line
+    bool saved = false, scored = false;
+    put({0, Y + 100, 17}, {0, 1000, 0}, PI / 2); in[0].throttle = 1; in[0].boost = true;
+    for (int i = 0; i < 360 && !(me.pos.z > GOAL_Z - 40 && me.pos.y < Y + 330); i++) run(1);
+    physics::placeBall({0, Y - 560, GOAL_Z - 330}, {0, 1000, 180});
+    in[0].jump = true; run(10); in[0].jump = false; run(4);
+    in[0].pitch = -1; in[0].jump = true; run(2); in[0].jump = false; in[0].pitch = 0;
+    for (int i = 0; i < 100; i++) { run(1); scored |= ev.goalFor >= 0; saved |= ev.lastTouch == 0 && s.ballVel.y < 0; }
+    CHECK(saved && !scored, "squishy save: off the goal's roof and into the ball, which leaves at %.0f uu/s", s.ballVel.y);
+    // Up a side wall of the goal
+    put({500, Y + 420, 17}, {900, 0, 0}, 0); in[0].throttle = 1; in[0].boost = true;
+    off = 0; highest = 0;
+    for (int i = 0; i < 130; i++) { run(1); if (i > 5) off += !me.onGround; highest = fmaxf(highest, me.pos.z); }
+    CHECK(off == 0 && highest > GOAL_Z - 30, "drives up the side of a goal and onto its roof (z %.0f)", highest);
+    // Boost: 200 at most, 100 from a big pad, a full tank from the one on the ceiling above it
+    physics::kickoff();
+    put({-3584, -600, 17}, {0, 1200, 0}, PI / 2); run(1);
+    in[0].throttle = 1; run(100);
+    const float low = me.boost;
+    CHECK(low > 190, "a big pad on top of 100 gives %.0f", low);
+    physics::kickoff(); run(1);
+    CHECK(fabsf(me.boost - 33.33f) < 1, "a kickoff starts with %.0f", me.boost);
+    in[0] = CarInput(); in[0].boost = true; run(200);
+    const float empty = me.boost;
+    testDrive({-3072, 4915 - 500, H - 17}, {0, 1200, 0}, PI / 2, 0, PI); in[0] = CarInput(); in[0].throttle = 1; run(80);
+    CHECK(empty == 0 && me.boost == MAX_BOOST, "a ceiling pad fills an empty tank to %.0f", me.boost);
     // Demolition, and who did it
     uint8_t b[2] = {0, 0};
     physics::newMatch(1, 1, b, .5f);
@@ -214,6 +250,37 @@ static void mechanics() {
     int by = -1;
     for (int i = 0; i < 120; i++) { run(1); if (ev.demoed & 2) by = ev.demoBy[1]; }
     CHECK(by == 0, "a supersonic hit demolishes, and the attacker is known");
+    // Light walls: boosting at supersonic speed leaves one behind
+    auto lay = [&](float speed) {  // car 0 drives along X, leaving a wall across x = 0
+        physics::kickoff();
+        put({-900, 0, 17}, {speed, 0, 0}); testSetCar(1, {0, -2500, 17}, {}, PI / 2, 0, 0);
+        in[1] = CarInput(); in[0].throttle = 1; in[0].boost = true; run(90); in[0].boost = false;
+    };
+    auto cross = [&](int wait) {  // then car 1 drives across it. Returns whether the wall got it
+        run(wait);
+        testSetCar(1, {0, -500, 17}, {0, 1400, 0}, PI / 2, 0, 0);
+        in[1].throttle = 1;
+        int hit = 0;
+        for (int i = 0; i < 80; i++) { run(1); if (ev.walled & 2) hit = 1 + ev.demoBy[1]; }
+        return hit;
+    };
+    lay(2300);
+    const int first = cross(0);
+    CHECK(first == 1, "a light wall demolishes an opponent and names its owner");
+    lay(2300);
+    const int late = cross(360);
+    CHECK(!late, "the wall is gone after three seconds");
+    lay(1200);
+    const int slow = cross(0);
+    CHECK(!slow, "boosting below supersonic speed leaves nothing to hit");
+    lay(2300);
+    testSetCar(1, {0, -2500, 17}, {}, PI / 2, 0, 0);
+    testSetCar(0, {0, -500, 17}, {0, 1400, 0}, PI / 2, 0, 0); in[0].boost = false; run(80);
+    CHECK(!me.demoed && me.pos.y > 300, "its owner drives through it");
+    physics::newMatch(2, 0, b, .5f);
+    lay(2300);
+    const int mate = cross(0);
+    CHECK(!mate && !s.cars[1].demoed && s.cars[1].pos.y < -20, "a team-mate bounces off it (stopped at y %.0f)", s.cars[1].pos.y);
 }
 int main() {
     physics::init();

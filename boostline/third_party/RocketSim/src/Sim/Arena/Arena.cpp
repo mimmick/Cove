@@ -723,7 +723,15 @@ void Arena::Step(int ticksToSimulate) {
 			if (hasArenaStuff) {
 				if (_config.useCustomBoostPads) {
 					// TODO: This is quite slow, we should use a sorting method of some sort
+					// Boostline: skip cars that can't take boost, as the grid does
+					if (car->_internalState.isDemoed || car->_internalState.boost >= RLConst::BOOST_MAX)
+						continue;
+					// Boostline: nor pads well out of reach
+					const Vec carPos = car->_rigidBody.getWorldTransform().m_origin;
+					constexpr float REACH = 500 * UU_TO_BT;
 					for (auto& boostPad : _boostPads) {
+						if (carPos.DistSq2D(boostPad->_posBT) > REACH * REACH)
+							continue;
 						boostPad->_CheckCollide(car);
 					}
 				} else {

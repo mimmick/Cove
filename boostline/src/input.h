@@ -43,6 +43,7 @@ public:
     bool keyDown(uint16_t k) const { return k < key::COUNT && (keys[k >> 5] >> (k & 31) & 1); }
     float axis(Axis a) const { return axes[a]; }
     bool onRemote = true;    // last used device was a TV remote
+    bool onPad = true;       // ... or a gamepad rather than a keyboard
     float menuX = 0, menuY = 0;
 private:
     float read(uint16_t code) const;

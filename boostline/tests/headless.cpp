@@ -76,6 +76,24 @@ int main() {
         shot("22-result-" + std::to_string(m));
     }
     printf("%s %d goals in %d matches\n", goals ? "ok  " : "FAIL", goals, played);
+    // After a goal: no gravity until the next kickoff, then all of it back, for the ball as well
+    {
+        cfg.v[S_TEAM_SIZE] = 0; g.autopilot = false; input.releaseAll(); g.screen = SC_NONE; g.start(M_MATCH);
+        run(3.1f);
+        physics::placeBall({0, 5900, 400}, {0, 2500, 0});
+        for (int i = 0; i < 60 && g.phase != P_GOAL; i++) run(.02f);
+        const int64_t from = now;
+        extern void testSetCar(int, V3, V3, float, float, float);
+        testSetCar(0, {0, 0, 900}, {60, 0, 40}, 0, 0, 0); run(2);
+        const float vz = g.now().cars[0].vel.z;
+        while (g.phase == P_GOAL && now - from < 9e9) run(.02f);
+        const float held = (now - from) / 1e9f;
+        run(3.2f);
+        physics::placeBall({2000, 0, 1500}, {10, 0, 0}); testSetCar(0, {-2000, 0, 1500}, {}, 0, 0, 0); run(.5f);
+        const float ball = g.now().ballVel.z, car = g.now().cars[0].vel.z;
+        printf("%s celebration lasts %.1f s, cars float (%.0f uu/s after 2 s), gravity is back afterwards (ball %.0f, car %.0f)\n",
+               fabsf(held - 5.6f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
+    }
     // Frame rate must not change the simulation: same timed input at 24, 60 and 500 fps
     V3 end[3]; const int fps[3] = {24, 60, 500};
     for (int r = 0; r < 3; r++) {

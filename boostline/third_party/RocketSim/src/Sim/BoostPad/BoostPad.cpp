@@ -93,7 +93,7 @@ void BoostPad::_PostTickUpdate(float tickTime, const MutatorConfig& mutatorConfi
 		lockedCarID = _internalState.curLockedCar->id;
 
 		if (_internalState.isActive) {
-			float boostToAdd = config.isBig ? BOOST_AMOUNT_BIG : BOOST_AMOUNT_SMALL;
+			float boostToAdd = config.amount > 0 ? config.amount : config.isBig ? BOOST_AMOUNT_BIG : BOOST_AMOUNT_SMALL;
 			_internalState.curLockedCar->_internalState.boost = RS_MIN(_internalState.curLockedCar->_internalState.boost + boostToAdd, RLConst::BOOST_MAX);
 
 			_internalState.isActive = false;

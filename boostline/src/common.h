@@ -8,7 +8,9 @@
 constexpr int   TICK_HZ = 120;
 constexpr float TICK_DT = 1.f / TICK_HZ;
 constexpr int   MAX_CARS = 6;
-constexpr int   NUM_PADS = 34;
+constexpr int   NUM_PADS = 40;       // 6 big, 28 small, then 6 on the ceiling above the big ones
+constexpr int   CEILING_PADS = 34;   // the first of those
+constexpr float MAX_BOOST = 200;
 
 struct V3 {
     float x = 0, y = 0, z = 0;
@@ -55,13 +57,13 @@ inline M4 model(V3 p, const Basis& b, float s) {
              b.u.x * s, b.u.y * s, b.u.z * s, 0, p.x, p.y, p.z, 1}};
 }
 
-// Arena shape. Original geometry built in code from a few round numbers.
+// Arena shape. Original geometry built in code from a few round numbers. It is a fifth
+// longer and a third taller than the standard arena, with goals a third taller.
 namespace field {
-constexpr float X = 4096, Y = 5120, H = 2048, CORNER = 8064;
-constexpr float GOAL_X = 893, GOAL_Z = 643, GOAL_Y = 6000;
+constexpr float X = 4096, Y = 6144, H = 2724, CORNER = X + Y - 1152;
+constexpr float GOAL_X = 893, GOAL_Z = 855, GOAL_Y = Y + 880;
 // Curve radii measured from the standard arena: side ramps, back wall ramps, the
 // ramps beside the goal posts, ceiling edges and the upright corner edges
 constexpr float RAMP = 256, RAMP_BACK = 160, RAMP_POST = 96, RAMP_TOP = 512, FILLET = 874;
-// The highest point inside the goal, d behind the goal line: the net's roof slopes down
-constexpr float netTop(float d) { return d < 224 ? 640 : 640 - (d - 224) * (144.f / 416); }
+constexpr float GOAL_RAMP = 220;  // every edge inside a goal, so a car can drive up its walls and along its roof
 }

@@ -1,11 +1,12 @@
 #pragma once
+#include "audio.h"
 #include "bot.h"
 #include "render.h"
 #include "settings.h"
 
 enum Mode : uint8_t { M_MENU, M_MATCH, M_FREE };
 enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER };
-enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE };
 
 struct Stats { float fps = 0, simMs = 0, frameMs = 0; int ticks = 0; };
 
@@ -36,6 +37,11 @@ private:
     void events(const TickEvents& ev);
     void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
     void notice(const char* text);
+    void crowd(Sfx what, float gain, float wait);
+    void hideBall();
+    void drill(const InputEvent& e);
+    void touched(int by);
+    void nameplates(const Snapshot& s);
     void feedAdd(int by, int on, const char* what);
     void emit(V3 p, V3 v, float size, float life, uint32_t c);
     void camera(const Snapshot& s, float dt);
@@ -65,10 +71,19 @@ private:
     char banner[40] = "";
     float bannerTime = 0;
     char note[40] = "";
-    float noteTime = 0, resetTime = 0;
+    float noteTime = 0;
     struct Feed { int8_t by, on; uint8_t byTeam, onTeam; const char* what; float t; } feed[4] = {};  // newest first
     int touch[2] = {-1, -1};     // the last car of each team on the ball
-    bool ballReset = false;      // the flip in hand came from the ball
+    int passer[2] = {-1, -1};    // the same, forgotten once the other team wins the ball
+    int assist[2] = {-1, -1};    // who passed to them
+    int64_t crowdTime = 0;
+    int64_t passTime[2] = {}, assistTime[2] = {}, saveTime[MAX_CARS] = {};
+    uint8_t resets = 0;          // cars whose flip in hand came from the ball
+    Pulse pulses[MAX_PULSES];
+    int pulseNext = 0;
+    char names[MAX_CARS][12] = {};
+    float shot = 0;              // free play: how fast the ball last left the car
+    int goals = 0;
     Trail trails[MAX_CARS];
     Particle parts[MAX_PARTICLES] = {};
     int partNext = 0;

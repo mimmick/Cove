@@ -13,6 +13,7 @@ RS_NS_START
 struct BoostPadConfig {
 	Vec pos;
 	bool isBig = false;
+	float amount = 0; // Boostline: boost given, or 0 for the usual amount
 
 	void Serialize(DataStreamOut& out) const;
 	void Deserialize(DataStreamIn& in);
