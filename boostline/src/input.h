@@ -1,0 +1,56 @@
+#pragma once
+#include "common.h"
+
+// Key codes are Android's, on every platform.
+namespace key {
+enum : uint16_t {
+    BACK = 4, DPAD_UP = 19, DPAD_DOWN = 20, DPAD_LEFT = 21, DPAD_RIGHT = 22, DPAD_CENTER = 23,
+    A = 29, C = 31, D = 32, E = 33, Q = 45, R = 46, S = 47, W = 51,
+    SHIFT_L = 59, TAB = 61, SPACE = 62, ENTER = 66, MENU = 82, MEDIA_PLAY_PAUSE = 85,
+    BTN_A = 96, BTN_B = 97, BTN_X = 99, BTN_Y = 100, BTN_L1 = 102, BTN_R1 = 103, BTN_L2 = 104, BTN_R2 = 105,
+    BTN_L3 = 106, BTN_R3 = 107, BTN_START = 108, BTN_SELECT = 109, ESCAPE = 111, CTRL_L = 113, NUM_ENTER = 160,
+    COUNT = 320
+};
+}
+enum Axis : uint8_t { AX_LX, AX_LY, AX_RX, AX_RY, AX_LT, AX_RT, AX_COUNT };
+constexpr uint16_t AXIS_FLAG = 0x1000;
+constexpr uint16_t axisCode(Axis a, int dir) { return uint16_t(AXIS_FLAG | a << 1 | (dir < 0)); }
+
+enum Action : uint8_t {
+    A_THROTTLE, A_REVERSE, A_STEER_L, A_STEER_R, A_JUMP, A_BOOST, A_SLIDE, A_AIRROLL, A_ROLL_L, A_ROLL_R,
+    A_PITCH_UP, A_PITCH_DOWN, A_YAW_L, A_YAW_R, A_BALLCAM, A_REAR, A_LOOK_L, A_LOOK_R, A_LOOK_U, A_LOOK_D, A_RESET,
+    A_COUNT
+};
+constexpr int BIND_SLOTS = 3;
+extern const char* const ACTION_NAMES[A_COUNT];
+
+struct InputEvent {
+    int64_t t;       // when it happened, not when we read it
+    uint16_t code;   // key code, or AXIS_FLAG | axis
+    bool gamepad;
+    float value;     // key: 0 or 1. axis: -1..1
+};
+
+// Timestamped events wait here until the physics tick they belong to.
+class Input {
+public:
+    void push(const InputEvent& e);
+    bool popBefore(int64_t t, InputEvent& e);
+    void apply(const InputEvent& e);
+    void releaseAll();
+    float action(Action a) const;
+    bool held(Action a) const { return action(a) > 0.5f; }
+    bool keyDown(uint16_t k) const { return k < key::COUNT && (keys[k >> 5] >> (k & 31) & 1); }
+    float axis(Axis a) const { return axes[a]; }
+    bool onRemote = true;    // last used device was a TV remote
+    float menuX = 0, menuY = 0;
+private:
+    float read(uint16_t code) const;
+    InputEvent q[256];
+    unsigned head = 0, tail = 0;
+    uint32_t keys[key::COUNT / 32] = {};
+    float axes[AX_COUNT] = {};
+    bool analogTriggers = false;
+};
+extern Input input;
+void bindName(uint16_t code, char* out, int n);

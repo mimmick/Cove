@@ -1,0 +1,43 @@
+# Boostline
+
+Rocket-car football for Google TV and Android TV. It is one small native program: no game engine, no Java and no asset files.
+
+![Gameplay](docs/gameplay.png)
+
+- Matches against bots, 1v1 to 3v3, and free play
+- [RocketSim](https://github.com/ZealanL/RocketSim) physics at a fixed 120 ticks a second
+- 1.1 MB download for 32-bit ARM. Android 8 or newer
+- Works with a gamepad, a keyboard or a TV remote. A gamepad is best
+- Every button can be changed, with camera, sensitivity and deadzone sliders
+
+Boostline is a free, unofficial project. It is not connected to Psyonix or Epic Games and contains none of their files. RocketSim's author asks people not to sell games made with it, so please don't.
+
+## How a frame works
+
+`src/main_android.cpp` does the same four things in order, every frame:
+
+1. Wait, if an FPS limit is set
+2. Read input, with the time each press happened
+3. Run every 120 Hz physics and controls tick that is due
+4. Draw, blending between the last two ticks
+
+A tick only sees input that happened before it, so the car handles the same at any frame rate. `tests/headless.cpp` checks this at 24, 60 and 500 fps.
+
+Video settings: FPS limit from 30 to 240 or unlimited, v-sync on or off, 540p to 1080p, and anti-aliasing. With v-sync off the game never waits for the display. Android's compositor still shows whole frames at each refresh, so unlike a PC there is no tearing.
+
+## Memory
+
+The physics world uses under 1 MB. The arena, cars, ball and sounds are all generated in code, and nothing is allocated per frame by the renderer. Most of the memory in use is Android itself and the screen buffers, so lower resolutions help.
+
+## Build
+
+```
+NDK=... BUILD_TOOLS=... PLATFORM=... ./build.sh    # APKs for armeabi-v7a and arm64-v8a
+./tests/run.sh                                     # physics, bot match and frame rate checks on Linux
+```
+
+Set `KEYSTORE` and `KEY_PASS` to sign a release. Without them, the build makes a debug key.
+
+## Third-party code
+
+RocketSim (MIT) with its copy of Bullet (zlib) is in `third_party`, with one change: Bullet's Apple-only NEON code is switched off on Android. The font is Barlow Condensed (OFL), stored as a small atlas in `src/font_data.h`.

@@ -1,0 +1,26 @@
+#pragma once
+#include "input.h"
+
+enum Setting {
+    S_VSYNC, S_FPS_LIMIT, S_RESOLUTION, S_MSAA, S_SHOW_FPS,
+    S_FOV, S_CAM_DIST, S_CAM_HEIGHT, S_CAM_ANGLE, S_CAM_STIFF, S_CAM_SWIVEL, S_CAM_TRANSITION, S_CAM_SHAKE,
+    S_STEER_SENS, S_AIR_SENS, S_DEADZONE, S_DODGE_DEADZONE, S_REMOTE_ASSIST,
+    S_VOL_MASTER, S_VOL_ENGINE, S_VOL_SFX,
+    S_TEAM_SIZE, S_BOT_SKILL, S_MATCH_MIN, S_BODY,
+    S_COUNT
+};
+struct Settings {
+    float v[S_COUNT];
+    uint16_t bind[A_COUNT][BIND_SLOTS];
+    int i(Setting s) const { return int(v[s] + 0.5f); }
+    bool on(Setting s) const { return v[s] > 0.5f; }
+    void defaults();
+    void defaultBinds();
+    void load(const char* dir);
+    void save() const;
+};
+extern Settings cfg;
+
+constexpr int FPS_LIMITS[] = {30, 50, 60, 90, 120, 144, 165, 240, 0};  // 0 = unlimited
+constexpr int RES_HEIGHTS[] = {540, 720, 900, 1080};
+constexpr int MSAA_SAMPLES[] = {0, 2, 4};

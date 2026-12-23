@@ -1,0 +1,76 @@
+#pragma once
+#include "bot.h"
+#include "render.h"
+#include "settings.h"
+
+enum Mode : uint8_t { M_DEMO, M_MATCH, M_FREE };
+enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP };
+
+struct Stats { float fps = 0, simMs = 0, frameMs = 0; int ticks = 0; };
+
+// Order of work, every frame: read input, run every 120 Hz tick that is due,
+// then draw. Ticks take input events by their timestamps, so a slow or fast
+// frame rate never changes how the car handles.
+class Game {
+public:
+    void init(const char* saveDir, int64_t now);
+    int update(int64_t now);          // returns ticks run
+    void render(int w, int h);
+    void pause();                     // app lost focus
+    void resync(int64_t now);         // after a gap in time
+    bool quit = false, videoChanged = false;
+    Stats stats;
+    // For tests
+    const Snapshot& now() const { return cur; }
+    int score[2] = {};
+    Mode mode = M_DEMO;
+    Phase phase = P_LIVE;
+    Screen screen = SC_MAIN;
+    bool autopilot = false;
+    void start(Mode m);
+private:
+    void tick();
+    void kickoff();
+    void playerInput(CarInput& c);
+    void events(const TickEvents& ev);
+    void emit(V3 p, V3 v, float size, float life, uint32_t c);
+    void camera(const Snapshot& s, float dt);
+    void hud(const Snapshot& s);
+    // menus (menu.cpp)
+    void open(Screen s);
+    void back();
+    void menuKey(const InputEvent& e);
+    void menuMove(int dx, int dy, bool repeat);
+    void menuTick();
+    void menuDraw();
+    void activate(int act);
+
+    int64_t tickTime = 0, lastFrame = 0;
+    int64_t tickCount = 0;
+    float alpha = 0, frameDt = 0;
+    Snapshot prev, cur;
+    TickEvents ev;
+    CarInput in[MAX_CARS];
+    Bot bots[MAX_CARS];
+    BallPath path;
+    float clock = 300, phaseTime = 0;
+    bool overtime = false, clockRunning = false, jumpBlocked = false;
+    int lastGoal = 0;
+    char banner[40] = "";
+    float bannerTime = 0;
+    Particle parts[MAX_PARTICLES] = {};
+    int partNext = 0;
+    uint32_t rng = 7;
+    float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 32768.f - 1; }
+    Camera cam;
+    V3 camDir{0, 1, 0};
+    float camBlend = 0, lookYaw = 0, lookPitch = 0, shake = 0, time = 0, wheelSpin[MAX_CARS] = {};
+    bool ballCam = true, rearDown = false;
+
+    Screen stack[6];
+    int depth = 0, sel = 0, selOf[16] = {}, bindSlot = 0, scroll = 0;
+    int navX = 0, navY = 0;
+    float navTime = 0, waitBind = 0;
+    bool settingsDirty = false;
+};
