@@ -5,9 +5,9 @@ const sports={
 };
 const hour=3600000, loaded=native&&Cove.board?JSON.parse(Cove.board()):{};
 let board=Object.assign({on:[false,false],auto:true,follows:[],cache:{}},loaded),livePage=!native,studio=null,stack=[],banner=-1,slide=[0,0],ticker=0,rotation=0,job=0,requests=new Map();
-board.movies=board.movies||{};board.series=board.series||[];
+board.movies=board.movies||{};board.spans=board.spans||{};board.series=board.series||[];
 board.follows=board.follows.filter(f=>!f.key.startsWith('es:'));
-for(const key of Object.keys(board.cache))if(key.startsWith('es:'))delete board.cache[key];
+for(const key of Object.keys(board.cache))if(key.startsWith('es:')||/^film:(movies|recent|premieres)$/.test(key)||/:(day|game)\d+$|^verify:/.test(key)&&Date.now()-board.cache[key].at>120*hour)delete board.cache[key];
 const titleOf=l=>sports[l]||soccer[l.slice(7)]||l;
 const feedKey=l=>l+':events';
 const today=t=>new Date(t).toLocaleDateString('en-GB',{timeZone:'America/New_York',year:'numeric',month:'2-digit',day:'2-digit'}).split('/').reverse().join('');
@@ -22,23 +22,28 @@ function storeBoard(){
   Cove.saveBoard(JSON.stringify(draft?{...board,on:draft.on,design:draft.design}:board))
  }
 }
-function available(e,now){return !e.done&&daysOut(e.t,now)<=45&&e.t>now-(e.tba?12:4)*hour}
+function available(e,now){return !e.done&&daysOut(e.t,now)<=span('sports')&&e.t>now-(e.tba?12:4)*hour}
 function parseFeed(key,text){
  if(key.startsWith('film:'))return filmParse(key,text);
+ if(key.startsWith('verify:'))return parseMatch(text);
  const [league,mode]=key.split(':'),json=JSON.parse(text);
  if(mode==='teams')return {teams:json.sports[0].leagues[0].teams.map(({team:t})=>[t.id,t.displayName,t.abbreviation,t.color]).sort((a,b)=>a[1].localeCompare(b[1]))};
  let events=[],record=json.team&&json.team.recordSummary||'',mma=league.startsWith('mma/');
- for(const e of json.events){
+ for(const e of mode.startsWith('game')?[json]:json.events){
   const c=e.competitions[0],st=(mma?e.status:null)||c.status||e.status||{},type=st.type||{};
   const sides=c.competitors||[],score=sides.map(s=>typeof s.score==='object'&&s.score?s.score.displayValue:s.score);
   let done=type.completed||type.state==='post'||/cancel|postpon/i.test(type.name||''),running=type.state==='in'&&!done;
-  let name=e.name||e.shortName;
+  let name=(e.name||e.shortName||'').replace(/\b(\w+) \1\b/,'$1');
   const records=sides.map(s=>s.records?.[0]?.summary).filter(Boolean);
   const matchup=records.length===2?records.join(' / '):'';
   if(!mma&&sides.length===2&&score.every(s=>s!=null)&&(done||running))name=sides.map((s,i)=>(s.team.abbreviation||s.team.displayName)+' '+score[i]).join('   •   ');
   const detail=running?([type.shortDetail||type.detail,st.displayClock&&st.displayClock!=='0:00'&&!(type.shortDetail||type.detail||'').includes(st.displayClock)?st.displayClock:''].filter(Boolean).join(' · ')||'In progress'):done?type.description:'';
-  const t=Date.parse(e.date);
-  if(t&&name)events.push({...badgeInfo(league,json,sides,score,running,done),id:e.id,t,name,short:e.shortName,detail,done:!!done,running,stage:matchup,tba:e.timeValid===false});
+  let t=Date.parse(e.date);
+  // An undecided start is sent as midnight Eastern, which is the previous day farther west.
+  if(e.timeValid===false&&new Date(t).toLocaleString('en-US',{timeZone:'America/New_York',hour:'numeric',hourCycle:'h23'})==='00')t+=12*hour;
+  const teams=['home','away'].map(at=>sides.find(s=>s.homeAway===at)?.team).filter(Boolean).map(x=>/college/.test(league)?x.shortDisplayName:x.displayName);
+  const vs=mma?(name.match(/^UFC \d+/)||[''])[0]:teams.length===2?teams.join(' vs '):'';
+  if(t&&name)events.push({vs,...badgeInfo(league,json,sides,score,running,done),id:e.id,t,name,short:e.shortName,detail,done:!!done,running,stage:matchup,tba:e.timeValid===false});
  }
  return {events,record,hasMarks:true};
 }
@@ -47,12 +52,20 @@ function getFeed(key,ttl,home=false){
  let cached=board.cache[key],now=Date.now();
  if(key.startsWith('film:')&&!requests.has(key)&&Array.from(requests.keys()).some(k=>k.startsWith('film:')))return cached;
  if(!livePage||!native||!Cove.scores||!navigator.onLine||requests.has(key)||failures[key]>now||(cached&&now-cached.at>=0&&now-cached.at<ttl))return cached;
- const ticket=++job;requests.set(key,{ticket,text:[],home,started:now,ttl});if(home&&banner===0&&Cove.bannerScores)Cove.bannerScores(key,ticket);else if(home&&Cove.homeScores)Cove.homeScores(key,ticket);else Cove.scores(key,ticket);return cached;
+ const wide=key.startsWith('mma/')&&span('sports')>45,ask=wide?key+span('sports'):key;
+ const ticket=++job;requests.set(key,{ticket,text:[],home,started:now,ttl});if(home&&banner===0&&Cove.bannerScores)Cove.bannerScores(ask,ticket);else if(home&&Cove.homeScores)Cove.homeScores(ask,ticket);else Cove.scores(ask,ticket);return cached;
+}
+// Soccer schedules list only future fixtures, so hold on to games that just left them.
+function keepRecent(key,data){
+ const old=board.cache[key]?.events,now=Date.now();
+ if(!old||!data.events||!/:\d+$/.test(key))return data;
+ const ids=new Set(data.events.map(e=>e.id));
+ return {...data,events:data.events.concat(old.filter(e=>!ids.has(e.id)&&e.t<now&&e.t>now-72*hour))}
 }
 function boardData(ticket,part,last){
  let key,r;for(const [id,request] of requests){if(request.ticket===ticket){key=id;r=request;break}}
  if(!r)return;if(r.home&&!scoresAllowed()){requests.delete(key);return}r.text.push(part);if(!last)return;requests.delete(key);
- try{const data=parseFeed(key,r.text.join(''));board.cache[key]={...data,at:r.started||Date.now()};delete failures[key];storeBoard()}
+ try{const data=parseFeed(key,r.text.join(''));board.cache[key]={...keepRecent(key,data),at:r.started||Date.now()};delete failures[key];storeBoard()}
  catch(e){failures[key]=Date.now()+((r.ttl===intervalMs||r.ttl===focusedMs)?r.ttl:600000)}
  if(studio&&studio.pending===key)drawStudio();
  if(!studio&&tab===0)drawRibbons();
@@ -82,46 +95,71 @@ function matches(f,e){
  if(f.event)return e.id===f.event;
  return true;
 }
+// A season schedule is large, so check it often only when a game is near.
+function scheduleTtl(f,cached,now){
+ const near=cached?.events?.some(e=>!e.done&&e.t>now-12*hour&&e.t<now+36*hour);
+ return near?(f.team?12:4)*hour:(f.team?36:12)*hour
+}
+const dotted=text=>text?'  ·  '+text:'';
+function secondScore(f,e,ttl){
+ const key=matchKey(e),data=key&&scoreFeed(key,ttl),game=data&&backupScore(f.league,e,data.game);
+ return game?{game,at:data.at}:null
+}
 function cards(which,now){
  let top=[],later=[],finished=[],seen=new Set();
  if(which)return entertainment(now);
- const picks=board.follows;
+ const picks=board.follows,ahead=span('sports'),keep=span('finals')*hour;
  for(const f of picks){
   const cached=board.cache[f.key];
   const legacy=cached?.events?.some(e=>!e.done&&!('pair' in e)&&!('brand' in e)&&e.t>now);
-  const data=scoreFeed(f.key,legacy&&!cached.hasMarks?0:f.team?12*hour:4*hour);
+  const data=scoreFeed(f.key,legacy&&!cached.hasMarks?0:scheduleTtl(f,cached,now));
   let found=0;
   if(data&&data.events){
    const sorted=data.events.filter(e=>matches(f,e)).sort((a,b)=>a.t-b.t);
    for(let e of sorted){
-    if(daysOut(e.t,now)>45||e.t<=now-12*hour)continue;
-    const key=f.league.startsWith('mma/')?f.key:f.league+':day'+today(e.t);
+    if(daysOut(e.t,now)>ahead||e.t<=now-Math.max(12*hour,keep))continue;
+    const key=f.league.startsWith('mma/')?f.key:f.league+':game'+e.id;
     const prev=board.cache[key],before=prev&&prev.events.find(x=>x.id===e.id);
     const overtime=before?.running&&!before.done&&now-prev.at<5*60000;
-    if(!e.tba&&now-e.t>=4*hour&&!overtime)continue;
-    let updated=data.at,windowOpen=now>=e.t&&(now-e.t<4*hour||overtime)&&!e.done&&!e.tba;
+    if(!e.tba&&now-e.t>=Math.max(4*hour,keep)&&!overtime)continue;
+    let updated=data.at;
+    // An older game stays only once its final score is known.
+    if(!e.tba&&now-e.t>=4*hour&&!overtime&&!e.done){
+     const past=before?.done?prev:scoreFeed(key,3*hour),final=past?.events.find(x=>x.id===e.id);
+     const other=final?.done?null:failures[key]&&secondScore(f,e,3*hour);
+     if(!final?.done&&!other?.game.done)continue;
+     e=final?.done?final:other.game;updated=final?.done?past.at:other.at
+    }
+    const windowOpen=now>=e.t&&(now-e.t<4*hour||overtime)&&!e.done&&!e.tba;
     if(e.t>now)nextPoll=Math.min(nextPoll,e.t);
     if(windowOpen){
      const fresh=before&&before.done?prev:scoreFeed(key,liveInterval());
      const game=fresh&&fresh.events.find(x=>x.id===e.id);
      if(game){e=game;updated=fresh.at}
+     if(failures[key]&&now-updated>5*60000){
+      const other=secondScore(f,e,10*60000);
+      if(other){e=other.game;updated=other.at}
+     }
     }
     if(seen.has(f.league+e.id)){found++;continue}
     
     let live=windowOpen&&e.running&&!e.done,stale=live&&now-updated>5*60000;
     const tag=titleOf(f.league),record=data.record?(board.on.every(Boolean)?(clubs[f.league]?.find(row=>row[0]===f.team)?.[2]||'Record'):f.name)+'  '+data.record:'';
     let detail=e.done?(e.detail||'Final'):live?(e.detail||'In progress'):when(e.t,e.tba);
+    // Check only the next game, and only once its date is close.
+    if(!found&&e.t>now&&e.t<now+48*hour&&matchKey(e))detail+=dotted(matchLabel(f.league,e,scoreFeed(matchKey(e),24*hour)?.game));
     if(stale)detail+=' · As of '+new Date(updated).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'});
     const line={pair:e.pair,brand:e.brand,pick:f,tag:(live&&!stale?'● LIVE  ·  ':'')+tag,name:e.name,short:e.short,info:[detail,record||e.stage].filter(Boolean).join('   ·   '),t:e.t};
+    if(e.done&&!keep){seen.add(f.league+e.id);continue}
     if(e.done)finished.push(line);else{(live||!found?top:later).push({...line,live});found++}
     seen.add(f.league+e.id);
    }
   }
-  if(!found&&!(f.event&&data?.events.some(e=>e.id===f.event&&daysOut(e.t,now)>45))&&!finished.some(c=>c.pick===f))later.push({tag:titleOf(f.league),name:f.name,info:[data&&data.record,requests.has(f.key)?'Checking schedule…':failures[f.key]||!navigator.onLine?'Schedule offline':f.event?'Event finished or unavailable':'No games within 45 days'].filter(Boolean).join('  ·  ')});
+  if(!found&&!(f.event&&data?.events.some(e=>e.id===f.event&&daysOut(e.t,now)>ahead))&&!finished.some(c=>c.pick===f))later.push({tag:titleOf(f.league),name:f.name,info:[data&&data.record,requests.has(f.key)?'Checking schedule…':failures[f.key]||!navigator.onLine?'Schedule offline':f.event?'Event finished or unavailable':'No games within '+spanText('sports')].filter(Boolean).join('  ·  ')});
  }
  top.sort((a,b)=>Number(b.live)-Number(a.live)||a.t-b.t);
  const all=top.concat(later,finished);
- return all.length?all:[{tag:'Sports',name:picks.length?'No games within 45 days':'Choose your favorites',info:'Personalize to follow teams and events'}]
+ return all.length?all:[{tag:'Sports',name:picks.length?'No games within '+spanText('sports'):'Choose your favorites',info:'Personalize to follow teams and events'}]
 }
 let counts=[1,1];
 function drawRibbons(){
@@ -243,11 +281,12 @@ function drawStudio(){
   add(sport+' banner',board.on[i]?'On  ·  Show on Home':'Off  ·  Hidden on Home',board.on[i]?'ON':'OFF',()=>{board.on[i]=!board.on[i];storeBoard();drawStudio()},board.on[i]);
   if(!i)add('Following',follows.length+' saved  ·  Review or remove','★',()=>pushScreen('saved'));
   add('Rotation',durations[board.design[i].speed]+'  ·  Select to change','↻',()=>{const s=board.design[i];s.speed=(s.speed+1)%speeds.length;storeBoard();drawStudio()});
+  add('Timeframes',i?'How far ahead or back titles appear':spanLabel('sports'),'◷',()=>pushScreen('times'));
   if(i){
    sub='Choose what appears on Home. Select a trailer to watch it.';
    for(const [key,label] of Object.entries(categories)){
     const on=board.movies[key]!==false;
-    add(label,(on?'On':'Off')+'  ·  '+({episodes:'Next 8 days',recent:'Last 10 days',trailers:'Official channels'}[key]||'Next 70 days'),badge(label),()=>{
+    add(label,(on?'On':'Off')+'  ·  '+spanLabel(key),badge(label),()=>{
      board.movies[key]=!on;slide[1]=0;activeFilm=null;storeBoard();drawStudio()
     },on)
    }
@@ -263,6 +302,12 @@ function drawStudio(){
    league('baseball/mlb','MLB');league('basketball/wnba','W');
   }
   add('Done','Return to Cove','✓',popScreen)
+ }else if(s.screen==='times'){
+  heading='Timeframes';sub=i?'Choose how far ahead or back each kind of title appears. Select to change.':'Choose how far ahead games appear and how long final scores stay. Select to change.';
+  const own=Object.keys(spans).filter(key=>!!spans[key].sport===!i),changed=()=>{slide[i]=0;activeFilm=null;storeBoard();drawStudio()};
+  for(const key of own)add(spans[key].name,spanLabel(key)+(span(key)===spans[key].std?'  ·  Standard':''),'◷',()=>{stepSpan(key);if(key==='sports')for(const k of Object.keys(board.cache))if(k.startsWith('mma/'))delete board.cache[k];changed()},span(key)!==spans[key].std);
+  add('Restore standards','Resets this banner only','↺',()=>{for(const key of own)delete board.spans[key];changed()});
+  add('Done','Back to '+sport,'OK',popScreen)
  }else if(s.screen==='saved'){
   heading='Following';sub='Select a favorite to remove it. Back returns to '+sport+'.';
   if(!follows.some(f=>!l||f.league===l))add('Find favorites','Choose a league or competition','＋',popScreen);

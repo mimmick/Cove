@@ -6,3 +6,4 @@ javac -d "$out" web/src/main/java/{RemoteMotion,FramePace,CursorPath,TopBar,Epis
 for suite in Motion Cursor TopBar EpisodeChange WatchLabel Progress; do java -ea -cp "$out" "tv.cove.browser.${suite}Test"; done
 for file in app/src/main/assets/*.js web/src/main/assets/player/*.js; do node --check "$file"; done
 node test-progress.js
+node test-banners.js
