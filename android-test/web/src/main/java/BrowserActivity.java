@@ -118,7 +118,7 @@ public final class BrowserActivity extends Activity {
         auto.setChecked(getPreferences(0).getBoolean("autoNext",false));
         auto.setOnCheckedChangeListener((box,on)->{
             getPreferences(0).edit().putBoolean("autoNext",on).apply();
-            if(on)countdown.restart();else countdown.off();
+            if(on)countdown.restart();else countdown.stop();
         });
         LinearLayout.LayoutParams below=new LinearLayout.LayoutParams(-1,-2);below.topMargin=dp(12);panel.addView(auto,below);
         choose.setOnClickListener(v->{
