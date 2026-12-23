@@ -143,6 +143,7 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     Page p = pageOf(screen);
     if (!p.n) return;
     if (dy) {
+        if (repeat && (sel + dy < 0 || sel + dy >= p.n)) return;  // a held key stops at the ends
         sel = (sel + dy + p.n) % p.n;
         audio::play(SFX_MOVE);
         return;
