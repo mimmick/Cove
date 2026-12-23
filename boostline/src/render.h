@@ -20,7 +20,7 @@ constexpr uint32_t C_BLUE = 0x2f7bff, C_ORANGE = 0xff7a1a, C_INK = 0x14122b, C_W
 
 namespace gfx {
 bool init();                       // needs a current GL ES 2 context
-void begin(int w, int h);
+void begin(int w, int h, uint32_t background);
 void scene(const Scene& s);
 // Interface drawing, in a 1280x720 space whatever the real resolution is
 void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);

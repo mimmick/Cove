@@ -424,8 +424,8 @@ void buildModels(MeshBuilder& b) {
         mGoals = b.end();
         b.begin(1);
         add(false);
-        std::vector<V3> edge;
-        floorOutline(edge);
+        std::vector<V3> edge, top;
+        floorOutline(edge, top);
         const int BANDS = 14;
         auto grass = [](int i) { return i < BANDS / 2 ? (i & 1 ? 0x2cc4a0 : 0x27b594) : (i & 1 ? 0x8fce3f : 0x82c036); };
         for (int i = 0; i < BANDS; i++) {
@@ -436,11 +436,10 @@ void buildModels(MeshBuilder& b) {
             for (size_t k = 1; k + 1 < poly.size(); k++) b.tri(poly[0], poly[k], poly[k + 1], UP, rgba(grass(i)));
         }
         for (float s : {-1.f, 1.f})
-            b.quad({-GOAL_X, s * (Y - RAMP), 0}, {GOAL_X, s * (Y - RAMP), 0}, {GOAL_X, s * Y, 0}, {-GOAL_X, s * Y, 0}, UP,
+            b.quad({-GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * Y, 0}, {-GOAL_X, s * Y, 0}, UP,
                    rgba(grass(s < 0 ? 0 : BANDS - 1)));
         // Ceiling
-        for (size_t k = 1; k + 1 < edge.size(); k++)
-            b.tri(edge[0] + V3(0, 0, H), edge[k] + V3(0, 0, H), edge[k + 1] + V3(0, 0, H), -UP, rgba(0x33277f));
+        for (size_t k = 1; k + 1 < top.size(); k++) b.tri(top[0], top[k], top[k + 1], -UP, rgba(0x33277f));
         mShell = b.end();
     }
     {  // Painted lines
@@ -455,8 +454,8 @@ void buildModels(MeshBuilder& b) {
                     b.quad({0, y + s * 420, 0}, {q * 900, y - s * 80, 0}, {q * 900, y - s * 330, 0}, {0, y + s * 170, 0}, UP, c);
             }
             line(-1500, s * 3560, 1500, s * 3600, w);
-            line(-1500, s * 3560, -1460, s * (Y - RAMP), w);
-            line(1460, s * 3560, 1500, s * (Y - RAMP), w);
+            line(-1500, s * 3560, -1460, s * (Y - RAMP_BACK), w);
+            line(1460, s * 3560, 1500, s * (Y - RAMP_BACK), w);
             line(-GOAL_X, s * (Y - 30), GOAL_X, s * (Y + 10), w);
         }
         line(-(X - RAMP), -20, X - RAMP, 20, w);
@@ -474,7 +473,7 @@ void buildModels(MeshBuilder& b) {
             float y = s * Y;
             b.quad({-GOAL_X - T, y, GOAL_Z}, {GOAL_X + T, y, GOAL_Z}, {GOAL_X + T, y, GOAL_Z + T}, {-GOAL_X - T, y, GOAL_Z + T}, in, c);
             for (float q : {-1.f, 1.f})
-                b.quad({q * GOAL_X, y, RAMP}, {q * (GOAL_X + T), y, RAMP}, {q * (GOAL_X + T), y, GOAL_Z}, {q * GOAL_X, y, GOAL_Z}, in, c);
+                b.quad({q * GOAL_X, y, RAMP_POST}, {q * (GOAL_X + T), y, RAMP_POST}, {q * (GOAL_X + T), y, GOAL_Z}, {q * GOAL_X, y, GOAL_Z}, in, c);
         }
         mDecals = b.end();
     }
@@ -656,7 +655,7 @@ bool gfx::init() {
     return glGetError() == GL_NO_ERROR;
 }
 
-void gfx::begin(int w, int h) {
+void gfx::begin(int w, int h, uint32_t background) {
     viewW = w;
     viewH = h;
     glViewport(0, 0, w, h);
@@ -664,7 +663,7 @@ void gfx::begin(int w, int h) {
     sy = 2.f / 720;
     nuv = ndv = 0;
     glDepthMask(GL_TRUE);
-    glClearColor(.09f, .07f, .22f, 1);
+    glClearColor((background >> 16) / 255.f, (background >> 8 & 255) / 255.f, (background & 255) / 255.f, 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 

@@ -12,6 +12,6 @@ struct ArenaMesh {
 };
 void buildArena(ArenaMesh& out);
 // Outline of the flat part of the floor, counter-clockwise (x, y).
-void floorOutline(std::vector<V3>& out);
+void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling);
 // Keeps a point (the camera) inside the arena or a goal.
 V3 keepInside(V3 p, float margin);

@@ -9,7 +9,9 @@
 static int64_t now = 1000000000;
 static Game g;
 static int W = 1280, H = 720;
+static void run(float sec, bool draw = false);
 static void shot(const std::string& name) {
+    run(.3f, true);  // let the menu settle
     g.render(W, H);
     static unsigned char px[1920 * 1080 * 4];
     if (GLenum e = glGetError()) printf("FAIL gl error %x\n", e);
@@ -19,7 +21,7 @@ static void shot(const std::string& name) {
     for (int y = H - 1; y >= 0; y--) for (int x = 0; x < W; x++) fwrite(px + (y * W + x) * 4, 1, 3, f);
     fclose(f);
 }
-static void run(float sec, bool draw = false) {
+static void run(float sec, bool draw) {
     for (int64_t end = now + int64_t(sec * 1e9); now < end;) { now += 16666667; g.update(now); if (draw) g.render(W, H); }
 }
 static void press(int k, bool pad = true) {

@@ -59,5 +59,9 @@ inline M4 model(V3 p, const Basis& b, float s) {
 namespace field {
 constexpr float X = 4096, Y = 5120, H = 2048, CORNER = 8064;
 constexpr float GOAL_X = 893, GOAL_Z = 643, GOAL_Y = 6000;
-constexpr float RAMP = 256, FILLET = 700, NET_RAMP = 150;
+// Curve radii measured from the standard arena: side ramps, back wall ramps, the
+// ramps beside the goal posts, ceiling edges and the upright corner edges
+constexpr float RAMP = 256, RAMP_BACK = 160, RAMP_POST = 96, RAMP_TOP = 512, FILLET = 874;
+// The highest point inside the goal, d behind the goal line: the net's roof slopes down
+constexpr float netTop(float d) { return d < 224 ? 640 : 640 - (d - 224) * (144.f / 416); }
 }

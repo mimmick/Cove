@@ -3,6 +3,7 @@
 #include "game.h"
 #include <EGL/egl.h>
 #include <aaudio/AAudio.h>
+#include <android/choreographer.h>
 #include <android/log.h>
 #include <android/window.h>
 #include <android_native_app_glue.h>
@@ -193,6 +194,12 @@ static void onCmd(android_app* app, int32_t cmd) {
     }
 }
 
+// ---- Frame pacing ---------------------------------------------------------
+// With v-sync on, starting each frame at the display's own beat keeps finished
+// frames from queueing up, which would show every button press a frame or two late.
+static bool beat = false;
+static void onBeat(long, void*) { beat = true; }
+
 void android_main(android_app* app) {
     int64_t t0 = nowNs();
     app->onAppCmd = onCmd;
@@ -205,7 +212,8 @@ void android_main(android_app* app) {
     int64_t due = 0, mark = nowNs();
     int frames = 0, ticks = 0;
     int64_t simTime = 0;
-    bool closing = false;
+    bool closing = false, beatAsked = false;
+    int64_t work = 0;
     while (!app->destroyRequested) {
         bool active = haveWindow && focused && resumed;
 
@@ -216,6 +224,16 @@ void android_main(android_app* app) {
             due += 1000000000 / limit;
             if (due <= n) due = n; else sleepUntil(due);
         }
+
+        // Skipped when frames take too long to make the next beat anyway
+        if (active && !limit && cfg.on(S_VSYNC) && work < 11000000) {
+            if (!beatAsked) { AChoreographer_postFrameCallback(AChoreographer_getInstance(), onBeat, nullptr); beatAsked = true; }
+            for (int64_t end = nowNs() + 25000000; !beat && nowNs() < end && !app->destroyRequested && haveWindow && focused && resumed;) {
+                android_poll_source* src = nullptr;
+                if (ALooper_pollOnce(8, nullptr, nullptr, (void**)&src) >= 0 && src) src->process(app, src);
+            }
+        }
+        if (beat) beat = beatAsked = false;
 
         // 2. Input and system events. Blocks, using no CPU, while in the background.
         android_poll_source* src = nullptr;
@@ -239,6 +257,7 @@ void android_main(android_app* app) {
         if (game.videoChanged) { game.videoChanged = false; haveWindow = video.open(app->window); if (!haveWindow) continue; }
         if (audioLost) audioStart();
         game.render(video.w, video.h);
+        work = nowNs() - a;
         if (!eglSwapBuffers(video.dpy, video.surf)) {
             EGLint err = eglGetError();
             LOGI("swap failed %x", err);

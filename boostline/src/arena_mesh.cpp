@@ -4,28 +4,33 @@ using namespace field;
 namespace {
 // A point on the wall outline. Moving inwards by d is c + n * (FILLET - d),
 // which keeps the rounded corners concentric all the way up the ramps.
-struct Edge { float cx, cy, nx, ny; bool mouthStart; };
+struct Edge { float cx, cy, nx, ny, ramp; bool mouthStart; };
 
 void outline(std::vector<Edge>& o) {
     const float k = CORNER;
     const V3 v[8] = {{X, k - X, 0}, {k - Y, Y, 0}, {Y - k, Y, 0}, {-X, k - X, 0},
                      {-X, X - k, 0}, {Y - k, -Y, 0}, {k - Y, -Y, 0}, {X, X - k, 0}};
-    const int SEG = 6;
+    const int SEG = 7;
     for (int i = 0; i < 8; i++) {
         float a0 = float(M_PI) / 4 * i, a1 = a0 + float(M_PI) / 4;
         V3 n0(cosf(a0), sinf(a0), 0), n1(cosf(a1), sinf(a1), 0);
         V3 c = v[i] - (n0 + n1) * (FILLET / (1 + dot(n0, n1)));
         for (int s = 0; s <= SEG; s++) {
             float a = lerpf(a0, a1, float(s) / SEG);
-            o.push_back({c.x, c.y, cosf(a), sinf(a), false});
+            // Ramps tighten from the side walls round to the back walls
+            float t = float(s) / SEG, back = i == 1 || i == 5 ? t : i == 2 || i == 6 ? 1 - t : 0;
+            o.push_back({c.x, c.y, cosf(a), sinf(a), lerpf(RAMP, RAMP_BACK, back), false});
         }
         // Split the side walls at halfway, where the team colours meet
-        if (i == 3) o.push_back({-(X - FILLET), 0, -1, 0, false});
-        if (i == 7) o.push_back({X - FILLET, 0, 1, 0, false});
+        if (i == 3) o.push_back({-(X - FILLET), 0, -1, 0, RAMP, false});
+        if (i == 7) o.push_back({X - FILLET, 0, 1, 0, RAMP, false});
         if (i == 1 || i == 5) {  // Split the back walls at the goal posts
             float s = i == 1 ? 1.f : -1.f;
-            o.push_back({s * GOAL_X, s * (Y - FILLET), 0, s, true});
-            o.push_back({-s * GOAL_X, s * (Y - FILLET), 0, s, false});
+            const float px[4] = {1344, 1152, 1024, 960}, pr[4] = {RAMP_BACK, 128, 101, RAMP_POST};  // tighter still by the posts
+            for (int k = 0; k < 4; k++) o.push_back({s * px[k], s * (Y - FILLET), 0, s, pr[k], false});
+            o.push_back({s * GOAL_X, s * (Y - FILLET), 0, s, RAMP_POST, true});
+            o.push_back({-s * GOAL_X, s * (Y - FILLET), 0, s, RAMP_POST, false});
+            for (int k = 3; k >= 0; k--) o.push_back({-s * px[k], s * (Y - FILLET), 0, s, pr[k], false});
         }
     }
 }
@@ -55,23 +60,24 @@ void buildArena(ArenaMesh& out) {
     std::vector<Edge> e;
     outline(e);
 
-    struct Row { float d, z; Surface s; };  // s is the surface above this row
+    // s is the surface above this row. The first rows are the ramp, in units of its radius
+    struct Row { float d, z; Surface s; };
     std::vector<Row> rows;
-    const int RSEG = 10;
+    const int RSEG = 8;
     for (int i = 0; i <= RSEG; i++) {
         float t = float(M_PI) / 2 * i / RSEG;
-        rows.push_back({RAMP * (1 - sinf(t)), RAMP * (1 - cosf(t)), i < RSEG ? S_RAMP : S_TRIM});
+        rows.push_back({1 - sinf(t), 1 - cosf(t), i < RSEG ? S_RAMP : S_TRIM});
     }
     rows.push_back({0, RAMP + 36, S_WALL});
     rows.push_back({0, GOAL_Z, S_WALL});
     for (int i = 0; i <= RSEG; i++) {
         float t = float(M_PI) / 2 * i / RSEG;
-        rows.push_back({RAMP * (1 - cosf(t)), H - RAMP + RAMP * sinf(t), S_TOP});
+        rows.push_back({RAMP_TOP * (1 - cosf(t)), H - RAMP_TOP + RAMP_TOP * sinf(t), S_TOP});
     }
 
     const int R = int(rows.size()), N = int(e.size());
     for (auto& ed : e)
-        for (auto& r : rows) b.vert(at(ed, r.d, r.z));
+        for (int r = 0; r < R; r++) b.vert(r <= RSEG ? at(ed, rows[r].d * ed.ramp, rows[r].z * ed.ramp) : at(ed, rows[r].d, rows[r].z));
     for (int i = 0; i < N; i++) {
         int j = (i + 1) % N;
         V3 in(-(e[i].nx + e[j].nx), -(e[i].ny + e[j].ny), 0);
@@ -90,24 +96,21 @@ void buildArena(ArenaMesh& out) {
             // Close the open end of the ramp beside each post
             uint16_t corner = b.vert({x, sy * Y, 0});
             for (int r = 0; r < RSEG; r++) {
-                uint16_t p = b.vert({x, sy * (Y - rows[r].d), rows[r].z});
-                uint16_t q = b.vert({x, sy * (Y - rows[r + 1].d), rows[r + 1].z});
+                uint16_t p = b.vert({x, sy * (Y - rows[r].d * RAMP_POST), rows[r].z * RAMP_POST});
+                uint16_t q = b.vert({x, sy * (Y - rows[r + 1].d * RAMP_POST), rows[r + 1].z * RAMP_POST});
                 b.tri(corner, p, q, {-sx, 0, 0}, S_POST, 0);
             }
             b.quad({x, sy * Y, 0}, {x, sy * GOAL_Y, 0}, {x, sy * GOAL_Y, GOAL_Z}, {x, sy * Y, GOAL_Z},
                    {-sx, 0, 0}, S_NET, 1);
         }
-        // Net: curved bottom and top, straight back, flat roof
-        std::vector<V3> p;
-        const int NS = 6;
+        // Net: a floor that rises a little, a round back and a roof that slopes down to it
+        std::vector<V3> p = {{0, Y, 0}, {0, Y + 235, 0}};
+        const int NS = 10;
         for (int i = 0; i <= NS; i++) {
-            float t = float(M_PI) / 2 * i / NS;
-            p.push_back({0, GOAL_Y - NET_RAMP * (1 - sinf(t)), NET_RAMP * (1 - cosf(t))});
+            float t = float(M_PI) * i / NS;
+            p.push_back({0, Y + 640 + 240 * sinf(t), 256 - 240 * cosf(t)});
         }
-        for (int i = 0; i <= NS; i++) {
-            float t = float(M_PI) / 2 * i / NS;
-            p.push_back({0, GOAL_Y - NET_RAMP * (1 - cosf(t)), GOAL_Z - NET_RAMP * (1 - sinf(t))});
-        }
+        p.push_back({0, Y + 224, 640});
         p.push_back({0, Y, GOAL_Z});
         for (size_t i = 0; i + 1 < p.size(); i++) {
             V3 mid = (p[i] + p[i + 1]) * 0.5f, hint = V3(0, (Y + 300) - mid.y, GOAL_Z / 2 - mid.z);
@@ -119,10 +122,13 @@ void buildArena(ArenaMesh& out) {
     }
 }
 
-void floorOutline(std::vector<V3>& out) {
+void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling) {
     std::vector<Edge> e;
     outline(e);
-    for (auto& ed : e) out.push_back(at(ed, RAMP, 0));
+    for (auto& ed : e) {
+        floor.push_back(at(ed, ed.ramp, 0));
+        ceiling.push_back(at(ed, RAMP_TOP, H));
+    }
 }
 
 V3 keepInside(V3 p, float m) {
@@ -131,6 +137,7 @@ V3 keepInside(V3 p, float m) {
     bool goal = ay > Y - m && ax < GOAL_X - m && p.z < GOAL_Z - m;
     ax = fminf(ax, X - m);
     ay = fminf(ay, goal ? GOAL_Y - m : Y - m);
+    if (goal && ay > Y) p.z = fminf(p.z, netTop(ay - Y) - m);
     float over = ax + ay - (CORNER - 1.42f * m);
     if (over > 0 && !goal) { ax -= over / 2; ay -= over / 2; }
     return {copysignf(ax, p.x), copysignf(ay, p.y), p.z};

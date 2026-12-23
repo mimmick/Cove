@@ -14,6 +14,7 @@ struct Item {
     const char* fmt;
     const char* const* names;  // choice
     int count;
+    const char* tip = nullptr;  // shown under the list while the row is selected
 };
 const char* const OFF_ON[] = {"Off", "On"};
 const char* const VSYNC[] = {"Off (immediate)", "On"};
@@ -23,24 +24,35 @@ const char* const AA[] = {"Off", "2x", "4x"};
 const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
 const char* const SKILL[] = {"Rookie", "Pro", "All-out"};
 const char* const BODY[] = {"Scout", "Brawler", "Wedge"};
-#define PICK(label, set, names) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names)}
-#define SLIDE(label, set, lo, hi, step, fmt) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0}
-#define DO(label, act) {label, ACT, act, 0, 0, 0, nullptr, nullptr, 0}
+#define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
+#define SLIDE(label, set, lo, hi, step, fmt, ...) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
+#define DO(label, act, ...) {label, ACT, act, 0, 0, 0, nullptr, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
+#ifndef VERSION_NAME
+#define VERSION_NAME dev
+#endif
+#define TEXT_(x) #x
+#define TEXT(x) TEXT_(x)
 
 const Item MAIN_[] = {DO("PLAY", AC_PLAY), DO("FREE PLAY", AC_FREE), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
 const Item PLAY_[] = {DO("START MATCH", AC_START), PICK("Teams", S_TEAM_SIZE, TEAMS), PICK("Bots", S_BOT_SKILL, SKILL),
                       SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"), PICK("Car", S_BODY, BODY)};
-const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS), DO("CAMERA", AC_CAMERA), DO("VIDEO", AC_VIDEO), DO("AUDIO", AC_AUDIO)};
-const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC), PICK("FPS limit", S_FPS_LIMIT, LIMIT), PICK("Resolution", S_RESOLUTION, RES),
-                       PICK("Anti-aliasing", S_MSAA, AA), PICK("Show FPS", S_SHOW_FPS, OFF_ON)};
-const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f"), SLIDE("Distance", S_CAM_DIST, 100, 400, 10, "%.0f"),
+const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, sensitivity and deadzones"), DO("CAMERA", AC_CAMERA, "The same sliders as Rocket League"),
+                          DO("VIDEO", AC_VIDEO, "V-sync, frame rate and resolution"), DO("AUDIO", AC_AUDIO, "Volume")};
+const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 120 ticks a second either way."),
+                       PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The physics speed never changes with the frame rate."),
+                       PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
+                       PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON)};
+const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 100, 400, 10, "%.0f"),
                         SLIDE("Height", S_CAM_HEIGHT, 40, 200, 10, "%.0f"), SLIDE("Angle", S_CAM_ANGLE, -15, 0, 1, "%.0f"),
-                        SLIDE("Stiffness", S_CAM_STIFF, 0, 1, .05f, "%.2f"), SLIDE("Swivel speed", S_CAM_SWIVEL, 1, 10, .1f, "%.1f"),
-                        SLIDE("Transition speed", S_CAM_TRANSITION, 1, 2, .1f, "%.1f"), PICK("Camera shake", S_CAM_SHAKE, OFF_ON),
-                        DO("Reset camera", AC_RESET_CAM)};
-const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), SLIDE("Steering sensitivity", S_STEER_SENS, .1f, 10, .1f, "%.1f"),
-                          SLIDE("Aerial sensitivity", S_AIR_SENS, .1f, 10, .1f, "%.1f"), SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f"),
-                          SLIDE("Dodge deadzone", S_DODGE_DEADZONE, .05f, 1, .05f, "%.2f"), PICK("TV remote auto-drive", S_REMOTE_ASSIST, OFF_ON),
+                        SLIDE("Stiffness", S_CAM_STIFF, 0, 1, .05f, "%.2f", "Lower lets the camera fall back at speed. 1 keeps it fixed to the car."),
+                        SLIDE("Swivel speed", S_CAM_SWIVEL, 1, 10, .1f, "%.1f", "How fast the right stick turns the camera."),
+                        SLIDE("Transition speed", S_CAM_TRANSITION, 1, 2, .1f, "%.1f", "How fast ball camera switches on and off."),
+                        PICK("Camera shake", S_CAM_SHAKE, OFF_ON), DO("Reset camera", AC_RESET_CAM)};
+const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), SLIDE("Steering sensitivity", S_STEER_SENS, .1f, 10, .1f, "%.1f", "Multiplies the stick on the ground."),
+                          SLIDE("Aerial sensitivity", S_AIR_SENS, .1f, 10, .1f, "%.1f", "Multiplies the stick in the air."),
+                          SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."),
+                          SLIDE("Dodge deadzone", S_DODGE_DEADZONE, .05f, 1, .05f, "%.2f", "How far the stick must be for a second jump to be a dodge."),
+                          PICK("TV remote auto-drive", S_REMOTE_ASSIST, OFF_ON, "Drives forward by itself when you play with a TV remote."),
                           DO("Reset controls", AC_RESET_CTL)};
 const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f")};
 const Item PAUSE_[] = {DO("RESUME", AC_RESUME), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE MATCH", AC_LEAVE)};
@@ -73,10 +85,11 @@ void Game::open(Screen s) {
     screen = s;
     sel = scroll = bindSlot = 0;
     waitBind = 0;
+    enter = 1;
 }
 void Game::back() {
     if (settingsDirty) { cfg.save(); settingsDirty = false; }
-    if (depth) { screen = stack[--depth]; sel = selOf[screen]; }
+    if (depth) { screen = stack[--depth]; sel = selOf[screen]; enter = -1; }
     else if (screen == SC_PAUSE) { screen = SC_NONE; jumpBlocked = true; }
     else if (screen == SC_RESULT) activate(AC_LEAVE);
     else if (screen == SC_MAIN) sel = int(sizeof MAIN_ / sizeof *MAIN_) - 1;  // highlight Quit
@@ -96,7 +109,7 @@ void Game::activate(int act) {
     case AC_AUDIO: open(SC_AUDIO); break;
     case AC_BINDS: open(SC_BINDS); break;
     case AC_RESUME: case AC_BACK: back(); break;
-    case AC_LEAVE: start(M_DEMO); screen = SC_NONE; open(SC_MAIN); break;
+    case AC_LEAVE: start(M_MENU); screen = SC_NONE; open(SC_MAIN); break;
     case AC_RESET_CAM: { Settings d; d.defaults(); for (int i = S_FOV; i <= S_CAM_SHAKE; i++) cfg.v[i] = d.v[i]; settingsDirty = true; break; }
     case AC_RESET_CTL: { Settings d; d.defaults(); for (int i = S_STEER_SENS; i <= S_REMOTE_ASSIST; i++) cfg.v[i] = d.v[i]; cfg.defaultBinds(); settingsDirty = true; break; }
     }
@@ -119,7 +132,7 @@ void Game::menuKey(const InputEvent& e) {
     if (e.code >= DPAD_UP && e.code <= DPAD_RIGHT) {  // move on the press itself, so a quick tap is never missed
         navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
         navY = (e.code == DPAD_DOWN) - (e.code == DPAD_UP);
-        navTime = .38f;
+        navTime = .26f;
         menuMove(navX, navY, false);
         return;
     }
@@ -154,6 +167,7 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     if (it.kind == SLIDER) v = clampf(roundf((v + dx * it.step) / it.step) * it.step, it.lo, it.hi);
     else if (it.kind == CHOICE) v = float((int(v + .5f) + dx + it.count) % it.count);
     if (v == old) return;
+    bump = 1;
     settingsDirty = true;
     audio::play(SFX_MOVE);
     if (it.id <= S_MSAA && it.id != S_FPS_LIMIT) videoChanged = true;
@@ -188,34 +202,54 @@ void Game::menuTick() {
     }
     if (x != navX || y != navY) {
         navX = x; navY = y;
-        navTime = .38f;
+        navTime = .26f;
         if (x || y) menuMove(x, y, false);
     } else if ((x || y) && (navTime -= TICK_DT) <= 0) {
-        navTime = x ? .045f : .1f;
+        navTime = x ? .03f : .07f;
         bool slider = false;
         if (screen != SC_BINDS) { Page p = pageOf(screen); slider = p.n && p.items[sel].kind == SLIDER; }
         if (y || slider) menuMove(x, y, true);
     }
 }
 
+// Pages other than the pause and result screens cover everything, so the arena
+// behind them is not drawn at all. Menus cost next to nothing to run.
+bool Game::menuCovers() const { return screen != SC_NONE && screen != SC_PAUSE && screen != SC_RESULT; }
+
 void Game::menuDraw() {
     using namespace gfx;
-    const uint32_t W = rgba(C_WHITE), INK = rgba(C_INK), Y = rgba(C_YELLOW), DIM = rgba(0xa9a5cc);
+    const uint32_t W = rgba(C_WHITE), INK = rgba(C_INK), Y = rgba(C_YELLOW), DIM = rgba(0xa9a5cc), ROW = rgba(0x2b2566);
     char t[64];
-    if (mode != M_DEMO) rect(0, 0, 1280, 720, rgba(C_INK, 150));
+    // Motion is only for show: input always acts at once, whatever is still sliding
+    static float bar = 0;
+    const float from = enter;
+    enter *= expf(-frameDt * 22);
+    bump *= expf(-frameDt * 14);
+    if (fabsf(enter) < .01f) enter = 0;
+    const float in = enter * 40;
+    auto glide = [&](float y) { return bar = fabsf(from) == 1 ? y : y + (bar - y) * expf(-frameDt * 40); };
 
-    if (screen == SC_MAIN) {
-        rect(-40, 0, 520, 720, rgba(C_INK, 235), 90);
-        text(56, 66, 104, W, "BOOST");
-        text(56, 148, 104, Y, "LINE");
-        rect(56, 254, 150, 8, rgba(C_BLUE), -2);
-        rect(208, 254, 150, 8, rgba(C_ORANGE), -2);
-        for (int i = 0; i < int(sizeof MAIN_ / sizeof *MAIN_); i++) {
-            float y = 300 + i * 66.f;
-            bool s = i == sel;
-            if (s) rect(36, y, 340, 56, Y, -14);
-            text(s ? 62 : 56, y + 5, 42, s ? INK : W, MAIN_[i].label);
+    if (menuCovers()) {  // the screen is already cleared to the backdrop colour
+        rect(1085, 0, 30, 720, rgba(0x2f2870), 190);
+        rect(1130, 0, 60, 720, rgba(C_BLUE), 190);
+        rect(1200, 0, 60, 720, rgba(C_ORANGE), 190);
+    } else rect(0, 0, 1280, 720, rgba(C_INK, 150));
+
+    if (screen == SC_MAIN || screen == SC_PAUSE) {
+        const Page p = pageOf(screen);
+        if (screen == SC_MAIN) {
+            text(66, 56, 124, W, "BOOST");
+            text(66, 156, 124, Y, "LINE");
+            rect(70, 284, 170, 9, rgba(C_BLUE), -2);
+            rect(243, 284, 170, 9, rgba(C_ORANGE), -2);
+            text(70, 676, 20, DIM, "VERSION " TEXT(VERSION_NAME));
+        } else {
+            rect(-60, 0, 540, 720, rgba(C_INK, 235), 90);
+            text(66, 130, 96, W, p.title);
+            rect(70, 246, 120, 8, Y, -2);
         }
+        rect(46 - in * (1 + sel * .3f), glide(326 + sel * 64.f), 400, 56, Y, -14);
+        for (int i = 0; i < p.n; i++) text(72 - in * (1 + i * .3f), 326 + i * 64.f + 5, 42, i == sel ? INK : W, p.items[i].label);
         return;
     }
     if (screen == SC_RESULT) {
@@ -226,13 +260,12 @@ void Game::menuDraw() {
         text(640, 236, 86, INK, t, 1);
         for (int i = 0; i < 2; i++) {
             float y = 400 + i * 72.f;
-            rect(480, y, 330, 60, i == sel ? Y : rgba(C_INK, 235), -16);
+            if (!i) { rect(480, 400, 330, 60, rgba(C_INK, 235), -16); rect(480, 472, 330, 60, rgba(C_INK, 235), -16); rect(480, glide(400 + sel * 72.f), 330, 60, Y, -16); }
             text(638, y + 6, 42, i == sel ? INK : W, RESULT_[i].label, 1);
         }
         return;
     }
 
-    rect(150, 0, 980, 720, rgba(C_INK, 240), 0);
     if (screen == SC_BINDS) {
         text(200, 44, 60, W, "CHANGE BUTTONS");
         static const char* const cols[BIND_SLOTS] = {"GAMEPAD", "KEYBOARD", "TV REMOTE"};
@@ -241,17 +274,17 @@ void Game::menuDraw() {
             int a = r + scroll;
             float y = 154 + r * 52.f;
             bool s = a == sel;
-            rect(190, y, 320, 46, s ? rgba(0x3a2f7d) : rgba(0x221c4c), -10);
+            rect(190, y, 320, 46, s ? rgba(0x3a2f7d) : ROW, -10);
             text(204, y + 6, 30, s ? Y : W, ACTION_NAMES[a]);
             for (int k = 0; k < BIND_SLOTS; k++) {
                 bool c = s && k == bindSlot;
-                rect(520 + k * 190.f, y, 182, 46, c ? Y : s ? rgba(0x3a2f7d) : rgba(0x221c4c), -10);
+                rect(520 + k * 190.f, y, 182, 46, c ? Y : s ? rgba(0x3a2f7d) : ROW, -10);
                 bindName(cfg.bind[a][k], t, sizeof t);
                 text(607 + k * 190.f, y + 8, 26, c ? INK : W, c && waitBind > 0 ? "..." : t, 1);
             }
         }
         float h = 468.f * BIND_ROWS / int(A_COUNT);
-        rect(1100, 154, 6, 468, rgba(0x221c4c));
+        rect(1100, 154, 6, 468, ROW);
         rect(1100, 154 + 468.f * scroll / int(A_COUNT), 6, h, Y);
         if (waitBind > 0) {
             rect(330, 290, 620, 120, Y, -20);
@@ -263,8 +296,8 @@ void Game::menuDraw() {
     }
 
     Page p = pageOf(screen);
-    text(200, 44, 68, W, p.title);
-    rect(200, 126, 90, 7, Y, -2);
+    text(200 - in, 40, 72, W, p.title);
+    rect(200 - in, 126, 90, 7, Y, -2);
     if (screen == SC_HELP) {
         static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Drive / reverse", "R2 / L2", "W / S", "Drives itself / Down"},
             {"Steer, tilt in the air", "Left stick", "A D W S", "Left / Right"}, {"Jump, again to dodge", "A", "Space", "OK"},
@@ -277,41 +310,39 @@ void Game::menuDraw() {
         text(292, 601, 42, INK, "BACK", 1);
         return;
     }
+    for (int i = 0; i < p.n; i++) rect(190 - in * (1 + i * .3f), 166 + i * 56.f, 900, 50, ROW, -12);
+    rect(190 - in * (1 + sel * .3f), glide(166 + sel * 56.f), 900, 50, Y, -12);
     for (int i = 0; i < p.n; i++) {
         const Item& it = p.items[i];
-        float y = 166 + i * 56.f;
-        bool s = i == sel;
-        rect(190, y, 900, 50, s ? Y : rgba(0x221c4c), -12);
+        const float y = 166 + i * 56.f, x = -in * (1 + i * .3f);
+        const bool s = i == sel;
         const uint32_t fg = s ? INK : W;
-        text(212, y + 6, 34, fg, it.label);
+        const float big = s ? 34 + 7 * bump : 34;
+        text(212 + x, y + 6, 34, fg, it.label);
         if (it.kind == SLIDER) {
             float v = cfg.v[it.id], f = (v - it.lo) / (it.hi - it.lo);
-            rect(600, y + 20, 340, 10, s ? rgba(0xb8950a) : rgba(0x3a2f7d), 0);
-            rect(600, y + 20, 340 * f, 10, s ? INK : rgba(C_BLUE), 0);
-            rect(600 + 340 * f - 7, y + 10, 14, 30, fg, -3);
+            rect(600 + x, y + 20, 340, 10, s ? rgba(0xb8950a) : rgba(0x453b8c), 0);
+            rect(600 + x, y + 20, 340 * f, 10, s ? INK : rgba(C_BLUE), 0);
+            rect(600 + x + 340 * f - 7, y + 10, 14, 30, fg, -3);
             snprintf(t, sizeof t, it.fmt, double(v == 0 ? 0.f : v));
-            text(1062, y + 6, 34, fg, t, 2);
+            text(1062 + x, y + 23 - big / 2, big, fg, t, 2);
         } else if (it.kind == CHOICE) {
-            text(860, y + 6, 34, fg, it.names[cfg.i(Setting(it.id))], 1);
-            if (s) { text(664, y + 6, 34, INK, "<"); text(1046, y + 6, 34, INK, ">"); }
-        }
+            text(860 + x, y + 23 - big / 2, big, fg, it.names[cfg.i(Setting(it.id))], 1);
+            text(664 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), "<");
+            text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
+        } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
     }
+    if (p.items[sel].tip) text(200, 178 + p.n * 56.f, 26, DIM, p.items[sel].tip);
     if (screen == SC_PLAY) {  // plates behind the three cars that Game::render draws
         static const char* const about[3] = {"Tall and quick to turn", "Long and flat for big hits", "Low, wide and stable"};
         for (int i = 0; i < 3; i++) {
             bool on = i == cfg.i(S_BODY);
             float x = 190 + i * 304.f;
             if (on) rect(x - 5, 461, 302, 238, Y, 0);
-            rect(x, 466, 292, 228, on ? rgba(0x4a3cb0) : rgba(0x2b2459), 0);
-            rect(x, 640, 292, 54, on ? Y : rgba(0x221c4c), 0);
+            rect(x, 466, 292, 228, on ? rgba(0x5546c4) : ROW, 0);
+            rect(x, 640, 292, 54, on ? Y : ROW, 0);
             text(x + 146, 640, 28, on ? INK : W, BODY[i], 1);
             text(x + 146, 668, 20, on ? INK : DIM, about[i], 1);
         }
-    }
-    if (screen == SC_VIDEO) {
-        const char* n = !cfg.on(S_VSYNC) ? "Frames are shown as soon as they are ready. Physics stays at 120 ticks a second."
-                                         : "Frames wait for the TV. Physics stays at 120 ticks a second.";
-        text(200, 470, 26, DIM, n);
-        text(200, 502, 26, DIM, "Lower resolution and anti-aliasing use less memory.");
     }
 }

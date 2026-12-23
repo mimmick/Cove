@@ -4,7 +4,7 @@
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.1.0 VERSION_CODE=2 MIN_SDK=26
+VERSION=1.2.0 VERSION_CODE=3 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -13,7 +13,7 @@ RS=third_party/RocketSim
 
 build_abi() { # abi target flags
     local abi=$1 target=$2; shift 2
-    local o=$OUT/$abi flags="--target=$target$MIN_SDK -O2 -flto -DNDEBUG -DRS_DONT_LOG -DRS_MAX_SPEED -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fno-math-errno -ffp-contract=off $*"
+    local o=$OUT/$abi flags="--target=$target$MIN_SDK -O2 -flto -DNDEBUG -DVERSION_NAME=$VERSION -DRS_DONT_LOG -DRS_MAX_SPEED -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fno-math-errno -ffp-contract=off $*"
     mkdir -p $o
     {
         find $RS -name '*.cpp' | while read -r f; do echo "$BIN/clang++ $flags -std=c++20 -w -c $f -o $o/$(echo "$f" | tr / _).o"; done

@@ -3,7 +3,7 @@
 #include "render.h"
 #include "settings.h"
 
-enum Mode : uint8_t { M_DEMO, M_MATCH, M_FREE };
+enum Mode : uint8_t { M_MENU, M_MATCH, M_FREE };
 enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER };
 enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP };
 
@@ -24,7 +24,7 @@ public:
     // For tests
     const Snapshot& now() const { return cur; }
     int score[2] = {};
-    Mode mode = M_DEMO;
+    Mode mode = M_MENU;
     Phase phase = P_LIVE;
     Screen screen = SC_MAIN;
     bool autopilot = false;
@@ -44,6 +44,8 @@ private:
     void menuMove(int dx, int dy, bool repeat);
     void menuTick();
     void menuDraw();
+    bool menuCovers() const;
+    void world();
     void activate(int act);
 
     int64_t tickTime = 0, lastFrame = 0;
@@ -65,12 +67,12 @@ private:
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 32768.f - 1; }
     Camera cam;
     V3 camDir{0, 1, 0};
-    float camBlend = 0, lookYaw = 0, lookPitch = 0, shake = 0, time = 0, wheelSpin[MAX_CARS] = {};
+    float camBlend = 0, camRun = 0, camFast = 0, lookYaw = 0, lookPitch = 0, shake = 0, time = 0, wheelSpin[MAX_CARS] = {};
     bool ballCam = true, rearDown = false;
 
     Screen stack[6];
     int depth = 0, sel = 0, selOf[16] = {}, bindSlot = 0, scroll = 0;
     int navX = 0, navY = 0;
-    float navTime = 0, waitBind = 0;
+    float navTime = 0, waitBind = 0, enter = 0, bump = 0;  // enter and bump are menu motion, fading to 0
     bool settingsDirty = false;
 };

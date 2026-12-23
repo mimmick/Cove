@@ -23,6 +23,14 @@ Boostline is a free, unofficial project. It is not connected to Psyonix or Epic 
 3. Run every 120 Hz physics and controls tick that is due
 4. Draw, blending between the last two ticks
 
+With v-sync on, a frame starts on the display's own beat, so finished frames don't queue up and delay what you press.
+
+## How close it is to Rocket League
+
+- The car physics are RocketSim's. Scout uses the Octane hitbox, which the Fennec shares. Measured turning is within about 3% of [published values](https://github.com/samuelpmish/RLUtilities)
+- The arena is generated in code, with wall, ramp, corner and ceiling curves that follow measurements of the standard arena
+- The camera has the same sliders. Its distance, tilt and view width change with speed as [measured by Rocket Science](https://rocketscience.fyi/know/videos/camera-settings). Framing when the ball is high up is tuned by eye
+
 A tick only sees input that happened before it, so the car handles the same at any frame rate. `tests/headless.cpp` checks this at 24, 60 and 500 fps.
 
 Video settings: FPS limit from 30 to 240 or unlimited, v-sync on or off, 540p to 1080p, and anti-aliasing. With v-sync off the game never waits for the display. Android's compositor still shows whole frames at each refresh, so unlike a PC there is no tearing.
