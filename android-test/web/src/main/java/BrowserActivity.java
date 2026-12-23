@@ -16,7 +16,6 @@ public final class BrowserActivity extends Activity {
     static final String ID="uBlock0@raymondhill.net";
     static final String XPI="https://addons.mozilla.org/firefox/downloads/file/5316374/ublock_origin-1.77.4.xpi";
     static final String HOME="https://fmhy.net/";
-    final RemoteMotion motion=new RemoteMotion();
     boolean centered;
     float density;
     GeckoView page;
@@ -31,7 +30,7 @@ public final class BrowserActivity extends Activity {
     void hideCursor(){
         surface.removeCallbacks(idleTimer);
         if(strip!=null)strip.highlight(null);
-        idle=true;pointer.setAlpha(0f);arrow.setVisibility(View.INVISIBLE);
+        idle=true;pointer.setClear(true);arrow.setVisibility(View.INVISIBLE);
         surface.setPointerIcon(PointerIcon.getSystemIcon(this,PointerIcon.TYPE_NULL));
     }
     void activity(boolean physical){
@@ -39,8 +38,8 @@ public final class BrowserActivity extends Activity {
         if(idle||physical!=mouse){
             idle=false;mouse=physical;
             surface.setPointerIcon(physical?PointerIcon.getSystemIcon(this,PointerIcon.TYPE_ARROW):null);
-            pointer.setAlpha(mouse||idle?0f:1f);arrow.setVisibility(View.INVISIBLE);
-            if(scrollMode)pointer.setAlpha(0f);else if(!mouse)updateArrow(pointer.getX(),pointer.getY());
+            pointer.setClear(mouse||idle);arrow.setVisibility(View.INVISIBLE);
+            if(scrollMode)pointer.setClear(true);else if(!mouse)updateArrow(pointer.getX(),pointer.getY());
         }
         surface.removeCallbacks(idleTimer);
         if(foreground)surface.postDelayed(idleTimer,3000);
@@ -239,7 +238,8 @@ public final class BrowserActivity extends Activity {
     }
     LinearLayout toolbar;
     TextView welcome;
-    View pointer,arrow;
+    Cursor pointer;
+    View arrow;
     final TopBar bar=new TopBar();
     private long barDue;
     final Runnable timeout=new Runnable(){
@@ -377,16 +377,7 @@ public final class BrowserActivity extends Activity {
         welcome.setBackgroundColor(0xff101e32);welcome.setTextColor(0xffefe8ff);
         welcome.setTextSize(19);welcome.setText("Cove Player Browser\n\nPress OK to search or enter a website.\nMove to the top edge and press OK on the arrow for the toolbar.\nHold an arrow at the edge to scroll.");
         stage.addView(welcome,-1,-1);
-        pointer=new View(this){
-            final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
-            protected void onDraw(Canvas c){
-                float r=getWidth()/2f;
-                pen.setColor(0xb5000000);c.drawCircle(r,r,r,pen);
-                pen.setColor(Color.WHITE);c.drawCircle(r,r,r*.78f,pen);
-                pen.setColor(0xff7733dd);c.drawCircle(r,r,r*.47f,pen);
-            }
-        };
-        pointer.setVisibility(View.GONE);stage.addView(pointer,dp(19),dp(19));
+        pointer=new Cursor(stage,density,this::moved);
         menu=new SiteTools(this);
         arrow=new View(this){
             final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -419,7 +410,8 @@ public final class BrowserActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
         stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            if(pointer.getVisibility()==View.VISIBLE)move(0,0);
+            pointer.bounds(page.getWidth(),page.getHeight());
+            if(pointer.visible())moved(0,0);
         });
         // D-pad clicks are single taps. Avoid delaying them for double-tap zoom.
         runtime.getSettings().setDoubleTapZoomingEnabled(false);
@@ -468,7 +460,7 @@ public final class BrowserActivity extends Activity {
                 stopMotion();menu.cancel();
                 full=enabled;hideOverlay();
                 if(enabled){
-                    page.requestFocus();pointer.setVisibility(View.VISIBLE);
+                    page.requestFocus();pointer.setVisible(true);
                     getWindow().getDecorView().setSystemUiVisibility(5894);
                     hideCursor();
                 }else{
@@ -710,12 +702,13 @@ public final class BrowserActivity extends Activity {
     void browse(){
         if(!active){edit();return;}
         hideOverlay();page.requestFocus();
-        pointer.setVisibility(View.VISIBLE);
+        pointer.setVisible(true);
+        pointer.bounds(page.getWidth(),page.getHeight());
         if(!centered){
-            pointer.setX((page.getWidth()-dp(19))/2f);pointer.setY((page.getHeight()-dp(19))/2f);
+            pointer.place((page.getWidth()-pointer.getWidth())/2f,(page.getHeight()-pointer.getHeight())/2f);
             centered=true;
         }
-        activity(mouse);move(0,0);
+        activity(mouse);moved(0,0);
     }
     void refreshAddress(){
         if(shortcut!=null)return;
@@ -729,29 +722,29 @@ public final class BrowserActivity extends Activity {
     }
     void hideOverlay(){
         cancelBarTimer();bar.hide();strip.setEdge(false);paintStatus();toolbar.setVisibility(View.INVISIBLE);
-        arrow.setVisibility(View.INVISIBLE);pointer.setAlpha(mouse||idle?0f:1f);
+        arrow.setVisibility(View.INVISIBLE);pointer.setClear(mouse||idle);
     }
     void controls(){
         scrollMode=false;cancelHold();
         if(full)return;
-        stopMotion();bar.show(full);pointer.setVisibility(View.GONE);arrow.setVisibility(View.INVISIBLE);
+        stopMotion();bar.show(full);pointer.setVisible(false);arrow.setVisibility(View.INVISIBLE);
         refreshAddress();toolbar.setVisibility(View.VISIBLE);paintStatus();(shortcut==null?address:home).requestFocus();armBar();
     }
     void closeBar(){
         hideOverlay();
         if(active){
-            if(pointer.getY()<dp(28))pointer.setY(dp(32));
+            if(pointer.getY()<dp(28))pointer.place(pointer.getX(),dp(32));
             browse();
         }else page.requestFocus();
     }
     void updateArrow(float x,float y){
         if(mouse||idle)return;
-        boolean edge=bar.arrow(full,pointer.getVisibility()==View.VISIBLE,y);
+        boolean edge=bar.arrow(full,pointer.visible(),y);
         if(edge){
             arrow.setX(TopBar.left(x+pointer.getWidth()*.5f,page.getWidth(),arrow.getWidth()));
-            if(arrow.getVisibility()!=View.VISIBLE){arrow.setVisibility(View.VISIBLE);pointer.setAlpha(0f);}
+            if(arrow.getVisibility()!=View.VISIBLE){arrow.setVisibility(View.VISIBLE);pointer.setClear(true);}
         }else if(arrow.getVisibility()==View.VISIBLE){
-            arrow.setVisibility(View.INVISIBLE);pointer.setAlpha(mouse||idle?0f:1f);
+            arrow.setVisibility(View.INVISIBLE);pointer.setClear(mouse||idle);
         }
     }
     @Override public void onBackPressed(){
@@ -767,32 +760,11 @@ public final class BrowserActivity extends Activity {
     final Runnable holdOk=()->{
         if(!holdingOk||full||bar.visible())return;
         holdingOk=false;scrollMode=!scrollMode;
-        pointer.setAlpha(scrollMode?0f:1f);message(scrollMode?"Scroll mode • Hold OK to stop":"Pointer mode");
+        pointer.setClear(scrollMode);message(scrollMode?"Scroll mode • Hold OK to stop":"Pointer mode");
     };
-    private float ax,ay,scrollAxis,heldSeconds;
-    private boolean analog;
-    private long frameTime;
-    private final FramePace pace=new FramePace();
     static float stick(float v){
         float a=Math.max(0,Math.min(1,(Math.abs(v)-.20f)/.80f));
         return Math.copySign(a*(.25f+.75f*a),v);
-    }
-    private final Choreographer.FrameCallback padFrame=this::padTick;
-    private void stopPad(){
-        if(analog)Choreographer.getInstance().removeFrameCallback(padFrame);
-        analog=false;pace.reset();heldSeconds=0;frameTime=0;ax=ay=scrollAxis=0;
-    }
-    private void padTick(long time){
-        if(!analog||!foreground||!hasWindowFocus()||bar.visible()||pointer.getVisibility()!=View.VISIBLE){stopPad();return;}
-        float dt=frameTime==0?.016f:pace.next((time-frameTime)/1e6f)/1000;
-        frameTime=time;
-        if(idle)activity(false);
-        if(ax!=0||ay!=0){
-            float t=heldSeconds/.65f,step=(340f+420f*t*t*(3-2*t))*dt*density;
-            move(ax*step,ay*step);heldSeconds=Math.min(.65f,heldSeconds+dt);
-        }
-        if(!full&&scrollAxis!=0)scrollPage(0,scrollAxis*dt*1050);
-        Choreographer.getInstance().postFrameCallback(padFrame);
     }
     private void history(boolean next){
         if(!active||full)return;
@@ -821,15 +793,14 @@ public final class BrowserActivity extends Activity {
         if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&typing(null)){
             stopMotion();return super.dispatchGenericMotionEvent(e);
         }
-        if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&active&&!bar.visible()&&pointer.getVisibility()==View.VISIBLE){
+        if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&active&&!bar.visible()&&pointer.visible()){
             float x=stick(e.getAxisValue(MotionEvent.AXIS_X)),y=stick(e.getAxisValue(MotionEvent.AXIS_Y));
             float z=full?0:stick(e.getAxisValue(MotionEvent.AXIS_RZ));
             if(z==0&&!full)z=stick(e.getAxisValue(MotionEvent.AXIS_RY));
-            if(x==0&&y==0&&z==0){stopPad();return super.dispatchGenericMotionEvent(e);}
-            if(!analog){stopMotion();activity(false);analog=true;Choreographer.getInstance().postFrameCallback(padFrame);}
-            if(x*ax+y*ay<=0)heldSeconds=0;
+            if(x==0&&y==0&&z==0){if(pointer.direction()==0)stopMotion(e.getEventTime());return super.dispatchGenericMotionEvent(e);}
+            if(!pointer.moving()||pointer.direction()!=0)activity(false);
             float mag=x*x+y*y,norm=mag>1?1f/(float)Math.sqrt(mag):1f;
-            ax=x*norm;ay=y*norm;scrollAxis=z;return true;
+            pointer.tilt(x*norm,y*norm,z,full);return true;
         }
         if(e.isFromSource(InputDevice.SOURCE_MOUSE)){
             if(e.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS&&e.getActionButton()==MotionEvent.BUTTON_TERTIARY&&!full){
@@ -855,47 +826,27 @@ public final class BrowserActivity extends Activity {
         }
         return super.dispatchGenericMotionEvent(e);
     }
-    final Choreographer.FrameCallback frame=this::advance;
-    void stopMotion(){
-        if(analog)stopPad();
-        if(motion.direction()!=0){motion.stop();Choreographer.getInstance().removeFrameCallback(frame);}
-    }
-    void advance(long nanos){
-        int direction=motion.direction();
-        if(direction==0)return;
-        if(idle)activity(false);
-        float step=motion.distance(nanos/1000000)*density;
-        if(step>0)step(direction,step);
-        Choreographer.getInstance().postFrameCallback(frame);
-    }
-    void step(int key,float amount){
-        if(scrollMode&&!full){
-            float d=amount/density*1.5f;
-            scrollPage(key==21?-d:key==22?d:0,key==19?-d:key==20?d:0);return;
+    void stopMotion(){stopMotion(SystemClock.uptimeMillis());}
+    void stopMotion(long at){pointer.stop(at);}
+    // The cursor moves on its own thread. Everything that depends on its position catches up here.
+    void moved(float scrollX,float scrollY){
+        if(pointer.moving()){
+            if(!foreground||!hasWindowFocus()||bar.visible()||!pointer.visible()){stopMotion();return;}
+            if(idle)activity(false);
         }
-        if(key==KeyEvent.KEYCODE_DPAD_UP)move(0,-amount);
-        if(key==KeyEvent.KEYCODE_DPAD_DOWN)move(0,amount);
-        if(key==KeyEvent.KEYCODE_DPAD_LEFT)move(-amount,0);
-        if(key==KeyEvent.KEYCODE_DPAD_RIGHT)move(amount,0);
-    }
-    void move(float x,float y){
-        float nx=pointer.getX()+x,ny=pointer.getY()+y;
-        float w=Math.max(0,page.getWidth()-pointer.getWidth()),h=Math.max(0,page.getHeight()-pointer.getHeight());
-        float px=Math.min(w,Math.max(0,nx)),py=Math.min(h,Math.max(0,ny));
-        if(px!=pointer.getX())pointer.setX(px);
-        if(py!=pointer.getY())pointer.setY(py);
-        if(py<=dp(8)&&!bar.visible()&&!mouse)strip.setEdge(true);
-        if(py==0||arrow.getVisibility()==View.VISIBLE)updateArrow(px,py);
+        float y=pointer.getY();
+        if(y<=dp(8)&&!bar.visible()&&!mouse)strip.setEdge(true);
+        if(y==0||arrow.getVisibility()==View.VISIBLE)updateArrow(pointer.getX(),y);
         if(strip.row.isShown())strip.aim();
-        if(full||(nx==px&&ny==py)||(x==0&&y==0))return;
-        scrollPage((nx-px)/density,(ny-py)/density);
+        scrollPage(scrollX,scrollY);
     }
     // Send wheel movement to Gecko's scrolling thread. scrollBy waits for page scripts, which
     // stutters while a site loads or plays video.
     private void scrollPage(float x,float y){
+        if(x==0&&y==0)return;
         PanZoomController scroller=session.getPanZoomController();
         float unit=scroller.getScrollFactor();
-        if(unit<=0||x==0&&y==0)return;
+        if(unit<=0)return;
         MotionEvent.PointerProperties id=new MotionEvent.PointerProperties();
         id.id=0;id.toolType=MotionEvent.TOOL_TYPE_MOUSE;
         MotionEvent.PointerCoords at=new MotionEvent.PointerCoords();
@@ -931,7 +882,7 @@ public final class BrowserActivity extends Activity {
         if(k==KeyEvent.KEYCODE_BUTTON_B)k=KeyEvent.KEYCODE_ESCAPE;
         if(strip!=null&&strip.key(k,down,e.getRepeatCount())){
             if(!down&&capturedKey==k)capturedKey=-1;
-            if(!down&&motion.direction()==k)stopMotion();
+            if(!down&&pointer.direction()==k)stopMotion(e.getEventTime());
             return true;
         }
         if(k==KeyEvent.KEYCODE_BUTTON_START||k==KeyEvent.KEYCODE_F6)k=KeyEvent.KEYCODE_MENU;
@@ -976,7 +927,7 @@ public final class BrowserActivity extends Activity {
             if(first&&k==KeyEvent.KEYCODE_DPAD_UP){capturedKey=k;controls();return true;}
             if(ok){if(first)edit();return true;}
         }
-        if(pointer.getVisibility()!=View.VISIBLE)return super.dispatchKeyEvent(e);
+        if(!pointer.visible())return super.dispatchKeyEvent(e);
         if(ok&&first&&strip.row.isShown()&&!scrollMode){
             Button hit=strip.aim();
             if(hit!=null){
@@ -991,15 +942,13 @@ public final class BrowserActivity extends Activity {
         switch(k){
             case KeyEvent.KEYCODE_DPAD_UP:case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if(!down){if(motion.direction()==k)stopMotion();}
+                if(!down){if(pointer.direction()==k)stopMotion(e.getEventTime());}
                 else if(e.getRepeatCount()==0){
-                    stopMotion();step(k,8*density);
-                    motion.press(k,SystemClock.uptimeMillis());
-                    Choreographer.getInstance().postFrameCallback(frame);
+                    stopMotion(e.getEventTime());pointer.press(k,scrollMode&&!full,full);
                 }
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:case KeyEvent.KEYCODE_BUTTON_A:case KeyEvent.KEYCODE_ENTER:
-                if(first){stopMotion();holdingOk=true;toolbar.postDelayed(holdOk,550);}
+                if(first){stopMotion(e.getEventTime());holdingOk=true;toolbar.postDelayed(holdOk,550);}
                 else if(!down&&holdingOk){cancelHold();if(!e.isCanceled())click();}return true;
             default:return super.dispatchKeyEvent(e);
         }
@@ -1031,7 +980,7 @@ public final class BrowserActivity extends Activity {
     @Override protected void onDestroy(){
         toolbar.removeCallbacks(askEpisode);if(episodeDialog!=null)episodeDialog.dismiss();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(idleTimer);session.setMediaSessionDelegate(null);
         extensions.setPromptDelegate(null);extensions.setExtensionProcessDelegate(null);
-        page.releaseSession();session.close();super.onDestroy();
+        pointer.close();page.releaseSession();session.close();super.onDestroy();
     }
 }
 

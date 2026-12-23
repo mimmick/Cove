@@ -105,8 +105,8 @@ final class MediaStrip {
     }
     Button aim(){
         Button target=null;
-        View cursor=a.pointer;
-        if(row.isShown()&&!a.mouse&&!a.idle&&!a.scrollMode&&cursor.getVisibility()==View.VISIBLE
+        Cursor cursor=a.pointer;
+        if(row.isShown()&&!a.mouse&&!a.idle&&!a.scrollMode&&cursor.visible()
                 &&a.arrow.getVisibility()!=View.VISIBLE&&!a.bar.visible()){
             float x=cursor.getX()+cursor.getWidth()*.5f-row.getX();
             float y=cursor.getY()+cursor.getHeight()*.5f-row.getY();
