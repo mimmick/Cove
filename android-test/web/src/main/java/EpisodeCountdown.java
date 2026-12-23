@@ -16,7 +16,8 @@ final class EpisodeCountdown extends View {
     EpisodeCountdown(Context context,Runnable done){
         super(context);this.done=done;
         pen.setStrokeCap(Paint.Cap.ROUND);pen.setTextAlign(Paint.Align.CENTER);
-        setVisibility(INVISIBLE);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        // Takes no room until autoplay is on, so Yes is as wide as the other buttons.
+        setVisibility(GONE);setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
     }
     /** Also called on input, so the ring never finishes while someone is choosing. */
     void restart(){
@@ -24,6 +25,7 @@ final class EpisodeCountdown extends View {
         postDelayed(tick,WAIT);
     }
     void stop(){removeCallbacks(tick);start=0;setVisibility(INVISIBLE);}
+    void off(){stop();setVisibility(GONE);}
     boolean counting(){return start!=0;}
     private void advance(){
         if(start==0)return;

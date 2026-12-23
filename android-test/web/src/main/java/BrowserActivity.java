@@ -93,9 +93,11 @@ public final class BrowserActivity extends Activity {
         panel.addView(next,new LinearLayout.LayoutParams(-1,-2));
         Button yes=episodeButton(next,"Yes, next episode");
         LinearLayout.LayoutParams wide=(LinearLayout.LayoutParams)yes.getLayoutParams();wide.width=0;wide.weight=1;
+        // The row carries the gap. Centering would otherwise push the button towards No.
+        ((LinearLayout.LayoutParams)next.getLayoutParams()).topMargin=wide.topMargin;wide.topMargin=0;
         EpisodeCountdown countdown=ring[0]=new EpisodeCountdown(this,yes::performClick);
         LinearLayout.LayoutParams circle=new LinearLayout.LayoutParams(dp(44),dp(44));
-        circle.leftMargin=dp(12);circle.topMargin=dp(10);next.addView(countdown,circle);
+        circle.leftMargin=dp(12);next.addView(countdown,circle);
         Button no=episodeButton(panel,"No, same episode");
         yes.setOnClickListener(v->{
             confirmedSteps++;declined=false;
@@ -116,7 +118,7 @@ public final class BrowserActivity extends Activity {
         auto.setChecked(getPreferences(0).getBoolean("autoNext",false));
         auto.setOnCheckedChangeListener((box,on)->{
             getPreferences(0).edit().putBoolean("autoNext",on).apply();
-            if(on)countdown.restart();else countdown.stop();
+            if(on)countdown.restart();else countdown.off();
         });
         LinearLayout.LayoutParams below=new LinearLayout.LayoutParams(-1,-2);below.topMargin=dp(12);panel.addView(auto,below);
         choose.setOnClickListener(v->{
@@ -770,6 +772,7 @@ public final class BrowserActivity extends Activity {
     private float ax,ay,scrollAxis,heldSeconds;
     private boolean analog;
     private long frameTime;
+    private final FramePace pace=new FramePace();
     static float stick(float v){
         float a=Math.max(0,Math.min(1,(Math.abs(v)-.20f)/.80f));
         return Math.copySign(a*(.25f+.75f*a),v);
@@ -777,11 +780,11 @@ public final class BrowserActivity extends Activity {
     private final Choreographer.FrameCallback padFrame=this::padTick;
     private void stopPad(){
         if(analog)Choreographer.getInstance().removeFrameCallback(padFrame);
-        analog=false;heldSeconds=0;frameTime=0;ax=ay=scrollAxis=0;
+        analog=false;pace.reset();heldSeconds=0;frameTime=0;ax=ay=scrollAxis=0;
     }
     private void padTick(long time){
         if(!analog||!foreground||!hasWindowFocus()||bar.visible()||pointer.getVisibility()!=View.VISIBLE){stopPad();return;}
-        float dt=frameTime==0?.016f:Math.min(.1f,(time-frameTime)/1e9f);
+        float dt=frameTime==0?.016f:pace.next((time-frameTime)/1e6f)/1000;
         frameTime=time;
         if(idle)activity(false);
         if(ax!=0||ay!=0){

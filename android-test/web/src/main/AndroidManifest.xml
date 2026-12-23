@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionName="1.11.4" android:versionCode="29">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionName="1.11.5" android:versionCode="30">
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="tv.cove.launcher.permission.VISIT"/>
  <uses-feature android:name="android.software.leanback" android:required="false"/>
