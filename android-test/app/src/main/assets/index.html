@@ -28,6 +28,8 @@ main{position:absolute;top:9.58vw;left:31.7vw;width:63.65vw}
 .tile img.wide{width:100%;height:100%;margin:0}
 .label{font-size:1.57vw;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .glyph{font-size:4vw;line-height:5.7vw}
+.getApp{position:absolute;z-index:2;right:.6vw;bottom:.6vw;padding:.28vw .8vw;border-radius:1.2vw;background:#0b0a24d9;border:.08vw solid #ffffff59;font-size:1.12vw;line-height:1.3;color:#fff}
+:is(.size5x4,.size5x5) .getApp{right:.45vw;bottom:.45vw;padding:.15vw .6vw;font-size:.95vw}
 footer{position:absolute;left:4.7vw;right:4.7vw;bottom:2.17vw;font-size:1.38vw;color:#f5e6ff}
 #overlay{position:fixed;inset:0;background:#10001aad;display:flex;justify-content:center;align-items:center;z-index:5}
 #overlay:empty,#toast:empty{display:none}
@@ -96,7 +98,7 @@ function nativeApps(){
   const old=new Map(nativeCatalog.map(a=>[a.id,a]));
   nativeCatalog=JSON.parse(Cove.apps()).map(a=>{
    const b=old.get(a.id);
-   return b&&b.icon===a.icon&&b.name===a.name&&b.edge===a.edge&&b.wide===a.wide&&b.game===a.game?b:a
+   return b&&b.icon===a.icon&&b.name===a.name&&b.edge===a.edge&&b.wide===a.wide&&b.game===a.game&&b.get===a.get?b:a
   });
   nativeRevision=revision
  }
@@ -105,7 +107,7 @@ function nativeApps(){
 function refresh(){
  if(native){apps=nativeApps().concat(Cove.sites?JSON.parse(Cove.sites()):[]);files=JSON.parse(Cove.files());apps.sort((a,b)=>a.name.localeCompare(b.name))}
  const map=appIndex();
- if(apps.some(a=>!a.site))order=order.filter(id=>map.has(id));let known=new Set(order);apps.forEach(a=>{if(!known.has(a.id)){if(a.site)order.unshift(a.id);else order.push(a.id)}});
+ if(apps.some(a=>!a.site))order=order.filter(id=>map.has(id)&&!map.get(id).get);let known=new Set(order);apps.forEach(a=>{if(!known.has(a.id)&&!a.get){if(a.site)order.unshift(a.id);else order.push(a.id)}});
  if(move&&!map.has(move))move=null;
  render()
 }
@@ -161,6 +163,8 @@ function render(focusOnly=false,wheelStart=null){
  items=(tab===1?fav:tab===5?recent:order).map(id=>map.get(id)).filter(Boolean);
  if(tab===0)myList.resumeTile(items);
  if(tab===3||tab===4)items=items.filter(a=>category(a)===name);
+ // A game that is not installed yet is offered here only, so it never takes a place on Home.
+ if(tab===3)items=items.concat(apps.filter(a=>a.get));
  if(tab===4)items=items.concat([{id:'@files',name:files.length?'Refresh local media':'Connect local media',glyph:'＋'}],files);
  if(tab===6)items=settingsItems();
  }
@@ -191,7 +195,7 @@ function render(focusOnly=false,wheelStart=null){
  }
  const cls=tab===6?'size'+cols+'x'+cols+' settingsGrid':'size'+layout+(layout==='4x3'||layout==='5x4'?' home':'');
  if(grid.className!==cls)grid.className=cls;
- labelText('#selection',tab===6?(side?'Settings':a.id==='@repo'?'Repository · Versions · '+(native?Cove.repository():'mimmick/Cove'):a.name):move?'Moving '+a.name:side?(tab===0?'My apps':name):a?(a.type?a.type+'  ·  ':'')+a.name:'');
+ labelText('#selection',tab===6?(side?'Settings':a.id==='@repo'?'Repository · Versions · '+(native?Cove.repository():'mimmick/Cove'):a.name):move?'Moving '+a.name:side?(tab===0?'My apps':name):a?(a.type?a.type+'  ·  ':a.get?'Download  ·  ':'')+a.name:'');
  labelText('#count',items.length?(pos+1)+' of '+items.length:'');
  if(!focusOnly||!same||start!==lastStart){
  const visible=items.slice(start,start+cols*rows-(start?0:span?.extra||0)),keep=new Set(visible);
@@ -213,7 +217,8 @@ function render(focusOnly=false,wheelStart=null){
  if((layout==='4x3'||layout==='5x4')&&item.wide){d.classList.add('banner');if(item.edge)d.style.setProperty('--edge','url("'+item.edge+'")')}
  let img=document.createElement('img');img.decoding='async';img.src=item.icon;img.className=item.wide?'wide':'';d.appendChild(img)}
  else el(d,'glyph',item.glyph||(item.type==='Music'?'♫':'▶'));
- if(!item.wide)el(d,'label',item.name)}
+ if(!item.wide)el(d,'label',item.name);
+ if(item.get)el(d,'getApp','Download')}
  if(item.id!=='@resume')el(d,'glaze');
  d.onclick=()=>{if(move){action(23);return}if(banner>=0){banner=-1;drawRibbons()}if(item.id!=='@resume')myList.cancelBrowse();side=false;pos=d.index;render(true);openItem()};
  d.oncontextmenu=e=>{e.preventDefault();if(move){action(4);return}if(!move){side=false;pos=d.index;render(true);action(82)}}
@@ -248,7 +253,7 @@ function openItem(){
  if(a.id==='@home'){if(native)Cove.homeSettings();else toast('Home settings are available on TV');return}
  if(a.id==='@clear'){recent=[];save();toast('Recents cleared');return}
  if(a.id==='@files'){if(native)Cove.connect();toast(native?'Scanning media accessible to Cove':'Local media is available on TV');return}
- if(!a.type&&!a.glyph){recent=[a.id,...recent.filter(id=>id!==a.id)].slice(0,30);save()}
+ if(!a.type&&!a.glyph&&!a.get){recent=[a.id,...recent.filter(id=>id!==a.id)].slice(0,30);save()}
  if(native&&a.site&&Cove.launchPin){
   const show=myList.linkedSite(a);
   Cove.launchPin(a.id,show?.season||0,show?.episode||0);return
@@ -256,7 +261,7 @@ function openItem(){
  if(native)Cove.launch(a.id);else toast('Preview · '+a.name)
 }
 function options(){
- let a=items[pos];if(side||!a||a.type||a.glyph||move)return;
+ let a=items[pos];if(side||!a||a.type||a.glyph||a.get||move)return;
  let id=a.id;
  menu=[[fav.includes(id)?'Remove from Favorites':'Add to Favorites',()=>{fav=fav.includes(id)?fav.filter(x=>x!==id):fav.concat(id)}],
  ['Move on Home',()=>{tab=0;pos=order.indexOf(id);move=id;backup=order.slice()}]];

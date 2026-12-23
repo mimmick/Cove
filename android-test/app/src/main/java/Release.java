@@ -8,10 +8,20 @@ import java.util.*;
 
 /** One pass over the public release list, with independent app and browser versions. */
 final class Release {
+    /** Each app Cove can install, with its own release tags and version numbers. */
+    enum App {
+        HOME("Cove TV",100),PLAYER("Cove Player Browser",200),GAME(GamePackage.NAME,100);
+        final String label;
+        final long limit;
+        App(String label,int megabytes){this.label=label;limit=megabytes*1024L*1024;}
+        String file(String version,String abi){
+            return this==HOME?"Cove-"+version+".apk":(this==PLAYER?"CovePlayer-":GamePackage.NAME+"-")+version+"-"+abi+".apk";
+        }
+    }
+    final App app;
     final String tag,url,sha256,abi;
     final long size;
-    boolean browser(){return abi!=null;}
-    Release(String t,String u,long n,String digest,String arch){tag=t;url=u;size=n;sha256=digest;abi=arch;}
+    Release(App kind,String t,String u,long n,String digest,String arch){app=kind;tag=t;url=u;size=n;sha256=digest;abi=arch;}
     static boolean valid(String repo){
         return repo.matches("[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_.-]{1,100}") &&
             !repo.endsWith("/.") && !repo.endsWith("/..");
@@ -30,67 +40,70 @@ final class Release {
         return r!=null&&!r.optBoolean("draft",true)&&!r.optBoolean("prerelease",true)
             &&!r.isNull("published_at")&&!r.optString("published_at","").isEmpty();
     }
-    private static Release asset(JSONObject r,String repo,String v,String abi){
+    private static Release asset(JSONObject r,String repo,String v,Track track){
         JSONArray files=r.optJSONArray("assets");
         if(files==null)return null;
-        String tag=r.optString("tag_name"),expected=abi==null?"Cove-"+v+".apk":"CovePlayer-"+v+"-"+abi+".apk";
+        App app=track.app;
+        String tag=r.optString("tag_name"),expected=app.file(v,track.abi);
         for(int i=0;i<files.length();i++){
             JSONObject f=files.optJSONObject(i);
             if(f==null||!"uploaded".equals(f.optString("state")))continue;
             String name=f.optString("name"),hash=f.optString("digest","");
-            if(!name.equals(expected)&&!(abi==null&&(name.equals("Cove.apk")||name.equals("Cove-v"+v+".apk"))))continue;
+            if(!name.equals(expected)&&!(app==App.HOME&&(name.equals("Cove.apk")||name.equals("Cove-v"+v+".apk"))))continue;
             String url="https://github.com/"+repo+"/releases/download/"+tag+"/"+name;
             long n=f.optLong("size",0);
             if(!url.equalsIgnoreCase(f.optString("browser_download_url"))||n<=0||
-                n>(abi==null?100L:200L)*1024*1024||!hash.matches("sha256:[0-9a-fA-F]{64}"))continue;
-            return new Release(v,url,n,hash.substring(7),abi);
+                n>app.limit||!hash.matches("sha256:[0-9a-fA-F]{64}"))continue;
+            return new Release(app,v,url,n,hash.substring(7),track.abi);
         }
         return null;
     }
-    static final class Catalog {
-        final String repo,homePrefix,installed,playerVersion,arch;
-        Release home,player;
-        java.util.List<Release> history;
-        boolean homeSeen,playerSeen,homeIncomplete,playerIncomplete;
-        Catalog(String repo,String prefix,String installed,String playerVersion,String arch){
-            this.repo=repo;this.homePrefix=prefix;this.installed=installed;this.playerVersion=playerVersion;this.arch=arch;
+    /** The newest usable release of one app. */
+    static final class Track {
+        final App app;
+        final String prefix,installed,abi;
+        Release next;
+        boolean seen,incomplete;
+        Track(App app,String prefix,String installed,String abi){this.app=app;this.prefix=prefix;this.installed=installed;this.abi=abi;}
+        boolean supported(){return app==App.HOME||abi!=null;}
+        String summary(){
+            String text=!supported()?"Unsupported device":
+                next!=null?(installed==null?"Install "+next.tag:installed+" → "+next.tag):
+                incomplete?(app==App.HOME?"No compatible download":"No verified "+abi+" download"):
+                !seen?(app==App.HOME?installed+" · No releases found":"No releases found"):
+                installed==null?"Not installed":installed+" · Up to date";
+            return app.label+"   "+text;
         }
+    }
+    static final class Catalog {
+        final String repo;
+        final Track home,player,game;
+        private final Track[] tracks;
+        java.util.List<Release> history;
+        Catalog(String repo,Track home,Track player,Track game){
+            this.repo=repo;this.home=home;this.player=player;this.game=game;tracks=new Track[]{home,player,game};
+        }
+        Track track(App app){return app==App.HOME?home:app==App.PLAYER?player:game;}
         void add(JSONArray page)throws IOException{
             for(int i=0;i<page.length();i++){
                 JSONObject r=page.optJSONObject(i);
                 if(!stable(r))continue;
                 String tag=r.optString("tag_name","");
-                boolean web=tag.startsWith("player-v");
-                if(web&&arch==null)continue;
-                String prefix=web?"player-v":homePrefix;
-                if(!tag.startsWith(prefix))continue;
-                String v=tag.substring(prefix.length());
+                Track track=null;
+                for(Track t:tracks)if(tag.startsWith(t.prefix))track=t;
+                if(track==null||!track.supported())continue;
+                String v=tag.substring(track.prefix.length());
                 if(!v.matches("[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}"))continue;
-                if(web)playerSeen=true;else homeSeen=true;
+                track.seen=true;
                 if(history!=null){
-                    Release option=asset(r,repo,v,web?arch:null);
+                    Release option=asset(r,repo,v,track);
                     if(option!=null)history.add(option);
                 }
-                String current=web?playerVersion:installed;
-                Release best=web?player:home;
-                if(current!=null&&!newer(v,current)||best!=null&&!newer(v,best.tag))continue;
-                Release candidate=asset(r,repo,v,web?arch:null);
-                if(candidate==null){
-                    if(web)playerIncomplete=true;else homeIncomplete=true;
-                }else if(web)player=candidate;
-                else home=candidate;
+                if(track.installed!=null&&!newer(v,track.installed)||track.next!=null&&!newer(v,track.next.tag))continue;
+                Release candidate=asset(r,repo,v,track);
+                if(candidate==null)track.incomplete=true;
+                else track.next=candidate;
             }
-        }
-        boolean actionable(boolean manual){
-            return home!=null||player!=null&&(manual||playerVersion!=null);
-        }
-        String summary(){
-            String h=home!=null?installed+" → "+home.tag:homeIncomplete?"No compatible download":
-                !homeSeen?installed+" · No releases found":installed+" · Up to date";
-            String b=arch==null?"Unsupported device":player!=null?(playerVersion==null?"Install "+player.tag:playerVersion+" → "+player.tag):
-                playerIncomplete?"No verified "+arch+" download":!playerSeen?"No releases found":
-                playerVersion==null?"Not installed":playerVersion+" · Up to date";
-            return "Cove TV   "+h+"\nCove Player Browser   "+b;
         }
     }
     static final class Cache {String url,etag;JSONArray first;}

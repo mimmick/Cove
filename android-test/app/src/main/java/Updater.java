@@ -16,9 +16,11 @@ final class Updater {
     private final SharedPreferences prefs;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private String version;
-    private boolean checking,manual,visible,waiting,installing,browserOnly;
+    private boolean checking,manual,visible,waiting,installing;
+    /** Set when the check is for one app, such as its tile being opened before it is installed. */
+    private Release.App only;
     private static final int SOURCES=44,INSTALL=46;
-    private Release following;
+    private final ArrayDeque<Release> following=new ArrayDeque<>();
     private final Release.Cache cache=new Release.Cache();
     private Release.Transfer transfer;
     private AlertDialog progress;
@@ -60,11 +62,16 @@ final class Updater {
     private AlertDialog.Builder box(String title){return new AlertDialog.Builder(a).setTitle(title);}
     void versions(){
         if(transfer!=null||waiting||installing){say("Finish the current update first.");return;}
-        box("Versions • "+repo()).setItems(new String[]{"Cove TV","Cove Player Browser","Edit repository address"},(d,i)->{
-            if(i==2)edit();else loadVersions(i==1);
+        List<Release.App> apps=new ArrayList<>(Arrays.asList(Release.App.HOME,Release.App.PLAYER));
+        if(BrowserPackage.supported())apps.add(Release.App.GAME);
+        String[] labels=new String[apps.size()+1];
+        for(int i=0;i<apps.size();i++)labels[i]=apps.get(i).label;
+        labels[apps.size()]="Edit repository address";
+        box("Versions • "+repo()).setItems(labels,(d,i)->{
+            if(i==apps.size())edit();else loadVersions(apps.get(i));
         }).setNegativeButton("Close",null).show();
     }
-    private void loadVersions(boolean browser){
+    private void loadVersions(Release.App app){
         String source=repo();
         Release.Transfer task=new Release.Transfer();transfer=task;
         AlertDialog loading=box("Finding stable releases…").setNegativeButton("Cancel",null)
@@ -72,18 +79,17 @@ final class Updater {
         loading.getButton(-2).setOnClickListener(v->loading.cancel());
         worker.execute(()->{
             try{
-                PackageInfo info=BrowserPackage.installed(a.getPackageManager(),BrowserPackage.ID,0);
-                Release.Catalog c=new Release.Catalog(source,"home-v",version,info==null?null:info.versionName,BrowserPackage.abi(info));
+                Release.Catalog c=catalog(source);
                 c.history=new ArrayList<>();
                 task.load(c,cache);
                 ArrayList<Release> choices=new ArrayList<>();
                 Set<String> seen=new HashSet<>();
-                for(Release r:c.history)if(r.browser()==browser&&seen.add(r.tag))choices.add(r);
+                for(Release r:c.history)if(r.app==app&&seen.add(r.tag))choices.add(r);
                 Collections.sort(choices,(x,y)->{
                     try{return Release.newer(x.tag,y.tag)?-1:Release.newer(y.tag,x.tag)?1:0;}
                     catch(IOException ignored){return 0;}
                 });
-                String current=browser?c.playerVersion:version;
+                String current=c.track(app).installed;
                 String[] labels=new String[choices.size()];
                 for(int i=0;i<labels.length;i++){
                     Release r=choices.get(i);
@@ -93,7 +99,7 @@ final class Updater {
                 deliver(()->{
                     transfer=null;if(!loading.isShowing())return;loading.dismiss();
                     if(choices.isEmpty()){say("No compatible stable releases found");return;}
-                    box(browser?"Cove Player Browser":"Cove TV").setItems(labels,(dlg,index)->{
+                    box(app.label).setItems(labels,(dlg,index)->{
                         Release r=choices.get(index);
                         try{
                             if(r.tag.equals(current)){say("Already installed");return;}
@@ -102,7 +108,7 @@ final class Updater {
                                     .setPositiveButton("OK",null).show();return;
                             }
                             box("Install "+r.tag+"?").setMessage(source+" • "+size(r))
-                                .setNegativeButton("Cancel",null).setPositiveButton("Download",(v,k)->start(r,null)).show();
+                                .setNegativeButton("Cancel",null).setPositiveButton("Download",(v,k)->start(r)).show();
                         }catch(IOException ex){say("Invalid version");}
                     }).setNegativeButton("Back",(d,i)->versions()).show();
                 });
@@ -122,21 +128,22 @@ final class Updater {
             dialog.dismiss();refresh();say("Saved "+s);
         });
     }
-    void check(boolean user){check(user,false);}
-    void browser(){check(true,true);}
-    private void check(boolean user,boolean onlyBrowser){
+    void check(boolean user){check(user,null);}
+    void browser(){check(true,Release.App.PLAYER);}
+    void game(){check(true,Release.App.GAME);}
+    private void check(boolean user,Release.App app){
         if(!user){
             long now=System.currentTimeMillis(),last=prefs.getLong("lastAuto",0);
             if(!automatic()||(last>0&&now>=last&&now-last<86400000L))return;
             prefs.edit().putLong("lastAuto",now).apply();
         }
         if(checking){
-            if(user){browserOnly=manual?browserOnly&&onlyBrowser:onlyBrowser;manual=true;say("Checking for updates…");}
+            if(user){only=app;manual=true;say("Checking for updates…");}
             return;
         }
         if(transfer!=null||waiting||installing){if(user)say("An update is in progress.");return;}
-        manual=user;browserOnly=onlyBrowser;checking=true;
-        if(user)say(onlyBrowser?"Finding Cove Player Browser…":"Checking Cove TV and browser updates…");
+        manual=user;only=app;checking=true;
+        if(user)say(app==null?"Checking for Cove updates…":"Finding "+app.label+"…");
         final String source=repo();
         final Release.Transfer task=new Release.Transfer();transfer=task;
         worker.execute(()->{
@@ -144,19 +151,25 @@ final class Updater {
                 PackageManager pm=a.getPackageManager();
                 PackageInfo browser=BrowserPackage.installed(pm,BrowserPackage.ID,0);
                 boolean legacy=browser==null&&BrowserPackage.installed(pm,BrowserPackage.LEGACY,0)!=null;
-                String prefix=a.getPackageName().equals("tv.cove.home")?"v":"home-v";
-                Release.Catalog catalog=new Release.Catalog(source,prefix,version,
-                    browser==null?null:browser.versionName,BrowserPackage.abi(browser));
+                Release.Catalog catalog=catalog(source);
                 task.load(catalog,cache);
                 deliver(()->finish(catalog,legacy));
             }catch(Exception e){
                 deliver(()->{
                     transfer=null;checking=false;
                     if(manual)box("Check failed").setMessage(error(e))
-                        .setPositiveButton("Retry",(d,i)->check(true,browserOnly)).setNegativeButton("Close",null).show();
+                        .setPositiveButton("Retry",(d,i)->check(true,only)).setNegativeButton("Close",null).show();
                 });
             }
         });
+    }
+    private Release.Catalog catalog(String source){
+        PackageManager pm=a.getPackageManager();
+        PackageInfo browser=BrowserPackage.installed(pm,BrowserPackage.ID,0),game=BrowserPackage.installed(pm,GamePackage.ID,0);
+        String prefix=a.getPackageName().equals("tv.cove.home")?"v":"home-v";
+        return new Release.Catalog(source,new Release.Track(Release.App.HOME,prefix,version,null),
+            new Release.Track(Release.App.PLAYER,"player-v",browser==null?null:browser.versionName,BrowserPackage.abi(browser)),
+            new Release.Track(Release.App.GAME,"game-v",game==null?null:game.versionName,BrowserPackage.abi(game)));
     }
     private String error(Exception e){
         if(e instanceof java.net.UnknownHostException||e instanceof java.net.ConnectException)
@@ -168,40 +181,56 @@ final class Updater {
     private String size(Release r){return ((r.size+1048575)/1048576)+" MB";}
     private void finish(Release.Catalog c,boolean legacy){
         transfer=null;checking=false;
-        if(!repo().equals(c.repo)){if(manual)check(true,browserOnly);return;}
-        if(!manual&&(!automatic()||hidden()||!c.actionable(false)))return;
-        Release home=browserOnly?null:c.home;
-        Release browser=!manual&&c.playerVersion==null?null:c.player;
-        String text=browserOnly?c.summary().split("\n")[1]:c.summary();
-        if(home==null&&browser==null){box("Software updates").setMessage(text).setPositiveButton("Close",null).show();return;}
-        boolean fresh=browser!=null&&c.playerVersion==null;
-        if(fresh&&legacy)text+="\n\nPlayer installs separately. The original blue browser and its data will stay on the TV.";
-        if(browser!=null)text+="\n\nBrowser download   "+size(browser);
-        if(home!=null)text+=(browser==null?"\n\n":"\n")+"Cove TV download   "+size(home);
-        AlertDialog.Builder prompt=box("Software updates").setNegativeButton("Later",null);
-        if(home!=null&&browser!=null){
-            if(fresh){
-                prompt.setPositiveButton("Update Cove TV",(d,i)->start(home,null))
-                    .setNeutralButton("Install browser",(d,i)->start(browser,null));
-            }else{
-                text+="\n\nUpdate both installs the browser first. Android asks you to confirm each app.";
-                prompt.setPositiveButton("Update both",(d,i)->start(browser,home))
-                    .setNeutralButton("Choose one",(d,i)->box("Update one app")
-                        .setItems(new String[]{"Cove TV "+home.tag,"Cove Player Browser "+browser.tag,"Cancel"},
-                        (dlg,k)->{if(k==0)start(home,null);if(k==1)start(browser,null);}).show());
-            }
-        }else if(browser!=null){
-            prompt.setPositiveButton(fresh?"Install browser":"Update browser",(d,i)->start(browser,null));
-        }else prompt.setPositiveButton("Update Cove TV",(d,i)->start(home,null));
+        if(!repo().equals(c.repo)){if(manual)check(true,only);return;}
+        // A first install is offered only when asked for. The game's belongs to its tile in Games.
+        List<Release> updates=new ArrayList<>();
+        Release fresh=null;
+        // Cove TV goes last because installing it closes this screen.
+        for(Release.Track t:new Release.Track[]{c.player,c.game,c.home}){
+            if(t.next==null||only!=null&&only!=t.app)continue;
+            if(t.installed!=null)updates.add(t.next);
+            else if(manual&&(only==t.app||t.app==Release.App.PLAYER))fresh=t.next;
+        }
+        if(!manual&&(!automatic()||hidden()||updates.isEmpty()))return;
+        String text=only!=null?c.track(only).summary():c.home.summary()+"\n"+c.player.summary()+
+            (c.game.installed!=null?"\n"+c.game.summary():"");
+        if(only==Release.App.GAME&&c.game.installed==null&&c.game.next==null&&!c.game.incomplete)
+            text=GamePackage.NAME+" is not available to download yet. Try again later.";
+        String title=only==Release.App.GAME?GamePackage.NAME:"Software updates";
+        if(updates.isEmpty()&&fresh==null){box(title).setMessage(text).setPositiveButton("Close",null).show();return;}
+        List<Release> offers=new ArrayList<>(updates);
+        if(fresh!=null)offers.add(0,fresh);
+        if(fresh!=null&&fresh.app==Release.App.PLAYER&&legacy)text+="\n\nPlayer installs separately. The original blue browser and its data will stay on the TV.";
+        if(only==Release.App.GAME)text="Version "+offers.get(0).tag+"   ·   "+size(offers.get(0));
+        else for(Release r:offers)text+=(r==offers.get(0)?"\n\n":"\n")+r.app.label+" download   "+size(r);
+        AlertDialog.Builder prompt=box(title).setNegativeButton("Later",null);
+        final Release install=fresh;
+        if(offers.size()==1){
+            Release r=offers.get(0);
+            prompt.setPositiveButton((r==fresh?"Install ":"Update ")+r.app.label,(d,i)->start(r));
+        }else if(updates.size()==1){
+            Release r=updates.get(0);
+            prompt.setPositiveButton("Update "+r.app.label,(d,i)->start(r))
+                .setNeutralButton("Install browser",(d,i)->start(install));
+        }else{
+            text+="\n\nUpdates install one at a time. Android asks you to confirm each app.";
+            String[] labels=new String[offers.size()+1];
+            for(int i=0;i<offers.size();i++)labels[i]=offers.get(i).app.label+" "+offers.get(i).tag;
+            labels[offers.size()]="Cancel";
+            prompt.setPositiveButton(updates.size()==2?"Update both":"Update all",(d,i)->start(updates.toArray(new Release[0])))
+                .setNeutralButton("Choose one",(d,i)->box("Choose an app")
+                    .setItems(labels,(dlg,k)->{if(k<offers.size())start(offers.get(k));}).show());
+        }
         if(!manual){
             CheckBox mute=new CheckBox(a);mute.setText("Hide future startup prompts");
             mute.setOnCheckedChangeListener((button,state)->hide(state));prompt.setView(mute);
         }
         prompt.setMessage(text).show();
     }
-    private void start(Release first,Release second){
+    private void start(Release... queue){
         if(transfer!=null||waiting||installing)return;
-        pending=first;following=second;
+        following.clear();following.addAll(Arrays.asList(queue));
+        pending=following.poll();
         if(Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){
             box("Allow installs from Cove").setMessage("Select the current Cove launcher, allow installs, then press Back to continue.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Open settings",(d,i)->{
@@ -224,35 +253,39 @@ final class Updater {
             deliver(this::download);
         }else if(request==INSTALL&&installing){
             installing=false;
-            final Release sent=pending,next=following;
-            pending=following=null;
+            final Release sent=pending;
+            final Release[] rest=following.toArray(new Release[0]);
+            pending=null;following.clear();
             deliver(()->{
-                PackageInfo now=BrowserPackage.installed(a.getPackageManager(),sent.browser()?BrowserPackage.ID:a.getPackageName(),0);
+                PackageInfo now=BrowserPackage.installed(a.getPackageManager(),id(sent.app),0);
                 boolean success=false;
                 if(now!=null)try{success=!Release.newer(sent.tag,now.versionName);}catch(IOException ignored){}
                 if(!success){
-                    say(next==null?"Installation was not completed.":"Browser installation did not finish. Cove TV update paused.");
+                    say(rest.length==0?"Installation was not completed.":sent.app.label+" installation did not finish. Remaining updates paused.");
                     return;
                 }
-                UpdateFile.apk(a,UpdateFile.uri(a,sent.browser())).delete();
-                if(next!=null)start(next,null);
-                else say(sent.browser()?"Cove Player Browser "+sent.tag+" is installed.":"Cove TV is up to date.");
+                UpdateFile.apk(a,sent.app).delete();
+                if(rest.length>0)start(rest);
+                else say(sent.app==Release.App.HOME?"Cove TV is up to date.":sent.app.label+" "+sent.tag+" is installed.");
             });
         }
     }
+    private String id(Release.App app){
+        return app==Release.App.HOME?a.getPackageName():app==Release.App.PLAYER?BrowserPackage.ID:GamePackage.ID;
+    }
     private void cancelDownload(Release.Transfer task){
         if(transfer!=task)return;
-        task.stop();transfer=null;pending=following=null;deferred=null;
+        task.stop();transfer=null;pending=null;following.clear();deferred=null;
     }
     private void download(){
         Release r=pending;
-        final Uri uri=UpdateFile.uri(a,r.browser());
+        final Uri uri=UpdateFile.uri(a,r.app);
         Release.Transfer task=new Release.Transfer();transfer=task;
-        progress=box(r.browser()?"Cove Player Browser "+r.tag:"Cove TV "+r.tag)
+        progress=box(r.app.label+" "+r.tag)
             .setMessage("Checking local files…").setNegativeButton("Cancel",(d,i)->cancelDownload(task))
             .setOnCancelListener(d->cancelDownload(task)).show();
         worker.execute(()->{
-            File file=UpdateFile.apk(a,uri),part=new File(file.getPath()+".part.apk");
+            File file=UpdateFile.apk(a,r.app),part=new File(file.getPath()+".part.apk");
             try{
                 boolean cached=false;
                 if(file.isFile()&&file.length()==r.size){
@@ -283,7 +316,7 @@ final class Updater {
                 if(!task.canceled)deliver(()->{
                     if(task!=transfer)return;
                     transfer=null;progress.dismiss();
-                    box("Update failed").setMessage(error(e)).setPositiveButton("Close",null).show();
+                    box(r.app.label+" was not installed").setMessage(error(e)).setPositiveButton("Close",null).show();
                 });
             }finally{part.delete();}
         });
@@ -299,19 +332,25 @@ final class Updater {
     private void verify(File file,Release r)throws Exception{
         PackageManager pm=a.getPackageManager();
         int flags=Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES;
-        String id=r.browser()?BrowserPackage.ID:a.getPackageName();
+        String id=id(r.app);
         PackageInfo current=BrowserPackage.installed(pm,id,flags),next=pm.getPackageArchiveInfo(file.getPath(),flags);
         if(next==null||!id.equals(next.packageName)||!r.tag.equals(next.versionName)||
-            current!=null&&code(next)<=code(current)||current==null&&!r.browser())
+            current!=null&&code(next)<=code(current)||current==null&&r.app==Release.App.HOME)
             throw new IOException("The APK does not match the requested app or version.");
         Signature[] cert=signers(next);
         if(cert==null||cert.length==0||current!=null&&!Arrays.equals(signers(current),cert))
             throw new IOException("The signing certificate does not match the installed app.");
-        if(r.browser()){
-            if(cert.length!=1||!BrowserPackage.CERT.equals(Release.hex(java.security.MessageDigest.getInstance("SHA-256").digest(cert[0].toByteArray()))))
-                throw new IOException("Unrecognized browser signing certificate.");
+        if(r.app!=Release.App.HOME){
+            boolean browser=r.app==Release.App.PLAYER;
+            if(cert.length!=1||!(browser?BrowserPackage.CERT:GamePackage.CERT).equals(Release.hex(java.security.MessageDigest.getInstance("SHA-256").digest(cert[0].toByteArray()))))
+                throw new IOException("Unrecognized signing certificate for "+r.app.label+".");
             try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(file)){
-                if(zip.getEntry("lib/"+r.abi+"/libxul.so")==null)throw new IOException("Incorrect browser processor type.");
+                boolean found=false;
+                for(Enumeration<? extends java.util.zip.ZipEntry> e=zip.entries();!found&&e.hasMoreElements();){
+                    String name=e.nextElement().getName();
+                    found=browser?name.equals("lib/"+r.abi+"/libxul.so"):name.startsWith("lib/"+r.abi+"/");
+                }
+                if(!found)throw new IOException("Incorrect processor type for "+r.app.label+".");
             }
         }
     }

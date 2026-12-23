@@ -6,6 +6,7 @@ These are reconstructed sources. The launcher also needs Rust with the armv7-lin
 
 - In Settings open Repository · Versions. Check both catalogs, the installed label, older-version warning and address editor. Leave automatic checks off for manual browsing only.
 - Open a series from My List. Resume one near its end, both playing and paused, then open the next episode and check the prompt. Tick Autoplay and check the ring. Move the cursor to the upper edge, select the episode and check Up and Down for episodes, Left and Right for seasons, OK to save and Back to cancel. Check the large next-episode prompt. Confirm that toolbar Down returns to the page.
+- Open Games before Boostline is installed. Its tile shows Download and appears nowhere else. Install it from the tile, then check that Download is gone, the tile opens the game and it also appears on Home. The game uses game-vX.Y.Z tags and Boostline-X.Y.Z-ABI.apk files. Never mark a game release as the latest one, because the README links to the latest release.
 
 ## Keyboard
 - Click the address field with a mouse or press Xbox A in it to reopen the Android keyboard. Check D-pad and A on keys, B to dismiss, mouse typing, then use physical arrows, Backspace, Ctrl+A and Enter. Repeat on a website text field. Check pointer movement resumes after dismissal.

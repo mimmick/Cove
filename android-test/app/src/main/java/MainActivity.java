@@ -345,18 +345,24 @@ public class MainActivity extends Activity {
                 }catch(Exception ignored){}
             }
         }
-        if(!found.containsKey(BrowserPackage.ID) && BrowserPackage.supported()){
+        // Cove's own apps keep a tile while they are not installed. Opening it offers the download.
+        for(int n=0;n<2;n++){
+            boolean game=n==1;
+            String id=game?GamePackage.ID:BrowserPackage.ID;
+            if(found.containsKey(id)||!BrowserPackage.supported())continue;
             long updated=updated(pm,getPackageName());
-            AppCache.Entry old=known.get(BrowserPackage.ID);
-            if(old!=null&&old.matches("",false,updated))tiles.put(old.id,old);
-            else try{
-                Drawable globe=getDrawable(R.drawable.web_banner);
+            AppCache.Entry old=known.get(id);
+            if(old!=null&&old.matches("",false,updated)){tiles.put(id,old);continue;}
+            try{
+                Drawable art=getDrawable(game?R.drawable.game_banner:R.drawable.web_banner);
                 if(banner==null)banner=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);
-                globe.setBounds(0,0,320,180);
-                globe.draw(new Canvas(banner));String edge=edgeArt(banner,bytes);bytes.reset();
+                art.setBounds(0,0,320,180);
+                art.draw(new Canvas(banner));String edge=edgeArt(banner,bytes);bytes.reset();
                 banner.compress(Bitmap.CompressFormat.JPEG,92,bytes);
-                tiles.put(BrowserPackage.ID,new AppCache.Entry(BrowserPackage.ID,"",false,updated,new JSONObject().put("id",BrowserPackage.ID).put("name","Cove Player Browser")
-                    .put("wide",true).put("edge",edge).put("icon","data:image/jpeg;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),2)).toString()));
+                JSONObject item=new JSONObject().put("id",id).put("name",game?GamePackage.NAME:"Cove Player Browser")
+                    .put("wide",true).put("edge",edge).put("icon","data:image/jpeg;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),2));
+                if(game)item.put("game",true).put("get",true);
+                tiles.put(id,new AppCache.Entry(id,"",false,updated,item.toString()));
                 redrawn=true;
             }catch(Exception ignored){}
         }
@@ -816,6 +822,7 @@ public class MainActivity extends Activity {
                     i=getPackageManager().getLeanbackLaunchIntentForPackage(id);
                     if(i==null){updater.browser();return;}
                 }
+                if(GamePackage.ID.equals(id)&&i==null){updater.game();return;}
                 if(i==null)i=playback.get(id);
                 if(i==null&&PlaybackInfo.supported(id))i=getPackageManager().getLeanbackLaunchIntentForPackage(id);
                 try{if(i!=null){startActivity(i);return;}}catch(RuntimeException ignored){}
