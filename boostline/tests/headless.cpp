@@ -95,6 +95,6 @@ int main() {
     }
     printf("%s handling is identical at every frame rate\n", len(end[0] - end[1]) + len(end[1] - end[2]) == 0 ? "ok  " : "FAIL");
     float buf[4800], peak = 0;
-    for (int i = 0; i < 13; i++) { audio::play(Sfx(i)); audio::engine(.8f, 1, true, true); audio::render(buf, 4800, 48000); for (float v : buf) { peak = fmaxf(peak, fabsf(v)); if (!std::isfinite(v)) printf("FAIL audio\n"); } }
+    for (int i = 0; i < SFX_TOTAL; i++) { audio::play(Sfx(i)); audio::engine(.8f, 1, true, true); audio::render(buf, 4800, 48000); for (float v : buf) { peak = fmaxf(peak, fabsf(v)); if (!std::isfinite(v)) printf("FAIL audio\n"); } }
     printf("%s audio peak %.2f\n", peak < 1.6f && peak > .1f ? "ok  " : "FAIL", peak);
 }

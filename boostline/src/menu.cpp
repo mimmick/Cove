@@ -48,10 +48,11 @@ const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widen
                         SLIDE("Swivel speed", S_CAM_SWIVEL, 1, 10, .1f, "%.1f", "How fast the right stick turns the camera."),
                         SLIDE("Transition speed", S_CAM_TRANSITION, 1, 2, .1f, "%.1f", "How fast ball camera switches on and off."),
                         PICK("Camera shake", S_CAM_SHAKE, OFF_ON), DO("Reset camera", AC_RESET_CAM)};
-const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), SLIDE("Steering sensitivity", S_STEER_SENS, .1f, 10, .1f, "%.1f", "Multiplies the stick on the ground."),
-                          SLIDE("Aerial sensitivity", S_AIR_SENS, .1f, 10, .1f, "%.1f", "Multiplies the stick in the air."),
+const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), SLIDE("Steering sensitivity", S_STEER_SENS, .1f, 10, .05f, "%.2f", "Multiplies the stick on the ground."),
+                          SLIDE("Aerial sensitivity", S_AIR_SENS, .1f, 10, .05f, "%.2f", "Multiplies the stick in the air."),
                           SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."),
-                          SLIDE("Dodge deadzone", S_DODGE_DEADZONE, .05f, 1, .05f, "%.2f", "How far the stick must be for a second jump to be a dodge."),
+                          SLIDE("Free look deadzone", S_LOOK_DEADZONE, 0, .9f, .01f, "%.2f", "The same for the right stick."),
+                          SLIDE("Dodge deadzone", S_DODGE_DEADZONE, .05f, 1, .01f, "%.2f", "How far the stick must be for a second jump to be a dodge."),
                           PICK("TV remote auto-drive", S_REMOTE_ASSIST, OFF_ON, "Drives forward by itself when you play with a TV remote."),
                           DO("Reset controls", AC_RESET_CTL)};
 const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f")};
@@ -230,9 +231,29 @@ void Game::menuDraw() {
     auto glide = [&](float y) { return bar = fabsf(from) == 1 ? y : y + (bar - y) * expf(-frameDt * 40); };
 
     if (menuCovers()) {  // the screen is already cleared to the backdrop colour
-        rect(1085, 0, 30, 720, rgba(0x2f2870), 190);
-        rect(1130, 0, 60, 720, rgba(C_BLUE), 190);
-        rect(1200, 0, 60, 720, rgba(C_ORANGE), 190);
+        if (screen == SC_MAIN) {  // a grid of light running to the horizon
+            const float HZ = 452;
+            const float roll = fmodf(time * .35f, 1);
+            for (int i = -13; i <= 13; i++) {
+                const float x0 = 850 + i * 26.f, x1 = 850 + i * 190.f;
+                const V3 q[4] = {{x0 - .7f, HZ, 0}, {x0 + .7f, HZ, 0}, {x1 - 3, 720, 0}, {x1 + 3, 720, 0}};
+                quad(q, i < 0 ? rgba(0x2f6fdc) : rgba(0xa8489e));
+            }
+            for (int i = 0; i < 8; i++) {
+                const float y = HZ + 268 / (1 + (7 - i + 1 - roll) * .85f);
+                const float h = 1 + (y - HZ) * .012f, a = clampf((y - HZ) / 40, 0, 1);
+                rect(0, y, 850, h, rgba(0x2f6fdc, int(255 * a)));
+                rect(850, y, 430, h, rgba(0xa8489e, int(255 * a)));
+            }
+            rect(0, HZ - 3, 850, 4, rgba(NEON[0]));
+            rect(850, HZ - 3, 430, 4, rgba(NEON[1]));
+        } else {
+            rect(1130, 0, 56, 720, rgba(0x1f4fc4), 190);
+            rect(1186, 0, 6, 720, rgba(NEON[0]), 190);
+            rect(1204, 0, 56, 720, rgba(0x9a2fb8), 190);
+            rect(1260, 0, 6, 720, rgba(NEON[1]), 190);
+            rect(1112, 0, 3, 720, rgba(NEON[0], 120), 190);
+        }
     } else rect(0, 0, 1280, 720, rgba(C_INK, 150));
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
@@ -240,8 +261,8 @@ void Game::menuDraw() {
         if (screen == SC_MAIN) {
             text(66, 56, 124, W, "BOOST");
             text(66, 156, 124, Y, "LINE");
-            rect(70, 284, 170, 9, rgba(C_BLUE), -2);
-            rect(243, 284, 170, 9, rgba(C_ORANGE), -2);
+            rect(70, 284, 170, 7, rgba(NEON[0]), -2);
+            rect(243, 284, 170, 7, rgba(NEON[1]), -2);
             text(70, 676, 20, DIM, "VERSION " TEXT(VERSION_NAME));
         } else {
             rect(-60, 0, 540, 720, rgba(C_INK, 235), 90);
@@ -310,7 +331,10 @@ void Game::menuDraw() {
         text(292, 601, 42, INK, "BACK", 1);
         return;
     }
-    for (int i = 0; i < p.n; i++) rect(190 - in * (1 + i * .3f), 166 + i * 56.f, 900, 50, ROW, -12);
+    for (int i = 0; i < p.n; i++) {
+        rect(190 - in * (1 + i * .3f), 166 + i * 56.f, 900, 50, ROW, -12);
+        rect(190 - in * (1 + i * .3f), 166 + i * 56.f, 5, 50, rgba(NEON[0]), -12);
+    }
     rect(190 - in * (1 + sel * .3f), glide(166 + sel * 56.f), 900, 50, Y, -12);
     for (int i = 0; i < p.n; i++) {
         const Item& it = p.items[i];
@@ -322,7 +346,7 @@ void Game::menuDraw() {
         if (it.kind == SLIDER) {
             float v = cfg.v[it.id], f = (v - it.lo) / (it.hi - it.lo);
             rect(600 + x, y + 20, 340, 10, s ? rgba(0xb8950a) : rgba(0x453b8c), 0);
-            rect(600 + x, y + 20, 340 * f, 10, s ? INK : rgba(C_BLUE), 0);
+            rect(600 + x, y + 20, 340 * f, 10, s ? INK : rgba(NEON[0]), 0);
             rect(600 + x + 340 * f - 7, y + 10, 14, 30, fg, -3);
             snprintf(t, sizeof t, it.fmt, double(v == 0 ? 0.f : v));
             text(1062 + x, y + 23 - big / 2, big, fg, t, 2);

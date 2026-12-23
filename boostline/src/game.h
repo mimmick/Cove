@@ -34,6 +34,9 @@ private:
     void kickoff();
     void playerInput(CarInput& c);
     void events(const TickEvents& ev);
+    void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
+    void notice(const char* text);
+    void feedAdd(int by, int on, const char* what);
     void emit(V3 p, V3 v, float size, float life, uint32_t c);
     void camera(const Snapshot& s, float dt);
     void hud(const Snapshot& s);
@@ -61,6 +64,12 @@ private:
     int lastGoal = 0;
     char banner[40] = "";
     float bannerTime = 0;
+    char note[40] = "";
+    float noteTime = 0, resetTime = 0;
+    struct Feed { int8_t by, on; uint8_t byTeam, onTeam; const char* what; float t; } feed[4] = {};  // newest first
+    int touch[2] = {-1, -1};     // the last car of each team on the ball
+    bool ballReset = false;      // the flip in hand came from the ball
+    Trail trails[MAX_CARS];
     Particle parts[MAX_PARTICLES] = {};
     int partNext = 0;
     uint32_t rng = 7;

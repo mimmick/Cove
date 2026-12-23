@@ -131,6 +131,42 @@ void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling) {
     }
 }
 
+void wallLines(std::vector<V3>& q, float w) {
+    std::vector<Edge> e, up;
+    outline(e);
+    const float s2 = sqrtf(.5f);
+    for (float s : {-1.f, 1.f}) {
+        for (float y : {0.f, 731.4f, 1462.9f, 2194.3f, 2925.7f})
+            for (float t : {-1.f, 1.f}) if (y || t > 0) up.push_back({s * (X - FILLET), t * y, s, 0, RAMP, false});
+        for (float x : {-2194.3f, -1462.9f, -731.4f, 0.f, 731.4f, 1462.9f, 2194.3f}) up.push_back({x, s * (Y - FILLET), 0, s, RAMP_BACK, fabsf(x) < GOAL_X});
+        for (float t : {-1.f, 1.f}) {  // the middle of each corner wall
+            float mx = (X + CORNER - Y) / 2, my = (Y + CORNER - X) / 2;
+            up.push_back({s * (mx - s2 * FILLET), t * (my - s2 * FILLET), s * s2, t * s2, (RAMP + RAMP_BACK) / 2, false});
+        }
+    }
+    auto strip = [&](const Edge& d, float d0, float z0, float d1, float z1) {
+        V3 side(-d.ny * w, d.nx * w, 0), a = at(d, d0, z0), b = at(d, d1, z1);
+        for (V3 p : {a - side, a + side, b + side, b - side}) q.push_back(p);
+    };
+    const int N = 8;
+    for (auto& d : up) {
+        if (!d.mouthStart)  // over a goal the strip starts above the frame
+            for (int i = 0; i < N; i++) {
+                float t0 = float(M_PI) / 2 * i / N, t1 = float(M_PI) / 2 * (i + 1) / N;
+                strip(d, (1 - sinf(t0)) * d.ramp, (1 - cosf(t0)) * d.ramp, (1 - sinf(t1)) * d.ramp, (1 - cosf(t1)) * d.ramp);
+            }
+        strip(d, 0, d.mouthStart ? GOAL_Z + 46 : d.ramp, 0, H - RAMP_TOP);
+        for (int i = 0; i < N; i++) {
+            float t0 = float(M_PI) / 2 * i / N, t1 = float(M_PI) / 2 * (i + 1) / N;
+            strip(d, RAMP_TOP * (1 - cosf(t0)), H - RAMP_TOP + RAMP_TOP * sinf(t0), RAMP_TOP * (1 - cosf(t1)), H - RAMP_TOP + RAMP_TOP * sinf(t1));
+        }
+    }
+    for (size_t i = 0; i < e.size(); i++) {
+        const Edge &a = e[i], &b = e[(i + 1) % e.size()];
+        for (V3 p : {at(a, 0, H - RAMP_TOP - w), at(b, 0, H - RAMP_TOP - w), at(b, 0, H - RAMP_TOP + w), at(a, 0, H - RAMP_TOP + w)}) q.push_back(p);
+    }
+}
+
 V3 keepInside(V3 p, float m) {
     p.z = clampf(p.z, m, H - m);
     float ax = fabsf(p.x), ay = fabsf(p.y);

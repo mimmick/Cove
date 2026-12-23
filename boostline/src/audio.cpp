@@ -40,6 +40,10 @@ bool run(Voice& v, float dt, float& out) {
     }
     case SFX_DEMO: len = .8f; f = 45 + 80 * fall(9); s = low(noise(), .12f) * 1.6f * fall(5) * (1 - t / len) + osc(v.ph) * .6f * fall(5) * (1 - t / len); break;
     case SFX_WHISTLE: len = .6f; f = 1500 + 60 * osc(t * 28); s = osc(v.ph) * .22f * fminf(1, (len - t) * 12); break;
+    case SFX_SONIC: len = .5f; f = 70 + 260 * t; s = low(noise(), .06f + .5f * t) * .9f * (1 - t / len) * fminf(1, t * 30) + osc(v.ph) * .3f * (1 - t / len); break;
+    case SFX_RESET: len = .32f; f = t < .07f ? 660 : t < .14f ? 990 : 1320; s = tri(v.ph) * .3f * (1 - t / len); break;
+    case SFX_WARN: len = .5f; f = t < .2f ? 587 : 784; s = (tri(v.ph) + sq(v.ph) * .3f) * .24f * (1 - t / len); break;
+    default: return false;
     }
     v.ph += f * dt;
     v.t += dt;

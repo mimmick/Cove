@@ -55,7 +55,7 @@ float Input::read(uint16_t c) const {
     int a = c >> 1 & 7;
     if (a >= AX_COUNT) return 0;
     float v = c & 1 ? -axes[a] : axes[a];
-    float dz = a >= AX_LT ? 0.03f : cfg.v[S_DEADZONE];
+    float dz = a >= AX_LT ? 0.03f : cfg.v[a == AX_RX || a == AX_RY ? S_LOOK_DEADZONE : S_DEADZONE];
     return v <= dz ? 0 : fminf((v - dz) / (1 - dz), 1);
 }
 float Input::action(Action a) const {

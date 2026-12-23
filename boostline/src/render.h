@@ -4,9 +4,17 @@
 struct Camera { V3 pos; Basis rot; float fov = 100; };
 struct Particle { V3 p, v; float size, life, span; uint32_t color; };
 constexpr int MAX_PARTICLES = 256;
+// Where a car has just been, for the light trails behind it
+struct Trail {
+    static constexpr int N = 26;  // one sample every three ticks: 0.65 s
+    V3 p[N], side[N];
+    uint8_t on[N] = {};           // 1 supersonic, 2 boosting
+    int head = 0;                 // the next sample to write
+};
 struct Scene {
     Snapshot s;          // already blended between two ticks
     Camera cam;
+    const Trail* trails;
     const Particle* parts;
     int numParts;
     float time;
@@ -17,6 +25,7 @@ constexpr uint32_t rgba(uint32_t rgb, int a = 255) {
     return (rgb >> 16 & 255) | (rgb & 0xff00) | (rgb & 255) << 16 | uint32_t(a) << 24;
 }
 constexpr uint32_t C_BLUE = 0x2f7bff, C_ORANGE = 0xff7a1a, C_INK = 0x14122b, C_WHITE = 0xffffff, C_YELLOW = 0xffd21f;
+constexpr uint32_t NEON[2] = {0x55e6ff, 0xffa83d};  // light strips and trails, by team
 
 namespace gfx {
 bool init();                       // needs a current GL ES 2 context
@@ -25,6 +34,8 @@ void scene(const Scene& s);
 // Interface drawing, in a 1280x720 space whatever the real resolution is
 void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
 float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right
+float textWidth(float size, const char* s);
+void quad(const V3* corners, uint32_t color);  // top left, top right, bottom left, bottom right
 void arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t color);
 void end();
 // One car on its own, drawn over a finished interface

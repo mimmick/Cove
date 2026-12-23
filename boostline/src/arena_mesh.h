@@ -13,5 +13,8 @@ struct ArenaMesh {
 void buildArena(ArenaMesh& out);
 // Outline of the flat part of the floor, counter-clockwise (x, y).
 void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling);
-// Keeps a point (the camera) inside the arena or a goal.
+// Light strips on the walls: upright ones from ramp to ceiling and a ring round the top.
+// Each four points are one quad facing into the arena, 2 * half wide.
+void wallLines(std::vector<V3>& quads, float half);
+// Moves a point inside the arena or a goal if it is not already.
 V3 keepInside(V3 p, float margin);

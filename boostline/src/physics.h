@@ -9,6 +9,7 @@ struct CarView {
     float wheel[4] = {};  // suspension travel at each wheel, up is positive
     uint8_t body = 0, team = 0;
     bool onGround = true, boosting = false, supersonic = false, demoed = false, canFlip = false;
+    float flipLeft = 0;  // share of the flip timer still to run, 1 when it has not started
 };
 struct Snapshot {
     V3 ballPos{0, 0, 93}, ballVel;
@@ -26,6 +27,8 @@ struct TickEvents {
     float ballHit = 0;        // speed change of the ball from a car
     float ballBounce = 0;     // speed change of the ball from the arena
     uint8_t demoed = 0, jumped = 0, padBig = 0, padSmall = 0;  // bit per car
+    uint8_t reset = 0;        // cars that got their flip back by landing on the ball or another car
+    int8_t demoBy[MAX_CARS] = {-1, -1, -1, -1, -1, -1};
     int lastTouch = -1;
 };
 struct CarShape {  // hitbox, for building the car model

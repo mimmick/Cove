@@ -1,0 +1,226 @@
+// Handling against published Rocket League measurements, then every mechanic, driven by controller input alone.
+#include "../src/physics.h"
+#include <cstdio>
+#include <initializer_list>
+static int fails = 0;
+#define CHECK(c, ...) do { bool ok = (c); if (!ok) fails++; printf(ok ? "ok    " : "FAIL  "); printf(__VA_ARGS__); puts(""); } while (0)
+void testSetCar(int i, V3 pos, V3 vel, float yaw, float pitch, float roll);
+void testHold(float speed);
+static Snapshot s;
+static TickEvents ev;
+static CarInput in[MAX_CARS];
+static const CarView& me = s.cars[0];
+static const float PI = float(M_PI);
+static uint8_t resets;
+static void run(int n) { for (int i = 0; i < n; i++) { physics::tick(in, s, ev); resets |= ev.reset; } }
+static void put(V3 pos, V3 vel = {}, float yaw = 0, float pitch = 0, float roll = 0) {
+    physics::placeBall({3000, 4200, 1800}, {});
+    testSetCar(0, pos, vel, yaw, pitch, roll);
+    in[0] = CarInput();
+    resets = 0;
+}
+static void onFloor(float speed, V3 at = {-2500, 0, 17}) {
+    put(at);
+    run(40);
+    physics::placeBall({3000, 4200, 1800}, {});
+    if (speed) testSetCar(0, {at.x, at.y, me.pos.z}, {speed, 0, 0}, 0, 0, 0);
+}
+static void near(const char* what, float got, float want, float pct = 1.5f) {
+    float off = 100 * (got / want - 1);
+    CHECK(fabsf(off) <= pct, "%-26s %9.3f, Rocket League %9.3f (%+.2f%%)", what, got, want, off);
+}
+static void jump(int hold = 3, int gap = 4) { in[0].jump = true; run(hold); in[0].jump = false; run(gap); }
+
+static void handling() {
+    static const float TURN[][2] = {{500, 3.98f}, {1000, 2.35f}, {1500, 1.38f}, {1750, 1.10f}, {2300, .88f}};
+    for (auto& t : TURN) {
+        onFloor(t[0], {0, 0, 17});
+        in[0].steer = 1;
+        in[0].throttle = t[0] < 1400 ? .2f : 1;
+        float turned = 0, gone = 0;
+        for (int i = 0; i < 400; i++) {
+            testHold(t[0]);
+            physics::read(s);
+            V3 a = me.vel, p = me.pos;
+            run(1);
+            if (i < 200) continue;
+            turned += atan2f(a.x * me.vel.y - a.y * me.vel.x, a.x * me.vel.x + a.y * me.vel.y);
+            gone += len(me.pos - p);
+        }
+        char n[40];
+        snprintf(n, sizeof n, "turn at %.0f (1/km)", t[0]);
+        near(n, turned / gone * 1000, t[1]);
+    }
+    auto pull = [](float v, float throttle, bool boost) {
+        onFloor(v);
+        in[0].throttle = throttle; in[0].boost = boost;
+        run(4);
+        float a = me.vel.x;
+        run(1);
+        return V3((me.vel.x - a) * TICK_HZ, a, 0);
+    };
+    for (float v : {200.f, 700.f, 1200.f}) {
+        V3 r = pull(v, 1, false);
+        char n[40];
+        snprintf(n, sizeof n, "throttle at %.0f", v);
+        near(n, r.x, 1600 - 1440 * r.y / 1400);
+    }
+    near("coasting", pull(1000, 0, false).x, -525);
+    near("braking", pull(1500, -1, false).x, -3500);
+    near("boost", pull(1500, 1, true).x, 991.667f);
+    onFloor(0); in[0].throttle = 1; run(400); near("top speed", len(me.vel), 1410);
+    in[0].boost = true; onFloor(0); in[0].throttle = 1; in[0].boost = true; run(330); near("top speed with boost", len(me.vel), 2300);
+    onFloor(0); jump(24, 3); float z = me.vel.z; in[0].jump = true; run(1); near("second jump", me.vel.z - z + 650 * TICK_DT, 291.667f);
+
+    // Rotation in the air, read from how far the nose has moved after a few ticks
+    static const float SPIN[3] = {12.46f, 9.11f, 38.34f};
+    for (int k = 0; k < 3; k++) {
+        put({0, 0, 1000}, {0, 0, 300});
+        (k == 0 ? in[0].pitch : k == 1 ? in[0].yaw : in[0].roll) = 1;
+        Basis a = me.rot;
+        testSetCar(0, {0, 0, 1000}, {0, 0, 300}, 0, 0, 0);
+        run(1);
+        a = me.rot;
+        const int N = 12;
+        run(N);
+        float ang = k < 2 ? acosf(clampf(dot(a.f, me.rot.f), -1, 1)) : acosf(clampf(dot(a.u, me.rot.u), -1, 1));
+        // The published model, stepped the same way. Only roll is damped while its key is held.
+        float w = SPIN[k] * TICK_DT, want = 0;
+        for (int i = 0; i < N; i++) { w = fminf(w + (SPIN[k] - (k == 2 ? 4.794f * w : 0)) * TICK_DT, 5.5f); want += w * TICK_DT; }
+        near(k == 0 ? "pitch turned (rad)" : k == 1 ? "yaw turned (rad)" : "roll turned (rad)", ang, want);
+    }
+    put({0, 0, 1000}, {0, 0, 300}); in[0].boost = true; run(2); float a = me.vel.x; run(20); near("boost in the air", (me.vel.x - a) * 6, 1058.33f);
+    put({0, 0, 1000}, {0, 0, 300}); in[0].throttle = 1; run(2); a = me.vel.x; run(20); near("throttle in the air", (me.vel.x - a) * 6, 66.667f);
+    static const struct { const char* n; float p, y, v, want, grow; } DODGE[] = {
+        {"front flip", -1, 0, 1000, 500, 0}, {"back flip", 1, 0, 0, 533.33f, 1.5f}, {"side flip", 0, 1, 0, 500, .9f}, {"side flip at 1000", 0, 1, 1000, 500, .9f}, {"back flip at 1000", 1, 0, 1000, 533.33f, 1.5f}};
+    for (auto& d : DODGE) {
+        onFloor(d.v);
+        jump(3, 6);
+        V3 b = me.vel;
+        in[0].jump = true; in[0].pitch = d.p; in[0].yaw = d.y;
+        run(1);
+        near(d.n, len(flat(me.vel - b)), d.want * (1 + d.grow * len(flat(b)) / 2300));
+    }
+}
+
+static void mechanics() {
+    // Wave dash: hop, lean back against the dash, then dodge just as the wheels come down
+    static const char* WAY[8] = {"forward", "forward right", "right", "back right", "back", "back left", "left", "forward left"};
+    for (int k = 0; k < 8; k++) {
+        float t = k * PI / 4, fx = cosf(t), fy = sinf(t);
+        onFloor(0, {0, 0, 17});
+        jump(3, 0);
+        in[0].pitch = fx * .9f; in[0].roll = -fy * .5f;
+        run(k % 4 == 2 ? 14 : 18);
+        in[0] = CarInput();
+        while (me.vel.z > -150 || me.pos.z > 44) { run(1); if (me.onGround) break; }
+        bool air = !me.onGround;
+        V3 b = me.vel;
+        in[0].jump = true; in[0].pitch = -fx; in[0].yaw = fy;
+        run(2);
+        in[0] = CarInput();
+        in[0].slide = true;  // sideways dashes keep their speed on the slide button, as in Rocket League
+        run(40);
+        V3 gain = me.vel - b;
+        float along = gain.x * fx + gain.y * fy;
+        CHECK(air && along > 300 && me.onGround && me.rot.u.z > .95f, "wave dash %-14s +%.0f uu/s, back on its wheels", WAY[k], along);
+    }
+    // Flip reset: flip already spent, then all four wheels meet the ball in mid-air
+    onFloor(0, {0, 0, 17});
+    jump(3, 4); in[0].jump = true; in[0].pitch = -1; run(2); in[0].jump = false; run(10);
+    bool spent = !me.canFlip;
+    CarView before = me;
+    CHECK(spent, "a used flip is gone until the wheels touch something");
+    put({0, 0, 1500}, {0, 0, 200}, 0, 0, PI);
+    physics::placeBall({0, 0, 1500 + 150}, {0, 0, -100});
+    run(60);
+    CHECK(resets & 1, "flip reset off the ball is seen");
+    in[0].roll = 0; run(170);
+    CHECK(!me.onGround && me.canFlip && me.flipLeft == 1, "the flip stays ready with no timer");
+    V3 v = me.vel;
+    in[0].jump = true; in[0].yaw = 1; run(1);
+    CHECK(len(flat(me.vel - v)) > 450, "and works: +%.0f uu/s", len(flat(me.vel - v)));
+    // Landing on the floor is not a flip reset
+    put({0, 0, 300}); run(150);
+    CHECK(!resets && me.onGround, "landing on the floor is not called a flip reset");
+
+    // Speed flip: a diagonal flip cancelled by pulling back, against boosting alone and an ordinary flip
+    float dist[3];
+    for (int k = 0; k < 3; k++) {
+        onFloor(0, {-3600, 0, 17});
+        in[0].throttle = 1; in[0].boost = true;
+        run(66);
+        int used = 66;
+        if (k) {
+            if (k == 2) { in[0].steer = -.35f; run(6); in[0].steer = 0; }
+            jump(6, 3);
+            in[0].jump = true; in[0].pitch = -1; in[0].yaw = k == 2 ? .6f : 0;
+            run(1);
+            in[0].jump = false; in[0].yaw = 0; in[0].pitch = k == 2 ? 1 : 0;
+            run(78);
+            in[0].pitch = 0;
+            used += k == 2 ? 94 : 88;
+        }
+        run(200 - used);
+        dist[k] = me.pos.x + 3600;
+    }
+    CHECK(dist[2] > dist[0] + 200 && dist[2] > dist[1] + 200 && me.rot.f.x > .95f && len(me.vel) > 2290,
+          "speed flip covers %.0f uu in 1.67 s (boost alone %.0f, plain flip %.0f)", dist[2], dist[0], dist[1]);
+    // Half flip: back flip, cancel, air roll upright, now facing the other way
+    onFloor(0, {0, 0, 17});
+    in[0].throttle = -1; run(60);
+    jump(3, 3);
+    in[0].jump = true; in[0].pitch = 1; run(1);
+    in[0].jump = false; run(28);
+    in[0].pitch = -1; run(20);
+    in[0].roll = 1; run(45);
+    in[0] = CarInput(); run(60);
+    CHECK(me.onGround && me.rot.f.x < -.8f && me.rot.u.z > .95f, "half flip turns the car round (facing %.2f, speed %.0f)", me.rot.f.x, len(me.vel));
+    // Stall: opposite yaw and roll cancel the dodge but not the hang time
+    put({0, 0, 900}, {500, 0, 100});
+    in[0].jump = true; in[0].yaw = 1; in[0].roll = -1; v = {}; run(1);
+    CHECK(fabsf(me.vel.y) < 5 && !me.canFlip, "stall spends the flip with no sideways push");
+    // Air roll both ways
+    for (float r : {-1.f, 1.f}) { put({0, 0, 900}, {0, 0, 300}); in[0].roll = r; run(20); CHECK(fabsf(me.rot.r.z) > .3f, "air roll %s", r < 0 ? "left" : "right"); }
+    // Double jump beats a single one
+    float top[2] = {};
+    for (int k = 0; k < 2; k++) { onFloor(0); in[0].jump = true; run(24); in[0].jump = false; run(2); in[0].jump = k; for (int i = 0; i < 150; i++) { run(1); top[k] = fmaxf(top[k], me.pos.z); } }
+    CHECK(top[1] > top[0] + 150, "double jump reaches %.0f, single %.0f", top[1], top[0]);
+    // Powerslide: tighter than steering, with sideways slip
+    float yaw[2], slip[2];
+    for (int k = 0; k < 2; k++) { onFloor(1200); in[0].steer = 1; in[0].throttle = 1; in[0].slide = k; run(70); yaw[k] = fabsf(atan2f(me.rot.f.y, me.rot.f.x)); slip[k] = fabsf(dot(me.vel, me.rot.r)); }
+    CHECK(yaw[1] > yaw[0] * 1.2f && slip[1] > slip[0] * 3, "powerslide turns %.0f degrees where steering turns %.0f", yaw[1] * 180 / PI, yaw[0] * 180 / PI);
+    // Ceiling shot: driving off the ceiling keeps the flip for as long as the fall lasts
+    put({0, 0, 2048 - 17}, {1200, 0, 0}, 0, 0, PI); in[0].throttle = 1; run(2);
+    bool stuck = me.onGround;
+    in[0].throttle = 0; in[0].jump = false; in[0].roll = 1; run(200);
+   CHECK(stuck && !me.onGround && me.canFlip && me.flipLeft == 1, "ceiling drop keeps the flip after %.1f s", 200 / 120.f);
+    // Wall jump and air dribble start
+    put({4096 - 17, 0, 700}, {0, 1000, 0}, PI / 2, 0, PI / 2); in[0].throttle = 1; run(20);
+    bool wall = me.onGround;
+    jump(10, 10);
+   CHECK(wall && !me.onGround && me.vel.x < -200 && me.canFlip, "jumping off a wall, flip ready");
+    // Fast aerial: jump, boost, jump again, nose up
+    onFloor(0); in[0].jump = in[0].boost = true; in[0].pitch = 1; run(24); in[0].jump = false; run(2); in[0].jump = true; in[0].pitch = 0; run(1); in[0].jump = false; in[0].pitch = .4f; run(60);
+    CHECK(me.pos.z > 420, "fast aerial reaches %.0f within 0.75 s", me.pos.z);
+    // Roof landing: a jump press rights the car
+    put({0, 0, 60}, {}, 0, 0, PI); run(90); in[0].jump = true; run(5); in[0].jump = false; run(200);
+    CHECK(me.rot.u.z > .95f, "a car on its roof rights itself");
+    // Demolition, and who did it
+    uint8_t b[2] = {0, 0};
+    physics::newMatch(1, 1, b, .5f);
+    put({-1500, 0, 17}, {2300, 0, 0}); testSetCar(1, {0, 0, 17}, {}, PI / 2, 0, 0);
+    in[0].throttle = 1; in[0].boost = true;
+    int by = -1;
+    for (int i = 0; i < 120; i++) { run(1); if (ev.demoed & 2) by = ev.demoBy[1]; }
+    CHECK(by == 0, "a supersonic hit demolishes, and the attacker is known");
+}
+int main() {
+    physics::init();
+    uint8_t b[1] = {0};
+    physics::newMatch(1, 0, b, .5f);
+    handling();
+    mechanics();
+    printf("%d failed\n", fails);
+    return fails != 0;
+}
