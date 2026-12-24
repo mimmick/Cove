@@ -60,7 +60,7 @@ struct TrackMesh { std::vector<V3> verts; std::vector<Tri> tris; };
 
 struct Track {
     static constexpr float STEP = 160;   // about this far between samples
-    static constexpr float WALL = 90, CATCH = 700;  // how high walls look, and how high they catch a car
+    static constexpr float WALL = 90, CATCH = 900;  // how high walls look, and how high they catch a car
     static constexpr float KERB = 46;    // width of the light strip along each edge
     static constexpr float SPINE = 45;   // half the width of a middle barrier
     int id = 0;

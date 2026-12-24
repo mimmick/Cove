@@ -1,0 +1,106 @@
+// The rules of a race: laps, places, Mystery Boxes and what comes out of them, light walls and hazards.
+// It runs at 120 ticks a second and knows nothing of the screen or of who holds a controller.
+#pragma once
+#include "bot.h"
+
+enum ItemKind : uint8_t {
+    IT_NONE,
+    IT_DISC,     // flies ahead and ricochets off the walls
+    IT_SEEKER,   // follows the road to the car in front
+    IT_GLITCH,   // dropped on the road
+    IT_WALL,     // a light wall that stands for a while
+    IT_SHIELD,   // takes one hit
+    IT_SURGE,    // a burst of speed
+    IT_SURGE3,   // three of them
+    IT_EMP,      // slows everyone else down
+    IT_PURGE,    // hunts the leader
+    IT_CLOCK,    // overclocked: fast, and nothing can hurt it
+    IT_UPLINK,   // carried along the road by a stream of light
+    IT_COUNT
+};
+struct ItemInfo { const char* name; const char* about; uint32_t color; };
+extern const ItemInfo ITEMS[IT_COUNT];
+
+struct Shot {   // something loose on the track
+    ItemKind kind = IT_NONE;
+    int8_t owner = 0, target = -1;
+    uint8_t bounces = 0;
+    float s = 0, lat = 0, up = 0, vs = 0, vlat = 0, age = 0;
+    V3 pos, n;
+};
+constexpr int MAX_SHOTS = 24;
+
+struct LightWall {
+    static constexpr int N = 96, TICKS = 9;  // a post every nine ticks: about 7 s
+    struct Post { V3 p, up; float until = 0; uint8_t kind = 0; } post[N];  // kind: 0 none, 1 supersonic, 2 the item
+    int head = 0;                            // the next post to write
+};
+struct Racer {
+    ItemKind item = IT_NONE;
+    uint8_t count = 0, place = 0, lap = 0;   // lap: 0 before the line, then 1 to LAPS
+    bool human = false, done = false, wrongWay = false;
+    float roll = 0;               // seconds until the box shows what is inside
+    float shield = 0, walling = 0;  // seconds left
+    float draft = 0;              // how long it has been in somebody's slipstream
+    float time = 0, lapStart = 0, best = 0, last = 0;  // seconds
+    float back = 0;               // seconds spent going the wrong way
+    float warn = 0;               // something is about to hit it: how close, 0 to 1
+    int points = 0;
+};
+enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM };
+struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };
+struct RaceEvents : KartEvents {
+    Fx fx[32];
+    int n = 0;
+    void add(FxKind k, int car, V3 at, ItemKind item = IT_NONE, int by = -1) { if (n < 32) fx[n++] = {k, int8_t(car), int8_t(by), item, at}; }
+};
+constexpr int POINTS[MAX_CARS] = {15, 12, 10, 8, 6, 4, 2, 1};
+
+// What the screen shows, copied after every tick so that two of them can be blended
+struct Snapshot {
+    Kart kart[MAX_CARS];
+    V3 shot[MAX_SHOTS];
+    float clock = 0;              // seconds since the start, for everything that moves by itself
+};
+
+class Race {
+public:
+    Track track;
+    int cars = 0, speedClass = 1, skill = 1;
+    bool trial = false;           // alone against the clock
+    bool running = false;         // the countdown is over
+    float clock = 0;              // seconds since GO. Negative before it
+    Racer racer[MAX_CARS];
+    Shot shots[MAX_SHOTS];
+    LightWall walls[MAX_CARS];
+    float cubeWait[160] = {};     // seconds until each cube is back
+    Bot bots[MAX_CARS];
+
+    void load(int id, bool mirror) { track.build(id, mirror); physics::load(track); }
+    // slots: where each car stands on the grid
+    void start(int n, const uint8_t* bodies, const uint8_t* slots, const bool* human, int cls, int botSkill, bool timeTrial, uint32_t seed);
+    void tick(KartInput* in, RaceEvents& ev);   // fills in the bots' input
+    void copy(Snapshot& s) const;
+    bool humansDone() const { for (int i = 0; i < cars; i++) if (racer[i].human && !racer[i].done) return false; return true; }
+    void finish();                // gives everyone still driving the place they are in
+    int order[MAX_CARS] = {};     // cars by place
+    // Where hazards are at a moment. h: how high a press hangs, 0 to 1
+    struct Danger { V3 pos; Basis rot; float s, lat, h; };
+    Danger danger(const Hazard& z, float t) const;
+    static float distance(const Track& t, float from, float to);  // along the track, the short way round
+private:
+    void use(int i, bool back, RaceEvents& ev);
+    bool hit(int i, int by, bool tumble, ItemKind with, RaceEvents& ev);
+    void shoot(ItemKind k, int owner, float s, float lat, float vs, float vlat, int target = -1);
+    void moveShots(RaceEvents& ev);
+    void moveWalls(RaceEvents& ev);
+    void dangers(RaceEvents& ev);
+    void places();
+    ItemKind draw(int i);
+    float held[MAX_CARS] = {};
+    bool itemHeld[MAX_CARS] = {}, boostHeld[MAX_CARS] = {};
+    float early[MAX_CARS] = {};
+    int ticks = 0;
+    uint32_t rng = 1;
+    uint32_t rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
+};

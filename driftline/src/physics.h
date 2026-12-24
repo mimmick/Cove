@@ -42,7 +42,7 @@ constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 
 namespace physics {
 void prepare();                                  // sets up the engine
 void load(const Track& t);                       // swaps in another track. Slow, so it runs on the loading thread
-void grid(const Track& t, int cars, const uint8_t* bodies, int speedClass);
+void grid(const Track& t, int cars, const uint8_t* bodies, const uint8_t* slots, int speedClass);
 void hold(bool on);                              // cars stand still during the countdown
 void tick(const KartInput* in, KartEvents& ev);
 Kart& kart(int i);

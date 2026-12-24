@@ -24,7 +24,7 @@ const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Pulse
                                  {1.03f, 0.94f, 0.96f, 1.08f}};  // Wraith
 
 namespace {
-constexpr float G = 650, HOP = 170, DT = TICK_DT, STUN = 1.15f, BACK = 1.5f;
+constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.15f, BACK = 1.5f, SPINE_NEAR = 190, MAX_RISE = 650;
 
 // The road as Bullet wants it. One track is in memory at a time.
 struct World {
@@ -96,7 +96,11 @@ float returnPoint(const Kart& k, const Mind& m) {
             break;
         }
     (void)k;
-    return track->sample[track->wrap(i)].s;
+    while (track->sample[track->wrap(i - 2)].flags & TF_GAP) i++;
+    float s = track->sample[track->wrap(i)].s;
+    for (const Feature& f : track->features)  // not inside a ramp
+        if (f.kind == FT_RAMP) { const float d = s - f.s; if (d > -150 && d < f.len + 60) s = track->wrapS(f.s - 350); }
+    return s;
 }
 
 void release(int i, KartEvents& ev) {
@@ -120,9 +124,11 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     c = rs::CarControls();
 
     for (float* t : {&k.free, &k.safe, &k.charge, &k.slow, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
-    const bool ground = k.onGround;
     const Sample road = track->at(k.at.s);
     const bool above = fabsf(k.at.lat) < road.half + 300 && k.at.up > -120;
+    // The wheels would happily climb a wall. That counts as being in the air, and it is brought down again
+    const bool climbing = k.onGround && above && k.at.up > 55 && k.spin <= 0 && dot(k.rot.u, road.u) < .35f;
+    const bool ground = k.onGround && !climbing;
 
     // Which way is down. On magnetic road it is into the road, so loops and ceilings feel level.
     k.mag = road.flags & TF_MAG && above && k.at.up < 900;
@@ -179,7 +185,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (m.hopping) { m.off += DT; if (m.off > .7f) m.hopping = false; }
     if (k.drift && (!in.hop || stunned || speed < 520 || (!ground && k.air > .45f) || (k.rough && !charged))) release(i, ev);
 
-    c.throttle = held ? 0 : stunned ? .01f : in.throttle;
+    c.throttle = held || climbing ? 0 : stunned ? .01f : in.throttle;
     if (k.slow > 0) c.throttle = clampf(c.throttle, -1, 1);
     float want = k.rough && !charged && !(wants && k.boost > 0) ? base * .52f : base;
     if (k.supersonic && charged) want = top;
@@ -227,6 +233,15 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
                 if (ahead < reach && ahead > -200) vel += k.rot.f * fminf(gain * DT, reach - ahead);
             }
             if (ahead > (k.boosting ? top : want)) vel += k.rot.f * fmaxf(-(k.rough ? 1500.f : 420.f) * DT, (k.boosting ? top : want) - ahead);
+            // Nose against a wall: it swings round to follow the road, so that nobody has to reverse
+            const bool middle = road.flags & TF_SPLIT && fabsf(k.at.lat) < SPINE_NEAR;
+            const float out = (k.at.lat > 0) != middle ? 1.f : -1.f, facingOut = dot(k.rot.f, road.r) * out;
+            if (in.throttle > 0 && speed < 700 && (middle || fabsf(k.at.lat) > road.half + (out > 0 ? road.outR : road.outL) - 170) && facingOut > .12f) {
+                const float way = dot(k.rot.f, road.f) > -.2f ? 1 : -1;
+                const V3 w = v(body.m_angularVelocity);
+                body.m_angularVelocity = b3(w + up * (-out * way * 3.2f - dot(w, up)));
+                vel += (road.r * (-out * 260 * DT) + road.f * (way * 500 * DT));
+            }
             if (m.align > 0 && speed > 300) {  // out of a drift the speed swings round to where the nose points
                 const V3 nose = norm(k.rot.f - up * dot(k.rot.f, up)), way = norm(along);
                 const float off = asinf(clampf(dot(cross(way, nose), up), -1, 1));
@@ -237,6 +252,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     } else if (!held) {
         // In the air the car stays level by itself. With boost in hand it hovers: it falls slowly and can be steered.
         const float pull = k.hover ? .3f : 1;
+        if (climbing) vel += k.down * (2200 * DT) + road.r * ((k.at.lat > 0 ? -900.f : 900.f) * DT);
+        if (lift > MAX_RISE) vel += k.down * ((lift - MAX_RISE) * fminf(1, 12 * DT));  // no wall or half-pipe throws it out of the track
         vel += k.down * ((pull - 1) * G * DT);
         V3 level = -k.down;
         if (above && k.at.up < 500 && dot(road.u, level) > .3f) level = norm(level + track->normal(road, clampf(k.at.lat, -road.half, road.half)) * 1.5f);
@@ -247,7 +264,11 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             const float fly = dot(vel, head);
             if (fly < top) vel += head * fminf(700 * DT, top - fly);
         } else if (k.free > 0 && speed < top) vel += head * (900 * DT);
-        if (road.flags & TF_GAP) vel += road.r * (-dot(vel, road.r) * fminf(1, .9f * DT));  // a jump leans towards its landing
+        if (road.flags & TF_GAP || track->sample[track->wrap(k.at.i - 12)].flags & TF_GAP) {  // a jump leans towards its landing
+            const float off = fabsf(k.at.lat) - road.half * .55f;
+            vel += road.r * (-dot(vel, road.r) * fminf(1, 1.1f * DT));
+            if (off > 0) vel += road.r * ((k.at.lat > 0 ? -1.f : 1.f) * fminf(off * 4, 1600) * DT);
+        }
         head = turn(head, -k.down, in.steer * (k.hover ? .3f : .16f));
         if (speed < 200) head = k.rot.f;
         level = norm(level + cross(level, head) * (in.steer * (k.hover ? .38f : .06f)) - head * (k.hover ? in.pitch * .22f : 0));
@@ -316,8 +337,10 @@ void after(int i, KartEvents& ev) {
     // Off the edge, or on its side with no way back
     const bool under = k.at.up < -700 || (k.at.up < -250 && fabsf(k.at.lat) < road.half + 1500 && !(road.flags & TF_GAP)) || fabsf(k.at.lat) > road.half + 2600 || k.at.up > 5000;
     const V3 upright = k.at.up < 400 && k.mag ? road.u : -k.down;
-    m.tipped = !held && dot(k.rot.u, upright) < .35f && speed < 500 ? m.tipped + DT : 0;
-    if (under || m.tipped > .8f) physics::lose(i, ev);
+    m.tipped = !held && k.spin <= 0 && dot(k.rot.u, upright) < .35f && speed < 500 ? m.tipped + DT : 0;
+    // Wedged against something with the throttle open
+    m.stuck = !held && fabsf(cars[i]->controls.throttle) > .3f && speed < 160 && k.spin <= 0 ? m.stuck + DT : 0;
+    if (under || m.tipped > .8f || m.stuck > 2) physics::lose(i, ev);
 }
 }  // namespace
 
@@ -366,7 +389,7 @@ void physics::load(const Track& t) {
     track = &t;
 }
 
-void physics::grid(const Track& t, int n, const uint8_t* bodies, int cls) {
+void physics::grid(const Track& t, int n, const uint8_t* bodies, const uint8_t* slots, int cls) {
     while (numCars) arena->RemoveCar(cars[--numCars]->id);
     track = &t;
     speedClass = cls;
@@ -377,7 +400,8 @@ void physics::grid(const Track& t, int n, const uint8_t* bodies, int cls) {
         mind[i] = Mind();
         Kart& k = karts[i];
         k.body = bodies[i];
-        const float s = -190 - 240.f * (i / 2) - (i & 1 ? 110 : 0), lat = i & 1 ? 330 : -330;
+        const int slot = slots[i];
+        const float s = -190 - 240.f * (slot / 2) - (slot & 1 ? 110 : 0), lat = slot & 1 ? 330 : -330;
         const Sample at = t.at(s);
         place(i, t.surface(at, lat) + at.u * 18, {at.f, at.r, at.u}, {});
         k.at = t.locate(t.surface(at, lat), -1);
@@ -445,6 +469,7 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
                 k.safe = 1.6f;
                 k.free = .5f;
                 place(i, p, {s.f, s.r, s.u}, s.f * (CLASS_BASE[speedClass] * .55f));
+                read(i);
                 ev.back |= 1 << i;
             } else {
                 k.ride -= DT;
@@ -464,7 +489,7 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
                 if (!(s.flags & TF_GAP)) mind[i].lastSafe = s.s;
                 if (k.ride <= 0) {
                     if (s.flags & TF_GAP) k.ride = DT;  // not over a drop
-                    else { k.ride = 0; k.safe = 1; k.free = .5f; mind[i] = Mind(); mind[i].lastSafe = s.s; place(i, p, k.rot, k.vel); }
+                    else { k.ride = 0; k.safe = 1; k.free = .5f; mind[i] = Mind(); mind[i].lastSafe = s.s; place(i, p, k.rot, k.vel); read(i); }
                 } else place(i, p, k.rot, k.vel);
             }
             float d = k.at.s - was.s;

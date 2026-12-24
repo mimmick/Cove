@@ -14,7 +14,7 @@ int main(int argc, char** argv) {
         physics::load(t);
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count();
         uint8_t body[MAX_CARS] = {0, 1, 2, 3, 4, 5, 6, 7};
-        physics::grid(t, 8, body, cls);
+        physics::grid(t, 8, body, body, cls);
         physics::hold(false);
         KartInput in[MAX_CARS]; KartEvents ev;
         int falls = 0, scr = 0; float lap[8] = {}; double sum = 0; int ticks = 0; float maxup = 0;
