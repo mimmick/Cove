@@ -25,9 +25,12 @@ public final class VisitReceiver extends BroadcastReceiver {
         if(token==null||!token.equals(intent.getStringExtra("visit")))return;
         int ms=intent.getIntExtra("manualS",0),mn=intent.getIntExtra("manualE",0);
         boolean manual=ms>0&&ms<=999&&mn>0&&mn<=9999;
-        long elapsed=Math.max(manual?1:0,intent.getLongExtra("elapsed",0));
-        if(elapsed<=0||elapsed>86400000L||!manual&&elapsed<=p.getLong("elapsed",0))return;
-        p.edit().putInt("manualS",manual?ms:0).putInt("manualE",manual?mn:0).putInt("steps",Math.min(100,Math.max(0,intent.getIntExtra("confirmedSteps",0))))
+        String answer=intent.getStringExtra("answer");
+        if(answer!=null&&answer.length()>1000)answer=null;
+        boolean told=manual||answer!=null;
+        long elapsed=Math.max(told?1:0,intent.getLongExtra("elapsed",0));
+        if(elapsed<=0||elapsed>86400000L||!told&&elapsed<=p.getLong("elapsed",0))return;
+        p.edit().putString("answer",answer).putInt("manualS",manual?ms:0).putInt("manualE",manual?mn:0).putInt("steps",Math.min(100,Math.max(0,intent.getIntExtra("confirmedSteps",0))))
             .putBoolean("declined",intent.getBooleanExtra("declined",false)).putBoolean("timedPlayback",intent.getBooleanExtra("timedPlayback",false)).putLong("elapsed",elapsed).putLong("returned",System.currentTimeMillis()).apply();
     }
 }

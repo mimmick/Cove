@@ -478,7 +478,7 @@ public class MainActivity extends Activity {
         Intent browser=new Intent("tv.cove.OPEN").setClassName(BrowserPackage.ID,"tv.cove.browser.BrowserActivity")
             .putExtra("url",url).putExtra("label",label).putExtra("coveSeason",season).putExtra("coveEpisode",episode);
         SharedPreferences prefs=getSharedPreferences("watchApps",0);
-        SharedPreferences.Editor edit=prefs.edit().remove("visit").remove("manualS").remove("manualE").remove("snapshot").remove("elapsed").remove("returned");
+        SharedPreferences.Editor edit=prefs.edit().remove("visit").remove("manualS").remove("manualE").remove("answer").remove("snapshot").remove("elapsed").remove("returned");
         try{
             JSONObject watch=new JSONObject(getPreferences(0).getString("prefs","{}")).optJSONObject("watch");
             if((watch==null||watch.optBoolean("estimate",true))&&
@@ -562,17 +562,21 @@ public class MainActivity extends Activity {
             long elapsed=p.getLong("elapsed",0);
             if(elapsed==0)return "";
             String snapshot=p.getString("snapshot","");
+            String answer=p.getString("answer",null);
             boolean timed=p.getBoolean("timedPlayback",false);
             long age=System.currentTimeMillis()-p.getLong("returned",0);
-            p.edit().remove("visit").remove("snapshot").remove("elapsed").remove("returned").apply();
+            p.edit().remove("visit").remove("snapshot").remove("elapsed").remove("returned").remove("answer").apply();
             try{
                 int steps=p.getInt("steps",0);
                 int ms=p.getInt("manualS",0),mn=p.getInt("manualE",0);
-                if(age>=0&&age<3600000&&(elapsed>=60000||steps>0||ms>0))return new JSONObject(snapshot).put("manualS",ms).put("manualE",mn).put("steps",steps).put("declined",p.getBoolean("declined",false)).put("timedPlayback",timed).put("elapsed",elapsed).toString();
+                if(age>=0&&age<3600000&&(elapsed>=60000||steps>0||ms>0||answer!=null))return new JSONObject(snapshot)
+                    .put("answer",answer==null?null:new JSONObject(answer)).put("manualS",ms).put("manualE",mn).put("steps",steps).put("declined",p.getBoolean("declined",false)).put("timedPlayback",timed).put("elapsed",elapsed).toString();
             }catch(Exception ignored){}
             return "";
         }
-        @JavascriptInterface public void listOpen(String url,String title,String focus){
+        @JavascriptInterface public void listOpen(String url,String title,String focus){openTitle(url,title,focus,null);}
+        /** clues holds the episode names and other titles that let the player recognise what is on. */
+        @JavascriptInterface public void openTitle(String url,String title,String focus,String clues){
             runOnUiThread(()->{
                 try{
                     if(!PinActivity.valid(url))return;
@@ -580,7 +584,12 @@ public class MainActivity extends Activity {
                     JSONObject item=new JSONObject(focus);
                     Intent browser=new Intent("tv.cove.OPEN").setClassName(BrowserPackage.ID,"tv.cove.browser.BrowserActivity")
                         .putExtra("url",url).putExtra("label",title).putExtra("coveSeason",item.optInt("season")).putExtra("coveEpisode",item.optInt("episode")).putExtra("coveCounts",item.optString("counts","{}"));
-                    SharedPreferences.Editor e=getSharedPreferences("watchApps",0).edit().remove("elapsed").remove("returned").remove("visit").remove("manualS").remove("manualE").remove("snapshot");
+                    if(clues!=null){
+                        JSONObject c=new JSONObject(clues);
+                        browser.putExtra("coveNames",c.optString("names")).putExtra("coveShelf",c.optString("shelf"))
+                            .putExtra("coveOriginal",c.optString("original")).putExtra("covePlaced",c.optBoolean("placed"));
+                    }
+                    SharedPreferences.Editor e=getSharedPreferences("watchApps",0).edit().remove("elapsed").remove("returned").remove("visit").remove("manualS").remove("manualE").remove("answer").remove("snapshot");
                     if(item.optInt("season")>0&&MediaCatalog.valid(item.optString("id"))&&
                         getPackageManager().checkSignatures(getPackageName(),BrowserPackage.ID)==PackageManager.SIGNATURE_MATCH){
                         String token=java.util.UUID.randomUUID().toString();

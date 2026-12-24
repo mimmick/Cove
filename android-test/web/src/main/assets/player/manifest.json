@@ -1,7 +1,7 @@
 {
- "manifest_version":2,"name":"Cove Lite feeds","version":"1.4.0",
+ "manifest_version":2,"name":"Cove Lite feeds","version":"1.5.0",
  "browser_specific_settings":{"gecko":{"id":"player@cove.browser"}},
  "permissions":["geckoViewAddons","nativeMessaging","nativeMessagingFromContent"],
- "content_scripts":[{"matches":["http://*/*","https://*/*"],"all_frames":true,"match_about_blank":true,"js":["media.js"],"run_at":"document_start"},
+ "content_scripts":[{"matches":["http://*/*","https://*/*"],"all_frames":true,"match_about_blank":true,"js":["clues.js","media.js"],"run_at":"document_start"},
   {"matches":["http://*/*","https://*/*"],"all_frames":false,"js":["feed.js","player.js"],"run_at":"document_start"}]
 }

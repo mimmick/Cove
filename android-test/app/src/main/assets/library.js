@@ -225,7 +225,7 @@ const myList=(()=>{
  }
  function clearMatches(t,changed=true){
   delete t.matches;delete t.detected;matchIndex=null;
-  if(changed){delete t.app;t.sourceChanged=Date.now()}
+  if(changed){delete t.app;t.placed='';t.sourceChanged=Date.now()}
  }
  function selectService(t,name){
   if(!installed(name==='Hulu'&&watchSettings.huluDisney?'Disney+':name)){toast('Install '+name+' on your TV first');return}
@@ -576,10 +576,31 @@ const myList=(()=>{
   // The visit and playback broadcasts can arrive in either order.
   visitTimer=setTimeout(readVisit,320)
  }
+ // The player was told that something else was on. The title that opened it keeps its place.
+ function answered(a){
+  loadSaved();
+  const s=+a.s||0,n=+a.n||0;
+  if(a.kind==='have'){
+   const t=find(a.id);if(!t)return;
+   if(t.type==='series'){
+    if(!s||!n||t.seasons?.[s]&&n>t.seasons[s])return;
+    t.season=s;t.episode=n;t.watched=false
+   }
+   t.activity=Date.now();store();
+   if(tab===7)focusTitle(t);render();toast(t.name+(t.type==='series'?' · S'+s+' E'+n:' · Now watching'));return
+  }
+  const name=String(a.name||'').trim().slice(0,100);
+  if(a.kind!=='new'||!name)return;
+  // Search for it now. Choosing a result adds the show at the episode given in the player.
+  unknown={browser:true,name:'',season:s,episode:n,suggestion:name};
+  clearTimeout(detectTimer);banner=-1;tab=7;side=false;filter='All';dialog='';type='series';fromWatch=true;
+  render();search(name)
+ }
  function readVisit(){
   if(!online)return;
   const raw=api.returnVisit();if(!raw)return;
-  const v=JSON.parse(raw);if(!v.manualS&&(watchSettings.estimate===false||v.elapsed<60000&&!v.steps))return;
+  const v=JSON.parse(raw);if(v.answer){answered(v.answer);return}
+  if(!v.manualS&&(watchSettings.estimate===false||v.elapsed<60000&&!v.steps))return;
   loadSaved();
   const signal=api.detectedShows&&JSON.parse(api.detectedShows()).find(e=>e.browser&&e.time>(prefs.seenShow||0)&&e.time>=(v.started||0)&&Date.now()-e.time<15000);
   const guess=signal&&browserGuess(signal,saved);
@@ -598,7 +619,7 @@ const myList=(()=>{
    let s=v.manualS,n=v.manualE;
    if(t.seasons?.[s]&&n>t.seasons[s])return;
    for(let i=0;i<v.steps;i++){const next=advance(t,s,n);if(!next)break;[s,n]=next}
-   t.season=s;t.episode=n;t.activity=Date.now();t.watched=false;store();
+   t.season=s;t.episode=n;t.activity=Date.now();t.watched=false;place(t);store();
    if(tab===7)focusTitle(t);render();toast(t.name+' · S'+s+' E'+n);return
   }
   if(v.steps>0&&(!match||match[0]===t)){
@@ -644,6 +665,29 @@ const myList=(()=>{
   api.disneyOpen(disneyTitle(target)?target:'',t.originalName||t.name)
  }
  let pendingDisney=null;
+ // The episode was chosen while this source was set. Titles from before this was recorded count once they moved on.
+ function place(t){t.placed=t.url||'app'}
+ function placed(t){return t.placed===undefined?t.season>1||t.episode>1:t.placed===(t.url||'app')}
+ // Episode names and the other titles, in one compact text each. The player reads them in place.
+ function playerClues(t){
+  const seasons=Object.keys(t.seasons||{}).map(Number).filter(s=>s>0&&t.seasons[s]>0)
+   .sort((a,b)=>Math.abs(a-t.season)-Math.abs(b-t.season)||b-a).slice(0,64);
+  const plain=s=>String(s||'').replace(/[\x00-\x1f]+/g,' ').slice(0,150);
+  let names='',shelf='',count=0;
+  for(const s of seasons){
+   let record=String(s);
+   for(let n=1,last=Math.min(9999,t.seasons[s]);n<=last;n++)record+='\x1f'+plain(t.episodeNames?.[s+'x'+n]);
+   if(names.length+record.length<80000)names+=record+'\x1e'
+  }
+  for(const x of saved.slice().sort((a,b)=>recency(b)-recency(a))){
+   if(x===t||count>=300)continue;
+   const series=x.type==='series';
+   const line=[x.id,plain(x.name),series?x.season||1:0,series?x.episode||1:0,series?Object.entries(x.seasons||{}).map(e=>e.join(':')).join(','):''].join('\t');
+   if(shelf.length+line.length>40000)break;
+   shelf+=(shelf?'\n':'')+line;count++
+  }
+  return JSON.stringify({names,shelf,original:t.originalName&&t.originalName!==t.name?plain(t.originalName):'',placed:placed(t)})
+ }
  function launch(t){
   if(api.disneyOpen&&(t.preferred==='Disney+'||t.preferred==='Hulu'&&watchSettings.huluDisney||
    !t.preferred&&!t.url&&(t.app==='com.disney.disneyplus'||watchSettings.huluDisney&&services[2][1].includes(t.app)))){
@@ -660,7 +704,9 @@ const myList=(()=>{
   if(!t.url&&t.app){api.launch(t.app);return}
   if(!t.url){open('edit');return}
   dialog='';row=1;if(tab===7)draw();
-  if(api.listOpen)api.listOpen(t.url,t.name,JSON.stringify({id:t.id,filter,counts:t.seasons,estimate:t.type==='series'&&watchSettings.estimate!==false,season:t.type==='series'?t.season:0,episode:t.type==='series'?t.episode:0}))
+  const focus=JSON.stringify({id:t.id,filter,counts:t.seasons,estimate:t.type==='series'&&watchSettings.estimate!==false,season:t.type==='series'?t.season:0,episode:t.type==='series'?t.episode:0});
+  if(api.openTitle&&t.type==='series'&&view.webDetect==='On')api.openTitle(t.url,t.name,focus,playerClues(t));
+  else if(api.listOpen)api.listOpen(t.url,t.name,focus)
  }
  function open(id){
   adjusting=false;
@@ -704,7 +750,7 @@ const myList=(()=>{
    const g=proposal.guess;
    const buttons=[pick('Set season and episode',()=>open('progress')),pick('Keep saved progress',()=>open(''))];
    if(g)buttons.unshift(pick(g.watched?'Yes, finished series':'Yes, save S'+g.season+' E'+g.episode,()=>{
-    t.season=g.season;t.episode=g.episode;t.watched=g.watched;t.activity=Date.now();store();focusTitle(t);open('');toast('Progress saved')
+    t.season=g.season;t.episode=g.episode;t.watched=g.watched;t.activity=Date.now();place(t);store();focusTitle(t);open('');toast('Progress saved')
    }));
    return buttons
   }
@@ -748,7 +794,7 @@ const myList=(()=>{
    }
    const toggle=()=>{draft.watched=!draft.watched;draw()};
    return [...fields,pick(draft.watched?'Watched  ✓':'Unwatched',toggle,toggle),pick('Save progress',()=>{
-    rememberMatch(t,confirming);Object.assign(t,draft);t.activity=Date.now();store();focusTitle(t);open('');toast('Progress saved')
+    rememberMatch(t,confirming);Object.assign(t,draft);t.activity=Date.now();place(t);store();focusTitle(t);open('');toast('Progress saved')
    }),...(t.type==='series'&&!t.watched&&t.seasons?.[t.season]&&advance(t,t.season,t.episode)?[pick('Mark current episode complete',()=>{
     rememberMatch(t,confirming);[t.season,t.episode]=advance(t,t.season,t.episode);t.activity=Date.now();store();focusTitle(t);open('');toast('Next episode · S'+t.season+' E'+t.episode)
    })]:[])]
@@ -852,7 +898,7 @@ const myList=(()=>{
    next=[target,Math.min(n,t.seasons?.[target]||9999)]
   }else if(n+d>=1&&n+d<=(t.seasons?.[s]||9999))next=[s,n+d];
   if(!next||next[1]>9999)return;
-  [t.season,t.episode]=next;t.watched=false;t.activity=Date.now();
+  [t.season,t.episode]=next;t.watched=false;t.activity=Date.now();place(t);
   store();focusTitle(t);row=2;button=2;draw()
  }
  let shelfStart=0,searchStart=0;

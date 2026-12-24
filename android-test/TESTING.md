@@ -17,3 +17,5 @@ ScoreFeed.java holds every address. Dates come from separate publishers and veri
 
 ## Keyboard
 - Click the address field with a mouse or press Xbox A in it to reopen the Android keyboard. Check D-pad and A on keys, B to dismiss, mouse typing, then use physical arrows, Backspace, Ctrl+A and Enter. Repeat on a website text field. Check pointer movement resumes after dismissal.
+- Episode detection: `test-controls.sh` runs the title and answer cases. `node test-pages.js` prints what the player reads from streaming-style pages (needs Playwright); pipe it into `EpisodePageTest`, compiled together with `WatchLabel`, `EpisodeGuide`, `ShelfList` and `EpisodeGuideTest`. On a TV, open a series from My List on a page that names another episode, one that names another saved title, and one that names nothing, and answer each question. My List should change only as answered.
+- In a page wider than the screen, hold Right at the right edge. The page should move on to the right.

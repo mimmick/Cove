@@ -16,6 +16,12 @@ final class Viewing {
         if(s.contains("://")||s.contains("?token=")||s.length()>250)return "";
         return s.replaceAll("[\\p{Cntrl}]"," ").trim();
     }
+    /** A first guess for a show's name, without the site name or episode number. */
+    String suggestion(){
+        String s=media.isEmpty()?page:media;
+        s=s.replaceFirst("(?i)^\\s*(watch|stream)\\s+","").split("(?i)\\s+[|–—-]\\s+|\\s*[:·]\\s+|\\s+\\(?s(?:eason)?\\s*\\d|\\s+\\d{1,2}x\\d|\\s+ep(?:isode)?\\s*\\d|\\s+online\\b",2)[0].trim();
+        return s.length()>100?"":s;
+    }
     void location(String url){
         String f=android.net.Uri.parse(url).getLastPathSegment();
         file=f!=null&&f.matches("(?i).+\\.(mp4|mkv|webm|m4v)")?clean(f):"";

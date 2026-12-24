@@ -21,6 +21,7 @@ final class VideoReports implements WebExtension.MessageDelegate,WebExtension.Po
     @Override public void onPortMessage(Object message,Port p){
         if(a.isDestroyed()||!(message instanceof JSONObject))return;
         JSONObject m=(JSONObject)message;
+        if(m.has("clues")){a.check.heard(m.optJSONArray("clues"),true);return;}
         if(m.optBoolean("end")){release(p);return;}
         double position=m.optDouble("p",-1),duration=m.optDouble("d",0);
         if(!(position>=0)||!(duration>=90)||duration>172800)return;

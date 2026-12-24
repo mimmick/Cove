@@ -7,6 +7,7 @@
   port=browser.runtime.connectNative('covemedia');
   port.onDisconnect.addListener(()=>{port=null});
   port.onMessage.addListener(m=>{
+   if(m.op==='clues'){port?.postMessage({clues:readClues()});return}
    if(!video)return;
    if(m.op==='pause')video.pause();
    else if(m.op==='play')Promise.resolve(video.play()).catch(()=>{})

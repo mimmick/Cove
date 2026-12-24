@@ -1,0 +1,219 @@
+package tv.cove.browser;
+
+import android.app.Dialog;
+import android.content.res.ColorStateList;
+import android.graphics.*;
+import android.graphics.drawable.*;
+import android.text.InputFilter;
+import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.widget.*;
+import org.json.JSONObject;
+import org.mozilla.geckoview.MediaSession;
+
+// Every question about what is playing. Playback pauses while one is open and resumes when it closes.
+final class EpisodePrompt {
+    private interface Chosen { void at(int season,int episode); }
+    private final BrowserActivity a;
+    private Dialog dialog;
+    private LinearLayout panel;
+    private TextView detail;
+    private EpisodeCountdown countdown;
+    EpisodePrompt(BrowserActivity owner){a=owner;}
+    boolean open(){return dialog!=null;}
+    void close(){if(dialog!=null)dialog.dismiss();}
+
+    /** Opens the panel, or replaces its contents with the next question. */
+    private void show(String heading,String text){
+        if(dialog==null)create();
+        if(countdown!=null){countdown.stop();countdown=null;}
+        panel.removeAllViews();
+        TextView badge=new TextView(a);
+        badge.setText("COVE   /   PLAYBACK PAUSED");badge.setLetterSpacing(.14f);
+        badge.setTextSize(12);badge.setTextColor(0xff94f7e2);panel.addView(badge);
+        TextView title=new TextView(a);
+        title.setText(heading);title.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        title.setTextSize(25);title.setTextColor(Color.WHITE);
+        title.setPadding(0,a.dp(9),0,a.dp(6));panel.addView(title);
+        detail=new TextView(a);detail.setText(text);detail.setTextSize(17);detail.setTextColor(0xffd3dfef);
+        detail.setPadding(0,0,0,a.dp(14));panel.addView(detail);
+    }
+    private void create(){
+        MediaSession media=a.activeMedia!=null&&a.activeMedia.isActive()?a.activeMedia:null;
+        a.stopMotion();if(media!=null)media.pause();else a.videos.command("pause");
+        dialog=new Dialog(a,android.R.style.Theme_Material_Dialog_NoActionBar){
+            private void input(){if(countdown!=null&&countdown.counting())countdown.restart();}
+            @Override public boolean dispatchKeyEvent(KeyEvent e){input();return super.dispatchKeyEvent(e);}
+            @Override public boolean dispatchTouchEvent(MotionEvent e){input();return super.dispatchTouchEvent(e);}
+        };
+        Window window=dialog.getWindow();
+        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setDimAmount(.46f);
+        panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(a.dp(28),a.dp(23),a.dp(28),a.dp(24));
+        // Let the focused button grow without being cut at the row edge.
+        panel.setClipChildren(false);panel.setClipToPadding(false);
+        GradientDrawable frost=a.pane(0xe637435f,0xf00d1429,0x8288e9ee);
+        frost.setCornerRadius(a.dp(23));panel.setBackground(frost);
+        ScrollView scroll=new ScrollView(a);scroll.addView(panel);dialog.setContentView(scroll);
+        dialog.setOnDismissListener(d->{
+            dialog=null;panel=null;detail=null;countdown=null;a.check.settle();
+            if(!a.foreground||a.isFinishing()||a.isDestroyed())return;
+            if(media==null)a.videos.command("play");
+            else if(a.activeMedia==media&&media.isActive())media.play();
+        });
+        dialog.show();
+        window.setLayout(Math.min(a.dp(520),(int)(a.getResources().getDisplayMetrics().widthPixels*.90f)),WindowManager.LayoutParams.WRAP_CONTENT);
+    }
+    private Button button(String label,Runnable action){
+        Button b=a.episodeButton(panel,label);b.setOnClickListener(v->action.run());return b;
+    }
+
+    /** Playback moved on. This is the only question that can answer itself. */
+    void next(String code){
+        show("Did the next episode start?",code.isEmpty()?"The player restarted near the beginning.":"The player now shows "+code+".");
+        LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBaselineAligned(false);row.setClipChildren(false);
+        panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
+        Button yes=a.episodeButton(row,"Yes, next episode");
+        LinearLayout.LayoutParams wide=(LinearLayout.LayoutParams)yes.getLayoutParams();wide.width=0;wide.weight=1;
+        // The row carries the gap. Centering would otherwise push the button towards No.
+        ((LinearLayout.LayoutParams)row.getLayoutParams()).topMargin=wide.topMargin;wide.topMargin=0;
+        EpisodeCountdown ring=countdown=new EpisodeCountdown(a,yes::performClick);
+        LinearLayout.LayoutParams circle=new LinearLayout.LayoutParams(a.dp(44),a.dp(44));
+        circle.leftMargin=a.dp(12);row.addView(ring,circle);
+        yes.setOnClickListener(v->{a.nextEpisode();close();});
+        button("No, same episode",()->{a.declined=true;close();});
+        button("Choose another episode",this::choose);
+        if(a.check.enabled)button("Something else is playing",this::other);
+        CheckBox auto=new CheckBox(a);
+        auto.setText("Autoplay the next episode");auto.setTextSize(16);auto.setMinHeight(a.dp(48));
+        auto.setPadding(a.dp(8),0,a.dp(12),0);auto.setFocusable(true);
+        a.glass(auto);a.animateFocus(auto);
+        auto.setButtonTintList(new ColorStateList(new int[][]{{android.R.attr.state_focused},{}},new int[]{0xff092435,0xff94f7e2}));
+        auto.setChecked(a.getPreferences(0).getBoolean("autoNext",false));
+        auto.setOnCheckedChangeListener((box,on)->{
+            a.getPreferences(0).edit().putBoolean("autoNext",on).apply();
+            if(on)ring.restart();else ring.stop();
+        });
+        LinearLayout.LayoutParams below=new LinearLayout.LayoutParams(-1,-2);below.topMargin=a.dp(12);panel.addView(auto,below);
+        yes.requestFocus();
+        if(auto.isChecked())ring.restart();
+    }
+
+    /** The page names a different episode of this show. */
+    void match(int s,int n,String title){
+        show("Are you watching S"+s+" E"+n+"?",a.shortcutName+(title.isEmpty()?"":"  ·  "+title)+"\nMy List has S"+a.strip.s+" E"+a.strip.n+".");
+        button("Yes, S"+s+" E"+n,()->save(s,n)).requestFocus();
+        button("No, still S"+a.strip.s+" E"+a.strip.n,()->{a.check.quiet=true;close();});
+        button("Choose another episode",this::choose);
+        button("Something else is playing",this::other);
+    }
+    /** Nothing on the page names this show. A row is given when the page names another My List title. */
+    void still(int row){
+        ShelfList shelf=row<0?null:a.check.shelf();
+        show("Still watching "+a.shortcutName+"?",shelf==null?"This page does not say what is playing.":"This page mentions "+shelf.name(row)+".");
+        Button mine=null,theirs=null;
+        if(shelf!=null)theirs=button("No, "+shelf.name(row),()->have(shelf,row));
+        mine=button("Yes, "+a.shortcutName,()->{
+            a.check.quiet=true;a.check.remember();
+            if(a.check.placed())close();else pick();
+        });
+        button(shelf==null?"No, something else":"Something else",this::other);
+        (theirs==null?mine:theirs).requestFocus();
+    }
+    /** This show is playing, but its episode was never chosen for this source. */
+    void pick(){
+        pickers("Which episode of "+a.shortcutName+"?","Asked once for this source.",a.strip.counts,a.strip.s,a.strip.n,this::save);
+    }
+    private void choose(){pickers("Which episode is playing?","",a.strip.counts,a.strip.s,a.strip.n,this::save);}
+    private void save(int s,int n){
+        a.chooseEpisode(s,n);a.check.place();close();
+    }
+    void other(){
+        show("What are you watching?","Cove keeps "+a.shortcutName+" at S"+a.strip.s+" E"+a.strip.n+".");
+        Button add=button("A new show to add",this::add);
+        if(a.check.shelf().rows.length>0)button("A title already in My List",this::shelf);
+        button("Don’t add it",()->{a.declined=true;a.check.ignored=true;close();});
+        add.requestFocus();
+    }
+    private void shelf(){
+        ShelfList shelf=a.check.shelf();
+        show("Choose from My List","");detail.setVisibility(View.GONE);
+        String[] names=new String[shelf.rows.length];
+        for(int i=0;i<names.length;i++)names[i]=shelf.name(i)+(shelf.season(i)>0?"":"   ·   Movie");
+        // A list keeps only the rows on screen, however long My List is.
+        ListView list=new ListView(a);list.setDivider(null);
+        list.setSelector(a.pane(0xffd2fff8,0xee66ddda,0xffffffff));list.setDrawSelectorOnTop(false);
+        list.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_list_item_1,names){
+            @Override public View getView(int i,View old,ViewGroup parent){
+                TextView v=(TextView)super.getView(i,old,parent);v.setTextSize(18);v.setSingleLine(true);
+                v.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                v.setTextColor(new ColorStateList(new int[][]{{android.R.attr.state_selected},{}},new int[]{0xff092435,Color.WHITE}));
+                return v;
+            }
+        });
+        list.setOnItemClickListener((l,v,i,x)->have(shelf,i));
+        panel.addView(list,new LinearLayout.LayoutParams(-1,a.dp(Math.min(5,names.length)*48)));
+        list.requestFocus();
+    }
+    private void have(ShelfList shelf,int row){
+        int s=shelf.season(row);
+        if(s==0){a.watchInstead("have",shelf.id(row),shelf.name(row),"{}",0,0);close();return;}
+        JSONObject counts;
+        try{counts=new JSONObject(shelf.counts(row));}catch(Exception e){counts=new JSONObject();}
+        pickers("Which episode of "+shelf.name(row)+"?","",counts,s,Math.max(1,shelf.episode(row)),(season,episode)->{
+            a.watchInstead("have",shelf.id(row),shelf.name(row),shelf.counts(row),season,episode);close();
+        });
+    }
+    private void add(){
+        show("What is the show called?","Cove finds it when you go back to My List.");
+        EditText entry=new EditText(a);entry.setSingleLine();
+        entry.setImeOptions(EditorInfo.IME_ACTION_NEXT|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        entry.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        a.glass(entry);entry.setMinHeight(a.dp(50));entry.setHintTextColor(0xff66868d);
+        entry.setHint("Show name");entry.setText(a.viewing.suggestion());entry.selectAll();
+        panel.addView(entry,new LinearLayout.LayoutParams(-1,-2));
+        Runnable go=()->{
+            String name=Viewing.clean(entry.getText().toString());
+            if(name.length()<2){entry.setError("Enter the show’s name");return;}
+            pickers("Which episode of "+name+"?","",new JSONObject(),1,1,(s,n)->{
+                a.watchInstead("new","",name,"{}",s,n);close();
+                a.message("Go back to Cove to add "+name);
+            });
+        };
+        button("Next",go);
+        entry.setOnClickListener(v->a.showKeyboard(entry));
+        entry.setOnEditorActionListener((v,i,e)->{
+            if(e!=null&&e.getAction()!=KeyEvent.ACTION_DOWN)return true;
+            go.run();return true;
+        });
+        entry.requestFocus();entry.post(()->a.showKeyboard(entry));
+    }
+    private void pickers(String heading,String text,JSONObject counts,int s,int n,Chosen done){
+        show(heading,text);
+        if(text.isEmpty())detail.setVisibility(View.GONE);
+        LinearLayout fields=new LinearLayout(a);fields.setGravity(Gravity.CENTER);
+        NumberPicker season=new NumberPicker(a),number=new NumberPicker(a);
+        season.setMinValue(1);season.setMaxValue(999);season.setValue(Math.max(1,s));
+        number.setMinValue(1);number.setMaxValue(Math.max(1,counts.optInt(""+season.getValue(),9999)));
+        number.setValue(Math.max(1,n));
+        season.setOnValueChangedListener((picker,old,value)->number.setMaxValue(Math.max(1,counts.optInt(""+value,9999))));
+        for(NumberPicker picker:new NumberPicker[]{season,number}){
+            LinearLayout column=new LinearLayout(a);column.setOrientation(LinearLayout.VERTICAL);
+            TextView label=new TextView(a);label.setText(picker==season?"Season":"Episode");
+            label.setGravity(Gravity.CENTER);label.setTextColor(0xffd3dfef);label.setTextSize(15);
+            picker.setWrapSelectorWheel(false);picker.setContentDescription(label.getText());
+            column.addView(label);column.addView(picker,a.dp(145),a.dp(142));fields.addView(column);
+        }
+        panel.addView(fields);
+        button("Save and resume",()->{
+            season.clearFocus();number.clearFocus();
+            int x=season.getValue(),y=number.getValue();
+            if(counts.length()>0&&counts.optInt(""+x,0)<y){
+                detail.setText("Choose an available season and episode");detail.setVisibility(View.VISIBLE);return;
+            }
+            done.at(x,y);
+        });
+        season.requestFocus();
+    }
+}

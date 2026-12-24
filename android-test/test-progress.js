@@ -8,7 +8,7 @@ for(const [original,desired,expected] of [
  let saved=[{id:'tt1234567',episode:original,season:1,type:'series',seasons:{1:12,2:6}}];
  let visit={id:saved[0].id,episode:2,season:1,manualS:2,manualE:desired,steps:0,elapsed:1};
  const api={returnVisit:()=>JSON.stringify(visit)},watchSettings={estimate:false},online=true,tab=0;
- const loadSaved=()=>{},find=()=>saved[0],store=()=>{},render=()=>{},toast=()=>{};
+ const loadSaved=()=>{},find=()=>saved[0],store=()=>{},render=()=>{},toast=()=>{},place=t=>{t.placed=t.url};
  eval(read+'}\nreadVisit()');
  assert.equal(saved[0].episode,expected);
  assert.equal(saved[0].season,expected===3?2:1);
