@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Adds bloom to the staged pictures and cuts the launcher icon and the TV banner out of them.
-Usage: make_art.py folder-with-wide-close-name first-colour second-colour out-res-folder masters-folder title-size"""
+Usage: make_art.py folder first-colour second-colour out-res-folder masters-folder [icon-x icon-size icon-y]
+folder holds wide.ppm, close.ppm and name.ppm from art.sh. The last three are where the square icon sits in the close
+picture (0 to 1 across), its size as a share of the height, and where it sits up and down."""
 import sys
 import numpy as np
 from PIL import Image, ImageFilter
