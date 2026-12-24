@@ -6,7 +6,7 @@ import android.graphics.*;
 import android.graphics.drawable.*;
 import android.text.InputFilter;
 import android.view.*;
-import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.*;
 import android.widget.*;
 import org.json.JSONObject;
 import org.mozilla.geckoview.MediaSession;
@@ -176,6 +176,8 @@ final class EpisodePrompt {
         Runnable go=()->{
             String name=Viewing.clean(entry.getText().toString());
             if(name.length()<2){entry.setError("Enter the show’s name");return;}
+            InputMethodManager keys=a.getSystemService(InputMethodManager.class);
+            if(keys!=null)keys.hideSoftInputFromWindow(entry.getWindowToken(),0);
             pickers("Which episode of "+name+"?","",new JSONObject(),1,1,(s,n)->{
                 a.watchInstead("new","",name,"{}",s,n);close();
                 a.message("Go back to Cove to add "+name);
