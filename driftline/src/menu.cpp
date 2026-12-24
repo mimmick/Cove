@@ -493,16 +493,16 @@ void Game::menuDraw() {
     text(200 - in, 40, 72, W, p.title);
     rect(200 - in, 126, 90, 7, Y, -2);
     if (screen == SC_HELP) {
-        static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Accelerate / brake", "R2 or A / L2", "W / S", "By itself / Down"},
-            {"Steer", "Left stick", "A / D", "Left / Right"}, {"Drift: hold in a bend", "R1 or X", "Space", "Hold Left / Right"}, {"Boost, hover in the air", "B", "Shift", "Up"},
-            {"Use item", "L1 or Y", "E", "OK"}, {"Trick: just off a ramp", "R1 or X", "Space", "By itself"}, {"Look behind", "R3", "Q", "Menu"}, {"Pause", "Start", "Esc", "Back"}};
+        static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Accelerate / brake", "A / B", "W / S", "By itself / Down"},
+            {"Steer", "Left stick", "A / D", "Left / Right"}, {"Drift: hold in a bend", "R1 or R2", "Space", "Hold Left / Right"}, {"Boost, hover in the air", "X", "Shift", "Up"},
+            {"Use item", "L1 or L2", "E", "OK"}, {"Trick: just off a ramp", "R1 or R2", "Space", "By itself"}, {"Look behind", "Y", "Q", "Menu"}, {"Pause", "Start", "Esc", "Back"}};
         for (int i = 0; i < 9; i++)
             for (int k = 0; k < 4; k++)
                 text(k ? 400 + k * 200.f : 200, 146 + i * 38.f, i ? 28 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
-        static const char* const tips[] = {"Drifting fills your boost, faster the longer you hold it. Letting go gives a kick of speed.",
+        static const char* const tips[] = {"Drifting fills your boost, faster the longer you hold it. A trick gives back half of what is missing.",
             "Boost in the air to hover: you fall slowly and can steer. Mystery Boxes hold items.",
             "At top speed your car leaves a light wall. Glance along one for boost. Hit it head on and you spin.",
-            "Data modules add pull and speed, up to ten. Green pads fill your boost, and magnetic coils fling you to top speed."};
+            "Data modules add pull and speed, up to 16. A hit knocks out half. Green pads and magnetic coils refill your boost."};
         for (int i = 0; i < 4; i++) text(200, 492 + i * 28.f, 24, W, tips[i]);
         rect(200, 614, 200, 56, Y, -14);
         text(292, 619, 42, INK, "BACK", 1);

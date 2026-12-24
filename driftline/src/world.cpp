@@ -220,6 +220,12 @@ struct Builder {
     V3 S(const Sample& k, float lat, float up = 0) const { return P(k, lat, Track::height(k, lat) + up); }
     Frame frame(const Sample& k, float lat = 0) const { return {S(k, lat), k.f, k.r, k.u}; }
 
+    uint32_t sludge(int i, int j) const {
+        static constexpr uint32_t C[4] = {0x2e1a0e, 0x3c220f, 0x24140c, 0x4a2a10};
+        const uint32_t h = (i * 73856093u ^ j * 19349663u) >> 4;
+        return h % 9 == 0 ? lit(0xb8621a) : h % 9 == 1 ? lit(0x7a3f12) : rgba(C[h & 3]);
+    }
+
     void segment(int i) {
         const Sample &k = t.sample[i], &q = t.sample[t.wrap(i + 1)];
         if (k.flags & TF_GAP) return;
@@ -251,18 +257,26 @@ struct Builder {
             strip(e0, e0 + s * 26, e1, e1 + s * 26, 0, lit(mix(c, a, i & 1 ? .62f : .7f)));
             strip(e0 + s * 26, s * k.half, e1 + s * 26, s * q.half, 0, lit(open && i & 1 ? mix(c, 0xffffff, .6f) : c));
             const float o0 = s * (k.half + out), o1 = s * (q.half + out1);
-            if (out > 1 || out1 > 1) {  // rough ground: broken plates
-                const int N = 3;
-                for (int j = 0; j < N; j++) {
-                    const uint32_t g = mix(th.rough, th.road, (i * 7 + j * 5) % 4 * .22f);
-                    strip(lerpf(s * k.half, o0, float(j) / N), lerpf(s * k.half, o0, float(j + 1) / N), lerpf(s * q.half, o1, float(j) / N), lerpf(s * q.half, o1, float(j + 1) / N), 0, rgba(g));
-                }
+            if (out > 1 || out1 > 1) {  // slow ground: sludge, in blotches
+                const int N = std::max(3, int(fmaxf(out, out1) / 190));
+                for (int j = 0; j < N; j++) strip(lerpf(s * k.half, o0, float(j) / N), lerpf(s * k.half, o0, float(j + 1) / N), lerpf(s * q.half, o1, float(j) / N), lerpf(s * q.half, o1, float(j + 1) / N), 0, sludge(i, j));
             }
             // The wall: clear at the foot, a rail of light on top
             const V3 in = k.r * -s, away = k.r * s;
             const float h0 = Track::height(k, s * k.half), h1 = Track::height(q, s * q.half);
             const float sink0 = -DEEP, sink1 = -DEEP;
-            if (!open) {
+            if (k.flags & (s < 0 ? TF_DOOR_L : TF_DOOR_R)) {  // only light: see render.cpp
+                const V3 a0 = P(k, o0, h0 - 5), a1 = P(q, o1, h1 - 5), b0 = P(k, o0 + s * Track::APRON, h0 - 5), b1 = P(q, o1 + s * Track::APRON, h1 - 5);
+                b.quad(a0, a1, b1, b0, up, rgba(mix(th.road, 0x04140a, .6f)));
+                b.quad(b0 - up * 40, b1 - up * 40, b1, b0, away, rgba(0x0c2a18));
+                bool leaves = false;
+                for (const Cut& c : t.cuts) { const float d = q.s - c.from; leaves |= fabsf(d - t.length * floorf(d / t.length + .5f)) < 1800; }
+                if (leaves && !(q.flags & (s < 0 ? TF_DOOR_L : TF_DOOR_R))) {
+                    const V3 foot = P(q, o1, h1), tip = foot - q.f * 420, top = foot + q.u * H;
+                    b.tri(tip, foot - q.r * (s * 45), top, in, rgba(mix(c, CONCRETE, .7f)));
+                    b.tri(tip, foot + q.r * (s * 45), top, away, rgba(mix(c, CONCRETE, .8f)));
+                }
+            } else if (!open) {
                 b.fade(P(k, o0, h0), P(q, o1, h1), P(q, o1, h1 + H * .8f), P(k, o0, h0 + H * .8f), in, mix(c, CONCRETE, .82f), mix(c, CONCRETE, .5f));
                 b.quad(P(k, o0, h0 + H * .8f), P(q, o1, h1 + H * .8f), P(q, o1, h1 + H), P(k, o0, h0 + H), in, lit(c));
                 b.quad(P(k, o0, h0 + H), P(q, o1, h1 + H), P(q, o1 + s * W, h1 + H), P(k, o0 + s * W, h0 + H), up, lit(mix(c, 0xffffff, .55f)));
@@ -306,7 +320,7 @@ struct Builder {
         // A sharp bend has boards round the outside
         if (fabsf(k.bend) > 1 / 2300.f && i % 5 == 0 && !(k.flags & TF_MAG)) {
             const float s = k.bend > 0 ? -1.f : 1.f;  // turning right, they stand on the left
-            if (!(k.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R))) {
+            if (!(k.flags & (s < 0 ? TF_OPEN_L | TF_DOOR_L : TF_OPEN_R | TF_DOOR_R))) {
                 const float at = s * (k.half + (s < 0 ? k.outL : k.outR) + 24);
                 const V3 o = P(k, at, 150 + Track::height(k, s * k.half)), x = norm(k.f - k.r * (s * .35f)), z = k.u, in = k.r * -s;
                 auto Q = [&](float px, float pz, float lift) { return o + x * px + z * pz + in * lift; };
@@ -377,6 +391,18 @@ struct Builder {
             auto Z = [&](float q, float x) { const Sample k = t.at(f.s + f.len * q); return S(k, f.lat + f.w * x, 7); };
             b.tri(Z(.95f, .16f), Z(.42f, -.3f), Z(.5f, .08f), k0.u, lit(0xe9fff4));
             b.tri(Z(.05f, -.16f), Z(.58f, .3f), Z(.5f, -.08f), k0.u, lit(0xe9fff4));
+        } else if (f.kind == FT_SLUDGE) {
+            const int NX = 9, NY = 8;
+            auto wide = [&](float x) { return sqrtf(fmaxf(.02f, (1 - x * x) / (1 - .25f * x * x))); };
+            for (int j = 0; j < NX; j++) {
+                const float x0 = 2.f * j / NX - 1, x1 = 2.f * (j + 1) / NX - 1, w0 = f.w * wide(x0), w1 = f.w * wide(x1);
+                const Sample a = t.at(f.s + f.len * j / NX), c = t.at(f.s + f.len * (j + 1) / NX);
+                for (int y = 0; y < NY; y++) {
+                    const float y0 = 2.f * y / NY - 1, y1 = 2.f * (y + 1) / NY - 1;
+                    b.quad(S(a, f.lat + y0 * w0, 5), S(a, f.lat + y1 * w0, 5), S(c, f.lat + y1 * w1, 5), S(c, f.lat + y0 * w1, 5), k0.u, sludge(int(f.s) + j, y));
+                }
+                for (float s : {-1.f, 1.f}) b.quad(S(a, f.lat + s * w0, 6), S(a, f.lat + s * (w0 + 13), 6), S(c, f.lat + s * (w1 + 13), 6), S(c, f.lat + s * w1, 6), k0.u, lit(0xff9a3a));
+            }
         } else if (f.kind == FT_CHAMBER) {
             const int N = 5;
             for (int j = 0; j < N; j++) {
@@ -468,6 +494,28 @@ struct Builder {
         }
     }
 
+    // A backdoor: dark plates and green light, with rails where it has any
+    void backdoor(const Cut& c) {
+        const uint32_t dark = mix(th.road, 0x04140a, .6f), green = mix(0x5dff6a, dark, .4f);  // dim, to be found rather than seen
+        for (int i = std::max(0, c.in - 2); i < std::min(int(c.sample.size()) - 1, c.out + 2); i++) {
+            const Sample &k = c.sample[i], &q = c.sample[i + 1];
+            const float W = k.half, D = 40;
+            b.quad(P(k, -W, 0), P(k, W, 0), P(q, W, 0), P(q, -W, 0), k.u, rgba(i & 1 ? dark : mix(dark, green, .07f)));
+            b.quad(P(k, -W, -D), P(k, W, -D), P(q, W, -D), P(q, -W, -D), -k.u, rgba(mix(dark, 0, .3f)));
+            for (float s : {-1.f, 1.f}) {
+                b.quad(P(k, s * W, 2), P(q, s * W, 2), P(q, s * (W - 16), 2), P(k, s * (W - 16), 2), k.u, lit(green));
+                b.quad(P(k, s * W, 0), P(q, s * W, 0), P(q, s * W, -D), P(k, s * W, -D), k.r * s, rgba(mix(dark, green, .15f)));
+                if (t.rail(c, i, s > 0)) {
+                    b.quad(P(k, s * W, 0), P(q, s * W, 0), P(q, s * W, 60), P(k, s * W, 60), k.r * -s, rgba(mix(dark, green, .12f)));
+                    b.quad(P(k, s * W, 0), P(q, s * W, 0), P(q, s * W, 60), P(k, s * W, 60), k.r * s, rgba(mix(dark, green, .12f)));
+                    b.quad(P(k, s * W - 6, 60), P(q, s * W - 6, 60), P(q, s * W + 6, 60), P(k, s * W + 6, 60), k.u, lit(green));
+                    b.quad(P(k, s * W, 48), P(q, s * W, 48), P(q, s * W, 60), P(k, s * W, 60), k.r * -s, lit(green));
+                }
+            }
+            for (int j = 0; j < 3; j++) if ((i * 5 + j * 3) % 7 < 3) { const float y = -130.f + j * 110; b.quad(P(k, y, 3), P(k, y + 34, 3), lerp(P(k, y + 34, 3), P(q, y + 34, 3), .5f), lerp(P(k, y, 3), P(q, y, 3), .5f), k.u, lit(mix(green, dark, .45f))); }  // lines of code
+        }
+    }
+
     // Presses hang in a frame that stands beside the road
     void gantry(const Hazard& z) {
         const Sample k = t.at(z.s);
@@ -492,8 +540,8 @@ struct Builder {
             obox(b, f, {-L, -W, 26}, {L, W, 70}, rgba(BODY3 & 0xffffff));
             for (int j = 0; j < 3; j++) {
                 const float x = -L + 20 + j * (L * 1.32f) / 2;
-                obox(b, f, {x, -W + 10, 70}, {x + L * .56f, W - 10, H - (j == 1 ? 0 : 26)}, rgba(j & 1 ? 0x8a2a16 : 0x2a245c), rgba(0x3a3278));
-                for (float s : {-1.f, 1.f}) obox(b, f, {x + 14, s * (W - 9) - 2, H * .55f}, {x + L * .56f - 14, s * (W - 9) + 2, H * .55f + 12}, lit(0xffa83d));
+                obox(b, f, {x, -W + 10, 70}, {x + L * .56f, W - 10, H - (j == 1 ? 0 : 26)}, rgba(j & 1 ? 0x1c4a2c : 0x2a245c), rgba(j & 1 ? 0x2a6a3a : 0x3a3278));  // infected freight in the middle
+                for (float s : {-1.f, 1.f}) obox(b, f, {x + 14, s * (W - 9) - 2, H * .55f}, {x + L * .56f - 14, s * (W - 9) + 2, H * .55f + 12}, lit(j & 1 ? 0x5dff6a : 0xffa83d));
             }
             obox(b, f, {L - 110, -W + 4, 70}, {L, W - 4, H - 60}, rgba(0x241e54));
             b.quad({L + 2, -W + 20, H - 110}, {L + 2, W - 20, H - 110}, {L + 2, W - 20, H - 88}, {L + 2, -W + 20, H - 88}, {1, 0, 0}, lit(0xf2fcff));
@@ -508,11 +556,87 @@ struct Builder {
             obox(b, f, {-L - 14, -W - 14, 0}, {L + 14, W + 14, 34}, lit(0xff6a2a));
             obox(b, f, {-L * .4f, -W * .5f, 300}, {L * .4f, W * .5f, 760}, rgba(CONCRETE));
             for (float s : {-1.f, 1.f})
-                for (int j = 0; j < 5; j++) {
-                    const float y = -W + 2 * W * j / 5;
-                    b.quad({s * (L + 1), y + 10, 80}, {s * (L + 1), y + 10 + W * .2f, 80}, {s * (L + 1), y + 10 + W * .36f, 190}, {s * (L + 1), y + 10 + W * .16f, 190}, {s, 0, 0}, lit(0xffd21f));
+                {   // a skull of pixels: this one ends processes
+                    static const char* const SKULL[9] = {"..#######..", ".#########.", "###########", "##...#...##", "##...#...##", "#####.#####", ".#########.", "..#.#.#.#..", "..#.#.#.#.."};
+                    const float p = 25;
+                    b.quad({s * (L + 1), -W + 16, 46}, {s * (L + 1), W - 16, 46}, {s * (L + 1), W - 16, 288}, {s * (L + 1), -W + 16, 288}, {s, 0, 0}, lit(0x3a0a24));
+                    for (int j = 0; j < 9; j++)
+                        for (int c = 0; c < 11; c++)
+                            if (SKULL[j][c] == '#') { int e = c; while (e < 11 && SKULL[j][e] == '#') e++; b.quad({s * (L + 3), (c - 5.5f) * p, 280 - (j + 1) * p}, {s * (L + 3), (e - 5.5f) * p, 280 - (j + 1) * p}, {s * (L + 3), (e - 5.5f) * p, 280 - j * p}, {s * (L + 3), (c - 5.5f) * p, 280 - j * p}, {s, 0, 0}, lit(j > 6 ? 0xffd21f : 0xff6a2a)); c = e; }
                 }
-        } else {  // a core of plasma between two plates
+        } else if (z.kind == HZ_FIREWALL) {  // two emitters and a beam between them. The light itself moves, see render.cpp
+            const Sample k = t.at(z.s);
+            const float Y = k.half + 40;
+            for (float s : {-1.f, 1.f}) {
+                const float y = s * Y;
+                obox(b, f, {-60, y - 44, -160}, {60, y + 44, 470}, rgba(0x2a1230), rgba(0x4a2048));
+                for (float x : {-1.f, 1.f})
+                    for (int j = 0; j < 5; j++) b.quad({x * 62, y - 30, 40 + j * 84.f}, {x * 62, y + 30, 40 + j * 84.f}, {x * 62, y + 30, 92 + j * 84.f}, {x * 62, y - 30, 92 + j * 84.f}, {x, 0, 0}, lit(j & 1 ? 0xffa83d : 0xff3a4a));
+            }
+            obox(b, f, {-40, -Y, 400}, {40, Y, 460}, rgba(0x2a1230), rgba(0x4a2048));
+            for (float x : {-1.f, 1.f}) {
+                b.quad({x * 42, -Y, 404}, {x * 42, Y, 404}, {x * 42, Y, 416}, {x * 42, -Y, 416}, {x, 0, 0}, lit(0xff3a4a));
+                for (int j = 0; j < 9; j++) {  // a padlock, then chevrons that point at the road
+                    const float y = (j - 4) * 170.f;
+                    if (j == 4) {
+                        b.quad({x * 44, -46, 418}, {x * 44, 46, 418}, {x * 44, 46, 498}, {x * 44, -46, 498}, {x, 0, 0}, lit(0xffd21f));
+                        for (float e : {-1.f, 1.f}) b.quad({x * 44, e * 20, 498}, {x * 44, e * 34, 498}, {x * 44, e * 34, 546}, {x * 44, e * 20, 546}, {x, 0, 0}, lit(0xffd21f));
+                        b.quad({x * 44, -34, 540}, {x * 44, 34, 540}, {x * 44, 34, 556}, {x * 44, -34, 556}, {x, 0, 0}, lit(0xffd21f));
+                        b.quad({x * 46, -9, 440}, {x * 46, 9, 440}, {x * 46, 9, 474}, {x * 46, -9, 474}, {x, 0, 0}, rgba(0x2a1230));
+                    } else b.tri({x * 43, y - 30, 452}, {x * 43, y + 30, 452}, {x * 43, y, 422}, {x, 0, 0}, lit(0xff6a2a));
+                }
+            }
+        } else if (z.kind == HZ_WORM) {  // one virus cell: a faceted ball with a spike at every corner
+            const float g = 1.618f;
+            const V3 V[12] = {{-1, g, 0}, {1, g, 0}, {-1, -g, 0}, {1, -g, 0}, {0, -1, g}, {0, 1, g}, {0, -1, -g}, {0, 1, -g}, {g, 0, -1}, {g, 0, 1}, {-g, 0, -1}, {-g, 0, 1}};
+            static const uint8_t F[20][3] = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2}, {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
+            const V3 c(0, 0, 84);
+            for (int j = 0; j < 20; j++) {
+                const V3 p = V[F[j][0]] * 29, q = V[F[j][1]] * 29, r = V[F[j][2]] * 29, m = (p + q + r) * (1 / 3.f);
+                b.tri(c + p, c + q, c + r, m, rgba(j % 3 ? 0x1c4a2c : 0x2a1a4a));
+                b.tri(c + lerp(m, p, .52f) * 1.04f, c + lerp(m, q, .52f) * 1.04f, c + lerp(m, r, .52f) * 1.04f, m, lit(j % 4 ? 0x5dff6a : 0xff4fa8));
+            }
+            for (const V3& v : V) {
+                const V3 n = norm(v), x = norm(cross(n, fabsf(n.z) < .8f ? V3(0, 0, 1) : V3(1, 0, 0))), y = cross(n, x);
+                for (int j = 0; j < 3; j++) {
+                    const float a = 2.0944f * j, e = a + 2.0944f;
+                    const V3 p = c + n * 50 + (x * cosf(a) + y * sinf(a)) * 9, q = c + n * 50 + (x * cosf(e) + y * sinf(e)) * 9;
+                    b.tri(p, q, c + n * 92, p + q - c * 2 - n * 100, lit(0xc8ff5a));
+                }
+            }
+        } else if (z.kind == HZ_POPUP) {  // a window of the system, standing in its slot
+            const float W = z.w, H = z.h, X = z.len * .5f;
+            obox(b, f, {-X, -W, -30}, {X, W, H}, rgba(0x241e54), rgba(0x5a54a0));
+            for (float s : {-1.f, 1.f}) {
+                const float x = s * (X + 1);
+                auto R = [&](float y0, float z0, float y1, float z1, uint32_t c, float o = 0) { b.quad({x + s * o, y0, z0}, {x + s * o, y1, z0}, {x + s * o, y1, z1}, {x + s * o, y0, z1}, {s, 0, 0}, c); };
+                R(-W + 6, 6, W - 6, H - 52, lit(0x140a24)); R(-W + 6, H - 48, W - 6, H - 6, lit(0xff3a4a));
+                const float cx = s < 0 ? W - 32 : -W + 32;  // the cross is at the right of whoever looks at it
+                R(cx - 18, H - 44, cx + 18, H - 10, lit(0xf2fcff), 1);
+                for (float e : {-1.f, 1.f}) b.quad({x + s * 2, cx - 12 * e - 4, H - 39}, {x + s * 2, cx - 12 * e + 4, H - 39}, {x + s * 2, cx + 12 * e + 4, H - 15}, {x + s * 2, cx + 12 * e - 4, H - 15}, {s, 0, 0}, lit(0xc01028));
+                const float tx = s < 0 ? -W + 84 : W - 84;  // a warning sign, lines of text and two buttons
+                b.tri({x + s, tx - 56, 84}, {x + s, tx + 56, 84}, {x + s, tx, 188}, {s, 0, 0}, lit(0xffd21f));
+                R(tx - 6, 112, tx + 6, 156, lit(0x140a24), 2); R(tx - 6, 94, tx + 6, 106, lit(0x140a24), 2);
+                const float dir = s < 0 ? 1.f : -1.f, lx = tx + dir * 84;
+                for (int j = 0; j < 4; j++) { const float l = (j == 3 ? .5f : j & 1 ? .8f : 1) * (W * 2 - 210); R(fminf(lx, lx + dir * l), 172 - j * 26.f, fmaxf(lx, lx + dir * l), 184 - j * 26.f, lit(j ? 0xb79bff : 0xff6a78), 1); }
+                for (int j = 0; j < 2; j++) { const float bx = dir * (20 + j * 118.f); R(fminf(bx, bx + dir * 98), 24, fmaxf(bx, bx + dir * 98), 58, lit(j ? 0x55e6ff : 0xff4fa8), 1); }
+            }
+        } else if (z.kind == HZ_CORRUPT) {  // jammers at the corners. The broken ground between them flickers, see render.cpp
+            for (float x : {0.f, z.len})
+                for (float s : {-1.f, 1.f}) {
+                    const Sample k = t.at(z.s + x);
+                    const V3 o = t.surface(k, z.lat + s * (z.w + 14)) - t.surface(t.at(z.s), z.lat);
+                    const Sample h = t.at(z.s);
+                    const Frame g{{dot(o, h.f), dot(o, h.r), dot(o, h.u)}, f.f, f.r, f.u};
+                    obox(b, g, {-13, -13, -20}, {13, 13, 26}, rgba(0x241e54));
+                    obox(b, g, {-9, -9, 26}, {9, 9, 44}, lit(0x5dff6a));
+                }
+        } else if (z.kind == HZ_TROJAN) {  // drawn like a Mystery Box: only the plate below gives it away
+            for (int j = 0; j < 4; j++) {
+                const float a = 1.5708f * j, e = a + 1.0f;
+                b.quad({cosf(a) * 46, sinf(a) * 46, 5}, {cosf(e) * 46, sinf(e) * 46, 5}, {cosf(e) * 62, sinf(e) * 62, 5}, {cosf(a) * 62, sinf(a) * 62, 5}, {0, 0, 1}, lit(0xff3a4a));
+            }
+        } else {  // a logic bomb: a core of plasma between two plates, with spikes
             const int N = 10;
             const float R = z.len;
             for (int j = 0; j < N; j++) {
@@ -525,6 +649,7 @@ struct Builder {
                 b.tri({0, 0, 236}, Q(a0, R, 236), Q(a1, R, 236), {0, 0, 1}, rgba(CONCRETE));
                 b.quad(Q(a0, R, 60), Q(a1, R, 60), Q(a1, R * .7f, 60), Q(a0, R * .7f, 60), {0, 0, 1}, rgba(CONCRETE));
                 b.quad(Q(a0, R, 190), Q(a1, R, 190), Q(a1, R * .7f, 190), Q(a0, R * .7f, 190), {0, 0, -1}, rgba(CONCRETE));
+                if (j & 1) { const V3 q = Q((a0 + a1) / 2, R * 1.5f, 125); b.tri(Q(a0, R * .7f, 90), Q(a1, R * .7f, 90), q, {0, 0, -1}, rgba(0x3a0a24)); b.tri(Q(a0, R * .7f, 160), Q(a1, R * .7f, 160), q, {0, 0, 1}, lit(0xff3a4a)); b.tri(Q(a0, R * .7f, 90), Q(a0, R * .7f, 160), q, Q(a0 - 1.2f, 1, 0), rgba(0x5a1a3a)); b.tri(Q(a1, R * .7f, 90), Q(a1, R * .7f, 160), q, Q(a1 + 1.2f, 1, 0), rgba(0x5a1a3a)); }
                 if (j % 5 == 0) b.quad(Q(a0, R + 1, 20), Q(a1, R + 1, 20), Q(a1, R + 1, 226), Q(a0, R + 1, 226), o, lit(0xe9fbff));
             }
         }
@@ -693,6 +818,13 @@ void buildWorld(const Track& t, World& w) {
         float r = 0;
         for (const SV& p : b.out) r = fmaxf(r, len(V3(p.x, p.y, p.z) + w.origin - c));
         w.road.push_back({c, r, w.pack.add(b, m)});
+    }
+    for (const Cut& c : t.cuts) {
+        b.out.clear();
+        b.begin(1);
+        k.backdoor(c);
+        const V3 mid = c.sample[c.sample.size() / 2].pos;
+        w.road.push_back({mid, c.length * .6f + 400, w.pack.add(b, b.end())});
     }
     for (const Hazard& z : t.hazards) { b.out.clear(); k.hazard(z); }
     k.surroundings();

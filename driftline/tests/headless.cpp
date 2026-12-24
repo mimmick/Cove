@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
         run(1.6f, true); shot("20-intro"); press(BTN_A); run(1.9f, true); shot("21-countdown");
         g.autopilot = true;
         run(2.0f, true); shot("22-go"); run(5, true); shot("23-race"); run(9, true); shot("24-race"); run(12, true); shot("25-race");
-        g.autopilot = false; key1(AXIS_FLAG | AX_RT, 1); key1(BTN_L1, 1); run(.6f, true); shot("26-item"); key1(BTN_L1, 0);
+        g.autopilot = false; key1(BTN_A, 1); key1(BTN_L1, 1); run(.6f, true); shot("26-item"); key1(BTN_L1, 0);
         press(BTN_START); shot("27-pause"); press(BTN_START); g.autopilot = true;
         while (g.screen != SC_RESULT) step(16666667, false);
         run(1.2f, true); shot("28-result");
@@ -100,6 +100,25 @@ int main(int argc, char** argv) {
         until(0, box - 700, "40-boxes"); until(0, box - 330, "45-boxes-close");
         until(0, first(0, FT_CHARGE) - 700, "41-charge"); until(0, first(0, FT_CHAMBER) - 900, "42-chamber");
         until(6, first(6, FT_CHAMBER) - 700, "43-roof"); until(1, first(1, FT_CHAMBER) + 700, "44-inside");
+        auto danger = [&](int track, HazardKind k) { static Track t; t.build(track, false); for (const Hazard& z : t.hazards) if (z.kind == k) return z.s; return 0.f; };
+        const struct { int track; HazardKind k; const char* name; } Z[] = {{2, HZ_FIREWALL, "50-firewall"}, {1, HZ_WORM, "51-worm"}, {0, HZ_CORRUPT, "52-corrupt"}, {2, HZ_POPUP, "53-popup"}, {0, HZ_TROJAN, "54-trojan"}, {4, HZ_PRESS, "55-press"}, {4, HZ_SWEEPER, "56-bomb"}};
+        for (const auto& z : Z) until(z.track, danger(z.track, z.k) - 650, z.name);
+        until(0, first(0, FT_SLUDGE) - 600, "57-sludge");
+        for (int t : {0, 5}) {  // alone, to see whether the wall in front of a backdoor passes for one
+            race(t, 1);
+            g.mode = M_MENU; g.start(M_TRIAL, t);
+            const Kart& k = g.now().kart[0];
+            while (g.race.clock < 1) step(16666667, false);
+            for (int i = 0; i < 60 * 80 && Race::distance(g.race.track, k.at.s, g.race.track.cuts[0].from) > 1100; i++) step(16666667, false);
+            shot(t ? "58-door2" : "58-door");
+        }
+        for (int t : {0, 3}) {  // and into a backdoor, driven by a bot that always dares
+            race(t, 4);
+            const Kart& k = g.now().kart[0];
+            for (int i = 0; i < 60 * 80 && k.at.cut < 0; i++) { g.race.bots[0].dare = true; step(16666667, false); }
+            check(k.at.cut >= 0, "a bot finds the backdoor of %s", TRACKS[t].name);
+            run(.7f); shot(t ? "60-backdoor" : "59-backdoor");
+        }
         g.autopilot = false;
         if (what == "near") return 0;
     }
@@ -123,7 +142,7 @@ int main(int argc, char** argv) {
             g.start(M_TRIAL, 0);  // alone: the engine takes the cars of a full grid in no fixed order
             input.onRemote = false; g.race.clock = -.1f; g.phase = P_INTRO; g.players[0].blocked = false;
             const int64_t t0 = now; int k = 0;
-            const struct { int ms; uint16_t c; float v; } ev[] = {{33, uint16_t(AXIS_FLAG | AX_RT), 1}, {2471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {2503, BTN_R1, 1}, {3277, BTN_R1, 0}, {3301, uint16_t(AXIS_FLAG | AX_LX), 0}, {3707, BTN_B, 1}, {4511, uint16_t(AXIS_FLAG | AX_LX), -1}};
+            const struct { int ms; uint16_t c; float v; } ev[] = {{33, BTN_A, 1}, {2471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {2503, BTN_R1, 1}, {3277, BTN_R1, 0}, {3301, uint16_t(AXIS_FLAG | AX_LX), 0}, {3707, BTN_X, 1}, {4511, uint16_t(AXIS_FLAG | AX_LX), -1}};
             while (now < t0 + 6000000000ll) {
                 int64_t dt = 1000000000ll / fps[r];
                 if (now + dt > t0 + 6000000000ll) dt = t0 + 6000000000ll - now;

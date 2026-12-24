@@ -17,7 +17,8 @@ struct Sway {
     float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0;
     float hover = 0;              // 1 once the wheels have folded flat
     float lean = 0;               // light cycles lean into bends
-    float turn = 0, flip = 0;     // a trick, in radians round its length and across
+    float turn = 0, flip = 0, yaw = 0;  // a trick, in radians round its length, across and upright
+    int8_t kind = -1;             // which version of it
 };
 struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; static constexpr float LIFE = .7f; };
 constexpr int MAX_SHOCKS = 10;

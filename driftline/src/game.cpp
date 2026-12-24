@@ -240,15 +240,15 @@ void Game::control(int p, KartInput& c) {
 
     const Track& t = race.track;
     const float speed = len(k.vel), reach = 340 + speed * .3f;
-    const Sample road = t.at(k.at.s + reach);
+    const Sample road = t.road(k.at, reach);
     const bool open = road.flags & (TF_OPEN_L | TF_OPEN_R);
     const float room = road.half - (open ? 300 : 130);
     const V3 up = k.rot.u, go = speed > 300 ? k.vel : k.rot.f, f = norm(go - up * dot(go, up)), side = cross(up, f);
     // How sharply to turn, as 1 / radius, to pass through a place on the road ahead
     auto bendTo = [&](float lat) { const V3 d = t.surface(road, clampf(lat, -room, room)) - k.pos; return 2 * dot(d, side) / fmaxf(dot(d, d), 1); };
     float bend = 0;
-    for (float d : {200.f, 500.f, 800.f, 1100.f}) bend += t.at(k.at.s + d).bend * .25f;
-    const V3 on = t.sample[k.at.i].f;
+    for (float d : {200.f, 500.f, 800.f, 1100.f}) bend += t.road(k.at, d).bend * .25f;
+    const V3 on = t.road(k.at).f;
     if (dot(k.rot.f, on) < .2f) {  // turned round: it finds its own way back
         me.auto_ = false;
         if (k.onGround && c.throttle > 0) { c.steer = dot(cross(k.rot.f, on), up) >= 0 ? 1.f : -1.f; c.hop = c.boost = false; }
@@ -256,7 +256,7 @@ void Game::control(int p, KartInput& c) {
     }
 
     // Drifting. It ends when the direction is let go for a moment, or the road straightens
-    const bool gap = road.flags & TF_GAP || t.at(k.at.s + 500).flags & TF_GAP;
+    const bool gap = road.flags & TF_GAP || t.road(k.at, 500).flags & TF_GAP;
     if (!me.auto_ && !c.hop && way && me.heldFor > .16f && bend * way > 1 / 4600.f && speed > 850 && k.onGround && !k.rough && !gap) { me.auto_ = true; me.driftFor = 0; }
     if (me.auto_) {
         me.driftFor = way == (k.drift ? k.drift : way) && way ? 0 : me.driftFor + TICK_DT;
@@ -264,7 +264,7 @@ void Game::control(int p, KartInput& c) {
         else {
             c.hop = true;
             if (k.drift) {
-                const float need = bendTo(k.at.lat * .4f + k.drift * room * (way ? .4f : 0)) * k.drift, in01 = (need - 1 / 3600.f) / (1 / 830.f - 1 / 3600.f);
+                const float need = bendTo(k.at.lat * .4f + k.drift * room * (way ? .4f : 0)) * k.drift, in01 = (need - DRIFT_WIDE) / (DRIFT_TIGHT - DRIFT_WIDE);
                 c.steer = clampf(in01 * 2 - 1, -1, 1) * k.drift;
             } else c.steer = float(way);
         }
@@ -371,13 +371,22 @@ void Game::springs() {
         const V3 u = c.rot.u, side = cross(u, c.rot.f);
         const float pull = c.onGround ? dot(push, side) * TICK_HZ / 2600 : in[i].steer * .3f;
         w.lean += (-clampf(pull * .5f, -.7f, .7f) - c.drift * .12f - w.lean) * .05f;
-        // A trick: once round. Which way depends on the car and where it is
+        // A trick. The wilder ones add twists about the other axes, and each kind has three versions.
+        // Whole turns only, so that it always comes back to where the car really points
         if (c.trick > 0) {
-            const float t = smooth(c.trick / .62f) * 2 * PI;
-            const int kind = (i + int(c.progress / 700)) % 3;
-            w.turn = kind == 0 ? t : kind == 1 ? -t : 0;
-            w.flip = kind == 2 ? t : 0;
-        } else w.turn = w.flip = 0;
+            static const int8_t T[4][3][3] = {  // rolls, flips, spins
+                {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}},
+                {{1, 0, 1}, {0, 1, 1}, {-1, 0, -1}},
+                {{2, 1, 0}, {1, -1, 1}, {-2, 0, 1}},
+                {{3, 1, 1}, {2, -2, 1}, {-2, 1, -2}}};
+            const float t = smooth(c.trick / STUNT_TIME[c.stunt]) * 2 * PI;
+            if (w.kind < 0) w.kind = int8_t((bodies[i] + int(c.at.s / 700)) % 3);
+            const int8_t* k = T[c.stunt][w.kind];
+            w.turn = t * k[0]; w.flip = t * k[1]; w.yaw = t * k[2];
+        } else {  // down early: what is left of the turn is finished in a moment
+            w.kind = -1;
+            for (float* a : {&w.turn, &w.flip, &w.yaw}) { *a -= 2 * PI * roundf(*a / (2 * PI)); *a *= .89f; if (fabsf(*a) < .01f) *a = 0; }
+        }
     }
 }
 
@@ -437,7 +446,7 @@ void Game::effects() {
             const V3 p = c.pos - c.rot.f * 38 + c.rot.r * (s * 32) - c.rot.u * 14;
             emit(p, c.vel * .55f + c.rot.u * (120 + 110 * rnd()) + c.rot.r * (-c.drift * 190 + 130 * rnd()) , 6 + 2.f * c.tier, .32f, rgba(rnd() > .4f ? C_WHITE : TIER[c.tier]));
         } else if (c.boosting) emit(c.pos - c.rot.f * 84, c.vel * .7f - c.rot.f * 300 + V3(rnd(), rnd(), rnd()) * 220, 7, .28f, tickCount & 8 ? rgba(C_WHITE) : rgba(neon));
-        if (c.rough && len(c.vel) > 300) emit(c.pos - c.rot.f * 30 + c.rot.r * (rnd() * 34) - c.rot.u * 14, c.vel * .3f + c.rot.u * 200 + V3(rnd(), rnd(), rnd()) * 140, 9, .4f, rgba(THEMES[trackId].accent, 170));
+        if (c.rough && len(c.vel) > 300) emit(c.pos - c.rot.f * 30 + c.rot.r * (rnd() * 34) - c.rot.u * 14, c.vel * .3f + c.rot.u * 200 + V3(rnd(), rnd(), rnd()) * 140, 9, .4f, rgba(tickCount & 2 ? 0xffa83d : 0x6a3a14, 200));
         if (c.charging) emit(c.pos + c.rot.r * (rnd() * 60) + c.rot.f * (rnd() * 60) - c.rot.u * 16, c.vel * .85f + c.rot.u * 330, 8, .35f, rgba(rnd() > .3f ? C_WHITE : 0x7dffb2));
         if (c.hover) emit(c.pos + c.rot.r * (rnd() * 44) - c.rot.u * 22, c.vel * .8f - c.rot.u * 240, 6, .3f, rgba(neon));
     }
@@ -463,13 +472,18 @@ void Game::events(const RaceEvents& e) {
         if (e.bumped & bit) { audio::play(SFX_BUMP, g * .8f); jolt(i, .25f); }
         if (mine && e.tierUp & bit) audio::play(SFX_TIER, .5f + .2f * c.tier);
         if (e.kicked & bit) { audio::play(SFX_KICK, g); burst(c.pos - c.rot.f * 50, c.vel * .7f, c.rot.r, c.rot.u, 12, 420, 9, .3f, rgba(TIER[2])); }
+        if (mine && c.at.cut >= 0 && prev.kart[i].at.cut < 0) { tell(i, 0x5dff6a, "BACKDOOR FOUND"); audio::play(SFX_UPLINK, .7f); lit(i, 0x5dff6a, .4f); }
         if (e.dashed & bit) { audio::play(SFX_DASH, g); lit(i, C_YELLOW, .25f); }
         if (e.charged & bit) { audio::play(SFX_CHARGE, g * .9f); lit(i, 0x7dffb2, .25f); }
         if (e.coiled & bit) { audio::play(SFX_COIL, g); lit(i, neon, .3f); jolt(i, .2f); }
         if (c.data < prev.kart[i].data)  // knocked loose
             for (int n = 0; n < 12; n++) emit(c.pos, c.vel * .3f + V3(rnd(), rnd(), rnd()) * 460 + c.rot.u * 420, 13, .8f, rgba(n % 3 ? C_YELLOW : C_WHITE));
         if (e.tricks & bit) { audio::play(SFX_TRICK, g); burst(c.pos, c.vel * .9f, c.rot.r, c.rot.u, 12, 380, 9, .4f, rgba(neon)); }
-        if (mine && e.tricked & bit) tell(i, C_YELLOW, "TRICK BOOST");
+        if (mine && e.tricked & bit) {
+            static const char* const N[4] = {"NICE TRICK  +BOOST", "CORKSCREW  +BOOST", "DOUBLE CORK  +BOOST", "SYSTEM OVERRIDE  +BOOST"};
+            tell(i, TIER[c.stunt] , "%s", N[c.stunt]);
+            shock(c.pos, c.rot.u, 260.f + 90 * c.stunt, TIER[c.stunt]);
+        }
         if (e.sonic & bit) {  // breaking through: a ring round the tail
             burst(c.pos - c.rot.f * 60, c.vel * .6f, c.rot.r, c.rot.u, 18, 650, 13, .35f, rgba(neon));
             shock(c.pos - c.rot.f * 60, c.rot.f, 330, neon);
@@ -505,6 +519,10 @@ void Game::events(const RaceEvents& e) {
             for (int k = 0; k < 16; k++) emit(f.at, c->vel * .3f + V3(rnd() * 480, rnd() * 480, rnd() * 480) + up * 260, 13, .55f, rgba(k & 1 ? C_WHITE : COLOURS[colours[f.car]].neon));
             shock(f.at, up, 300, f.item ? color : 0xff4f5e);
             lit(f.car, 0xff3a4a, .6f);
+            if (mine && f.by <= -2) {  // a hazard: say which
+                static const char* const N[] = {"INFECTED FREIGHT", "PROCESS KILLED", "LOGIC BOMB", "BLOCKED BY FIREWALL", "WORM INFECTION", "CORRUPTED", "FATAL ERROR", "IT WAS A TROJAN"};
+                tell(f.car, 0xff6a78, "%s", N[(-2 - f.by) % 8]);
+            }
             if (mine && f.by >= 0 && f.by != f.car) tell(f.car, 0xff6a78, "%s HIT YOU", names[f.by]);
             if (his && f.by != f.car) { tell(f.by, C_YELLOW, "YOU HIT %s", names[f.car]); audio::play(SFX_TIER, .7f); }
             break;
@@ -521,16 +539,25 @@ void Game::events(const RaceEvents& e) {
             break;
         case FX_EMP:
             shock(f.at, up, 3200, color); shock(f.at, up, 1700, C_WHITE);
-            for (int p = 0; p < numPlayers; p++) if (players[p].car != f.car && cur.kart[players[p].car].slow > 0) { lit(players[p].car, color, 1); tell(players[p].car, color, "%s FIRED AN EMP", names[f.car]); }
+            for (int p = 0; p < numPlayers; p++) if (players[p].car != f.car && cur.kart[players[p].car].slow > 0) { lit(players[p].car, color, 1); tell(players[p].car, color, "%s LAUNCHED A DDOS", names[f.car]); }
             break;
         case FX_BOUNCE: audio::play(SFX_BOUNCE, loud(f.at)); burst(f.at, {}, {1, 0, 0}, {0, 0, 1}, 6, 260, 7, .3f, rgba(color)); break;
         case FX_CUT: burst(f.at, {}, {1, 0, 0}, {0, 1, 0}, 12, 420, 10, .45f, rgba(color)); audio::play(SFX_BOX, loud(f.at) * .6f); break;
         case FX_DATA:
             if (!mine) break;
             audio::play(SFX_DATA);
-            players[driver(f.car)].chip = 1;
+            players[driver(f.car)].chip = 1;  // and it stands out on the counter
             for (int k = 0; k < 7; k++) emit(f.at, c->vel * .8f + V3(rnd(), rnd(), rnd()) * 300 + up * 120, 8, .35f, rgba(k & 1 ? C_WHITE : C_YELLOW));
             if (c->data == FULL_DATA && prev.kart[f.car].data < FULL_DATA) tell(f.car, C_YELLOW, "MODULES FULL");
+            break;
+        case FX_POPUP: audio::play(SFX_SELECT, loud(f.at) * .9f); break;
+        case FX_VIRUS:
+            audio::play(SFX_GLITCH, g);
+            if (mine) { tell(f.car, 0x5dff6a, "SYSTEM CORRUPTED"); lit(f.car, 0x5dff6a, .5f); }
+            break;
+        case FX_TROJAN:
+            audio::play(SFX_BOX, g);
+            for (int k = 0; k < 26; k++) emit(f.at + V3(rnd(), rnd(), rnd()) * 50, V3(rnd(), rnd(), rnd()) * 700, 15, .7f, rgba(k % 4 ? 0xff2030 : 0x2a0a14));
             break;
         case FX_LAP: if (mine) audio::play(SFX_LAP); break;
         case FX_LAST: if (mine) audio::play(SFX_FINAL); break;
@@ -611,7 +638,7 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
         cam.rot = lerp(cam.rot, along(c.pos - cam.pos, p.up), 1 - expf(-dt * 3));
         return;
     }
-    const Sample road = t.at(c.at.s);
+    const Sample road = t.road(c.at);
     const V3 up = c.mag ? road.u : norm(-c.down + road.u * .35f);
     const float speed = len(c.vel), ahead = dot(c.vel, c.rot.f);
     V3 dir = c.rot.f;
@@ -637,8 +664,8 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     const float k = p.rear > 0 || done ? 0 : tilt;
     V3 pos = c.pos - f * (dist * sqrtf(1 - k * k * .6f)) + p.up * (high - dist * k * .75f);
     // Never through the road, or below its edge
-    const Track::Place at = t.locate(pos, c.at.i);
-    const Sample under = t.at(at.s);
+    const Track::Place at = t.locate(pos, c.at);
+    const Sample under = t.road(at);
     if (!(under.flags & TF_GAP) && fabsf(at.lat) < under.half + 400 && at.up > -400) {
         const float floor = Track::height(under, clampf(at.lat, -under.half, under.half)) + 55, now = dot(pos - under.pos, under.u);
         if (now < floor) pos += under.u * (floor - now);

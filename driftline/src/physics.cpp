@@ -42,7 +42,7 @@ rs::Car* cars[MAX_CARS];
 Kart karts[MAX_CARS];
 struct Mind {  // what only this file needs to know about a car
     bool hopHeld = false, hopping = false, wasGround = true;
-    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0;
+    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0, launch = 0;
     V3 before;
 } mind[MAX_CARS];
 const Track* track = nullptr;
@@ -111,7 +111,7 @@ void release(int i, KartEvents& ev) {
     k.drift = 0;
     k.driftTime = 0;
     k.tier = 0;
-    mind[i].align = .28f;
+    mind[i].align = .42f;
 }
 
 void drive(int i, const KartInput& in, KartEvents& ev) {
@@ -124,8 +124,9 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     c = rs::CarControls();
 
     if (k.coil > 0 && k.coil <= DT) k.free = fmaxf(k.free, .6f);  // thrown out of a chamber
-    for (float* t : {&k.coil, &k.free, &k.safe, &k.charge, &k.slow, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
-    const Sample road = track->at(k.at.s);
+    for (float* t : {&k.coil, &k.free, &k.safe, &k.charge, &k.slow, &k.virus, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain, &m.launch}) *t = fmaxf(0, *t - DT);
+    const Sample road = track->road(k.at);
+    const bool back = k.at.cut >= 0;  // in a backdoor: nothing on the road next to it applies
     const bool above = fabsf(k.at.lat) < road.half + 300 && k.at.up > -120;
     // The wheels would happily climb a wall. That counts as being in the air, and it is brought down again
     const bool climbing = k.onGround && above && k.at.up > 55 && k.spin <= 0 && dot(k.rot.u, road.u) < .35f;
@@ -136,10 +137,10 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const V3 fall = k.mag ? -road.u : V3(0, 0, -1);
     k.down = norm(k.down + (fall - k.down) * fminf(1, DT * (k.mag ? 14 : 7)));
 
-    // A full load of modules pulls 30% harder and drives 5% faster
-    const float gear = 1 + .005f * k.data, pull = st.accel * (1 + .03f * k.data);
-    const float top = CLASS_TOP[speedClass] * gear * (k.charge > 0 ? 1.04f : 1) * (k.slow > 0 ? .62f : 1);
-    float base = CLASS_BASE[speedClass] * gear * st.top * k.pace * (k.slow > 0 ? .62f : 1);
+    // A full load of modules pulls 40% harder and drives 5.6% faster
+    const float gear = 1 + .0035f * k.data, pull = st.accel * (1 + .025f * k.data);
+    const float top = CLASS_TOP[speedClass] * gear * (k.charge > 0 ? 1.04f : 1) * (k.slow > 0 ? .62f : k.virus > 0 ? .76f : 1);
+    float base = CLASS_BASE[speedClass] * gear * st.top * k.pace * (k.slow > 0 ? .62f : k.virus > 0 ? .76f : 1);
     if (k.charge > 0) base = fmaxf(base, top * .93f);
     const bool stunned = k.spin > 0;
     const V3 up = ground ? k.rot.u : -k.down;
@@ -150,6 +151,13 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const float ahead = dot(vel, k.rot.f);
 
     k.rough = ground && (k.at.lat < -road.half - 20 || k.at.lat > road.half + 20);
+    if (ground && !back)
+        for (const Feature& f : track->features)
+            if (f.kind == FT_SLUDGE && k.at.s > f.s && k.at.s < f.s + f.len) {
+                // Its shape is rounded at both ends
+                const float x = (k.at.s - f.s) / f.len * 2 - 1, y = (k.at.lat - f.lat) / f.w;
+                k.rough |= x * x + y * y * (1 - .25f * x * x) < 1;
+            }
     const bool wants = in.boost && !stunned && k.slow <= 0 && !held;
     const bool charged = k.free > 0 || k.charge > 0 || k.coil > 0;
 
@@ -157,7 +165,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (ground) {
         if (!m.wasGround && k.air > .1f) {
             ev.landed |= 1 << i;
-            if (k.trick > 0) { k.free = fmaxf(k.free, .65f); k.boost = fminf(MAX_BOOST, k.boost + 10); ev.tricked |= 1 << i; k.trick = 0; }
+            if (k.trick > 0) { k.free = fmaxf(k.free, .55f + .15f * k.stunt); k.boost += (MAX_BOOST - k.boost) * .5f; ev.tricked |= 1 << i; k.trick = 0; }
         }
         k.air = 0;
     } else {
@@ -167,13 +175,29 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     // A press just before or after leaving a ramp is a trick
     const bool pressed = in.hop && !m.hopHeld;
     m.hopHeld = in.hop;
-    if (pressed) m.hop = .22f; else m.hop = fmaxf(0, m.hop - DT);
+    // The window is wide on both sides of the edge. On a ramp, or just before a ramp or a gap, a press waits for the
+    // edge instead of hopping, so that pressing early is as good as pressing late
+    bool edge = m.ramp > 0;
+    if (pressed && ground && !edge && !back) {
+        const float ahead = fmaxf(200, speed * .28f);
+        for (const Feature& f : track->features) {
+            float d = f.s - k.at.s;
+            if (d < -track->length / 2) d += track->length;
+            if (f.kind == FT_RAMP && d < ahead && d > -f.len && fabsf(f.lat - k.at.lat) < f.w + 30 && fabsf(in.steer) < .6f) edge = true;
+        }
+        for (float d = 0; d < speed * .45f; d += Track::STEP) edge |= (track->at(k.at.s + d).flags & TF_GAP) != 0;
+    }
+    if (pressed) m.hop = edge ? .75f : .35f; else m.hop = fmaxf(0, m.hop - DT);
     const float lift = dot(k.vel, -k.down);
-    if (!ground && k.air < .28f && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned && lift > 90) { k.trick = DT; ev.tricks |= 1 << i; m.hop = 0; }
+    if (!ground && lift > 90 && !m.hopping && k.air < .1f) m.launch = .6f;
+    if (!ground && m.launch > 0 && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned) {
+        // Speed and modules together decide how much it dares
+        k.stunt = uint8_t(clampf((speed - 900) / 520 + k.data * .11f, 0, 3));
+        k.trick = DT; ev.tricks |= 1 << i; m.hop = 0; }
 
     if (ground && !stunned && !held) {
         if (m.hopping && k.vel.x == k.vel.x && m.off > .06f) m.hopping = false;
-        if (pressed && !k.drift) {
+        if (pressed && !k.drift && !edge) {
             vel += up * HOP;
             m.hopping = true;
             m.off = 0;
@@ -181,6 +205,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         } else if (in.hop && !k.drift && !m.hopping && fabsf(in.steer) > .3f && speed > 650 && !k.rough) {
             k.drift = in.steer > 0 ? 1 : -1;
             k.driftTime = 0;
+            k.arc = DRIFT_WIDE * .6f;
             k.tier = 0;
             ev.drifted |= 1 << i;
         }
@@ -197,6 +222,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const bool meter = wants && !charged && k.boost > 0;
     k.hover = !ground && k.air > .16f && wants && (k.boost > 0 || charged);
     k.boosting = !stunned && ((ground && (meter || charged)) || k.hover || (!ground && (k.free > 0 || k.coil > 0)));
+    if (k.virus > 0) k.boost = fmaxf(0, k.boost - 26 * DT);
+    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + 4.5f * DT);  // it recharges by itself, slowly
     if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
     car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
 
@@ -208,15 +235,17 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             // The locked drift. The car travels on an arc that the stick tightens or widens, with its nose
             // turned in. The tyres are let go, as in a powerslide, and the arc is held here instead.
             const float in01 = .5f + .5f * clampf(in.steer * k.drift, -1, 1);
-            const float curve = lerpf(1 / 3600.f, 1 / 830.f, in01) * st.grip * k.drift, cap = k.boosting ? top : want * .985f;
+            // It leans into the arc over a moment, and carries its weight when the stick changes: a slide, not a rail
+            k.arc += (lerpf(DRIFT_WIDE, DRIFT_TIGHT, in01) * st.grip - k.arc) * fminf(1, DT * 5.5f);
+            const float curve = k.arc * k.drift, cap = k.boosting ? top : want * .985f;
             speed += clampf(cap - speed, -500 * DT, (k.boosting ? 990.f : 620 * pull) * DT);
             const V3 way = turn(norm(along), up, curve * speed * DT);
             vel = way * speed + up * fminf(rise, 0);
-            const V3 nose = turn(way, up, k.drift * lerpf(.24f, .50f, in01)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
+            const V3 nose = turn(way, up, k.drift * lerpf(.20f, .44f, in01) * fminf(1, .35f + k.driftTime * 2.6f)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
             const float off = asinf(clampf(dot(cross(flatF, nose), up), -1, 1));
             btVector3 spin = body.m_angularVelocity;
             const V3 w = v(spin);
-            const float turnRate = clampf(curve * speed + off * 9, -5, 5);
+            const float turnRate = clampf(curve * speed + off * 6.5f, -4.2f, 4.2f);
             body.m_angularVelocity = b3(w + up * (turnRate - dot(w, up)));
             c.handbrake = true;
             c.throttle = .01f;
@@ -249,7 +278,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
                 const V3 nose = norm(k.rot.f - up * dot(k.rot.f, up)), way = norm(along);
                 const float off = asinf(clampf(dot(cross(way, nose), up), -1, 1));
                 const V3 now = vel - up * dot(vel, up);
-                vel = turn(norm(now), up, off * fminf(1, DT * 11)) * len(now) + up * dot(vel, up);
+                vel = turn(norm(now), up, off * fminf(1, DT * 6.5f)) * len(now) + up * dot(vel, up);
             }
         }
     } else if (!held) {
@@ -267,7 +296,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             const float fly = dot(vel, head);
             if (fly < top) vel += head * fminf(700 * DT, top - fly);
         } else if (k.free > 0 && speed < top) vel += head * (900 * DT);
-        if (road.flags & TF_GAP || track->sample[track->wrap(k.at.i - 12)].flags & TF_GAP) {  // a jump leans towards its landing
+        if (!back && (road.flags & TF_GAP || track->sample[track->wrap(k.at.i - 12)].flags & TF_GAP)) {  // a jump leans towards its landing
             const float off = fabsf(k.at.lat) - road.half * .55f;
             vel += road.r * (-dot(vel, road.r) * fminf(1, 1.1f * DT));
             if (off > 0) vel += road.r * ((k.at.lat > 0 ? -1.f : 1.f) * fminf(off * 4, 1600) * DT);
@@ -287,7 +316,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     // Panels, pads, chambers and ramps
     const bool wasCharging = k.charging;
     k.charging = false;
-    if (!held && !stunned && k.at.up < 420)
+    if (!held && !stunned && !back && k.at.up < 420)
         for (const Feature& f : track->features) {
             if (f.kind != FT_CHAMBER && f.kind != FT_CHARGE) continue;
             float d = k.at.s - f.s;
@@ -297,16 +326,17 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
                 if (!ground) continue;
                 k.charging = true;
                 if (!wasCharging) ev.charged |= 1 << i;
-                k.boost = fminf(MAX_BOOST, k.boost + 95 * DT);
+                k.boost = fminf(MAX_BOOST, k.boost + 130 * DT);
             } else if (dot(k.rot.f, road.f) > .3f && k.slow <= 0) {
                 if (k.coil <= 0) ev.coiled |= 1 << i;
                 k.coil = .1f;
+                k.boost = fminf(MAX_BOOST, k.boost + 60 * DT);
                 const float go = dot(vel, road.f), full = top * 1.05f;
                 if (go < full) vel += road.f * fminf(1900 * DT, full - go);
                 if (!k.drift) vel += road.r * clampf((f.lat - k.at.lat) * 2.5f - dot(vel, road.r), -700 * DT, 700 * DT);  // and towards the middle
             }
         }
-    if (ground && !held)
+    if (ground && !held && !back)
         for (const Feature& f : track->features) {
             float d = k.at.s - f.s;
             if (d < -track->length / 2) d += track->length;
@@ -334,12 +364,13 @@ void after(int i, KartEvents& ev) {
     if (k.drift) k.steer = -.3f * k.drift;
     k.roll = fmodf(k.roll + dot(k.vel, k.rot.f) * DT / 15, 2 * float(M_PI));
     const Track::Place was = k.at;
-    k.at = track->locate(k.pos, k.at.i);
+    k.at = track->locate(k.pos, was);
     float d = k.at.s - was.s;
     if (d > track->length / 2) d -= track->length;
     if (d < -track->length / 2) d += track->length;
     k.progress += d;
-    const Sample& road = track->sample[k.at.i];
+    const Sample road = track->road(k.at);
+    const bool back = k.at.cut >= 0;
 
     const float speed = len(k.vel), top = CLASS_TOP[speedClass];
     const bool fast = k.supersonic ? speed > top * .915f : speed > top * .955f;
@@ -357,7 +388,7 @@ void after(int i, KartEvents& ev) {
         }
     }
 
-    if (k.onGround && !(road.flags & TF_GAP) && fabsf(k.at.lat) < road.half) m.lastSafe = k.at.s;
+    if (k.onGround && !back && !(road.flags & TF_GAP) && fabsf(k.at.lat) < road.half) m.lastSafe = k.at.s;
     // Off the edge, or on its side with no way back
     const bool under = k.at.up < -700 || (k.at.up < -250 && fabsf(k.at.lat) < road.half + 1500 && !(road.flags & TF_GAP)) || fabsf(k.at.lat) > road.half + 2600 || k.at.up > 5000;
     const V3 upright = k.at.up < 400 && k.mag ? road.u : -k.down;
@@ -450,7 +481,8 @@ void physics::hurt(int i, bool tumble, KartEvents& ev) {
     k.tier = 0;
     k.supersonic = false;
     k.boost = fmaxf(0, k.boost - 15);
-    k.data = uint8_t(k.data > DATA_LOST ? k.data - DATA_LOST : 0);
+    k.spill = uint8_t(k.spill + (k.data + 1) / 2);
+    k.data /= 2;
     k.coil = 0;
     k.charging = false;
     if (tumble) {
@@ -468,7 +500,7 @@ void physics::lose(int i, KartEvents& ev) {
     if (k.gone > 0) return;
     k.gone = BACK;
     k.drift = 0; k.tier = 0; k.free = 0; k.spin = 0; k.trick = 0; k.charge = 0; k.ride = 0; k.coil = 0;
-    k.data = uint8_t(k.data > DATA_LOST ? k.data - DATA_LOST : 0);
+    k.data = uint8_t(k.data > 3 ? k.data - 3 : 0);
     k.boosting = k.supersonic = k.hover = k.charging = false;
     ev.fell |= 1 << i;
     cars[i]->_rigidBody.m_linearVelocity.setZero();
@@ -483,6 +515,7 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
             cars[i]->_internalState.isDemoed = true;
             cars[i]->_internalState.demoRespawnTimer = 9;
             const Track::Place was = k.at;
+            if (k.at.cut >= 0) { const float s = k.at.s; k.at = Track::Place(); k.at.s = s; k.at.i = int(s / track->length * track->n()) % track->n(); }  // both go on on the road itself
             if (k.gone > 0) {
                 k.gone -= DT;
                 if (k.gone > 0) { k.vel = k.vel * .96f; continue; }

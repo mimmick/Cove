@@ -13,6 +13,8 @@ enum TrackFlag : uint8_t {
     TF_OPEN_R = 8,
     TF_SPLIT = 16,   // a barrier down the middle. The right half can also be raised
     TF_TUNNEL = 32,  // hoops of light over the road
+    TF_DOOR_L = 64,  // the wall on this side is only light: behind it a backdoor begins or ends
+    TF_DOOR_R = 128,
 };
 struct Sample {
     V3 pos, f, r, u;
@@ -26,6 +28,7 @@ enum FeatureKind : uint8_t {
     FT_DASH, FT_CUBES, FT_RAMP,
     FT_CHARGE,   // a pad that fills the boost meter while a car is on it
     FT_CHAMBER,  // a row of magnetic coils that pulls cars through to top speed
+    FT_SLUDGE,   // slow ground on the road itself. Boost carries a car over it, as over the rough ground beside the road
 };
 struct Feature {
     FeatureKind kind;
@@ -35,13 +38,30 @@ enum HazardKind : uint8_t {
     HZ_TANKER,   // a freight carrier that drives round the track with everyone else
     HZ_PRESS,    // a block that slams down on the road
     HZ_SWEEPER,  // a spinning core that crosses from side to side
+    HZ_FIREWALL, // a wall of light over the whole road, with a gap that slides across
+    HZ_WORM,     // a chain of virus cells that winds over the road
+    HZ_CORRUPT,  // a sector that breaks up and heals: while it is broken it infects whoever drives over it
+    HZ_POPUP,    // three windows that spring up out of the road, one after another
+    HZ_TROJAN,   // looks like a Mystery Box. It is not
 };
 struct Hazard {
     HazardKind kind;
     float s, lat, w, len, h;
     float period, phase;      // seconds. For a tanker, period is its speed
+    static constexpr int CELLS = 8, WINDOWS = 3;  // of a worm, and of a set of pop-ups
+    static constexpr float GATE = 300;            // half the width of the gap in a firewall
+    int parts() const { return kind == HZ_WORM ? CELLS : kind == HZ_POPUP ? WINDOWS : 1; }
 };
 struct Cube { float s, lat; V3 pos, up; };
+
+// A backdoor: a narrow way of its own between two places of the road, behind walls that are only light.
+struct Cut {
+    float from, to;               // where it leaves the road and comes back
+    int8_t side;
+    float length = 0, half = 0;
+    int in = 0, out = 0;          // the samples at which it has left the road, and meets it again
+    std::vector<Sample> sample;   // their s is the place on the road that they count as
+};
 
 struct Theme {
     uint32_t cold, warm;      // the sky at the horizon, on its two sides
@@ -66,6 +86,7 @@ struct Track {
     static constexpr float STEP = 160;   // about this far between samples
     static constexpr float WALL = 90, CATCH = 900;  // how high walls look, and how high they catch a car
     static constexpr float KERB = 46;    // width of the light strip along each edge
+    static constexpr float APRON = 330;  // how far the ground goes on behind a door that is only light
     static constexpr float SPINE = 45;   // half the width of a middle barrier
     int id = 0;
     bool mirror = false;
@@ -76,6 +97,7 @@ struct Track {
     std::vector<Cube> cubes;             // Mystery Boxes
     std::vector<Cube> data;              // Data Acceleration Modules
     static constexpr int MAX_DATA = 128;
+    std::vector<Cut> cuts;
     V3 lo, hi;                           // the space it takes up
 
     void build(int id, bool mirror);
@@ -88,9 +110,14 @@ struct Track {
     V3 surface(const Sample& k, float lat) const { return k.pos + k.r * lat + k.u * height(k, lat); }
     V3 normal(const Sample& k, float lat) const;
     // Where a point is along the track. `near` is the sample it was at before, or -1 to search all of it.
-    struct Place { int i = 0; float s = 0, lat = 0, up = 0; };
+    // In a backdoor, lat and up are measured from that, and s is what it counts as.
+    struct Place { int i = 0; float s = 0, lat = 0, up = 0; int8_t cut = -1; int16_t j = 0; };
     Place locate(V3 p, int near) const;
+    Place locate(V3 p, const Place& was) const;               // and goes in and out of backdoors
+    // The road some way ahead of a place. `door` is the backdoor it means to take, or -1
+    Sample road(const Place& p, float ahead = 0, int door = -1) const;
     void collision(TrackMesh& m) const;
+    bool rail(const Cut& c, int i, int right) const;          // whether a backdoor has one there
     // Offsets across the road where its surface has a corner. Used by both the collision mesh and the model.
     static int columns(const Sample& k, float* lat, float* h);
     static constexpr int COLS = 14;
@@ -100,5 +127,6 @@ struct Track {
         return surface(k, f.lat) - k.r * (cosf(a) * (f.w + 90 + grow)) + k.u * (sinf(a) * (330 + grow));
     }
 private:
+    void open(Cut& c);                   // lays a backdoor and puts its two doors in the walls
     void scatter();                      // lays out the modules, once everything else has its place
 };

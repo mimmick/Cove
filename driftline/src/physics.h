@@ -9,20 +9,24 @@ struct Kart {
     float steer = 0, wheel[4] = {}, roll = 0;  // front wheels, suspension travel (up is positive), and how far the wheels have turned
     uint8_t body = 0;
     float boost = 0;              // the meter, 0 to 100
-    uint8_t data = 0;             // Data Acceleration Modules on board, 0 to 10: each adds to its pull and a little to its speed
+    uint8_t data = 0;             // Data Acceleration Modules on board, 0 to 16: each adds to its pull and a little to its speed
+    uint8_t spill = 0;            // modules just knocked out of it, for the race to lay on the road
     bool charging = false;        // on a pad that fills the meter
     float coil = 0;               // above 0 in a magnetic chamber
     bool onGround = true, boosting = false, supersonic = false, hover = false, rough = false, mag = false;
     int8_t drift = 0;             // which way it is locked: -1 left, 1 right
     uint8_t tier = 0;             // how far the drift has built up, 0 to 3
+    float arc = 0;                // how sharply the drift bends right now, 1 / radius
     float driftTime = 0, free = 0;  // free: seconds of boost that cost nothing
     float air = 0, trick = 0;     // seconds off the ground, and since a trick began (0: none)
+    uint8_t stunt = 0;            // how wild that trick is, 0 to 3: more speed and more modules make it wilder
     float spin = 0, spun = 0;     // seconds left of a spin-out, and how far round it has gone
     bool tumble = false;          // thrown into the air rather than spun round
     float safe = 0;               // seconds in which nothing can hurt it
     float gone = 0;               // seconds until it comes back. Above 0 it is not on the track
     float charge = 0;             // overclocked: faster, and nothing can hurt it
-    float slow = 0;               // hit by an EMP
+    float slow = 0;               // its connection is gone: everyone else's DDoS
+    float virus = 0;              // infected by a corrupt sector: slower, and its boost leaks away
     float ride = 0;               // carried along by an uplink
     float pace = 1;               // the bots' difficulty and catching up
     Track::Place at;
@@ -40,7 +44,9 @@ struct CarShape { V3 size, offset, frontWheel, backWheel; float frontRad, backRa
 struct Stats { float top, accel, grip, drift; };  // each about 1
 extern const Stats STATS[NUM_BODIES];
 
-constexpr int FULL_DATA = 10, DATA_LOST = 3;  // how many a car can carry, and how many a hit or a fall costs
+constexpr int FULL_DATA = 16;  // modules a car can carry. A hit knocks out half of them, a fall costs three
+constexpr float DRIFT_WIDE = 1 / 4600.f, DRIFT_TIGHT = 1 / 1180.f;  // the arcs a drift can hold, as 1 / radius
+constexpr float STUNT_TIME[4] = {.56f, .72f, .88f, 1.02f};          // how long each kind of trick takes
 constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
 
 namespace physics {

@@ -24,18 +24,24 @@ void itemIcon(ItemKind k, float x, float y, float s, int a, float time) {
     auto tri = [&](float ax, float ay, float bx, float by, float cx, float cy, uint32_t col) { const V3 q[4] = {{x + ax * u, y + ay * u, 0}, {x + bx * u, y + by * u, 0}, {x + cx * u, y + cy * u, 0}, {x + cx * u, y + cy * u, 0}}; quad(q, col); };
     switch (k) {
     case IT_DISC: ring(0, 0, 22, 38, c); ring(0, 0, 28, 32, w); ring(0, 0, 0, 9, w); break;
-    case IT_SEEKER: tri(38, -38, -30, -2, 2, 30, c); tri(38, -38, -30, -2, -8, 8, w); bar(-12, 12, -34, 34, 9, w); ring(18, 22, 16, 21, c, PI * .1f, PI * .9f); break;
-    case IT_GLITCH:
-        for (int i = 0; i < 9; i++) {
-            const float gx = (i % 3 - 1) * 24.f + (i * 5 % 7 - 3), gy = (i / 3 - 1) * 24.f + (i * 3 % 7 - 3), h = 9 + i * 7 % 5;
-            rect(x + (gx - h) * u, y + (gy - h) * u, 2 * h * u, 2 * h * u, i % 3 == 0 ? w : i % 2 ? c : rgba(0x8a2a8a, a));
-        }
+    case IT_SEEKER: tri(26, -26, -22, 0, 2, 22, c); tri(26, -26, -22, 0, -6, 6, w); bar(-10, 10, -26, 26, 8, w); for (int i = 0; i < 4; i++) ring(0, 0, 36, 42, c, TAU * i / 4 + .3f + time, TAU * i / 4 + 1.2f + time); break;
+    case IT_GLITCH:  // a bug
+        for (float e : {-1.f, 1.f}) { for (int i = 0; i < 3; i++) { bar(e * 16, -8 + i * 14.f, e * 34, -16 + i * 18.f, 5, w); bar(e * 34, -16 + i * 18.f, e * 38, -6 + i * 18.f, 5, w); } bar(e * 6, -26, e * 16, -40, 4, c); }
+        rect(x - 13 * u, y - 30 * u, 26 * u, 14 * u, w); rect(x - 20 * u, y - 14 * u, 18 * u, 48 * u, c); rect(x + 2 * u, y - 14 * u, 18 * u, 48 * u, c);
+        rect(x - 9 * u, y - 26 * u, 6 * u, 6 * u, ink); rect(x + 3 * u, y - 26 * u, 6 * u, 6 * u, ink); rect(x - 14 * u, y + 2 * u, 7 * u, 7 * u, w); rect(x + 8 * u, y + 14 * u, 7 * u, 7 * u, w);
         break;
     case IT_WALL: { const V3 q[4] = {{x - 38 * u, y - 6 * u, 0}, {x + 38 * u, y - 34 * u, 0}, {x - 38 * u, y + 34 * u, 0}, {x + 38 * u, y + 14 * u, 0}}; quad(q, rgba(ITEMS[k].color, a * 150 / 255)); bar(-38, -6, 38, -34, 7, w); bar(-38, 34, 38, 14, 4, c); bar(-38, -6, -38, 34, 4, c); break; }
-    case IT_SHIELD: for (int i = 0; i < 6; i++) { const float p = TAU * i / 6 + PI / 6, q = p + TAU / 6; bar(cosf(p) * 36, sinf(p) * 36, cosf(q) * 36, sinf(q) * 36, 8, c); bar(cosf(p) * 24, sinf(p) * 24, cosf(q) * 24, sinf(q) * 24, 3, w); } ring(0, 0, 0, 9, w); break;
+    case IT_SHIELD: for (int i = 0; i < 6; i++) { const float p = TAU * i / 6 + PI / 6, q = p + TAU / 6; bar(cosf(p) * 36, sinf(p) * 36, cosf(q) * 36, sinf(q) * 36, 8, c); bar(cosf(p) * 24, sinf(p) * 24, cosf(q) * 24, sinf(q) * 24, 3, w); } ring(0, -4, 6, 10, w, PI, TAU); rect(x - 11 * u, y - 4 * u, 22 * u, 17 * u, w); break;
     case IT_SURGE: case IT_SURGE3: { tri(12, -42, -26, 8, 4, 6, c); tri(-8, 42, 26, -8, -4, -6, c); tri(8, -30, -14, 4, 2, 2, w); break; }
-    case IT_EMP: ring(0, 0, 0, 11, w); ring(0, 0, 19, 24, c); ring(0, 0, 33, 37, c); for (int i = 0; i < 4; i++) { const float p = TAU * i / 4 + .6f; bar(cosf(p) * 12, sinf(p) * 12, cosf(p + .25f) * 26, sinf(p + .25f) * 26, 5, w); bar(cosf(p + .25f) * 26, sinf(p + .25f) * 26, cosf(p) * 42, sinf(p) * 42, 5, w); } break;
-    case IT_PURGE: ring(0, 0, 0, 24, c); ring(0, 0, 0, 10, w); for (int i = 0; i < 3; i++) { const float p = TAU * i / 3 + time * 2; ring(0, 0, 31, 40, w, p, p + 1.2f); } break;
+    case IT_EMP:  // everything at once, all aimed at one server
+        for (int i = 0; i < 6; i++) { const float p = TAU * i / 6 + .5f, q = 30 + 8 * sinf(time * 7 + i * 2); bar(cosf(p) * 44, sinf(p) * 44, cosf(p) * (q - 8), sinf(p) * (q - 8), 6, i & 1 ? w : c); }
+        for (int i = 0; i < 3; i++) { rect(x - 17 * u, y + (i * 13.f - 19) * u, 34 * u, 11 * u, c); rect(x + 8 * u, y + (i * 13.f - 16) * u, 5 * u, 5 * u, w); }
+        break;
+    case IT_PURGE:  // a skull in a ring that turns
+        for (int i = 0; i < 3; i++) { const float p = TAU * i / 3 + time * 2; ring(0, 0, 36, 43, c, p, p + 1.5f); }
+        ring(0, -5, 0, 23, w); rect(x - 13 * u, y + 10 * u, 26 * u, 16 * u, w);
+        ring(-9, -5, 0, 7, ink); ring(9, -5, 0, 7, ink); for (float e : {-5.f, 3.f}) rect(x + e * u, y + 17 * u, 3 * u, 9 * u, ink);
+        break;
     case IT_CLOCK: for (int i = 0; i < 6; i++) ring(0, 0, 27, 39, rgba(COLOURS[(i + int(time * 8)) % 6].neon, a), TAU * i / 6, TAU * (i + 1) / 6 + .02f); ring(0, 0, 0, 24, ink); bar(0, 2, 0, -18, 5, w); bar(0, 0, 13, 6, 5, w); break;
     case IT_UPLINK: for (int i = 0; i < 3; i++) { const float d = 24.f * i - 14; bar(-26, d + 6, 0, d - 18, 9, i ? c : w); bar(26, d + 6, 0, d - 18, 9, i ? c : w); } break;
     default: break;
@@ -93,8 +99,35 @@ void Game::hud(const Snapshot& s, Player& p) {
     const float quarter = p.h < 700 && p.w < 700 ? 62.f : 0, LEFT = EDGE + (p.x > 0 ? quarter : 0), RIGHT = W - EDGE - (p.x > 0 ? 0 : quarter);
     const uint32_t neon = COLOURS[colours[p.car]].neon, white = rgba(C_WHITE), ink = rgba(C_INK);
     if (p.flash > 0) vignette(p.flashColor, int(170 * clampf(p.flash, 0, 1)));
-    if (me.slow > 0) vignette(0x5a2aa8, int(150 * clampf(me.slow, 0, 1)));
+    if (me.slow > 0) {  // flooded: the picture drops lines
+        vignette(0x5a2aa8, int(150 * clampf(me.slow, 0, 1)));
+        for (int i = 0; i < 5; i++) { const float y = fmodf(i * .37f + int(time * 10) * .173f, 1) * H; rect(0, y, W, 5 + 5 * (i & 1), rgba(i & 1 ? 0xb79bff : 0x140a24, 90)); }
+        text(midX, H - EDGE - 176, 28, rgba(0xb79bff, int(time * 4) & 1 ? 255 : 130), "CONNECTION LOST", 1);
+    }
+    if (me.virus > 0) {  // infected: blocks of the picture come loose at its edges
+        const float k = clampf(me.virus, 0, 1);
+        const int f = int(time * 12);
+        vignette(0x1a8a3a, int(140 * k));
+        for (int i = 0; i < 22; i++) {
+            const float a = fmodf(i * .618f + f * .271f, 1), b = fmodf(i * .381f + f * .137f, 1), w = 18 + 70 * fmodf(i * .73f + f * .19f, 1);
+            const float px = i & 1 ? a * W : (i & 2 ? W - w - a * 90 : a * 90), py = i & 1 ? (i & 2 ? H - 14 - b * 50 : b * 50) : b * H;
+            rect(px, py, w, 9 + 7 * (i % 3), rgba(i % 3 == 0 ? 0xff4fa8 : i % 3 == 1 ? 0x5dff6a : 0x0a1a10, int(200 * k)));
+        }
+    }
     if (cfg.on(S_NAMEPLATES) && !r.done) nameplates(s, p);
+    // Holding something that hunts: a bracket round the car that it would go for
+    if (r.roll <= 0 && !r.done && r.place > 0 && (r.item == IT_SEEKER || r.item == IT_PURGE)) {
+        const int at = race.order[r.item == IT_PURGE ? 0 : r.place - 1];
+        const float away = len(s.kart[at].pos - me.pos);
+        float x, y;
+        if (at != p.car && s.kart[at].gone <= 0 && away < 6000 && dot(s.kart[at].pos - p.cam.pos, p.cam.rot.f) > 100 && project(p.cam, s.kart[at].pos + p.cam.rot.u * 15, x, y) && x > 40 && x < W - 40 && y > 40 && y < H - 40) {
+            const float z = clampf(90000 / fmaxf(away, 300), 26, 130) * (1 + .06f * sinf(time * 9)), l = z * .4f;
+            const uint32_t c = rgba(ITEMS[r.item].color);
+            for (float a : {-1.f, 1.f}) for (float b : {-1.f, 1.f}) { gfx::line(x + a * z, y + b * z, x + a * (z - l), y + b * z, 5, c); gfx::line(x + a * z, y + b * z, x + a * z, y + b * (z - l), 5, c); }
+            snprintf(t, sizeof t, "%d M", int(away / 50));
+            text(x, y + z + 6, 20, c, t, 1);
+        }
+    }
     if (me.supersonic && screen == SC_NONE) {  // streaks at the edges of the view
         for (int i = 0; i < 16; i++) {
             const float a = 2 * PI * (i + .5f * sinf(i * 7.3f)) / 16, k = fmodf(time * 2.6f + i * .37f, 1), r0 = 470 + 260 * k, r1 = r0 + 110 + 90 * k;
@@ -160,7 +193,7 @@ void Game::hud(const Snapshot& s, Player& p) {
         text(LEFT + 4, H - EDGE - big + 12, big, ink, t); text(LEFT, H - EDGE - big + 6, big, rgba(PLACE_COLOR[place]), t);
         text(LEFT + w + 9, H - EDGE - 94, 46, ink, PLACE_END[place]); text(LEFT + w + 6, H - EDGE - 97, 46, rgba(PLACE_COLOR[place]), PLACE_END[place]);
     }
-    // Data modules, beside the place: ten cells and how many are full
+    // Data modules, beside the place: a cell for each and how many are full
     {
         const float x = LEFT + (race.trial ? 26 : 178), y = H - EDGE - 40, k = 1 + .4f * p.chip;
         rect(x - 26, y - 22, 150, 52, rgba(C_INK, 190), -8);
@@ -169,7 +202,7 @@ void Game::hud(const Snapshot& s, Player& p) {
         snprintf(t, sizeof t, "%d", me.data);
         text(x + 38, y - 20, 34, rgba(me.data == FULL_DATA ? C_YELLOW : C_WHITE), t, 1);
         if (me.data == FULL_DATA) text(x + 58, y - 12, 22, rgba(C_YELLOW), "MAX");
-        for (int i = 0; i < FULL_DATA; i++) rect(x - 20 + i * 13.4f, y + 20, 11, 6, i < me.data ? rgba(C_YELLOW) : rgba(0x5a54a0, 150), -1);
+        for (int i = 0; i < FULL_DATA; i++) rect(x - 20 + i * 8.4f, y + 20, 6.6f, 6, i < me.data ? rgba(C_YELLOW) : rgba(0x5a54a0, 150), -1);
     }
     // Boost, bottom right: the meter round the speed. A drift shows inside it
     {
@@ -210,12 +243,14 @@ void Game::hud(const Snapshot& s, Player& p) {
     // Something is on its way
     if (r.warn > .02f) {
         ItemKind what = IT_SEEKER;
-        for (const Shot& q : race.shots) if (q.kind && q.target == p.car && (q.kind == IT_PURGE || q.kind == IT_SEEKER)) what = q.kind;
+        float near = 1e9f;
+        for (const Shot& q : race.shots) if (q.kind && q.target == p.car && (q.kind == IT_PURGE || q.kind == IT_SEEKER) && len(q.pos - me.pos) < near) { what = q.kind; near = len(q.pos - me.pos); }
         const float k = .5f + .5f * sinf(time * (12 + 20 * r.warn));
         const float y = H - EDGE - 60;
         rect(midX - 56, y - 50, 112, 100, rgba(0xff2a3c, int(110 + 120 * k)), -8);
         rect(midX - 50, y - 44, 100, 88, rgba(C_INK, 220), -7);
         itemIcon(what, midX - 3, y, 74, 255, time);
+        if (near < 1e8f) { snprintf(t, sizeof t, "%s  %d M", ITEMS[what].name, int(near / 50)); text(midX, y - 82, 24, rgba(0xff6a78), t, 1); }
     }
     if (r.wrongWay && me.gone <= 0) {
         const float k = 6 * sinf(time * 9);

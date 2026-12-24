@@ -47,8 +47,9 @@ struct Racer {
     float warn = 0;               // something is about to hit it: how close, 0 to 1
     int points = 0;
 };
-enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM, FX_DATA };
-struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };
+enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM, FX_DATA,
+                        FX_POPUP, FX_VIRUS, FX_TROJAN };
+struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };  // by: a car, or -2 and below for a hazard, -2 - its kind
 struct RaceEvents : KartEvents {
     Fx fx[32];
     int n = 0;
@@ -73,6 +74,9 @@ public:
     Racer racer[MAX_CARS];
     Shot shots[MAX_SHOTS];
     LightWall walls[MAX_CARS];
+    struct Drop { V3 from, to, n; float age = 99; };  // a module knocked out of a car: it hops to its place in a ring and lies there
+    static constexpr float DROP_HOP = .55f, DROP_LIFE = 10;
+    Drop drops[64];
     float cubeWait[160] = {};     // seconds until each cube is back
     float dataWait[Track::MAX_DATA] = {};  // and each module
     Bot bots[MAX_CARS];
@@ -87,7 +91,7 @@ public:
     int order[MAX_CARS] = {};     // cars by place
     // Where hazards are at a moment. h: how high a press hangs, 0 to 1
     struct Danger { V3 pos; Basis rot; float s, lat, h; };
-    Danger danger(const Hazard& z, float t) const;
+    Danger danger(const Hazard& z, float t, int part = 0) const;  // h: how high, or how much of it there is, 0 to 1
     static float distance(const Track& t, float from, float to);  // along the track, the short way round
 private:
     void use(int i, bool back, RaceEvents& ev);
@@ -96,12 +100,14 @@ private:
     void moveShots(RaceEvents& ev);
     void moveWalls(RaceEvents& ev);
     void dangers(RaceEvents& ev);
+    void modules(RaceEvents& ev);
     void places();
     ItemKind draw(int i);
     float held[MAX_CARS] = {};
     bool itemHeld[MAX_CARS] = {}, boostHeld[MAX_CARS] = {};
     float early[MAX_CARS] = {};
-    int ticks = 0;
+    int ticks = 0, nextDrop = 0;
+    float lure[64];               // seconds until a trojan is back
     uint32_t rng = 1;
     uint32_t rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 };

@@ -5,6 +5,25 @@ class Race;
 // Drives one car: follows the racing line, drifts through the bends, boosts on the straights,
 // goes for the boxes and steers round whatever is in the way.
 struct Bot {
+    // What kind of driver it is. Every race deals each bot a different temper, and then blurs it, so that no two
+    // drive alike and none is simply worse: what one gives away in one place it wins back in another.
+    struct Nature {
+        float greed;    // how far it goes out of its way for modules, boxes and pads: 1 is normal
+        float thrift;   // how much boost it likes to have in hand before it spends any
+        float spite;    // how readily it attacks: with items, and by leaning on whoever is beside it
+        float draft;    // how much it likes to sit in the slipstream of the car ahead
+        float nerve;    // how late it swerves, and how often it dares a trick
+        float slide;    // how gentle a bend has to be before it stops drifting through it
+        float early;    // where it turns in: ahead of the line, or behind it, in uu
+        float hug;      // how much of the corner it cuts
+        float dare;     // how likely it is to try the backdoors in a lap. Most never do
+    } nature{1, 1, 1, 0, 1, 1, 0, 1, 0};
+    bool dare = false, cutting = false;
+    int door = -1;                // the backdoor it is heading for
+    float side = 0, sway = 0, waves = 0, phase = 0;  // its own way round this lap: to which side of the line, and how it winds
+    int lapSeen = -1;
+    void deal(int temper);        // one of TEMPERS
+    static constexpr int TEMPERS = 8;
     float lane = 0, laneFor = 0;  // how far off the line it likes to be, and for how long
     float itemWait = 1;           // seconds before it uses what it holds
     float to = 0;                 // the lateral it is heading for
@@ -14,5 +33,6 @@ struct Bot {
     void act(const Race& r, int me, KartInput& out);
     void think(const Race& r, int me);   // every eighth tick
 private:
+    float around(float x, float by) { return x + (frand() * 2 - 1) * by; }
     float frand() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 65535.f; }
 };

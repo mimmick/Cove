@@ -2,6 +2,7 @@
 #include "../src/race.h"
 #include <cstdio>
 #include <cstdlib>
+#include <vector>
 int main(int argc, char** argv) {
     static Race r;
     bool ok = true;
@@ -15,6 +16,11 @@ int main(int argc, char** argv) {
             r.start(8, body, slot, human, cls, cls, false, 77 + id);
             r.clock = -1;
             KartInput in[8];
+            // How far apart the lines are: where each car crosses every 300 uu of the road
+            constexpr int CUT = 300;
+            struct Cut { float n = 0, sum = 0, sq = 0; };
+            std::vector<Cut> cut(size_t(r.track.length / CUT) + 1);
+            int before[8]; for (int& b : before) b = -1;
             int falls = 0, spun = 0, sonic = 0, box = 0, used[IT_COUNT] = {}, hits[IT_COUNT] = {}, kicks = 0, tricks = 0, block = 0, done = 0, drafts = 0, scraped = 0;
             int chips = 0, pads = 0, coils = 0; float load = 0; float drift = 0, sup = 0, hover = 0, gapMax = 0; int n = 0;
             for (; n < 120 * 400 && done < 8; n++) {
@@ -26,11 +32,12 @@ int main(int argc, char** argv) {
                     const Fx& f = ev.fx[j];
                     if (f.kind == FX_BOX) box++; else if (f.kind == FX_DATA) chips++; else if (f.kind == FX_USE) used[f.item]++; else if (f.kind == FX_HIT) hits[f.item]++; else if (f.kind == FX_BLOCK) block++; else if (f.kind == FX_FINISH) done++; else if (f.kind == FX_DRAFT) drafts++;
                 }
-                for (int i = 0; i < 8; i++) { const Kart& k = physics::kart(i); drift += k.drift != 0; sup += k.supersonic; hover += k.hover; load += k.data; }
+                for (int i = 0; i < 8; i++) { const Kart& k = physics::kart(i); drift += k.drift != 0; const int c = int(k.at.s / CUT); if (r.clock > 8 && c != before[i] && k.gone <= 0 && !r.racer[i].done) { Cut& q = cut[c]; q.n++; q.sum += k.at.lat; q.sq += k.at.lat * k.at.lat; } before[i] = c; sup += k.supersonic; hover += k.hover; load += k.data; }
             }
             r.finish();
             const float total = float(n) * 8 / 100;
-            printf("%-19s c%d done %d first %.1f last %.1f lap %.1f | falls %d spun %d scrape %d sonic %.0f%% drift %.0f%% hover %.1f%% kicks %d tricks %d drafts %d box %d block %d\n   modules %d (%.1f on board) pads %d coils %d | used/hits", TRACKS[id].name, cls, done, r.racer[r.order[0]].time, r.racer[r.order[7]].time, r.racer[r.order[0]].best, falls, spun, scraped, sup / total, drift / total, hover / total, kicks, tricks, drafts, box, block, chips, load / total / 100, pads, coils);
+            float apart = 0; for (const Cut& q : cut) if (q.n > 1) apart += sqrtf(fmaxf(0, q.sq / q.n - q.sum / q.n * q.sum / q.n)) / cut.size();
+            printf("%-19s c%d done %d first %.1f last %.1f lap %.1f | lines %.0f uu apart | falls %d spun %d scrape %d sonic %.0f%% drift %.0f%% hover %.1f%% kicks %d tricks %d drafts %d box %d block %d\n   modules %d (%.1f on board) pads %d coils %d | used/hits", TRACKS[id].name, cls, done, r.racer[r.order[0]].time, r.racer[r.order[7]].time, r.racer[r.order[0]].best, apart, falls, spun, scraped, sup / total, drift / total, hover / total, kicks, tricks, drafts, box, block, chips, load / total / 100, pads, coils);
             for (int k = 0; k < IT_COUNT; k++) printf(" %s %d/%d", k ? ITEMS[k].name : "hazard", used[k], hits[k]);
             printf("\n");
             for (int p = 1; p < 8; p++) if (r.racer[r.order[p]].time < r.racer[r.order[p - 1]].time) { printf("FAIL places out of order\n"); ok = false; }
