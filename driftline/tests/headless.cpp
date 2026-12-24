@@ -215,6 +215,10 @@ int main(int argc, char** argv) {
         records.race[2][1][0] = 77.5f; records.save();
         Settings a; a.load("/tmp/save"); Records b; b.load("/tmp/save");
         check(a.i(S_BODY) == 3 && b.race[2][1][0] == 77.5f, "settings and records are kept");
+        records.cup[1][1][0] = 2; records.save();
+        FILE* f = fopen("/tmp/save/records.bin", "r+b"); const uint32_t old = 0x444c5201; fwrite(&old, 4, 1, f); fclose(f);
+        Records c; c.load("/tmp/save");
+        check(c.race[2][1][0] == 0 && c.cup[1][1][0] == 2, "times from 1.0 are cleared, its cups are kept");
     }
     if (what.empty()) puts("done");
     g.pause();

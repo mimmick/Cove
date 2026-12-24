@@ -7,7 +7,7 @@ Settings cfg;
 Records records;
 static char path[512], recordPath[512];
 constexpr uint32_t magic(int count, int version = 2) { return 0x444c0000 + version + (count << 8); }  // 2: the buttons of 1.1
-constexpr uint32_t RECORD_MAGIC = 0x444c5201;
+constexpr uint32_t RECORD_MAGIC = 0x444c5202, OLD_RECORDS = 0x444c5201;  // 1.0: its times were set on other tracks
 constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
 void Settings::defaults() {
@@ -85,9 +85,10 @@ void Records::load(const char* dir) {
     if (!f) return;
     uint32_t m = 0;
     Records t;
-    if (fread(&m, 4, 1, f) == 1 && m == RECORD_MAGIC && fread(&t, sizeof t, 1, f) == 1) {
+    if (fread(&m, 4, 1, f) == 1 && (m == RECORD_MAGIC || m == OLD_RECORDS) && fread(&t, sizeof t, 1, f) == 1) {
         bool ok = true;
         for (auto* a : {&t.race, &t.lap}) for (auto& b : *a) for (auto& c : b) for (float x : c) ok &= std::isfinite(x) && x >= 0 && x < 6000;
+        if (m == OLD_RECORDS) for (auto* a : {&t.race, &t.lap}) for (auto& b : *a) for (auto& c : b) for (float& x : c) x = 0;  // the cups stay
         if (ok) *this = t;
     }
     fclose(f);
