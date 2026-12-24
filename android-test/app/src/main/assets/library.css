@@ -121,6 +121,7 @@ body :is(#ribbons,#sample) .ribbon,#sample .styleCard,#library :is(.libBtn,.libP
 body #library .lit,body :is(#ribbons,#sample) .ribbon.focus,body #sample .styleCard,body #grid .tile.active:is(.watchTile,.webtile){
  transform:scale(var(--lift));box-shadow:0 0 0 var(--weight) var(--ring),var(--frame,var(--depth));z-index:3
 }
+body #ribbons .ribbon.browsing{box-shadow:0 0 0 .34vw #8affdb,var(--frame)}
 body #grid .tile.browsing{box-shadow:0 0 0 var(--weight) var(--ring),var(--frame)}
 body.focusBanner #grid .tile.active{transform:none;box-shadow:var(--frame,var(--depth))}
 body :is(#ribbons,#sample) .ribbon{border:none}

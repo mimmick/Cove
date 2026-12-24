@@ -892,6 +892,14 @@ public class MainActivity extends Activity {
         }
         return super.dispatchGenericMotionEvent(event);
     }
+    private int pressing;
+    // A held arrow waits for the page to finish the last step, so it stops when the key is released.
+    private void pressKey(String code,boolean repeat){
+        if(repeat&&pressing>0)return;
+        if(!repeat)pressing=0;
+        pressing++;
+        web.evaluateJavascript(code,done->{if(pressing>0)pressing--;});
+    }
     @Override public boolean dispatchKeyEvent(KeyEvent e){
         if(hoverBridge!=null)hoverBridge.cancel();
         int k=e.getKeyCode();
@@ -929,7 +937,7 @@ public class MainActivity extends Activity {
         if(ready && ((k>=19 && k<=23)||k==66||k==4||k==96||k==97||k==82||k==99)){
             if((k==23||k==66||k==96) && e.getAction()==1){web.evaluateJavascript("releaseOK()",null);return true;}
             if(e.getAction()==0 && (e.getRepeatCount()==0 || (k>=19 && k<=22)))
-                web.evaluateJavascript(InputHints.press(InputHints.prefix(e),k),null);
+                pressKey(InputHints.press(InputHints.prefix(e),k),e.getRepeatCount()>0);
             return true;
         }
         if(ready&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)

@@ -7,7 +7,7 @@ function launcher(){
  class Clock extends Date{constructor(...a){a.length?super(...a):super(now)} static now(){return now}}
  const c={console,Date:Clock,native:true,navigator:{onLine:true},document:{addEventListener(){},body:node,hidden:false,querySelectorAll:()=>[]},$:()=>node,el:()=>node,
   setTimeout:()=>0,clearTimeout(){},setInterval(){},clearInterval(){},tab:0,menu:null,move:null,editor:null,window:{},asked,titles:[],
-  myList:{bannerTitles:()=>c.titles},Cove:{board:()=>'{}',saveBoard(){},scores:k=>asked.push(k),bannerScores:k=>asked.push(k)}};
+  lastInput:-Infinity,performance:{now:()=>0},myList:{bannerTitles:()=>c.titles,libraryRevision:()=>c.titles.length},Cove:{board:()=>'{}',saveBoard(){},scores:k=>asked.push(k),bannerScores:k=>asked.push(k)}};
  vm.createContext(c);
  for(const f of ['clubs.js','verify.js','cinema.js','sports.js','board.js'])vm.runInContext(fs.readFileSync(assets+f,'utf8').replace(/^(const|let) /gm,'var '),c,{filename:f});
  c.board.on=[true,true];c.board.design=[{speed:0},{speed:0,art:1}];c.livePage=true;c.banner=0;
@@ -77,6 +77,33 @@ function sport(t,state,score,extra){
 { // A start time that is still open keeps its Eastern date on a Pacific TV.
  const c=launcher(),e=c.parseFeed('football/nfl:1','{"events":['+game(Date.parse('2027-01-10T05:00:00Z'),'pre',null,{timeValid:false})+']}').events[0];
  assert.equal(new Date(e.t).getDate(),10);assert(e.tba)
+}
+{ // Browsing a banner steps through kept cards. New data, settings or saved titles rebuild them.
+ const c=launcher();let ranked=0;const check=c.crossCheck;c.crossCheck=(...a)=>{ranked++;return check(...a)};
+ c.board.cache['film:soon']={at:now,rows:[film('One',3,'rt'),film('Two',4,'rt')]};
+ const first=c.entertainment(now);assert.equal(c.entertainment(now),first);assert.equal(ranked,1);
+ c.board.cache['film:theaters']={at:now,rows:[film('Three',5,'rt')]};
+ c.livePage=false;c.requests.clear();c.requests.set('film:home',{});assert.equal(c.entertainment(now),first,'wait for the last feed');
+ c.requests.clear();assert.equal(c.entertainment(now).length,3);assert.equal(ranked,2);
+ c.board.movies.movies=false;c.requests.set('film:home',{});assert.equal(c.entertainment(now)[0].name,'Loading releases…');
+ c.board.movies.movies=true;c.titles=[{id:'tt1',type:'movie',name:'Saved',date:'2026-12-30'}];
+ assert(c.entertainment(now).some(x=>x.name==='Saved'))
+}
+{ // Arrows switch banners until OK selects one. Then they scroll it.
+ const c=launcher();c.lists=[[{},{},{}],[{},{},{video:'v'}]];c.counts=[3,3];c.drawRibbons=()=>{c.activeFilm=c.lists[1][c.slide[1]]};c.render=()=>{};
+ const played=[];c.Cove.trailer=v=>played.push(v);
+ const press=(...keys)=>{keys.forEach(c.bannerKey);return [c.banner,c.bannerBrowsing,...c.slide].join()};
+ c.focusBanner(1);assert.equal(press(22),'1,false,0,0');assert.equal(press(21),'0,false,0,0');assert.equal(press(22,23),'1,true,0,0');
+ assert.equal(press(22,22),'1,true,0,2');press(23);assert.equal(played.join(),'v');
+ assert.equal(press(4),'1,false,0,2');press(23,4,23);assert.equal(played.length,1);
+ assert.equal(press(20),'-1,false,0,2');
+ c.focusBanner(0);assert.equal(press(23,21),'0,true,2,2');assert.equal(press(23),'0,false,2,2')
+}
+{ // Dates read the same as before.
+ const c=launcher();
+ for(let i=0;i<400;i+=7){const t=now+i*day*.9;
+  assert.equal(c.when(t,false),new Date(t).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}));
+  assert.equal(c.when(t,true),new Date(t).toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric'})+' · Time TBA')}
 }
 { // The page's scripts share one scope, so two of them must never declare the same name.
  const seen=new Map(),page=fs.readFileSync(assets+'index.html','utf8');

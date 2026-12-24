@@ -17,6 +17,7 @@ function promptText(text){
   if(text.includes('↓ Posters'))return 'Click to select  ·  Right-click for sidebar';
   if(text.includes('↓ Description'))return text.split('   ·')[0].replace('OK','Click');
   if(text.includes('Back to finish'))return 'Wheel to browse  ·  Click to open  ·  Right-click to customize';
+  if(/^[←→]  [SM]/.test(text))return 'Point to '+text.slice(3);
   if(text.startsWith('↓'))return text.includes('Movies')?'Point to Movies & TV':'Point to apps to return';
   if(text.startsWith('Arrows to move'))return 'Wheel to move  ·  Shift + wheel across  ·  Click to save  ·  Right-click to cancel';
   return text.replace(/←\s*→\s*Adjust\s*·\s*/,'').replace(/←\s*→/g,'Wheel')

@@ -2,7 +2,12 @@
 function calendarDay(t){
  const d=new Date(t);return Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000
 }
-function daysOut(t,now){return calendarDay(t)-calendarDay(now)}
+let dayAsked,dayFound;
+function daysOut(t,now){
+ // Whole lists compare against one moment.
+ if(now!==dayAsked){dayAsked=now;dayFound=calendarDay(now)}
+ return calendarDay(t)-dayFound
+}
 function localISO(now,n){
  const d=new Date(now);d.setDate(d.getDate()+n);
  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -123,7 +128,7 @@ function filmParse(key,text,now=Date.now()){
  }
  return {rows:rows.slice(0,450)}
 }
-let pendingArt='',posterTicket=0,activeFilm=null;
+let pendingArt='',posterTimer=0,posterTicket=0,activeFilm=null;
 const artCache=new Map(),badPosters=new Map();
 function posterReady(ticket,data){
  if(ticket<0){logoReady(ticket,data);return}
@@ -148,8 +153,14 @@ function showPoster(){
  }else if(native&&Cove.poster&&livePage&&pendingArt!==src){
   pendingArt=src;
   const token=++posterTicket;
-  if(src.startsWith('list:'))myList.bannerPoster(src.slice(5),data=>posterReady(token,data));
-  else Cove.poster(src,token)
+  // Skip the posters of cards that are only passed by.
+  clearTimeout(posterTimer);
+  posterTimer=setTimeout(()=>{
+   if(token!==posterTicket)return;
+   if(activeFilm?.image!==src){pendingArt='';return}
+   if(src.startsWith('list:'))myList.bannerPoster(src.slice(5),data=>posterReady(token,data));
+   else Cove.poster(src,token)
+  },quietIn(140))
  }
 }
 // Accept poster feeds only, including when an older cache contains trailer thumbnails.
@@ -172,7 +183,7 @@ function personalCards(titles,now,enabled){
   if(d>=0){
    if(!enabled(series?'premieres':'movies'))continue;
    entry.tag+=' · '+(d===0?'Today':d===1?'Tomorrow':'In '+d+' days');
-   entry.info=[new Date(release).toLocaleDateString('en-US',{month:'short',day:'numeric'}),series?'Series premiere':'Movie',t.runtime].filter(Boolean).join(' · ');
+   entry.info=[dateText(release,{month:'short',day:'numeric'}),series?'Series premiere':'Movie',t.runtime].filter(Boolean).join(' · ');
    entry.activity=now+(181-d)*86400000
   }
   cards.push(entry)
@@ -191,9 +202,11 @@ function feedHours(src,now){
  if(isDay('film:'+src))return daysOut(Date.parse(src.slice(-10)+'T12:00:00'),now)<=1?24:96;
  return {calendar:72,tvcal:48}[src]||24
 }
+// The last result, kept while its feeds, settings, saved titles and time window are the same.
+let filmKey='',filmFeeds=[],filmCards=null,checkedFeeds=[],checkedDay,checkedRows;
+const sameFeeds=(a,b)=>a.length===b.length&&a.every((x,i)=>x===b[i]);
 function entertainment(now){
  const enabled=k=>board.movies[k]!==false;
- const personal=personalCards(enabled('myList')?myList.bannerTitles():[],now,enabled);
  const feeds=[];
  if(enabled('movies'))feeds.push('soon');
  if(enabled('movies')||enabled('recent'))feeds.push('theaters','calendar');
@@ -201,23 +214,32 @@ function entertainment(now){
  if(enabled('premieres'))feeds.push('tvcal');
  if(enabled('trailers'))feeds.push(...Object.keys(studios));
  if(enabled('episodes'))for(let i=0;i<=span('episodes');i++)feeds.push(...['','us-','tv-'].map(list=>list+localISO(now,i)));
- let rows=[];
+ const fresh=[];
  for(const key of Object.keys(board.cache))if(isDay(key)&&daysOut(Date.parse(key.slice(-10)+'T12:00:00'),now)<-2)delete board.cache[key];
  for(const src of feeds){
   const key='film:'+src;
   const data=getFeed(key,feedHours(src,now)*hour);
-  if(data&&now-data.at<7*24*hour)rows.push(...data.rows)
+  if(data&&now-data.at<7*24*hour)fresh.push(data.rows)
  }
- rows=crossCheck(rows,now);
+ const key=JSON.stringify([board.movies,board.spans,board.series,myList.libraryRevision(),Math.floor(now/600000),localISO(now,0)]);
+ if(filmCards&&filmKey===key){
+  if(sameFeeds(filmFeeds,fresh))return filmCards;
+  // Feeds load one after another. Rank them once, after the last one.
+  if(filmCards.length>1&&Array.from(requests.keys()).some(k=>k.startsWith('film:')))return filmCards
+ }
+ const today=calendarDay(now);
+ if(checkedDay!==today||!sameFeeds(checkedFeeds,fresh)){checkedRows=crossCheck(fresh.flat(),now);checkedFeeds=fresh;checkedDay=today}
+ const rows=checkedRows,personal=personalCards(enabled('myList')?myList.bannerTitles():[],now,enabled);
+ const wanted=(board.series||[]).map(idFor),followed=id=>wanted.some(q=>id.includes(q));
  const unique=new Map(),videos=new Map();
  for(const r of rows){
   if(!enabled(r.type))continue;
-  if(r.daily&&!personal.match(r)&&!board.series?.some(q=>r.id.includes(idFor(q))))continue;
-  if(r.type==='episodes'&&!personal.match(r)&&board.series?.length&&!board.series.some(q=>r.id.includes(idFor(q))))continue;
+  if(r.daily&&!personal.match(r)&&!followed(r.id))continue;
+  if(r.type==='episodes'&&!personal.match(r)&&wanted.length&&!followed(r.id))continue;
   if(r.type==='trailers'){if(!videos.has(r.id)||videos.get(r.id).t<r.t)videos.set(r.id,r);continue}
   const d=daysOut(r.t,now);
   if(d>span(r.type)||d<-(r.type==='episodes'?0:span('recent'))||d<0&&!enabled('recent'))continue;
-  const score=r.score+(board.series?.some(q=>r.id.includes(idFor(q)))?200:0)+(r.update>now-7*24*hour?100:0)+(d===0?26:Math.max(0,15-Math.abs(d)))+(r.type==='premieres'?8:0);
+  const score=r.score+(followed(r.id)?200:0)+(r.update>now-7*24*hour?100:0)+(d===0?26:Math.max(0,15-Math.abs(d)))+(r.type==='premieres'?8:0);
   const prev=unique.get(r.id);
   if(prev?.type==='premieres'&&r.type==='episodes'&&daysOut(prev.t,now)>=0)continue;
   if(prev?.type==='episodes'&&r.type==='episodes'&&prev.t<=r.t)continue;
@@ -239,10 +261,10 @@ function entertainment(now){
 
  for(let index=0;groups.some(g=>g.length>index);index++)for(const g of groups){
   const r=g[index];if(!r)continue;
-  const d=daysOut(r.t,now),trailer=r.type==='trailers',date=new Date(r.t).toLocaleDateString('en-US',{month:'short',day:'numeric'});
-  const tag=trailer?'New '+r.extra:r.update>now-7*24*hour?'Date changed':d===0?'Today':d<0?'Just released':r.announced>now-3*24*hour?'Announced':d===1?'Tomorrow':'In '+d+' days';
   const entry=personal.match(r);
   if(!entry&&list.length>=32)continue;
+  const d=daysOut(r.t,now),trailer=r.type==='trailers',date=dateText(r.t,{month:'short',day:'numeric'});
+  const tag=trailer?'New '+r.extra:r.update>now-7*24*hour?'Date changed':d===0?'Today':d<0?'Just released':r.announced>now-3*24*hour?'Announced':d===1?'Tomorrow':'In '+d+' days';
   const image=entry?.image||posterSource(r.image)||posters.get((['episodes','premieres'].includes(r.type)?'tv:':'film:')+r.id);
   const card={id:r.id,name:entry?.name||r.name,tag,image,video:r.video,info:[!trailer&&r.extra,date,r.platform,!trailer&&checkedLabel(r)].filter(Boolean).join(' · ')};
   if(entry){
@@ -258,5 +280,7 @@ function entertainment(now){
   if(picks[i])mixed.push(picks[i]);
   if(list[i]&&mixed.length<32)mixed.push(list[i])
  }
- return mixed.length?mixed:[{tag:'Movies & TV',name:!feeds.length?'Choose categories':feeds.some(k=>requests.has('film:'+k))?'Loading releases…':'No listings available',info:'Choose categories to personalize this banner'}]
+ if(mixed.length){filmKey=key;filmFeeds=fresh;filmCards=mixed;return mixed}
+ filmCards=null;
+ return [{tag:'Movies & TV',name:!feeds.length?'Choose categories':feeds.some(k=>requests.has('film:'+k))?'Loading releases…':'No listings available',info:'Choose categories to personalize this banner'}]
 }

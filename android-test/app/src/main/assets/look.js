@@ -12,13 +12,14 @@ function syncDrift(){
  sky.classList.toggle('drifting',enabled);
  sky.classList.toggle('paused',!visibleSky||document.hidden||!!resumeDrift)
 }
-let driftDue=0;
+let driftDue=0,lastInput=-Infinity;
 function resumeWhenQuiet(){
  const left=driftDue-performance.now();
  if(left>0){resumeDrift=setTimeout(resumeWhenQuiet,Math.ceil(left));return}
  resumeDrift=0;syncDrift()
 }
 function pauseDrift(){
+ lastInput=performance.now();
  if(!sky.classList.contains('drifting'))return;
  driftDue=performance.now()+280;
  if(resumeDrift)return;

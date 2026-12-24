@@ -220,7 +220,7 @@ function render(focusOnly=false,wheelStart=null){
  if(!item.wide)el(d,'label',item.name);
  if(item.get)el(d,'getApp','Download')}
  if(item.id!=='@resume')el(d,'glaze');
- d.onclick=()=>{if(move){action(23);return}if(banner>=0){banner=-1;drawRibbons()}if(item.id!=='@resume')myList.cancelBrowse();side=false;pos=d.index;render(true);openItem()};
+ d.onclick=()=>{if(move){action(23);return}if(banner>=0){banner=-1;drawRibbons(0)}if(item.id!=='@resume')myList.cancelBrowse();side=false;pos=d.index;render(true);openItem()};
  d.oncontextmenu=e=>{e.preventDefault();if(move){action(4);return}if(!move){side=false;pos=d.index;render(true);action(82)}}
  }
  d.index=start+j;
@@ -299,7 +299,7 @@ function action(k){
  if(studio){studioKey(k);return}
  if(banner>=0){bannerKey(k);return}
  const span=watchGrid(columns(),+layout[2]);
- if(k===19&&!side&&!move&&!menu&&tab===0&&(span?span.y===0:pos<columns())&&board.on.some(Boolean)){banner=board.on[1]?1:0;drawRibbons();return}
+ if(k===19&&!side&&!move&&!menu&&tab===0&&(span?span.y===0:pos<columns())&&board.on.some(Boolean)){focusBanner(board.on[1]?1:0);return}
  if(menu){if(menu.watch&&opt<menu.length-1&&[21,22,23].includes(k)){menu[opt][1](k===21?-1:1);return}
  if(k===19||k===20){
   const panel=$('#overlay .panel'),before=panel?.querySelector('.choice.active');
@@ -333,7 +333,7 @@ function returnHome(){
  myList.cancelBrowse();
  if(editor)finishEditor(false);
  if(editLook)closeLook(false);
- banner=-1;studio=null;stack=[];$('#studio').textContent='';scheduleBoard();drawRibbons();
+ banner=-1;studio=null;stack=[];$('#studio').textContent='';scheduleBoard();drawRibbons(0);
  clearTimeout(timer);held=false;menu=null;dialog();
  if(move){order=backup;move=null}
  side=true;tab=0;pos=0;render()
@@ -353,7 +353,7 @@ function shortcutInput(code){
  sportInput();pauseDrift();myList.cancelBrowse();banner=-1;
  if(code===3){returnHome();return}
  tab=code===2?7:nextSection(code);
- pos=0;side=false;render();drawRibbons();
+ pos=0;side=false;render();drawRibbons(0);
  if(code===2)myList.searchNow();
  else if(!items.length){side=true;render()}
 }
@@ -393,7 +393,8 @@ document.addEventListener('wheel',e=>{
   pos=delta>0?Math.min(items.length-1,end-c+col):next?start+col:0;
   render(true,start);return
  }
- action((horizontal||banner>=0)?(delta>0?22:21):(delta>0?20:19))
+ if(banner>=0&&!menu&&!studio&&!editor&&!editLook){advanceSlide(delta>0?1:-1);return}
+ action(horizontal?(delta>0?22:21):(delta>0?20:19))
 },{passive:false});
 document.addEventListener('contextmenu',e=>{
  if(e.defaultPrevented||e.target.matches('input,textarea'))return;
@@ -426,10 +427,10 @@ function launcherHover(target){
  }
  if(node.matches('#ribbons .ribbon')){
   const i=+node.classList.contains('cinema');
-  if(banner!==i){banner=i;mouseFocus(node,'focus',node.parentNode);document.body.classList.add('focusBanner');$('#selection').textContent=node.title;bannerHints();sportInput()}
+  if(banner!==i){banner=i;bannerBrowsing=false;$('#ribbons .browsing')?.classList.remove('browsing');mouseFocus(node,'focus',node.parentNode);document.body.classList.add('focusBanner');$('#selection').textContent=node.title;bannerHints();sportInput()}
   return
  }
- if(banner>=0){banner=-1;document.body.classList.remove('focusBanner');$('#ribbons .focus')?.classList.remove('focus');lastSide=null;sportInput()}
+ if(banner>=0){banner=-1;document.body.classList.remove('focusBanner');$('#ribbons .focus')?.classList.remove('focus','browsing');lastSide=null;sportInput()}
  if(node.matches('nav>div'))return;
  if(tab===7){node.mouseFocus?.();return}
  if(!node.matches('#grid .tile')||!side&&node.index===pos&&lastSide===side)return;

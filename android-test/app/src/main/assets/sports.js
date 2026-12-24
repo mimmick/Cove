@@ -9,13 +9,13 @@ function scoresAllowed(){return onHome()&&(banner===0||Date.now()-idleFrom>4000)
 function liveInterval(){return banner===0?focusedMs:intervalMs}
 function resumeScores(){
  cancelScores();
- if(onHome()&&banner===0)drawRibbons();else sportInput()
+ if(onHome()&&banner===0)drawRibbons(1);else sportInput()
 }
 function planScores(){
  clearTimeout(sportTimer);
  if(!onHome())return;
  const at=banner===0?nextPoll:Math.max(idleFrom+4100,nextPoll);
- if(Number.isFinite(at))sportTimer=setTimeout(()=>{if(onHome())drawRibbons()},Math.max(25,at-Date.now()))
+ if(Number.isFinite(at))sportTimer=setTimeout(()=>{if(onHome())refreshBoard(1)},Math.max(25,at-Date.now()))
 }
 function cancelScores(){
  let dropped=false;

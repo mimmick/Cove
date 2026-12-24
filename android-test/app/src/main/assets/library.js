@@ -7,8 +7,8 @@ const myList=(()=>{
  const callbacks=new Map(),images=new Map(),failed=new Map(),cache=new Map(),retry=new Map();
  let busy='',draft={},actions=[],requestText=null;
  let sorted=null,lastFilter,revision=api.sourceRevision?.();
- let byId, recentCache;
- function invalidateLibrary(){sorted=byId=recentCache=null}
+ let byId, recentCache, libraryChanges=0, resumeCard;
+ function invalidateLibrary(){sorted=byId=recentCache=null;libraryChanges++;refreshBoard(2)}
  function store(){invalidateLibrary();if(api.saveLibrary)api.saveLibrary(JSON.stringify(saved))}
  function find(id){if(!byId)byId=new Map(saved.map(t=>[t.id,t]));return byId.get(id)}
  function recency(t){return Math.max(t.activity||0,t.updated||0)}
@@ -268,7 +268,11 @@ const myList=(()=>{
   clearTimeout(watchTimer);
   if(!watchSettings.enabled)return;
   const recent=recentShows();if(!recent.length||move)return;
-  const tile={id:'@resume',name:'Continue watching',glyph:'resume',shows:recent};
+  // Keep the mounted card while its titles and options are the same.
+  const key=layout+JSON.stringify(watchSettings);
+  if(resumeCard?.key===key&&resumeCard.shows===recent&&nodes.get(resumeCard)?.isConnected&&
+   (watchSettings.cover===false||coverTarget?.parentNode===nodes.get(resumeCard))){items.unshift(resumeCard);resumeCard.rotate();return}
+  const tile=resumeCard={id:'@resume',name:'Continue watching',glyph:'resume',shows:recent,key};
   items.unshift(tile);watchPage=Math.max(0,recent.findIndex(t=>t.id===watchId))
  }
  let browsing=false,watchId='';
@@ -292,12 +296,14 @@ const myList=(()=>{
   node.dataset.span=watchSettings.size;
   clearTimeout(watchTimer);
   const drawCard=()=>{
-   const t=tile.shows[watchPage];tile.current=t;
+   const t=tile.shows[watchPage],same=tile.current===t&&coverTarget?.parentNode===node&&coverTarget.hasAttribute('src');
+   tile.current=t;
    node.textContent='';node.classList.add('watchTile');
    node.classList.toggle('browsing',browsing);
    clearTimeout(coverDelay);clearTimeout(coverRetry);
-   node.classList.toggle('coverPending',watchSettings.cover!==false);
-   if(watchSettings.cover!==false){
+   if(same)node.appendChild(coverTarget);
+   else node.classList.toggle('coverPending',watchSettings.cover!==false);
+   if(!same&&watchSettings.cover!==false){
     const cover=document.createElement('img');cover.className='watchPoster';cover.alt='';cover.decoding='async';
     node.appendChild(cover);coverTarget=cover;
     coverDelay=setTimeout(()=>loadCover(cover,t.id),images.has('p'+t.id)?0:120)
@@ -329,7 +335,11 @@ const myList=(()=>{
    }
    watchTimer=setTimeout(rotate,watchSettings.seconds*1000)
   }
-  if(watchSettings.seconds&&tile.shows.length>1&&online)watchTimer=setTimeout(rotate,watchSettings.seconds*1000)
+  tile.rotate=()=>{
+   clearTimeout(watchTimer);
+   if(watchSettings.seconds&&tile.shows.length>1&&online)watchTimer=setTimeout(rotate,watchSettings.seconds*1000)
+  };
+  tile.rotate()
  }
  function resume(t){
   if(!t)return;
@@ -1194,5 +1204,5 @@ const myList=(()=>{
   const tile=items[pos];if(!tile?.shows)return;
   if(!browsing)browse(23);browse(delta>0?22:21)
  }
- return {linkedSite,enterWatch,modal:()=>!!dialog,searchNow:()=>{if(mode!=='search')type=filter==='TV Shows'?'series':'movie';askSearch()},wheel,cycle,checkVisit,browse,cancelBrowse,bannerTitles,bannerPoster,draw,key,leave,result,input,visible,resumeTile,paintResume,resume,homeState}
+ return {libraryRevision:()=>libraryChanges,linkedSite,enterWatch,modal:()=>!!dialog,searchNow:()=>{if(mode!=='search')type=filter==='TV Shows'?'series':'movie';askSearch()},wheel,cycle,checkVisit,browse,cancelBrowse,bannerTitles,bannerPoster,draw,key,leave,result,input,visible,resumeTile,paintResume,resume,homeState}
 })();
