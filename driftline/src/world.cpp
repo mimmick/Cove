@@ -1,0 +1,663 @@
+#include "world.h"
+#include <algorithm>
+
+Mesh Pack::add(const MeshBuilder& b, const Mesh& m) {
+    Mesh o = m;
+    o.first = int(index.size());
+    o.base = int(points.size());
+    size_t slots = 64;
+    while (slots < size_t(m.count) * 2) slots *= 2;
+    std::vector<int32_t> slot(slots, -1);
+    index.reserve(index.size() + m.count);
+    for (int c = 0; c < m.count; c++) {
+        const SV& p = b.out[m.first + c];
+        uint32_t w[5], h = 2166136261u;
+        memcpy(w, &p, sizeof w);
+        for (uint32_t k : w) h = (h ^ k) * 16777619u, h ^= h >> 15;
+        size_t i = h & (slots - 1);
+        while (slot[i] >= 0 && memcmp(&points[slot[i]], &p, sizeof p)) i = (i + 1) & (slots - 1);
+        if (slot[i] < 0) { slot[i] = int32_t(points.size()); points.push_back(p); }
+        index.push_back(uint16_t(slot[i] - o.base));
+    }
+    return o;
+}
+
+// The sky surrounds the camera at a fixed distance, as over Boostline's arena: a dead city of concrete under
+// a black sky, with an eclipse on one side, a gate of light on the other, or both. Each track has its own colours.
+// The ground below is one great circuit board, whose traces run out to the horizon.
+void buildSky(MeshBuilder& b, const Theme& th) {
+    const float R = 4000, D = float(M_PI) / 180;
+    auto at = [&](float az, float el, float r) { return V3(cosf(az * D) * cosf(el * D), sinf(az * D) * cosf(el * D), sinf(el * D)) * r; };
+    auto warmth = [&](float az) { return .5f + .5f * sinf(az * D); };  // 1 towards the orange goal, 0 towards the blue one
+    b.begin(4);
+    // Each band goes from cold to warm on its way round
+    // el: height in degrees. k: how far the colour has gone from the horizon's to the zenith's. Below it, to black
+    static const struct { float el, k; } BAND[] = {{-90, -1}, {-30, -.95f}, {-6, -.87f}, {-.6f, -.78f}, {.4f, 0}, {7, .35f}, {19, .68f}, {36, .88f}, {55, .96f}, {90, 1}};
+    const int SEG = 24;
+    for (int i = 0; i + 1 < int(sizeof BAND / sizeof *BAND); i++)
+        for (int k = 0; k < SEG; k++) {
+            const float a = 360.f * k / SEG, c = 360.f * (k + 1) / SEG;
+            auto col = [&](int j, float az) { const uint32_t h = mix(th.cold, th.warm, warmth(az)); return BAND[j].k < 0 ? mix(h, 0x02030a, -BAND[j].k) : mix(h, th.zenith, BAND[j].k); };
+            const V3 p = at(a, BAND[i].el, R), q = at(c, BAND[i].el, R), r = at(c, BAND[i + 1].el, R), t = at(a, BAND[i + 1].el, R);
+            b.blend(p, q, r, t, -(p + r), col(i, a), col(i, c), col(i + 1, c), col(i + 1, a));
+        }
+    uint32_t rng = 77;
+    auto rnd = [&] { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 65535.f; };
+    // Flat shapes on the sky, in degrees across and up from a centre
+    auto patch = [&](float az, float el, V3 a, V3 c, V3 d, V3 e, uint32_t ab, uint32_t cd, float r) {
+        auto P = [&](V3 p) { return at(az + p.x / cosf(el * D), el + p.y, r); };
+        b.fade(P(a), P(c), P(d), P(e), -at(az, el, 1), ab, cd);
+    };
+    // Circuit traces, etched so faintly in the sky that they read as constellations. Each ends in a ring, like a via.
+    auto trace = [&](float az, float el, float az1, float el1, float w, uint32_t c) {
+        const V3 p = at(az, el, R - 30), q = at(az1, el1, R - 30), s = norm(cross(p, q - p)) * w;
+        b.quad(p - s, q - s, q + s, p + s, -(p + q), rgba(c, GLOW));
+    };
+    auto via = [&](float az, float el, float s, uint32_t c) {
+        const V3 o = at(az, el, R - 35), r = norm(cross(V3(0, 0, 1), o)) * s, u = norm(cross(o, r)) * s;
+        for (int i = 0; i < 6; i++) {
+            const float t = i * float(M_PI) / 3, q = t + float(M_PI) / 3;
+            const V3 d = r * cosf(t) + u * sinf(t), e = r * cosf(q) + u * sinf(q);
+            b.quad(o + d * .5f, o + e * .5f, o + e, o + d, -o, rgba(c, GLOW));
+        }
+    };
+    for (int i = 0; i < 26; i++) {
+        float az = i * 360.f / 26 + 9 * rnd(), el = 20 + 8 * rnd();
+        const uint32_t c = mix(mix(th.cold, th.warm, warmth(az)), th.zenith, .45f + .3f * rnd());
+        via(az, el, 17, mix(c, 0x9fe8ff, .3f));
+        for (int k = 0, n = 2 + i % 3; k < n; k++) {
+            const float up = 6 + 9 * rnd(), side = (rnd() < .5f ? -1 : 1) * (3 + 5 * rnd());
+            trace(az, el, az, el + up, 2.4f, c);
+            el += up;
+            trace(az, el, az + side / cosf(el * D), el + fabsf(side), 2.4f, c);  // traces turn by 45 degrees
+            az += side / cosf(el * D);
+            el += fabsf(side);
+        }
+        via(az, el, 13, c);
+    }
+    if (th.sky != 1) {  // The eclipse: a thin burning rim round nothing
+        const int N = 48;
+        const float EL = th.sky == 3 ? 38 : 19, S = th.sky == 3 ? 21 : 11;
+        for (int i = 0; i < N; i++) {
+            const float t = 2 * float(M_PI) * i / N, q = 2 * float(M_PI) * (i + 1) / N;
+            auto ring = [&](float r0, float r1, uint32_t in, uint32_t out) {
+                patch(90, EL, V3(cosf(t), sinf(t), 0) * r0, V3(cosf(q), sinf(q), 0) * r0, V3(cosf(q), sinf(q), 0) * r1, V3(cosf(t), sinf(t), 0) * r1, in, out, R - 60);
+            };
+            const float low = .5f - .5f * sinf((t + q) / 2);  // hottest at the bottom
+            ring(S * 1.03f, S * 1.55f, mix(0x33122c, 0x7a2434, low), 0x190d28);
+            ring(.01f, S, 0x020208, 0x04030c);
+            ring(S, S * (1.02f + .05f * low), mix(0xb84a38, 0xffe0b0, low), mix(0x8a2a38, 0xff8a3c, low));
+        }
+    }
+
+    // The city, back to front. Blocks stand in degrees: left edge, width, height
+    int layer = 0;
+    auto slab = [&](float az, float w, float lo, float hi) {
+        static const float TOP[3] = {.72f, .85f, .95f}, FOOT[3] = {.32f, .62f, .86f};
+        const float r = R - 90 - 40 * layer, m = az + w / 2, k = warmth(m);
+        const uint32_t haze = mix(th.cold, th.warm, k), foot = mix(haze, 0x03040c, FOOT[layer]), top = mix(haze, 0x03040c, TOP[layer]);
+        const V3 p = at(az, lo, r), q = at(az + w, lo, r), t = at(az + w, hi, r), u = at(az, hi, r);
+        b.fade(p, q, t, u, -(p + t), mix(foot, top, clampf(lo / 14, 0, 1)), mix(foot, top, clampf(hi / 14, 0, 1)));
+    };
+    auto light = [&](float az, float w, float lo, float hi, uint32_t c) {
+        const float r = R - 100 - 40 * layer;
+        const V3 p = at(az, lo, r), q = at(az + w, lo, r), t = at(az + w, hi, r), u = at(az, hi, r);
+        b.quad(p, q, t, u, -(p + t), rgba(c, GLOW));
+    };
+    auto neon = [&](float az, float dim) { return mix(mix(th.left, th.right, warmth(az)), 0x05060f, dim); };
+    for (layer = 0; layer < 3; layer++) {
+        const float tall = layer == 0 ? 25.f : layer == 1 ? 16.f : 8.f;
+        for (float az = 3 * layer; az < 360 + 3 * layer;) {
+            const float w = (layer == 2 ? 7 : 4) + 7 * rnd(), away = fabsf(sinf((az + w / 2) * D));  // lower towards the eclipse and the gate
+            const float h = tall * (.35f + .65f * rnd()) * (1.1f - .5f * away * away * away);
+            const int kind = int(rnd() * 5);
+            slab(az, w, -3, h * (kind == 1 ? .62f : 1));
+            if (kind == 0) slab(az + w * .22f, w * .5f, h, h * 1.28f);                               // stepped top
+            else if (kind == 1) { slab(az - w * .16f, w * 1.32f, h * .62f, h); light(az - w * .1f, w * 1.2f, h * .6f, h * .615f, neon(az, .45f)); }  // top-heavy
+            else if (kind == 2) for (int i = 0; i < 4; i++) slab(az + w * (.06f + .25f * i), w * .12f, h, h * 1.16f);  // fins
+            else if (kind == 3) { slab(az + w * .7f, w * .16f, h, h * 1.7f); light(az + w * .77f, .14f, h * 1.66f, h * 1.72f, 0xff3a4a); }           // a mast with a red lamp
+            else if (h < 9) slab(az + w, 5, h * .55f, h * .82f);                                    // a bridge to the next
+            if (layer < 2) {  // a slit of light down the face, and a few windows
+                if (rnd() < .5f) light(az + w * (.15f + .6f * rnd()), .12f + .1f * layer, h * .25f, h * .93f, neon(az, .3f + .3f * rnd()));
+                for (int i = 0; i < 3; i++) {
+                    const float x = az + w * (.08f + .7f * rnd()), z = h * (.3f + .6f * rnd());
+                    light(x, .3f + .6f * rnd(), z, z + .13f, neon(az, .5f + .25f * rnd()));
+                }
+            }
+            az += w + (layer == 2 ? 2 + 7 * rnd() : 1.5f * rnd());
+        }
+    }
+    if (th.sky == 1 || th.sky == 2) {  // The gate: two pylons and a lintel, with a beam into the dark
+        layer = 1;
+        const uint32_t core = rgba(0xe6fdff, GLOW);
+        const float r = R - 150;
+        b.fade(at(268.2f, 6, r), at(271.8f, 6, r), at(271, 78, r), at(269, 78, r), -at(270, 40, 1), mix(th.left, th.zenith, .45f), th.zenith);
+        b.quad(at(269.65f, 6, r - 5), at(270.35f, 6, r - 5), at(270.12f, 60, r - 5), at(269.88f, 60, r - 5), -at(270, 30, 1), core);
+        layer = 2;
+        for (float s : {-1.f, 1.f}) {
+            slab(270 + (s > 0 ? 6.f : -13.f), 7, -3, 25);
+            slab(270 + (s > 0 ? 11.f : -20.f), 9, -3, 15);
+            light(270 + s * 6.3f - .15f, .3f, 1, 24.4f, th.left);
+            light(270 + s * 12.4f - .08f, .16f, 1, 24.4f, mix(th.left, 0x05060f, .5f));
+        }
+        slab(255, 30, 21, 27.5f);
+        slab(262, 16, 27.5f, 30);
+        light(263.8f, 12.4f, 20.6f, 21, th.left);
+    }
+    auto recognizer = [&](float az, float el, float s, uint32_t c) {  // a patrol craft: an arch that hangs in the air
+        layer = 2;
+        slab(az - 3 * s, 6 * s, el + 2.6f * s, el + 3.7f * s);
+        slab(az - 1.3f * s, 2.6f * s, el + 3.7f * s, el + 4.5f * s);
+        for (float q : {-1.f, 1.f}) {
+            slab(az + q * 2.3f * s - .7f * s, 1.4f * s, el, el + 2.6f * s);
+            slab(az + q * 2.5f * s - 1.05f * s, 2.1f * s, el - .5f * s, el);
+            light(az + q * 2.3f * s - .1f * s, .2f * s, el + .2f * s, el + 2.4f * s, c);
+        }
+        slab(az - 1.6f * s, 3.2f * s, el + 1.3f * s, el + 1.9f * s);
+        light(az - 1.1f * s, 2.2f * s, el + 2.9f * s, el + 3.1f * s, c);
+    };
+    recognizer(38, 23, 1.5f, 0xff5a3c); recognizer(141, 27, 1.1f, 0xff5a3c); recognizer(222, 25, 1.35f, 0x55e6ff); recognizer(318, 21, 1.7f, 0x55e6ff);
+
+    // The ground, seen from one unit up: concrete plates with traces between them
+    auto G = [&](float x, float y) { return norm(V3(x, y, -1)) * (R - 45); };
+    auto run = [&](float x0, float y0, float x1, float y1, float w, uint32_t c) {
+        const float l = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)), nx = -(y1 - y0) / l * w, ny = (x1 - x0) / l * w;
+        const V3 p = G(x0 - nx, y0 - ny), q = G(x1 - nx, y1 - ny), t = G(x1 + nx, y1 + ny), u = G(x0 + nx, y0 + ny);
+        b.quad(p, q, t, u, -(p + t), rgba(c, GLOW));
+    };
+    for (int i = 0; i < 44; i++) {
+        const float a = i * 2 * float(M_PI) / 44 + .05f * rnd();
+        const bool x = fabsf(cosf(a)) > fabsf(sinf(a));  // buses leave along one axis and turn by 45 degrees
+        const float sx = cosf(a) > 0 ? 1.f : -1.f, sy = sinf(a) > 0 ? 1.f : -1.f;
+        const uint32_t c = mix(neon(a / D, .5f), 0x04061a, .25f * rnd());
+        float px = 2.2f * cosf(a) * 1.4f, py = 2.2f * sinf(a) * 1.4f;
+        for (int k = 0; k < 4; k++) {
+            const float l = 1.5f + 2.6f * k * (.6f + rnd()), j = (.5f + rnd()) * (k + 1) * .7f, w = .022f + .012f * k;
+            const float ex = px + (x ? sx * l : 0), ey = py + (x ? 0 : sy * l), fx = ex + sx * j, fy = ey + sy * j;
+            run(px, py, ex, ey, w, c);
+            run(ex, ey, fx, fy, w, c);
+            px = fx; py = fy;
+        }
+        for (int k = 0; k < 6; k++) {  // a solder pad at each end
+            const float t = k * float(M_PI) / 3, q = t + float(M_PI) / 3, s = .5f;
+            const V3 o = G(px, py);
+            b.tri(o, G(px + cosf(t) * s, py + sinf(t) * s), G(px + cosf(q) * s, py + sinf(q) * s), -o, rgba(c, GLOW));
+        }
+    }
+}
+
+namespace {
+constexpr uint32_t CONCRETE = 0x15122f;
+// A box in the frame of a stretch of road: along it, across it and up from its surface
+struct Frame {
+    V3 o, f, r, u;
+    V3 at(float x, float y, float z) const { return o + f * x + r * y + u * z; }
+};
+void obox(MeshBuilder& b, const Frame& k, V3 lo, V3 hi, uint32_t col, uint32_t top = 0) {
+    auto P = [&](int i) { return k.at(i & 1 ? hi.x : lo.x, i & 2 ? hi.y : lo.y, i & 4 ? hi.z : lo.z); };
+    const V3 c = k.at((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2);
+    const int f[6][4] = {{0, 2, 6, 4}, {1, 3, 7, 5}, {0, 1, 5, 4}, {2, 3, 7, 6}, {0, 1, 3, 2}, {4, 5, 7, 6}};
+    for (int i = 0; i < 6; i++) { auto& q = f[i]; b.quad(P(q[0]), P(q[1]), P(q[2]), P(q[3]), (P(q[0]) + P(q[2])) * .5f - c, i == 5 && top ? top : col); }
+}
+uint32_t lit(uint32_t c) { return rgba(c, GLOW); }
+struct Rnd {
+    uint32_t s;
+    float operator()() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return float(s & 0xffff) / 65535.f; }
+};
+
+struct Builder {
+    const Track& t;
+    const Theme& th;
+    World& w;
+    MeshBuilder b;
+    int n;
+    uint32_t left, right;  // the edge colours, swapped when the track is mirrored
+    Builder(const Track& track, World& world) : t(track), th(THEMES[track.id]), w(world), n(track.n()) {
+        left = t.mirror ? th.right : th.left;
+        right = t.mirror ? th.left : th.right;
+    }
+    V3 P(const Sample& k, float lat, float up) const { return k.pos - w.origin + k.r * lat + k.u * up; }
+    V3 S(const Sample& k, float lat, float up = 0) const { return P(k, lat, Track::height(k, lat) + up); }
+    Frame frame(const Sample& k, float lat = 0) const { return {S(k, lat), k.f, k.r, k.u}; }
+
+    void segment(int i) {
+        const Sample &k = t.sample[i], &q = t.sample[t.wrap(i + 1)];
+        if (k.flags & TF_GAP) return;
+        constexpr float H = Track::WALL, W = 15, DEEP = 70;
+        const uint32_t a = i / 6 & 1 ? th.road2 : th.road;
+        const bool flat = k.bowl < 1 && q.bowl < 1, split = k.flags & TF_SPLIT;
+        const V3 up = k.u;
+        auto strip = [&](float a0, float b0, float a1, float b1, float z, uint32_t c) { b.quad(S(k, a0, z), S(k, b0, z), S(q, b1, z), S(q, a1, z), up, c); };
+        auto lane = [&](float x, float y, uint32_t c, float z = 0) { strip(k.half * x, k.half * y, q.half * x, q.half * y, z, c); };
+        // The road itself
+        for (float s : {-1.f, 1.f}) {
+            const float e0 = s * (k.half - Track::KERB), e1 = s * (q.half - Track::KERB);
+            if (split) {
+                const float z0 = s > 0 ? 0.f : 0;
+                (void)z0;
+                strip(s * Track::SPINE, e0, s * Track::SPINE, e1, 0, rgba(a));
+            } else if (flat) strip(0, e0, 0, e1, 0, rgba(a));
+            else {
+                const float x[5] = {0, .36f, .56f, .76f, 0};
+                for (int j = 0; j < 4; j++) {
+                    const float p0 = s * k.half * x[j], p1 = s * q.half * x[j], r0 = j == 3 ? e0 : s * k.half * x[j + 1], r1 = j == 3 ? e1 : s * q.half * x[j + 1];
+                    strip(p0, r0, p1, r1, 0, rgba(j & 1 ? mix(a, th.accent, .05f) : a));
+                }
+            }
+            // The edge: a bright core with a wide dim band beside it, so that it glows without any blending
+            const uint32_t c = s < 0 ? left : right;
+            const bool open = k.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R);
+            const float out = s < 0 ? k.outL : k.outR, out1 = s < 0 ? q.outL : q.outR;
+            strip(e0, e0 + s * 26, e1, e1 + s * 26, 0, lit(mix(c, a, i & 1 ? .62f : .7f)));
+            strip(e0 + s * 26, s * k.half, e1 + s * 26, s * q.half, 0, lit(open && i & 1 ? mix(c, 0xffffff, .6f) : c));
+            const float o0 = s * (k.half + out), o1 = s * (q.half + out1);
+            if (out > 1 || out1 > 1) {  // rough ground: broken plates
+                const int N = 3;
+                for (int j = 0; j < N; j++) {
+                    const uint32_t g = mix(th.rough, th.road, (i * 7 + j * 5) % 4 * .22f);
+                    strip(lerpf(s * k.half, o0, float(j) / N), lerpf(s * k.half, o0, float(j + 1) / N), lerpf(s * q.half, o1, float(j) / N), lerpf(s * q.half, o1, float(j + 1) / N), 0, rgba(g));
+                }
+            }
+            // The wall: clear at the foot, a rail of light on top
+            const V3 in = k.r * -s, away = k.r * s;
+            const float h0 = Track::height(k, s * k.half), h1 = Track::height(q, s * q.half);
+            const float sink0 = -DEEP, sink1 = -DEEP;
+            if (!open) {
+                b.fade(P(k, o0, h0), P(q, o1, h1), P(q, o1, h1 + H * .8f), P(k, o0, h0 + H * .8f), in, mix(c, CONCRETE, .82f), mix(c, CONCRETE, .5f));
+                b.quad(P(k, o0, h0 + H * .8f), P(q, o1, h1 + H * .8f), P(q, o1, h1 + H), P(k, o0, h0 + H), in, lit(c));
+                b.quad(P(k, o0, h0 + H), P(q, o1, h1 + H), P(q, o1 + s * W, h1 + H), P(k, o0 + s * W, h0 + H), up, lit(mix(c, 0xffffff, .55f)));
+                b.quad(P(k, o0 + s * W, sink0), P(q, o1 + s * W, sink1), P(q, o1 + s * W, h1 + H), P(k, o0 + s * W, h0 + H), away, rgba(mix(c, CONCRETE, .84f)));
+            } else {
+                b.quad(P(k, o0, h0), P(q, o1, h1), P(q, o1 + s * W, h1 - 24), P(k, o0 + s * W, h0 - 24), away + up, lit(mix(c, 0xffffff, .3f)));
+                b.quad(P(k, o0 + s * W, h0 - 24), P(q, o1 + s * W, h1 - 24), P(q, o1 + s * W, sink1), P(k, o0 + s * W, sink0), away, rgba(mix(c, CONCRETE, .8f)));
+            }
+            b.quad(P(k, o0 + s * W, sink0 + 26), P(q, o1 + s * W, sink1 + 26), P(q, o1 + s * W + s * .5f, sink1 + 12), P(k, o0 + s * W + s * .5f, sink0 + 12), away, lit(mix(c, CONCRETE, .25f)));
+        }
+        // Underneath, with a spine of light, for whoever looks up at it
+        const float l0 = -k.half - k.outL - W, l1 = -q.half - q.outL - W, r0 = k.half + k.outR + W, r1 = q.half + q.outR + W;
+        b.quad(P(k, l0, -DEEP), P(k, r0, -DEEP), P(q, r1, -DEEP), P(q, l1, -DEEP), -up, rgba(mix(CONCRETE, th.cold, .12f)));
+        if (i % 4 < 2) b.quad(P(k, -40, -DEEP - 3), P(k, 40, -DEEP - 3), P(q, 40, -DEEP - 3), P(q, -40, -DEEP - 3), -up, lit(mix(th.accent, CONCRETE, .45f)));
+        if (split) {  // the barrier between two lanes, and the side of the raised one
+            const float hi = k.lift, hq = q.lift, S0 = Track::SPINE;
+            b.quad(P(k, -S0, 0), P(q, -S0, 0), P(q, -12, hq + 130), P(k, -12, hi + 130), -k.r, rgba(mix(th.accent, CONCRETE, .72f)));
+            b.quad(P(k, S0, hi), P(q, S0, hq), P(q, 12, hq + 130), P(k, 12, hi + 130), k.r, rgba(mix(th.accent, CONCRETE, .72f)));
+            b.quad(P(k, -12, hi + 130), P(q, -12, hq + 130), P(q, 12, hq + 130), P(k, 12, hi + 130), up, lit(mix(th.accent, 0xffffff, .4f)));
+            const Sample &before = t.sample[t.wrap(i - 1)];
+            auto cap = [&](const Sample& e, float dir) {
+                const V3 tip = e.pos - w.origin + e.f * (dir * 420);
+                b.tri(P(e, -S0, 0), tip, P(e, 0, e.lift + 130), e.r * -1 + e.f * dir, rgba(mix(th.accent, CONCRETE, .4f)));
+                b.tri(P(e, S0, e.lift), tip, P(e, 0, e.lift + 130), e.r + e.f * dir, rgba(mix(th.accent, CONCRETE, .4f)));
+            };
+            if (!(before.flags & TF_SPLIT)) cap(k, -1);
+            if (!(q.flags & TF_SPLIT)) cap(q, 1);
+        } else {
+            if (i % 4 < 2) strip(-9, 9, -9, 9, 3, lit(mix(th.accent, a, .35f)));
+            if (flat && i % 6 == 0) lane(-.62f, -.6f, lit(mix(left, a, .7f)), 3), lane(.6f, .62f, lit(mix(right, a, .7f)), 3);
+        }
+        if (i % 6 == 0) {  // a thread of light straight across
+            const V3 d = k.f * 7;
+            for (float s : {-1.f, 1.f}) {
+                const float x0 = split ? s * Track::SPINE : 0, x1 = s * (k.half - Track::KERB), xm = s * k.half * .55f;
+                const uint32_t c = lit(mix(s < 0 ? left : right, a, .66f));
+                b.quad(S(k, x0, 3), S(k, xm, 3), S(k, xm, 3) + d, S(k, x0, 3) + d, up, c);
+                b.quad(S(k, xm, 3), S(k, x1, 3), S(k, x1, 3) + d, S(k, xm, 3) + d, up, c);
+            }
+        }
+        // A sharp bend has boards round the outside
+        if (fabsf(k.bend) > 1 / 2300.f && i % 5 == 0 && !(k.flags & TF_MAG)) {
+            const float s = k.bend > 0 ? -1.f : 1.f;  // turning right, they stand on the left
+            if (!(k.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R))) {
+                const float at = s * (k.half + (s < 0 ? k.outL : k.outR) + 24);
+                const V3 o = P(k, at, 150 + Track::height(k, s * k.half)), x = norm(k.f - k.r * (s * .35f)), z = k.u, in = k.r * -s;
+                auto Q = [&](float px, float pz, float lift) { return o + x * px + z * pz + in * lift; };
+                b.quad(Q(-150, -50, 0), Q(150, -50, 0), Q(150, 70, 0), Q(-150, 70, 0), in, rgba(CONCRETE));
+                b.quad(Q(-150, -50, -8), Q(150, -50, -8), Q(150, 70, -8), Q(-150, 70, -8), -in, rgba(CONCRETE));
+                for (int j = 0; j < 3; j++) {
+                    const float px = -105 + j * 85.f;
+                    b.quad(Q(px, -38, 4), Q(px + 34, -38, 4), Q(px + 66, 10, 4), Q(px + 32, 10, 4), in, lit(th.accent));
+                    b.quad(Q(px + 32, 10, 4), Q(px + 66, 10, 4), Q(px + 34, 58, 4), Q(px, 58, 4), in, lit(th.accent));
+                }
+            }
+        }
+        // Hoops of light where the road grips the car
+        if ((k.flags & TF_MAG && i % 9 == 0) || (k.flags & TF_TUNNEL && i % 6 == 0)) {
+            const float R = k.half + 170;
+            const int N = 12;
+            const V3 along = k.f * 26;
+            for (int j = 0; j < N; j++) {
+                const float a0 = float(M_PI) * j / N, a1 = float(M_PI) * (j + 1) / N;
+                auto Q = [&](float an, float r) { return P(k, -cosf(an) * r, sinf(an) * r * .82f - 60); };
+                const V3 out = Q((a0 + a1) / 2, R) - P(k, 0, 0);
+                b.quad(Q(a0, R), Q(a1, R), Q(a1, R) + along, Q(a0, R) + along, -out, lit(mix(left, right, float(j) / (N - 1))));
+                b.quad(Q(a0, R + 34), Q(a1, R + 34), Q(a1, R + 34) + along, Q(a0, R + 34) + along, out, rgba(CONCRETE));
+                b.quad(Q(a0, R), Q(a1, R), Q(a1, R + 34), Q(a0, R + 34), -k.f, rgba(0x241e54));
+                b.quad(Q(a0, R) + along, Q(a1, R) + along, Q(a1, R + 34) + along, Q(a0, R + 34) + along, k.f, rgba(0x241e54));
+            }
+        }
+        // Pillars down into the dark
+        if (i % 22 == 4 && k.u.z > .8f) {
+            const V3 o = P(k, 0, -DEEP);
+            bool clear = true;  // nothing of the track is right below
+            for (int j = 0; j < n && clear; j += 3) {
+                const V3 d = t.sample[j].pos - k.pos;
+                if (d.z < -300 && d.x * d.x + d.y * d.y < 2600.f * 2600.f) clear = false;
+            }
+            if (clear) {
+                const Frame g{o, norm(::flat(k.f)), norm(::flat(k.r)), {0, 0, 1}};
+                obox(b, g, {-70, -210, -2600}, {70, 210, 6}, rgba(mix(CONCRETE, th.cold, .16f)));
+                for (float s : {-1.f, 1.f}) obox(b, g, {-74, s * 120 - 9, -2600}, {74, s * 120 + 9, -90}, lit(mix(s < 0 ? left : right, CONCRETE, .4f)));
+            }
+        }
+    }
+
+    void furniture(const Feature& f) {
+        const Sample k0 = t.at(f.s), k1 = t.at(f.s + f.len);
+        if (f.kind == FT_DASH) {
+            const int N = 3;
+            for (int j = 0; j < N; j++) {
+                const Sample a = t.at(f.s + f.len * j / N), c = t.at(f.s + f.len * (j + 1) / N), m = t.at(f.s + f.len * (j + .5f) / N);
+                b.quad(S(a, f.lat - f.w, 4), S(a, f.lat + f.w, 4), S(c, f.lat + f.w, 4), S(c, f.lat - f.w, 4), k0.u, rgba(0x2a1048));
+                for (float s : {-1.f, 1.f}) {
+                    const V3 p = S(a, f.lat + s * f.w * .82f, 7), q = S(m, f.lat + s * f.w * .82f, 7), r = S(c, f.lat, 7), o = S(m, f.lat, 7);
+                    b.quad(p, q, r, o, k0.u, lit(j & 1 ? 0xff4fa8 : 0xffd21f));
+                }
+            }
+            for (float s : {-1.f, 1.f}) b.quad(S(k0, f.lat + s * f.w, 5), S(k0, f.lat + s * (f.w - 12), 5), S(k1, f.lat + s * (f.w - 12), 5), S(k1, f.lat + s * f.w, 5), k0.u, lit(0xff4fa8));
+        } else if (f.kind == FT_RAMP) {
+            auto T = [&](float q, float lat, float up) { return lerp(S(k0, lat), S(k1, lat, f.h), q) + k0.u * up; };
+            const float l = f.lat - f.w, r = f.lat + f.w;
+            b.quad(T(0, l, 0), T(0, r, 0), T(1, r, 0), T(1, l, 0), k0.u, rgba(0x2358e0));
+            for (int j = 0; j < 3; j++) {
+                const float q0 = .14f + j * .27f, q1 = q0 + .13f, tip = q0 + .24f;
+                for (float s : {-1.f, 1.f}) b.quad(T(q0, f.lat + s * f.w * .7f, 4), T(q1, f.lat + s * f.w * .7f, 4), T(tip, f.lat, 4), T(tip - .13f, f.lat, 4), k0.u, lit(j == 2 ? 0xffffff : 0x55e6ff));
+            }
+            for (float s : {-1.f, 1.f}) {
+                const float e = f.lat + s * f.w;
+                b.quad(T(0, e, 5), T(0, e - s * 16, 5), T(1, e - s * 16, 5), T(1, e, 5), k0.u, lit(0xffa83d));
+                b.tri(S(k0, e), S(k1, e), T(1, e, 0), k0.r * s, rgba(0x1b43ae));
+            }
+            b.quad(S(k1, l), S(k1, r), T(1, r, 0), T(1, l, 0), k1.f, rgba(0x1a1642));
+            b.quad(T(1, l, -26), T(1, r, -26), T(1, r, -4), T(1, l, -4), k1.f, lit(0xffa83d));
+        }
+    }
+
+    void startLine() {
+        const Sample k = t.at(0), q = t.at(110);
+        const float W = k.half - Track::KERB;
+        for (int r = 0; r < 2; r++)
+            for (int c = 0; c < 16; c++) {
+                const float x0 = -W + 2 * W * c / 16, x1 = -W + 2 * W * (c + 1) / 16, z0 = r * .5f, z1 = z0 + .5f;
+                auto Q = [&](float x, float z) { return lerp(S(k, x, 4), S(q, x, 4), z); };
+                b.quad(Q(x0, z0), Q(x1, z0), Q(x1, z1), Q(x0, z1), k.u, (r + c) & 1 ? rgba(C_INK) : rgba(0xe9f2ff, GLOW));
+            }
+        for (int g = 0; g < 8; g++) {  // the boxes on the grid
+            const Sample a = t.at(-190 - 240.f * (g / 2) - (g & 1 ? 110 : 0) + 90), e = t.at(a.s - 14), d = t.at(a.s - 150);
+            const float lat = g & 1 ? 330 : -330;
+            const uint32_t c = lit(g & 1 ? right : left);
+            b.quad(S(a, lat - 80, 4), S(a, lat + 80, 4), S(e, lat + 80, 4), S(e, lat - 80, 4), k.u, c);
+            for (float s : {-80.f, 68.f}) b.quad(S(a, lat + s, 4), S(a, lat + s + 12, 4), S(d, lat + s + 12, 4), S(d, lat + s, 4), k.u, c);
+        }
+        // The gate over it, with an eclipse for a crown
+        const Frame f = frame(k);
+        for (float s : {-1.f, 1.f}) {
+            const float y = s * (k.half + 110);
+            obox(b, f, {-70, fminf(y - 60, y + 60), -400}, {70, fmaxf(y - 60, y + 60), 760}, rgba(CONCRETE));
+            obox(b, f, {-46, fminf(y, y - s * 66), -60}, {46, fmaxf(y, y - s * 66), 700}, lit(s < 0 ? left : right));
+            obox(b, f, {-100, fminf(y - s * 90, y + s * 110), 640}, {100, fmaxf(y - s * 90, y + s * 110), 720}, rgba(0x241e54));
+        }
+        obox(b, f, {-60, -k.half - 160, 720}, {60, k.half + 160, 930}, rgba(CONCRETE));
+        for (float s : {-1.f, 1.f}) {
+            const float x = s * 63;
+            b.quad(f.at(x, -k.half - 160, 726), f.at(x, k.half + 160, 726), f.at(x, k.half + 160, 744), f.at(x, -k.half - 160, 744), f.f * s, lit(th.accent));
+            b.quad(f.at(x, -k.half - 160, 908), f.at(x, k.half + 160, 908), f.at(x, k.half + 160, 926), f.at(x, -k.half - 160, 926), f.f * s, lit(th.accent));
+            for (int r = 0; r < 2; r++)
+                for (int c = 0; c < 12; c++)
+                    if ((r + c) & 1) {
+                        const float y0 = -k.half * .62f + k.half * 1.24f * c / 12, y1 = y0 + k.half * 1.24f / 12, z = 770 + r * 58.f;
+                        b.quad(f.at(x, y0, z), f.at(x, y1, z), f.at(x, y1, z + 58), f.at(x, y0, z + 58), f.f * s, lit(0xe9f2ff));
+                    }
+        }
+        const int N = 20;
+        for (int i = 0; i < N; i++) {
+            const float a0 = 2 * float(M_PI) * i / N, a1 = 2 * float(M_PI) * (i + 1) / N;
+            auto Q = [&](float a, float r, float x) { return f.at(x, cosf(a) * r, 1090 + sinf(a) * r); };
+            for (float s : {-1.f, 1.f}) {
+                b.quad(Q(a0, 170, s * 20), Q(a1, 170, s * 20), Q(a1, 205, s * 20), Q(a0, 205, s * 20), f.f * s, lit(0xffe0b0));
+                b.tri(f.at(s * 18, 0, 1090), Q(a0, 170, s * 18), Q(a1, 170, s * 18), f.f * s, rgba(0x06040e, GLOW));
+            }
+            b.quad(Q(a0, 205, -20), Q(a1, 205, -20), Q(a1, 205, 20), Q(a0, 205, 20), Q((a0 + a1) / 2, 1, 0) - f.at(0, 0, 1090), rgba(CONCRETE));
+        }
+    }
+
+    // Presses hang in a frame that stands beside the road
+    void gantry(const Hazard& z) {
+        const Sample k = t.at(z.s);
+        const Frame f = frame(k, z.lat);
+        for (float s : {-1.f, 1.f}) {
+            const float y = s * (z.w + 34);
+            obox(b, f, {-60, y - 18, 640}, {60, y + 18, 1160}, rgba(0x241e54));
+            obox(b, f, {-64, y - 5, 660}, {64, y + 5, 1140}, lit(0xff6a2a));
+        }
+        obox(b, f, {-90, -z.w - 70, 1150}, {90, z.w + 70, 1240}, rgba(CONCRETE));
+        // A warning painted on the road
+        for (int j = 0; j < 6; j++) {
+            const float x0 = -z.len * .5f, x1 = z.len * .5f, y0 = -z.w + 2 * z.w * j / 6, y1 = y0 + z.w / 6;
+            b.quad(f.at(x0, y0, 4), f.at(x0, y1, 4), f.at(x1, y1 + 40, 4), f.at(x1, y0 + 40, 4), k.u, lit(mix(0xff6a2a, th.road, .45f)));
+        }
+    }
+    void hazard(const Hazard& z) {
+        const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        b.begin(1);
+        if (z.kind == HZ_TANKER) {  // a freight carrier on rails of light
+            const float L = z.len, W = z.w, H = z.h;
+            obox(b, f, {-L, -W, 26}, {L, W, 70}, rgba(BODY3 & 0xffffff));
+            for (int j = 0; j < 3; j++) {
+                const float x = -L + 20 + j * (L * 1.32f) / 2;
+                obox(b, f, {x, -W + 10, 70}, {x + L * .56f, W - 10, H - (j == 1 ? 0 : 26)}, rgba(j & 1 ? 0x8a2a16 : 0x2a245c), rgba(0x3a3278));
+                for (float s : {-1.f, 1.f}) obox(b, f, {x + 14, s * (W - 9) - 2, H * .55f}, {x + L * .56f - 14, s * (W - 9) + 2, H * .55f + 12}, lit(0xffa83d));
+            }
+            obox(b, f, {L - 110, -W + 4, 70}, {L, W - 4, H - 60}, rgba(0x241e54));
+            b.quad({L + 2, -W + 20, H - 110}, {L + 2, W - 20, H - 110}, {L + 2, W - 20, H - 88}, {L + 2, -W + 20, H - 88}, {1, 0, 0}, lit(0xf2fcff));
+            for (float s : {-1.f, 1.f}) {
+                b.quad({-L - 2, s * 30, 80}, {-L - 2, s * (W - 14), 80}, {-L - 2, s * (W - 14), 190}, {-L - 2, s * 30, 190}, {-1, 0, 0}, lit(0xff3a4a));
+                b.quad({-L, s * W * 1.01f, 40}, {L, s * W * 1.01f, 40}, {L, s * W * 1.01f, 56}, {-L, s * W * 1.01f, 56}, {0, s, 0}, lit(0xff6a2a));
+            }
+            for (int j = 0; j < 4; j++) b.quad({-L - 3, -W + 34 + j * 46.f, 206}, {-L - 3, -W + 60 + j * 46.f, 206}, {-L - 3, -W + 80 + j * 46.f, 232}, {-L - 3, -W + 54 + j * 46.f, 232}, {-1, 0, 0}, lit(0xffd21f));
+        } else if (z.kind == HZ_PRESS) {
+            const float L = z.len * .5f, W = z.w;
+            obox(b, f, {-L, -W, 14}, {L, W, 300}, rgba(0x2a245c), rgba(0x3a3278));
+            obox(b, f, {-L - 14, -W - 14, 0}, {L + 14, W + 14, 34}, lit(0xff6a2a));
+            obox(b, f, {-L * .4f, -W * .5f, 300}, {L * .4f, W * .5f, 760}, rgba(CONCRETE));
+            for (float s : {-1.f, 1.f})
+                for (int j = 0; j < 5; j++) {
+                    const float y = -W + 2 * W * j / 5;
+                    b.quad({s * (L + 1), y + 10, 80}, {s * (L + 1), y + 10 + W * .2f, 80}, {s * (L + 1), y + 10 + W * .36f, 190}, {s * (L + 1), y + 10 + W * .16f, 190}, {s, 0, 0}, lit(0xffd21f));
+                }
+        } else {  // a core of plasma between two plates
+            const int N = 10;
+            const float R = z.len;
+            for (int j = 0; j < N; j++) {
+                const float a0 = 2 * float(M_PI) * j / N, a1 = 2 * float(M_PI) * (j + 1) / N;
+                auto Q = [&](float a, float r, float h) { return V3(cosf(a) * r, sinf(a) * r, h); };
+                const V3 o = Q((a0 + a1) / 2, 1, 0);
+                b.quad(Q(a0, R, 12), Q(a1, R, 12), Q(a1, R, 60), Q(a0, R, 60), o, rgba(j & 1 ? 0x241e54 : 0x3a2a6a));
+                b.quad(Q(a0, R * .7f, 60), Q(a1, R * .7f, 60), Q(a1, R * .7f, 190), Q(a0, R * .7f, 190), o, lit(j & 1 ? 0xff4fa8 : 0xffa83d));
+                b.quad(Q(a0, R, 190), Q(a1, R, 190), Q(a1, R, 236), Q(a0, R, 236), o, rgba(j & 1 ? 0x3a2a6a : 0x241e54));
+                b.tri({0, 0, 236}, Q(a0, R, 236), Q(a1, R, 236), {0, 0, 1}, rgba(CONCRETE));
+                b.quad(Q(a0, R, 60), Q(a1, R, 60), Q(a1, R * .7f, 60), Q(a0, R * .7f, 60), {0, 0, 1}, rgba(CONCRETE));
+                b.quad(Q(a0, R, 190), Q(a1, R, 190), Q(a1, R * .7f, 190), Q(a0, R * .7f, 190), {0, 0, -1}, rgba(CONCRETE));
+                if (j % 5 == 0) b.quad(Q(a0, R + 1, 20), Q(a1, R + 1, 20), Q(a1, R + 1, 226), Q(a0, R + 1, 226), o, lit(0xe9fbff));
+            }
+        }
+        w.hazards.push_back(w.pack.add(b, b.end()));
+    }
+
+    // What stands round the track depends on where it is
+    void building(V3 o, float size, float high, float base, Rnd& rnd, int kind) {
+        const float a = rnd() * 6.28f;
+        const bool square = kind == 0 || kind == 3;
+        const Frame f{o, square ? V3(1, 0, 0) : V3(cosf(a), sinf(a), 0), square ? V3(0, 1, 0) : V3(-sinf(a), cosf(a), 0), {0, 0, 1}};
+        const uint32_t neon = rnd() < .5f ? left : rnd() < .7f ? right : th.accent, dark = mix(CONCRETE, rnd() < .5f ? th.cold : th.warm, .1f + .14f * rnd()), pale = mix(dark, 0xffffff, .06f);
+        const float s = size;
+        if (kind == 0) {  // towers of the dead city, with slits of light
+            const float d = s * (.6f + .6f * rnd());
+            obox(b, f, {-s, -d, base}, {s, d, high}, rgba(dark), rgba(pale));
+            if (rnd() < .6f) obox(b, f, {-s * .6f, -d * .6f, high}, {s * .5f, d * .6f, high + s * (.5f + rnd())}, rgba(pale), rgba(dark));
+            const int slits = 1 + int(rnd() * 3);
+            for (int i = 0; i < slits; i++) {
+                const float y = -d * .8f + d * 1.5f * rnd(), x = -s * .8f + s * 1.5f * rnd(), top = high - s * rnd(), w0 = 10 + 14 * rnd(), low = fmaxf(base, high - 5200);
+                for (float q : {-1.f, 1.f}) {
+                    b.quad(f.at(q * (s + 3), y, low), f.at(q * (s + 3), y + w0, low), f.at(q * (s + 3), y + w0, top), f.at(q * (s + 3), y, top), f.f * q, lit(mix(neon, dark, .15f + .4f * rnd())));
+                    b.quad(f.at(x, q * (d + 3), low), f.at(x + w0, q * (d + 3), low), f.at(x + w0, q * (d + 3), top), f.at(x, q * (d + 3), top), f.r * q, lit(mix(neon, dark, .15f + .4f * rnd())));
+                }
+            }
+            for (int i = 0; i < 7; i++) {  // lit floors
+                const float z = lerpf(fmaxf(base, high - 4200), high - 60, rnd()), x0 = -s + s * 1.4f * rnd(), x1 = x0 + s * (.2f + .5f * rnd()), q = rnd() < .5f ? -1 : 1;
+                if (rnd() < .5f) b.quad(f.at(x0, q * (d + 4), z), f.at(fminf(x1, s), q * (d + 4), z), f.at(fminf(x1, s), q * (d + 4), z + 26), f.at(x0, q * (d + 4), z + 26), f.r * q, lit(mix(th.accent, dark, .3f + .4f * rnd())));
+                else b.quad(f.at(q * (s + 4), -d * .8f, z), f.at(q * (s + 4), -d * .8f + d * rnd() * 1.5f, z), f.at(q * (s + 4), -d * .8f + d * .8f, z + 26), f.at(q * (s + 4), -d * .8f, z + 26), f.f * q, lit(mix(neon, dark, .4f)));
+            }
+            if (rnd() < .35f) { obox(b, f, {-9, -9, high}, {9, 9, high + 700}, rgba(dark)); obox(b, f, {-14, -14, high + 700}, {14, 14, high + 740}, lit(0xff3a4a)); }
+        } else if (kind == 1) {  // solar sails over the harbour
+            obox(b, f, {-40, -14, base}, {40, 14, high * .5f + 700}, rgba(dark));
+            for (float q : {-1.f, 1.f}) {
+                const V3 foot = f.at(q * 60, 0, high * .1f), top = f.at(q * 40, 0, high + 900), out = f.at(q * (s * 1.5f), s * .25f, high * .1f + 250);
+                b.tri(foot, top, out, f.r, lit(mix(neon, dark, .78f)));
+                b.tri(foot, top, out, -f.r, lit(mix(neon, dark, .78f)));
+                const V3 e = norm(out - top) * 1.f, side = norm(cross(e, f.r)) * 16;
+                for (float z : {1.f, -1.f}) b.quad(top, out, out + side, top + side, f.r * z, lit(neon));
+            }
+        } else if (kind == 2) {  // mesas, with their layers traced in light
+            const int N = 7;
+            float r[4] = {s * 1.9f, s * 1.45f, s * 1.1f, s * .8f}, z[4] = {base, lerpf(base, high, .55f), lerpf(base, high, .8f), high};
+            float j[N];
+            for (float& x : j) x = .75f + .5f * rnd();
+            for (int k = 0; k < 3; k++)
+                for (int i = 0; i < N; i++) {
+                    auto Q = [&](int c, int l) { const float an = 6.2832f * c / N; return f.at(cosf(an) * r[l] * j[c % N], sinf(an) * r[l] * j[c % N], z[l]); };
+                    const V3 m = (Q(i, k) + Q(i + 1, k)) * .5f - f.at(0, 0, z[k]);
+                    b.quad(Q(i, k), Q(i + 1, k), Q(i + 1, k + 1), Q(i, k + 1), m, rgba(mix(dark, th.warm, .1f + .08f * (i & 1))));
+                    const V3 u(0, 0, 14), g = norm(m) * 5;
+                    if (k) b.quad(Q(i, k) + g, Q(i + 1, k) + g, Q(i + 1, k) + g + u, Q(i, k) + g + u, m, lit(mix(neon, dark, .25f)));
+                    if (k == 2) b.tri(f.at(0, 0, high), Q(i, 3), Q(i + 1, 3), {0, 0, 1}, rgba(pale));
+                }
+        } else if (kind == 3) {  // the foundry's stacks
+            const int N = 8;
+            const float R = s * .5f;
+            for (int i = 0; i < N; i++) {
+                const float a0 = 6.2832f * i / N, a1 = 6.2832f * (i + 1) / N;
+                auto Q = [&](float an, float r, float z) { return f.at(cosf(an) * r, sinf(an) * r, z); };
+                const V3 m = Q((a0 + a1) / 2, 1, 0) - f.o;
+                b.quad(Q(a0, R * 1.3f, base), Q(a1, R * 1.3f, base), Q(a1, R, high), Q(a0, R, high), m, rgba(i & 1 ? dark : pale));
+                b.quad(Q(a0, R * 1.02f, high - 60), Q(a1, R * 1.02f, high - 60), Q(a1, R * 1.02f, high), Q(a0, R * 1.02f, high), m, lit(0xff6a2a));
+                b.tri(f.at(0, 0, high - 4), Q(a0, R, high - 4), Q(a1, R, high - 4), {0, 0, 1}, lit(0xffd27a));
+                for (float q : {.45f, .7f}) { const float z = lerpf(base, high, q); b.quad(Q(a0, R * 1.32f, z), Q(a1, R * 1.32f, z), Q(a1, R * 1.32f, z + 20), Q(a0, R * 1.32f, z + 20), m, lit(mix(neon, dark, .4f))); }
+            }
+            obox(b, f, {-s, -s * .8f, base}, {s, s * .8f, base + (high - base) * .5f}, rgba(dark), rgba(pale));
+        } else if (kind == 4) {  // broken slabs, leaning
+            Frame g = f;
+            const float tip = (rnd() - .5f) * .7f;
+            g.u = norm(V3(0, 0, 1) + f.r * tip);
+            g.r = cross(g.u, g.f);
+            obox(b, g, {-s * .7f, -s * .22f, base - 600}, {s * .7f, s * .22f, high}, rgba(dark), lit(mix(neon, dark, .3f)));
+            for (int i = 0; i < 4; i++) {
+                const float z = high - 200 - 420.f * i * (.6f + rnd()), x0 = -s * .6f + s * .5f * rnd();
+                for (float q : {-1.f, 1.f}) b.quad(g.at(x0, q * (s * .22f + 4), z), g.at(x0 + s * .5f, q * (s * .22f + 4), z), g.at(x0 + s * .5f, q * (s * .22f + 4), z + 18), g.at(x0, q * (s * .22f + 4), z + 18), g.r * q, lit(mix(neon, dark, .45f)));
+            }
+        } else {  // shards adrift, and rings
+            const float h = high + 1200 * rnd(), l = s * (1 + rnd());
+            const V3 top = f.at(0, 0, h + l), low = f.at(0, 0, h - l * 1.6f), c[4] = {f.at(s * .5f, 0, h), f.at(0, s * .4f, h), f.at(-s * .5f, 0, h), f.at(0, -s * .4f, h)};
+            for (int i = 0; i < 4; i++) {
+                const V3 m = c[i] + c[(i + 1) & 3] - f.at(0, 0, h) * 2;
+                b.tri(c[i], c[(i + 1) & 3], top, m, rgba(i & 1 ? dark : mix(dark, th.warm, .3f)));
+                b.tri(c[i], c[(i + 1) & 3], low, m, rgba(i & 1 ? mix(dark, 0, .3f) : dark));
+                const V3 e = norm(m) * 5, z(0, 0, 16);
+                b.quad(c[i] + e, c[(i + 1) & 3] + e, c[(i + 1) & 3] + e + z, c[i] + e + z, m, lit(neon));
+            }
+        }
+    }
+
+    void surroundings() {
+        Rnd rnd{uint32_t(t.id * 977 + 5)};
+        static const uint8_t KIND[NUM_TRACKS] = {0, 1, 2, 0, 3, 4, 0, 5};
+        const float ground = t.lo.z - 2400 - w.origin.z, M = 9000, CELL = 7000;
+        struct Lot { V3 p; float size, high; int cell; };
+        std::vector<Lot> lots;
+        const int want = 36 + th.city * 20;
+        for (int tries = 0; tries < want * 6 && int(lots.size()) < want; tries++) {
+            V3 p(lerpf(t.lo.x - M, t.hi.x + M, rnd()), lerpf(t.lo.y - M, t.hi.y + M, rnd()), 0);
+            const float size = 420 + 620 * rnd();
+            float near = 1e18f, level = 0;
+            for (int i = 0; i < n; i += 2) {
+                const V3 d = ::flat(t.sample[i].pos) - p;
+                const float q = dot(d, d);
+                if (q < near) { near = q; level = t.sample[i].pos.z; }
+            }
+            near = sqrtf(near);
+            const float room = near - size * 2 - 1500;
+            if (room < 0) {
+                if (near < 700 || t.sample[0].half > near) continue;
+                continue;
+            }
+            bool taken = false;
+            for (const Lot& l : lots) taken |= len(l.p - p) < l.size + size + 300;
+            if (taken) continue;
+            const float high = level - w.origin.z + (room < 1800 ? 300.f : 900.f) + 3300 * rnd() * rnd() * clampf(room / 3500, .25f, 1);
+            const int cx = int((p.x - t.lo.x + M) / CELL), cy = int((p.y - t.lo.y + M) / CELL);
+            lots.push_back({{p.x - w.origin.x, p.y - w.origin.y, 0}, size, high, cy * 32 + cx});
+        }
+        for (int c = 0; c < 32 * 32; c++) {
+            bool any = false;
+            V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+            b.out.clear();
+            b.begin(1);
+            for (const Lot& l : lots)
+                if (l.cell == c) { any = true; building(l.p, l.size, l.high, ground, rnd, KIND[t.id]); }
+            if (!any) continue;
+            for (const SV& p : b.out) { lo = {fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)}; hi = {fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z)}; }
+            w.city.push_back({(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, w.pack.add(b, b.end())});
+        }
+        // Far below: the grid
+        b.out.clear();
+        b.begin(1);
+        const uint32_t far = mix(0x02030a, th.cold, .13f), line = mix(th.cold, th.left, .35f);
+        const float G = 30000, STEP = 2500;
+        for (float x = -G; x <= G; x += STEP)
+            for (int j = 0; j < 8; j++) {
+                const float y0 = -G + 2 * G * j / 8, y1 = y0 + 2 * G / 8;
+                auto fadeAt = [&](float y) { return mix(line, far, clampf(sqrtf(x * x + y * y) / 24000, .1f, 1)); };
+                const float W = 26;
+                b.fade({x - W, y0, ground}, {x + W, y0, ground}, {x + W, y1, ground}, {x - W, y1, ground}, {0, 0, 1}, fadeAt(y0), fadeAt(y1));
+                b.fade({y0, x - W, ground}, {y0, x + W, ground}, {y1, x + W, ground}, {y1, x - W, ground}, {0, 0, 1}, fadeAt(y0), fadeAt(y1));
+            }
+        w.ground = w.pack.add(b, b.end());
+    }
+};
+}  // namespace
+
+void buildWorld(const Track& t, World& w) {
+    w = World();
+    w.origin = {(t.lo.x + t.hi.x) / 2, (t.lo.y + t.hi.y) / 2, t.lo.z};
+    Builder k(t, w);
+    MeshBuilder& b = k.b;
+    constexpr int LONG = 12;  // samples to a chunk
+    for (int from = 0; from < t.n(); from += LONG) {
+        b.out.clear();
+        b.begin(1);
+        const int to = std::min(from + LONG, t.n());
+        V3 c;
+        for (int i = from; i < to; i++) { k.segment(i); c += t.sample[i].pos * (1.f / (to - from)); }
+        for (const Feature& f : t.features) { const int i = int(f.s / t.length * t.n()); if (i >= from && i < to) k.furniture(f); }
+        for (const Hazard& z : t.hazards) { const int i = int(z.s / t.length * t.n()); if (i >= from && i < to && z.kind == HZ_PRESS) k.gantry(z); }
+        if (from == 0) k.startLine();
+        const Mesh m = b.end();
+        if (!m.count) continue;
+        float r = 0;
+        for (const SV& p : b.out) r = fmaxf(r, len(V3(p.x, p.y, p.z) + w.origin - c));
+        w.road.push_back({c, r, w.pack.add(b, m)});
+    }
+    for (const Hazard& z : t.hazards) { b.out.clear(); k.hazard(z); }
+    k.surroundings();
+    b.begin(4);
+    buildSky(b, THEMES[t.id]);
+    w.sky = w.pack.add(b, b.endReversed());
+}

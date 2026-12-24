@@ -1,0 +1,79 @@
+#pragma once
+#include "race.h"
+
+struct Camera { V3 pos; Basis rot; float fov = 90, aspect = 16 / 9.f; };  // fov is across, in degrees
+struct Particle { V3 p, v; float size, life, span; uint32_t color; };
+constexpr int MAX_PARTICLES = 320;
+// Where a car has just been, for the light trails behind it
+struct Trail {
+    static constexpr int N = 24, TICKS = 3;  // one sample every three ticks: 0.6 s
+    V3 p[N], side[N], up[N];
+    uint8_t on[N] = {};           // 1 supersonic, 2 boosting, 4 drifting
+    uint8_t tier[N] = {};
+    int head = 0;                 // the next sample to write
+};
+// How a car's body moves on its springs and in its stunts. Only for the eye: the physics knows nothing of it.
+struct Sway {
+    float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0;
+    float hover = 0;              // 1 once the wheels have folded flat
+    float lean = 0;               // light cycles lean into bends
+    float turn = 0, flip = 0;     // a trick, in radians round its length and across
+};
+struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; static constexpr float LIFE = .7f; };
+constexpr int MAX_SHOCKS = 10;
+
+struct Colour { const char* name; uint32_t paint, neon; };
+constexpr int NUM_COLOURS = 10;
+constexpr Colour COLOURS[NUM_COLOURS] = {{"Cyan", 0x2f7bff, 0x55e6ff}, {"Orange", 0xff7a1a, 0xffa83d}, {"Pink", 0xf0338c, 0xff7ac4}, {"Green", 0x18b86a, 0x7dffb2}, {"Gold", 0xe0a800, 0xffe45c},
+                                         {"Violet", 0x7a48f0, 0xb79bff}, {"Red", 0xe0283a, 0xff6a6a}, {"White", 0xb8c4e0, 0xe9fbff}, {"Teal", 0x0f9a9a, 0x5cffe0}, {"Rose", 0xc06a8a, 0xffb8c8}};
+
+struct Scene {
+    const Race* race;
+    Snapshot s;          // already blended between two ticks
+    Camera cam;
+    int car = 0;         // the one this view belongs to
+    const uint8_t* colour;
+    const Trail* trails;
+    const Particle* parts;
+    int numParts;
+    const Shock* shocks;
+    const Sway* sway;
+    float time;
+    int views = 1;       // how many share the screen: less is drawn far away when it is split
+    bool showCars = true;
+};
+constexpr uint32_t rgba(uint32_t rgb, int a = 255) {
+    return (rgb >> 16 & 255) | (rgb & 0xff00) | (rgb & 255) << 16 | uint32_t(a) << 24;
+}
+inline uint32_t mix(uint32_t a, uint32_t c, float t) {
+    uint32_t o = 0;
+    for (int s = 0; s < 24; s += 8) o |= uint32_t(lerpf(float(a >> s & 255), float(c >> s & 255), t)) << s;
+    return o;
+}
+constexpr uint32_t C_INK = 0x14122b, C_WHITE = 0xffffff, C_YELLOW = 0xffd21f;
+constexpr uint32_t TIER[4] = {0x9fc8ff, 0x55e6ff, 0xffa83d, 0xff4fa8};  // drift sparks, by how far it has built up
+
+namespace gfx {
+void prepare();                    // starts building the cars and items on another thread
+bool init();                       // needs a current GL ES 2 context, waits for the models
+void buildTrack(const Track& t);   // makes the model of a track. Slow, needs no context, runs on the loading thread
+void useTrack();                   // sends it to the GPU and frees the copy. Rendering thread
+bool hasTrack();
+void begin(int w, int h, uint32_t background);
+void scene(const Scene& s);
+void sky(const Camera& cam);       // only the sky, behind a menu
+bool project(const Camera& cam, V3 p, float& x, float& y);  // where a point is in the current area
+// Everything after this goes to one part of the screen. x, y, w and h are in 1280x720. Interface
+// drawing there covers a space of W by H, whatever the real resolution is.
+void area(float x, float y, float w, float h, float W, float H);
+void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
+void vignette(uint32_t rgb, int alpha);  // darkens or colours the edges of the screen
+float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right
+float textWidth(float size, const char* s);
+void quad(const V3* corners, uint32_t color);  // top left, top right, bottom left, bottom right
+void line(float x0, float y0, float x1, float y1, float w, uint32_t color);
+void arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t color);
+void end();                        // draws the interface so far
+// One car on its own, drawn over a finished interface
+void preview(int body, int colour, float angle, float x, float y, float w, float h, bool boosting = false, float hover = 0);
+}
