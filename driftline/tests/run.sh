@@ -21,4 +21,4 @@ SIM="$RS $O/src_physics_cpp.o $O/src_track_cpp.o"
 each() { seq 0 7 | xargs -P "$(nproc)" -I{} bash -c "$O/$1 {} ${2:-} > $O/$1.{}.log 2>&1" || true; cat $O/$1.?.log; }
 case $what in all|drive) clang++ $SIM $O/tests_test_drive_cpp.o -o $O/drive; each drive;; esac
 case $what in all|race) clang++ $SIM $O/src_race_cpp.o $O/src_bot_cpp.o $O/tests_test_race_cpp.o -o $O/race; each race "${2:-}"; ! grep -q FAIL $O/race.?.log;; esac
-case $what in all|game) clang++ $RS $O/src_*.o $O/tests_headless_cpp.o -lEGL -lGLESv2 -o $O/game; EGL_PLATFORM=surfaceless $O/game | tee $O/log; ! grep -q FAIL $O/log;; esac
+case $what in all|game) clang++ $RS $O/src_*.o $O/tests_headless_cpp.o -lEGL -lGLESv2 -lpthread -o $O/game; EGL_PLATFORM=surfaceless $O/game ${2:-} | tee $O/log; ! grep -q FAIL $O/log;; esac

@@ -1,0 +1,148 @@
+// Runs the whole game without a window: scripted input in, pictures out.
+//   game            every check
+//   game shots      only the pictures
+#include "../src/game.h"
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
+#include <cstdio>
+#include <cstdarg>
+#include <cstdlib>
+#include <algorithm>
+#include <string>
+#include <unistd.h>
+static int64_t now = 1000000000;
+static Game g;
+static int W = 1920, H = 1080;
+static void step(int64_t ns, bool draw) {
+    now += ns;
+    g.update(now);
+    while (g.loading()) { usleep(1000); g.update(now); }
+    if (draw) g.render(320, 180);  // small, since only the camera needs it
+}
+static void run(float sec, bool draw = false) { for (int64_t end = now + int64_t(sec * 1e9); now < end;) step(16666667, draw); }
+static void shot(const std::string& name) {
+    run(.3f, true);  // let the menu settle
+    g.render(W, H);
+    static unsigned char px[1920 * 1080 * 4];
+    if (GLenum e = glGetError()) printf("FAIL gl error %x\n", e);
+    glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    FILE* f = fopen(("/tmp/shots/" + name + ".ppm").c_str(), "wb");
+    fprintf(f, "P6 %d %d 255\n", W, H);
+    for (int y = H - 1; y >= 0; y--) for (int x = 0; x < W; x++) fwrite(px + (y * W + x) * 4, 1, 3, f);
+    fclose(f);
+}
+static void key1(int k, float v, int dev = 0, bool pad = true) { input.push({now, uint16_t(k), pad, v, dev}); }
+static void press(int k, bool pad = true, int dev = 0) { key1(k, 1, dev, pad); run(.05f); key1(k, 0, dev, pad); run(.05f); }
+static void check(bool ok, const char* fmt, ...) { va_list a; va_start(a, fmt); printf(ok ? "ok   " : "FAIL "); vprintf(fmt, a); puts(""); va_end(a); }
+static void race(int track, float until) { g.numPlayers = 1; g.screen = SC_NONE; input.releaseAll(); g.mode = M_MENU; g.start(M_SINGLE, track); run(.1f); while (g.race.clock < until) step(16666667, false); }
+
+int main(int argc, char** argv) {
+    const std::string what = argc > 1 ? argv[1] : "";
+    system("mkdir -p /tmp/shots /tmp/save; rm -f /tmp/save/*");
+    EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    eglInitialize(d, 0, 0);
+    const EGLint ca[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_NONE};
+    EGLConfig c; EGLint n = 0;
+    eglChooseConfig(d, ca, &c, 1, &n);
+    const EGLint sa[] = {EGL_WIDTH, W, EGL_HEIGHT, H, EGL_NONE}, xa[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+    EGLSurface s = eglCreatePbufferSurface(d, c, sa);
+    eglBindAPI(EGL_OPENGL_ES_API);
+    if (!n || !eglMakeCurrent(d, s, s, eglCreateContext(d, c, 0, xa))) { printf("no EGL %x\n", eglGetError()); return 1; }
+    if (!gfx::init()) { printf("gfx init failed\n"); return 1; }
+    g.init("/tmp/save", now);
+    run(.2f);
+    using namespace key;
+
+    if (what.empty() || what == "shots") {
+        run(1, true); shot("01-main");
+        press(BTN_A); shot("02-cup"); press(BTN_B);
+        press(DPAD_DOWN); press(BTN_A); shot("03-single"); press(BTN_B);
+        press(DPAD_DOWN); press(BTN_A); shot("04-trial"); press(BTN_B);
+        press(DPAD_DOWN); press(BTN_A);
+        press(BTN_A, true, 1); press(BTN_A, true, 2); press(BTN_A, true, 3); press(DPAD_RIGHT, true, 3); press(DPAD_DOWN, true, 3); press(BTN_A, true, 1); shot("05-join");
+        press(BTN_A, true, 2); press(BTN_A, true, 3); press(BTN_A, true, 1); shot("06-split-setup");
+        press(BTN_B); press(BTN_B, true, 4); press(DPAD_DOWN); press(BTN_A); shot("07-settings");
+        press(BTN_A); shot("08-controls"); press(BTN_A); shot("09-binds"); press(BTN_B); press(BTN_B);
+        for (int i = 0; i < 2; i++) press(DPAD_DOWN);
+        press(BTN_A); shot("10-video"); press(BTN_B); press(BTN_B); press(DPAD_DOWN); press(BTN_A); shot("11-help"); press(BTN_B);
+        for (int i = 0; i < 5; i++) press(DPAD_UP);
+        press(BTN_A); press(BTN_A);  // a cup
+        run(1.6f, true); shot("20-intro"); press(BTN_A); run(1.9f, true); shot("21-countdown");
+        g.autopilot = true;
+        run(2.0f, true); shot("22-go"); run(5, true); shot("23-race"); run(9, true); shot("24-race"); run(12, true); shot("25-race");
+        g.autopilot = false; key1(AXIS_FLAG | AX_RT, 1); key1(BTN_L1, 1); run(.6f, true); shot("26-item"); key1(BTN_L1, 0);
+        press(BTN_START); shot("27-pause"); press(BTN_START); g.autopilot = true;
+        while (g.screen != SC_RESULT) step(16666667, false);
+        run(1.2f, true); shot("28-result");
+        for (int i = 0; i < 3; i++) { press(BTN_A); run(.2f); press(BTN_A); while (g.screen != SC_RESULT) step(16666667, false); run(1.2f, true); }
+        shot("29-cup-result"); press(BTN_A); shot("30-podium"); press(BTN_B);
+        for (int k = 2; k <= 4; k++) {
+            for (int p = 0; p < k; p++) { g.players[p] = Player(); g.players[p].body = uint8_t(6 + p); g.players[p].colour = uint8_t(p); input.assign(p, p + 1); }
+            g.numPlayers = k; g.screen = SC_NONE; g.mode = M_MENU; g.start(M_SINGLE, k == 4 ? 7 : k); run(.2f);
+            while (g.race.clock < 14) step(16666667, g.race.clock > 13);
+            shot("31-split" + std::to_string(k));
+        }
+        g.autopilot = false;
+        if (what == "shots") return 0;
+    }
+    // Handling must not depend on the frame rate: the same timed input at 24, 60 and 500 frames a second.
+    // The first run only warms up: the engine is a hair different right after it has been made
+    {
+        V3 end[4]; const int fps[4] = {24, 60, 500, 24};
+
+        for (int r = 0; r < 4; r++) {
+            now = 1000000000000; g.resync(now); g.rng = 9; g.numPlayers = 1; g.screen = SC_NONE; input.releaseAll(); g.mode = M_MENU; g.tickCount = 0;
+            g.start(M_TRIAL, 0);  // alone: the engine takes the cars of a full grid in no fixed order
+            input.onRemote = false; g.race.clock = -.1f; g.phase = P_INTRO; g.players[0].blocked = false;
+            const int64_t t0 = now; int k = 0;
+            const struct { int ms; uint16_t c; float v; } ev[] = {{33, uint16_t(AXIS_FLAG | AX_RT), 1}, {2471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {2503, BTN_R1, 1}, {3277, BTN_R1, 0}, {3301, uint16_t(AXIS_FLAG | AX_LX), 0}, {3707, BTN_B, 1}, {4511, uint16_t(AXIS_FLAG | AX_LX), -1}};
+            while (now < t0 + 6000000000ll) {
+                int64_t dt = 1000000000ll / fps[r];
+                if (now + dt > t0 + 6000000000ll) dt = t0 + 6000000000ll - now;
+                for (; k < 7; k++) input.push({t0 + ev[k].ms * 1000000ll, ev[k].c, true, ev[k].v});
+                step(dt, false);
+            }
+            end[r] = g.now().kart[0].pos;
+        }
+        const float apart = len(end[3] - end[1]) + len(end[1] - end[2]);
+        check(apart == 0, "driving is identical at 24, 60 and 500 frames a second (%.3f uu apart)", apart);
+    }
+    // A TV remote that sends one key at a time gets round: only Left and Right, held where the road bends
+    for (int track : {0, 2, 6}) {
+        cfg.v[S_BOT_SKILL] = 0;
+        race(track, 0);
+        int fell = 0, held = 0, drifts = 0; int best = 0; float was = 0;
+        for (int i = 0; i < 60 * 300 && !g.race.racer[0].done; i++) {
+            const Kart& k = g.now().kart[0];
+            float bend = 0; for (float d : {300.f, 600.f, 900.f}) bend += g.race.track.at(k.at.s + d).bend / 3;
+            int want = fabsf(bend) > 1 / 4200.f ? (bend > 0 ? DPAD_RIGHT : DPAD_LEFT) : k.boost > 40 && fabsf(bend) < 1 / 9000.f && k.onGround ? DPAD_UP : g.race.track.at(k.at.s + 500).flags & TF_GAP ? DPAD_UP : 0;
+            if (want != held) { if (held) key1(held, 0, 0, false); if (want) key1(want, 1, 0, false); held = want; }
+            if (k.gone > 0 && !was) fell++;
+            was = k.gone;
+            drifts += k.drift != 0; best = std::max(best, int(k.tier));
+            if (i % 400 == 399) { if (held) { key1(held, 0, 0, false); held = 0; } press(DPAD_CENTER, false); }
+            step(16666667, false);
+        }
+        check(g.race.racer[0].done && fell < 6, "one key at a time on %-20s place %d, %.0f s, fell %d times, %.0f s of drifts, up to tier %d", TRACKS[track].name, g.race.racer[0].place + 1, g.race.racer[0].time, fell, drifts / 60.f, best);
+        if (held) key1(held, 0, 0, false);
+    }
+    // Nothing pressed at all: the steering help keeps it on the road, only not fast
+    {
+        race(0, 0); key1(DPAD_LEFT, 1, 0, false); run(.02f); key1(DPAD_LEFT, 0, 0, false);
+        run(100);
+        check(g.race.racer[0].lap >= 2, "with nothing pressed the car keeps going (%d laps in 100 s)", g.race.racer[0].lap);
+    }
+    // Records survive a restart
+    {
+        g.autopilot = true; g.screen = SC_NONE; g.mode = M_MENU; g.numPlayers = 1; g.start(M_TRIAL, 0);
+        for (int i = 0; i < 60 * 300 && g.screen != SC_RESULT; i++) step(16666667, false);
+        check(g.race.racer[0].done, "a time trial finishes (%.1f s)", g.race.racer[0].time);
+        g.autopilot = false;
+        cfg.v[S_BODY] = 3; cfg.save();
+        records.race[2][1][0] = 77.5f; records.save();
+        Settings a; a.load("/tmp/save"); Records b; b.load("/tmp/save");
+        check(a.i(S_BODY) == 3 && b.race[2][1][0] == 77.5f, "settings and records are kept");
+    }
+    if (what.empty()) puts("done");
+    g.pause();
+}

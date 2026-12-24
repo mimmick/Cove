@@ -368,8 +368,8 @@ struct Builder {
             const float l = f.lat - f.w, r = f.lat + f.w;
             b.quad(T(0, l, 0), T(0, r, 0), T(1, r, 0), T(1, l, 0), k0.u, rgba(0x2358e0));
             for (int j = 0; j < 3; j++) {
-                const float q0 = .14f + j * .27f, q1 = q0 + .13f, tip = q0 + .24f;
-                for (float s : {-1.f, 1.f}) b.quad(T(q0, f.lat + s * f.w * .7f, 4), T(q1, f.lat + s * f.w * .7f, 4), T(tip, f.lat, 4), T(tip - .13f, f.lat, 4), k0.u, lit(j == 2 ? 0xffffff : 0x55e6ff));
+                const float q0 = .1f + j * .25f, q1 = q0 + .11f, tip = q0 + .27f;
+                for (float s : {-1.f, 1.f}) b.quad(T(q0, f.lat + s * f.w * .5f, 4), T(q1, f.lat + s * f.w * .5f, 4), T(tip, f.lat, 4), T(tip - .11f, f.lat, 4), k0.u, lit(j == 2 ? 0xffffff : 0x55e6ff));
             }
             for (float s : {-1.f, 1.f}) {
                 const float e = f.lat + s * f.w;

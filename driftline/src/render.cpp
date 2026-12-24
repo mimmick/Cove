@@ -78,15 +78,15 @@ void ngon(MeshBuilder& b, V3 c, V3 x, V3 y, float r0, float r1, int n, V3 out, u
 }
 void buildItems(MeshBuilder& b) {
     const uint32_t core = rgba(0x120f33), pink = rgba(0xff4fa8, GLOW), cyan = rgba(0x55e6ff, GLOW), white = rgba(0xf2fcff, GLOW), gold = rgba(0xffd21f, GLOW);
-    {  // Mystery Box: a dark cube in a frame of light, with a question on every side
+    {  // Mystery Box: a glowing cube in a frame of light, with a question on every side
         b.begin(1 / CAR_SCALE);
         const float R = 46, E = 6;
         const V3 X[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         for (int a = 0; a < 3; a++)
             for (float s : {-1.f, 1.f}) {
-                const V3 n = X[a] * s, x = a == 2 ? X[0] : cross(X[2], n), y = a == 2 ? X[1] : X[2];
+                const V3 n = X[a] * s, x = a == 2 ? X[0] : cross(n, X[2]), y = a == 2 ? X[1] : X[2];
                 auto Q = [&](float px, float py, float l = 0) { return n * (R + l) + x * px + y * py; };
-                b.quad(Q(-R, -R), Q(R, -R), Q(R, R), Q(-R, R), n, core);
+                b.quad(Q(-R, -R), Q(R, -R), Q(R, R), Q(-R, R), n, rgba(a == 2 ? 0x7a2a9a : 0x2a49c8, GLOW));
                 for (int k = 0; k < 4; k++) {
                     const float c = k & 1 ? 1.f : -1.f, lo = R - E;
                     if (k < 2) b.quad(Q(-R, c * R, .5f), Q(R, c * R, .5f), Q(R, c * lo, .5f), Q(-R, c * lo, .5f), n, a == 2 ? pink : cyan);

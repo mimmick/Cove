@@ -1,0 +1,148 @@
+#pragma once
+#include "audio.h"
+#include "render.h"
+#include "settings.h"
+#include <atomic>
+#include <thread>
+
+enum Mode : uint8_t { M_MENU, M_CUP, M_SINGLE, M_TRIAL };
+enum Phase : uint8_t { P_LOADING, P_INTRO, P_RACE, P_OVER };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_COUNT };
+
+// Someone at the screen: their controller, their car, and the camera that follows it
+struct Player {
+    bool in = false, ready = false;   // on the join screen
+    uint8_t body = 0, colour = 0;
+    int navX = 0, navY = 0;
+    float navTime = 0;
+    int car = 0;
+    const Pad* pad = &input;
+    Camera cam;
+    V3 dir{1, 0, 0}, up{0, 0, 1};     // where the camera looks along the road, and its idea of up
+    float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0;
+    bool fresh = true;                // the camera jumps to its place instead of gliding there
+    // Steering for a remote or a keyboard, whose keys are either down or up
+    float steer = 0, heldFor = 0, driftFor = 0, latch = 0;
+    int way = 0;
+    bool auto_ = false;               // a drift the game started by itself
+    bool blocked = false;             // OK that closed a menu does not also use an item
+    float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
+    char note[44] = "";               // what just happened to it
+    uint32_t noteColor = 0;
+    float noteTime = 0, flash = 0, slot = 0, place = 0, warned = 0;
+    uint32_t flashColor = 0;
+};
+constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};
+
+struct Stats2 { float fps = 0, simMs = 0; int ticks = 0; };
+
+// Order of work, every frame: read input, run every 120 Hz tick that is due, then draw a moment
+// between the last two ticks. Ticks take input by its timestamps, so a slow or a fast picture
+// never changes how the cars handle.
+class Game {
+public:
+    ~Game() { if (worker.joinable()) worker.join(); }
+    void init(const char* saveDir, int64_t now);
+    int update(int64_t now);          // returns ticks run
+    void render(int w, int h);
+    void pause();                     // app lost focus
+    void resync(int64_t now);         // after a gap in time
+    int frameLimit() const;           // frames a second, 0 for as many as the screen shows
+    bool quit = false, videoChanged = false;
+    Stats2 stats;
+    // For tests
+    const Snapshot& now() const { return cur; }
+    Mode mode = M_MENU;
+    Phase phase = P_LOADING;
+    Screen screen = SC_MAIN;
+    bool autopilot = false;           // a bot drives for the players
+    Race race;
+    void start(Mode m, int trackId);
+    bool loading() const { return busy; }
+private:
+    void tick();
+    void load(int id, bool mirror);
+    void loaded();
+    void line();                      // everyone to the grid
+    void control(int p, KartInput& c);
+    int driver(int car) const { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return p; return -1; }  // -1 for a bot
+    void layout();
+    float loud(V3 p) const;
+    void events(const RaceEvents& ev);
+    void effects();
+    void springs();
+    void sound();
+    void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
+    void shock(V3 at, V3 n, float size, uint32_t color);
+    void emit(V3 p, V3 v, float size, float life, uint32_t c);
+    void tell(int car, uint32_t color, const char* fmt, ...);
+    void over();
+    void camera(Player& p, const Snapshot& s, float dt);
+    void flight(Camera& cam, float t) const;       // over the track, for the menu and before a race
+    void world();
+    void nameplates(const Snapshot& s, const Player& p);
+    void hud(const Snapshot& s, Player& p);        // what belongs to one player
+    void board(const Snapshot& s);                 // what they share
+    void map(float x, float y, float size, const Snapshot* s, int id, bool mirror, float width);
+    // menus (menu.cpp)
+    void open(Screen s);
+    void back();
+    void menuKey(const InputEvent& e);
+    void menuMove(int dx, int dy, bool repeat);
+    void menuTick();
+    void menuDraw();
+    void setupDraw();
+    void resultDraw();
+    void podiumDraw();
+    void previews();
+    bool joinKey(const InputEvent& e);
+    void joinMove(Player& p, int dx, int dy);
+    void joinTick();
+    void joinDraw();
+    void close();
+    int joined() const { int n = 0; for (const Player& p : players) n += p.in; return n; }
+    bool allReady() const { for (const Player& p : players) if (p.in && !p.ready) return false; return joined() > 1; }
+    bool menuCovers() const { return screen != SC_NONE && screen != SC_MAIN && screen != SC_PAUSE && screen != SC_RESULT; }
+    void activate(int act);
+
+    int64_t tickTime = 0, lastFrame = 0, tickCount = 0;
+    float alpha = 0, frameDt = 0;
+    Snapshot prev, cur;
+    RaceEvents ev;
+    KartInput in[MAX_CARS];
+    float overTime = 0, loadTime = 0, lineTime = 0;
+    uint8_t bodies[MAX_CARS] = {}, colours[MAX_CARS] = {};
+    char names[MAX_CARS][12] = {};
+    int points[MAX_CARS] = {}, gained[MAX_CARS] = {};
+    int cup = 0, leg = 0;                          // which cup, and which of its four races
+    int trackId = 0;
+    bool mirror = false, newRace = false, newLap = false, setupSplit = false;
+    Mode setup = M_CUP;
+    Trail trails[MAX_CARS];
+    Particle parts[MAX_PARTICLES] = {};
+    int partNext = 0;
+    Shock shocks[MAX_SHOCKS];
+    int shockNext = 0;
+    Sway sway[MAX_CARS];
+    uint32_t rng = 7;
+    float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 32768.f - 1; }
+    Player players[MAX_PLAYERS];
+    int numPlayers = 1;
+    float time = 0;
+
+    // The track is made on its own thread while the loading screen moves
+    std::thread worker;
+    std::atomic<bool> busy{false}, done{false};
+    int loadedId = -1;
+    bool loadedMirror = false, waiting = false;    // waiting: a race starts when it is ready
+    void outlines();
+    static constexpr int OUTLINE = 72;
+    struct Outline { float x[OUTLINE], y[OUTLINE], w, h; } outline[NUM_TRACKS] = {};  // for the maps, fitted into a square of 1
+    float mapX = 0, mapY = 0, mapK = 1;            // from the world to the outline of the current track
+
+    Screen stack[6];
+    int depth = 0, sel = 0, selOf[SC_COUNT] = {}, bindSlot = 0, scroll = 0;
+    int navX = 0, navY = 0;
+    float navTime = 0, waitBind = 0, enter = 0, bump = 0;  // enter and bump are menu motion, fading to 0
+    bool settingsDirty = false;
+};
