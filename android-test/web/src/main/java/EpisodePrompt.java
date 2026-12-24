@@ -23,6 +23,20 @@ final class EpisodePrompt {
     boolean open(){return dialog!=null;}
     void close(){if(dialog!=null)dialog.dismiss();}
 
+    // Says what set this question off, in the space between the question and its answers.
+    private void why(EpisodeReason reason){
+        if(reason==null)return;
+        int tint=reason.level==EpisodeReason.MATCH?0xff94f7e2:reason.level==EpisodeReason.GUESS?0xffffd796:0xffc3c8ff;
+        TextView line=new TextView(a);line.setText(reason.text);line.setTextSize(20);line.setTextColor(tint);
+        line.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        // A bar instead of a pane, so it does not look like something to press.
+        GradientDrawable bar=new GradientDrawable();bar.setColor(tint);bar.setCornerRadius(a.dp(2));bar.setSize(a.dp(4),a.dp(26));
+        line.setCompoundDrawablesWithIntrinsicBounds(bar,null,null,null);line.setCompoundDrawablePadding(a.dp(11));
+        // The gap below the text now sits below this line.
+        detail.setPadding(0,0,0,a.dp(10));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=a.dp(6);panel.addView(line,lp);
+    }
+    private String listed(){return "My List has S"+a.strip.s+" E"+a.strip.n+".";}
     /** Opens the panel, or replaces its contents with the next question. */
     private void show(String heading,String text){
         if(dialog==null)create();
@@ -90,8 +104,9 @@ final class EpisodePrompt {
     }
 
     /** Playback moved on. This is the only question that can answer itself. */
-    void next(String code){
-        show("Did the next episode start?",code.isEmpty()?"The player restarted near the beginning.":"The player now shows "+code+".");
+    void next(String code,EpisodeReason reason){
+        show("Did the next episode start?",a.strip.s<1?a.shortcutName==null?"Playback moved on.":a.shortcutName:listed()+(code.isEmpty()?"":" This looks like "+code+"."));
+        why(reason);
         LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBaselineAligned(false);row.setClipChildren(false);
         panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -121,30 +136,32 @@ final class EpisodePrompt {
     }
 
     /** The page names a different episode of this show. */
-    void match(int s,int n,String title){
-        show("Are you watching S"+s+" E"+n+"?",a.shortcutName+(title.isEmpty()?"":"  ·  "+title)+"\nMy List has S"+a.strip.s+" E"+a.strip.n+".");
+    void match(int s,int n,String title,EpisodeReason reason){
+        show("Are you watching S"+s+" E"+n+"?",a.shortcutName+(title.isEmpty()?"":"  ·  "+title)+"\n"+listed());
+        why(reason);
         button("Yes, S"+s+" E"+n,()->save(s,n)).requestFocus();
         button("No, still S"+a.strip.s+" E"+a.strip.n,()->{a.check.quiet=true;close();});
         others();
     }
     /** Nothing on the page names this show. A row is given when the page names another My List title. */
-    void still(int row){
+    void still(int row,EpisodeReason reason){
         ShelfList shelf=row<0?null:a.check.shelf();
-        show("Still watching "+a.shortcutName+"?",shelf==null?"This page does not say what is playing.":"This page mentions "+shelf.name(row)+".");
+        show("Still watching "+a.shortcutName+"?",listed());
+        why(reason);
         Button mine=null,theirs=null;
         if(shelf!=null)theirs=button("No, "+shelf.name(row),()->have(shelf,row));
         mine=button("Yes, "+a.shortcutName,()->{
             a.check.quiet=true;a.check.remember();
-            if(a.check.placed())close();else pick();
+            if(a.check.placed())close();else pick(null);
         });
         button(shelf==null?"No, something else":"Something else",this::other);
         (theirs==null?mine:theirs).requestFocus();
     }
     /** This show is playing, but its episode was never chosen for this source. */
-    void pick(){
-        pickers("Which episode of "+a.shortcutName+"?","Asked once for this source.",a.strip.counts,a.strip.s,a.strip.n,this::save);
+    void pick(EpisodeReason reason){
+        pickers("Which episode of "+a.shortcutName+"?","Asked once for this source.",reason,a.strip.counts,a.strip.s,a.strip.n,this::save);
     }
-    private void choose(){pickers("Which episode is playing?","",a.strip.counts,a.strip.s,a.strip.n,this::save);}
+    private void choose(){pickers("Which episode is playing?","",null,a.strip.counts,a.strip.s,a.strip.n,this::save);}
     private void save(int s,int n){
         a.chooseEpisode(s,n);a.check.place();close();
     }
@@ -180,7 +197,7 @@ final class EpisodePrompt {
         if(s==0){a.watchInstead("have",shelf.id(row),shelf.name(row),"{}",0,0);close();return;}
         JSONObject counts;
         try{counts=new JSONObject(shelf.counts(row));}catch(Exception e){counts=new JSONObject();}
-        pickers("Which episode of "+shelf.name(row)+"?","",counts,s,Math.max(1,shelf.episode(row)),(season,episode)->{
+        pickers("Which episode of "+shelf.name(row)+"?","",null,counts,s,Math.max(1,shelf.episode(row)),(season,episode)->{
             a.watchInstead("have",shelf.id(row),shelf.name(row),shelf.counts(row),season,episode);close();
         });
     }
@@ -197,7 +214,7 @@ final class EpisodePrompt {
             if(name.length()<2){entry.setError("Enter the show’s name");return;}
             InputMethodManager keys=a.getSystemService(InputMethodManager.class);
             if(keys!=null)keys.hideSoftInputFromWindow(entry.getWindowToken(),0);
-            pickers("Which episode of "+name+"?","",new JSONObject(),1,1,(s,n)->{
+            pickers("Which episode of "+name+"?","",null,new JSONObject(),1,1,(s,n)->{
                 a.watchInstead("new","",name,"{}",s,n);close();
                 a.message("Go back to Cove to add "+name);
             });
@@ -228,9 +245,10 @@ final class EpisodePrompt {
         glow.addState(new int[]{android.R.attr.state_focused},a.pane(0x5566ddda,0x3366ddda,0xffd2fff8));
         p.setBackground(glow);return p;
     }
-    private void pickers(String heading,String text,JSONObject counts,int s,int n,Chosen done){
+    private void pickers(String heading,String text,EpisodeReason reason,JSONObject counts,int s,int n,Chosen done){
         show(heading,text);
         detail.setText(text.isEmpty()?"Up and down to change, OK for the next field.":text+" Up and down to change, OK for the next field.");
+        why(reason);
         LinearLayout fields=new LinearLayout(a);fields.setGravity(Gravity.CENTER);
         Button[] save={null};
         NumberPicker number=picker(()->save[0].requestFocus()),season=picker(()->number.requestFocus());

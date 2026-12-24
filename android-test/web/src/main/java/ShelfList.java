@@ -3,6 +3,8 @@ package tv.cove.browser;
 // The My List titles sent by the launcher, one per line: id, name, season, episode, counts. Season 0 is a movie.
 final class ShelfList {
     final String[] rows;
+    /** Which of the texts named the other title. */
+    int from;
     ShelfList(String data){rows=data==null||data.isEmpty()?new String[0]:data.split("\n");}
     private String part(int row,int column){
         String[] p=rows[row].split("\t",-1);return column<p.length?p[column]:"";
@@ -23,13 +25,14 @@ final class ShelfList {
     int named(String own,String... texts){
         int hit=-1;String best="";
         String mine=EpisodeGuide.flat(own);
-        for(String text:texts){
+        for(int at=0;at<texts.length;at++){
+            String text=texts[at];
             if(text==null||text.isEmpty())continue;
             if(EpisodeGuide.titled(mine,text))return -1;
             for(int i=0;i<rows.length;i++){
                 String name=EpisodeGuide.flat(name(i));
                 if(name.length()<=best.length()||mine.contains(name)||!EpisodeGuide.titled(name,text))continue;
-                hit=i;best=name;
+                hit=i;best=name;from=at;
             }
         }
         return hit;

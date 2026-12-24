@@ -81,8 +81,8 @@ public final class BrowserActivity extends Activity {
             // A jump, not the following episode. Say which one it is.
             if(code.equals(now))return;
             int split=code.indexOf(" E"),s=Integer.parseInt(code.substring(1,split)),n=Integer.parseInt(code.substring(split+2));
-            prompt.match(s,n,check.title(s,n));
-        }else prompt.next(code);
+            prompt.match(s,n,check.title(s,n),check.why(code));
+        }else prompt.next(code,code.isEmpty()?EpisodeReason.began(episodeChange.cause):check.why(code));
     };
     void nextEpisode(){
         confirmedSteps++;declined=false;
@@ -384,6 +384,7 @@ public final class BrowserActivity extends Activity {
         session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
             public void onLocationChange(GeckoSession s,String uri,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
                 noteProgress();
+                if(!url.equals(uri))episodeChange.moved();
                 if(episodeChange.nearEnd>=0){episodeChange.changed=true;checkEpisode();}
                 if(url.equals(uri))return;
                 url=uri==null?"":uri;

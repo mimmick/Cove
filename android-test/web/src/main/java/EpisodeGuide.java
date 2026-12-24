@@ -8,6 +8,8 @@ import java.util.regex.*;
 // The titles stay in the one string the launcher sent, and are read in place, so nothing is indexed or kept.
 final class EpisodeGuide {
     static final int NONE=0,TITLE=1,SAME=2,OTHER=3;
+    /** What gave an OTHER answer away: the episode's name, its number, both, or a number without a season. */
+    static final int NAME=1,CODE=2,BOTH=3,NUMBER=4;
     private static final char FIELD='\u001f',SEASON='\u001e';
     private static final Pattern PART=Pattern.compile("\\s+[-–—~]\\s+|[|·•»:/\\\\()\\[\\]]");
     private static final Pattern ONLY=Pattern.compile("(?i)\\b(?:episode|ep)\\s*[.#]?\\s*(\\d{1,4})\\b");
@@ -20,6 +22,11 @@ final class EpisodeGuide {
     private final StringBuilder name=new StringBuilder(64);
     int season,episode;
     String title="";
+    /** For OTHER: one of the clues above and which text it came from (see EpisodeReason.place). */
+    int clue;
+    /** A different number that stood beside a matching name, or empty. */
+    String clash="";
+    char spot;
     /** names holds one record per season: its number, then every episode title in order, empty when unknown. */
     EpisodeGuide(String names,String show,String original){
         this.names=names==null?"":names;this.show=flat(show);this.original=flat(original);
@@ -109,15 +116,20 @@ final class EpisodeGuide {
         return show.length()>=4&&words.contains(show)||original.length()>=4&&words.contains(original);
     }
     /** The best answer the texts give about season s, episode n. OTHER sets season, episode and title. */
-    int check(String[] texts,int s,int n){
-        int result=NONE;season=episode=0;title="";
-        for(String text:texts){
+    int check(String[] texts,int s,int n){return check(texts,"mfpl",s,n);}
+    private int check(String[] texts,String spots,int s,int n){
+        int result=NONE;season=episode=clue=0;title=clash="";spot=0;
+        for(int i=0;i<texts.length;i++){
+            String text=texts[i];
             if(text==null||text.isEmpty())continue;
             int found=one(text,s,n);
             if(found==SAME)return SAME;
             if(result!=OTHER&&found>result){
                 result=found;
-                if(found==OTHER){season=season0;episode=episode0;title=name(season,episode);}
+                if(found==OTHER){
+                    season=season0;episode=episode0;title=name(season,episode);
+                    clue=clue0;clash=clash0;spot=i<spots.length()?spots.charAt(i):'p';
+                }
             }
         }
         return result;
@@ -126,13 +138,15 @@ final class EpisodeGuide {
     int judge(String[] titles,Iterable<String> clues,int s,int n){
         int best=check(titles,s,n);
         for(char rank='a';rank<='c'&&best<SAME;rank++){
-            List<String> texts=new ArrayList<>();
-            for(String clue:clues)if(clue.charAt(0)==rank)texts.add(clue.substring(1));
-            best=Math.max(best,check(texts.toArray(new String[0]),s,n));
+            List<String> texts=new ArrayList<>();StringBuilder spots=new StringBuilder();
+            // The page marks the episode chosen in its list with A. It counts the same as a.
+            for(String each:clues)if(Character.toLowerCase(each.charAt(0))==rank){texts.add(each.substring(1));spots.append(each.charAt(0));}
+            best=Math.max(best,check(texts.toArray(new String[0]),spots.toString(),s,n));
         }
         return best;
     }
-    private int season0,episode0;
+    private int season0,episode0,clue0;
+    private String clash0="";
     private int one(String raw,int s,int n){
         String text=raw.replace('_',' ').replace('.',' '),words=flat(text);
         boolean titled=mentions(words);
@@ -143,8 +157,14 @@ final class EpisodeGuide {
         boolean named=search(words,parts,s,n);
         int cs=code/10000,cn=code%10000;
         if(named&&season0==s&&episode0==n||cs==s&&cn==n)return SAME;
-        if(named)return OTHER;
-        if(code>0&&cn<=count(cs)){season0=cs;episode0=cn;return OTHER;}
+        if(named){
+            boolean full=numbered(text),agrees=code>0&&cn==episode0&&(cs==season0||!full);
+            clue0=agrees?BOTH:NAME;clash0=code==0||agrees?"":full?"S"+cs+" E"+cn:"episode "+cn;
+            return OTHER;
+        }
+        if(code>0&&cn<=count(cs)){
+            season0=cs;episode0=cn;clue0=numbered(text)?CODE:NUMBER;clash0="";return OTHER;
+        }
         return titled?TITLE:NONE;
     }
     private String bare(String part){
@@ -164,6 +184,7 @@ final class EpisodeGuide {
         return false;
     }
     private static String remove(String text,String key){return key.length()<4?text:text.replace(key," | ");}
+    private static boolean numbered(String text){return WatchLabel.episode("",text).startsWith("S");}
     /** Season and episode as one number, taking the current season when only the episode is given. */
     private static int code(String text,int current){
         String hit=WatchLabel.episode("",text);

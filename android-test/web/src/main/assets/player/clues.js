@@ -1,5 +1,5 @@
 // Short labels that say what is playing, read once when the player asks. They stay on this TV.
-// a: the page address and the chosen episode, b: headings, c: sharing details.
+// a: the page address, A: the episode chosen in the page's own list, b: headings, c: sharing details.
 function readClues(){
  const out=[],seen=new Set();
  const add=(rank,value)=>{
@@ -7,7 +7,7 @@ function readClues(){
   if(text.length<2||out.length>=24||seen.has(text)||/^(next|previous|prev|up next|related|recommended|similar|more|coming)\b|\b(next|previous) (episode|ep)\b/i.test(text))return;
   seen.add(text);out.push(rank+text)
  };
- const code=(s,e)=>add('a',(s?'Season '+Number(s)+' ':'')+'Episode '+Number(e));
+ const code=(s,e,rank='a')=>add(rank,(s?'Season '+Number(s)+' ':'')+'Episode '+Number(e));
  try{
   const q=new URLSearchParams(location.search),s=q.get('season')||q.get('s'),e=q.get('episode')||q.get('ep')||q.get('e');
   if(/^\d{1,4}$/.test(e||''))code(/^\d{1,3}$/.test(s||'')?s:0,e);
@@ -31,12 +31,12 @@ function readClues(){
     text.match(/^(?:episode|ep|e)\s*[.#]?\s*(\d{1,4})(?!\d)\s*[.:)|·–—-]?\s*/i)||text.match(/^#?(\d{1,4})\s*(?:[.:)|·–—-]\s*|$)/);
    if(lead&&!episode)episode=+lead[1];
    // The number is sent below with its season, so it cannot be taken for another one.
-   add('a',lead?text.slice(lead[0].length):text)
+   add('A',lead?text.slice(lead[0].length):text)
   }else if(/season/i.test(near)||/^season\s*\d+/i.test(text)){
    const n=text.match(/\d{1,3}/);if(n&&!season)season=+n[0]
   }
  }
- if(episode)code(season,episode);
+ if(episode)code(season,episode,'A');
  let heads=0;
  for(const el of document.querySelectorAll('h1,h2')){if(++heads>6)break;add('b',el.textContent)}
  for(const el of document.querySelectorAll('meta[property="og:title"],meta[name="twitter:title"],meta[itemprop="name"]'))add('c',el.content);

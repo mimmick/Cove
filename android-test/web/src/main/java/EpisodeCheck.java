@@ -13,6 +13,8 @@ final class EpisodeCheck {
     private String settled="";
     private boolean waiting,asked;
     boolean enabled,ignored,quiet;
+    private String readCode="";
+    private EpisodeReason read;
     /** Set when the person says something else is playing: its kind, id and name for My List. */
     String kind="",id="",name="";
     EpisodeCheck(BrowserActivity owner){a=owner;}
@@ -32,8 +34,11 @@ final class EpisodeCheck {
         if(shelf().named(a.shortcutName,texts)>=0)return "";
         EpisodeGuide g=guide();
         int r=g.check(texts,a.strip.s,a.strip.n);
-        return r==EpisodeGuide.SAME?"S"+a.strip.s+" E"+a.strip.n:r==EpisodeGuide.OTHER?"S"+g.season+" E"+g.episode:"";
+        if(r==EpisodeGuide.OTHER){readCode="S"+g.season+" E"+g.episode;read=EpisodeReason.found(g);return readCode;}
+        return r==EpisodeGuide.SAME?"S"+a.strip.s+" E"+a.strip.n:"";
     }
+    /** What on the page named this episode. */
+    EpisodeReason why(String code){return read!=null&&code.equals(readCode)?read:EpisodeReason.titled(code);}
     String title(int s,int n){return guide().name(s,n);}
     private String key(){return a.viewing.media+"|"+a.viewing.page+"|"+a.url;}
     void settle(){settled=key();close();}
@@ -44,12 +49,13 @@ final class EpisodeCheck {
     }
     private void look(){
         if(!enabled||ignored||!a.canAsk()||settled.equals(key()))return;
-        int other=shelf().named(a.shortcutName,live());
-        if(other>=0){settle();a.prompt.still(other);return;}
+        ShelfList shelf=shelf();
+        int other=shelf.named(a.shortcutName,live());
+        if(other>=0){settle();a.prompt.still(other,EpisodeReason.other("mfpl".charAt(shelf.from)));return;}
         EpisodeGuide g=guide();
         int r=g.check(live(),a.strip.s,a.strip.n);
         if(r==EpisodeGuide.SAME){settle();return;}
-        if(r==EpisodeGuide.OTHER){settle();a.prompt.match(g.season,g.episode,g.title);return;}
+        if(r==EpisodeGuide.OTHER){settle();a.prompt.match(g.season,g.episode,g.title,EpisodeReason.found(g));return;}
         clues.clear();waiting=true;
         boolean page=a.menu.clues(),frame=a.videos.command("clues");
         a.toolbar.postDelayed(judge,page||frame?REPLY:0);
@@ -58,7 +64,7 @@ final class EpisodeCheck {
         if(!waiting||list==null)return;
         for(int i=0;i<list.length()&&clues.size()<48;i++){
             String s=list.optString(i);
-            if(s.length()>2&&s.length()<=161&&s.charAt(0)>='a'&&s.charAt(0)<='c'&&!clues.contains(s))clues.add(s);
+            if(s.length()>2&&s.length()<=161&&(s.charAt(0)=='A'||s.charAt(0)>='a'&&s.charAt(0)<='c')&&!clues.contains(s))clues.add(s);
         }
     }
     private void judge(){
@@ -69,9 +75,9 @@ final class EpisodeCheck {
         int r=g.judge(live(),clues,a.strip.s,a.strip.n);
         settle();
         if(r==EpisodeGuide.SAME)return;
-        if(r==EpisodeGuide.OTHER)a.prompt.match(g.season,g.episode,g.title);
-        else if(r==EpisodeGuide.TITLE||known()){if(!placed())a.prompt.pick();}
-        else if(!asked){asked=true;a.prompt.still(-1);}
+        if(r==EpisodeGuide.OTHER)a.prompt.match(g.season,g.episode,g.title,EpisodeReason.found(g));
+        else if(r==EpisodeGuide.TITLE||known()){if(!placed())a.prompt.pick(EpisodeReason.unplaced(r!=EpisodeGuide.TITLE));}
+        else if(!asked){asked=true;a.prompt.still(-1,EpisodeReason.unnamed());}
     }
     // A page that never names the show is confirmed once, then recognised by its title and address.
     private String mark(){
