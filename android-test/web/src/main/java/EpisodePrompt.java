@@ -138,7 +138,7 @@ final class EpisodePrompt {
     }
     private void shelf(){
         ShelfList shelf=a.check.shelf();
-        show("Choose from My List","");detail.setVisibility(View.GONE);
+        show("Choose from My List","Cove will follow this title instead.");
         String[] names=new String[shelf.rows.length];
         for(int i=0;i<names.length;i++)names[i]=shelf.name(i)+(shelf.season(i)>0?"":"   ·   Movie");
         // A list keeps only the rows on screen, however long My List is.
@@ -189,12 +189,34 @@ final class EpisodePrompt {
         });
         entry.requestFocus();entry.post(()->a.showKeyboard(entry));
     }
+    // Up and down change the number, so OK has to lead on to the next field.
+    private NumberPicker picker(Runnable next){
+        NumberPicker p=new NumberPicker(a){
+            private boolean pressed;
+            @Override public boolean dispatchKeyEvent(KeyEvent e){
+                int k=e.getKeyCode();
+                if(k!=KeyEvent.KEYCODE_DPAD_CENTER&&k!=KeyEvent.KEYCODE_ENTER&&k!=KeyEvent.KEYCODE_BUTTON_A)return super.dispatchKeyEvent(e);
+                // The release of the key that opened this window is not a press here.
+                if(e.getAction()==KeyEvent.ACTION_DOWN)pressed=true;
+                else if(pressed){pressed=false;if(!e.isCanceled())next.run();}
+                return true;
+            }
+        };
+        p.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        StateListDrawable glow=new StateListDrawable();
+        glow.addState(new int[]{android.R.attr.state_focused},a.pane(0x5566ddda,0x3366ddda,0xffd2fff8));
+        p.setBackground(glow);return p;
+    }
     private void pickers(String heading,String text,JSONObject counts,int s,int n,Chosen done){
         show(heading,text);
-        if(text.isEmpty())detail.setVisibility(View.GONE);
+        detail.setText(text.isEmpty()?"Up and down to change, OK for the next field.":text+" Up and down to change, OK for the next field.");
         LinearLayout fields=new LinearLayout(a);fields.setGravity(Gravity.CENTER);
-        NumberPicker season=new NumberPicker(a),number=new NumberPicker(a);
-        season.setMinValue(1);season.setMaxValue(999);season.setValue(Math.max(1,s));
+        Button[] save={null};
+        NumberPicker number=picker(()->save[0].requestFocus()),season=picker(()->number.requestFocus());
+        int found=0;
+        for(java.util.Iterator<String> i=counts.keys();i.hasNext();)try{found=Math.max(found,Integer.parseInt(i.next()));}catch(NumberFormatException ignored){}
+        final int last=found;
+        season.setMinValue(1);season.setMaxValue(last>0?last:999);season.setValue(Math.max(1,s));
         number.setMinValue(1);number.setMaxValue(Math.max(1,counts.optInt(""+season.getValue(),9999)));
         number.setValue(Math.max(1,n));
         season.setOnValueChangedListener((picker,old,value)->number.setMaxValue(Math.max(1,counts.optInt(""+value,9999))));
@@ -206,11 +228,10 @@ final class EpisodePrompt {
             column.addView(label);column.addView(picker,a.dp(145),a.dp(142));fields.addView(column);
         }
         panel.addView(fields);
-        button("Save and resume",()->{
-            season.clearFocus();number.clearFocus();
+        save[0]=button("Save and resume",()->{
             int x=season.getValue(),y=number.getValue();
-            if(counts.length()>0&&counts.optInt(""+x,0)<y){
-                detail.setText("Choose an available season and episode");detail.setVisibility(View.VISIBLE);return;
+            if(last>0&&counts.optInt(""+x,0)<y){
+                detail.setText("Choose an available season and episode");return;
             }
             done.at(x,y);
         });
