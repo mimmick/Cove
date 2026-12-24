@@ -98,12 +98,21 @@ int main(int argc, char** argv) {
         auto first = [&](int track, FeatureKind k) { static Track t; t.build(track, false); for (const Feature& f : t.features) if (f.kind == k) return f.s; return 0.f; };
         g.race.load(0, false); const float box = g.race.track.cubes[0].s;
         until(0, box - 700, "40-boxes"); until(0, box - 330, "45-boxes-close");
+        until(0, g.race.track.data[4].s - 380, "46-modules");
         until(0, first(0, FT_CHARGE) - 700, "41-charge"); until(0, first(0, FT_CHAMBER) - 900, "42-chamber");
         until(6, first(6, FT_CHAMBER) - 700, "43-roof"); until(1, first(1, FT_CHAMBER) + 700, "44-inside");
         auto danger = [&](int track, HazardKind k) { static Track t; t.build(track, false); for (const Hazard& z : t.hazards) if (z.kind == k) return z.s; return 0.f; };
         const struct { int track; HazardKind k; const char* name; } Z[] = {{2, HZ_FIREWALL, "50-firewall"}, {1, HZ_WORM, "51-worm"}, {0, HZ_CORRUPT, "52-corrupt"}, {2, HZ_POPUP, "53-popup"}, {0, HZ_TROJAN, "54-trojan"}, {4, HZ_PRESS, "55-press"}, {4, HZ_SWEEPER, "56-bomb"}};
         for (const auto& z : Z) until(z.track, danger(z.track, z.k) - 650, z.name);
         until(0, first(0, FT_SLUDGE) - 600, "57-sludge");
+        for (int t = 0; t < NUM_TRACKS; t++) {  // the beginning of the longest straight of every track
+            static Track k; k.build(t, false);
+            int best = 0, at = 0;
+            for (int i = 0, run = 0; i < k.n() * 2; i++) { run = fabsf(k.sample[k.wrap(i)].bend) < 1 / 9000.f ? run + 1 : 0; if (run > best) best = run, at = i - run; }
+            char name[32]; snprintf(name, sizeof name, "7%d-straight", t);
+            until(t, k.sample[k.wrap(at + 3)].s, name);
+            printf("     %s: the longest straight is %.0f m, %.0f%% of a lap\n", TRACKS[t].name, best * k.length / k.n() / 100, 100.f * best / k.n());
+        }
         for (int t : {0, 5}) {  // alone, to see whether the wall in front of a backdoor passes for one
             race(t, 1);
             g.mode = M_MENU; g.start(M_TRIAL, t);
@@ -216,9 +225,12 @@ int main(int argc, char** argv) {
         Settings a; a.load("/tmp/save"); Records b; b.load("/tmp/save");
         check(a.i(S_BODY) == 3 && b.race[2][1][0] == 77.5f, "settings and records are kept");
         records.cup[1][1][0] = 2; records.save();
-        FILE* f = fopen("/tmp/save/records.bin", "r+b"); const uint32_t old = 0x444c5201; fwrite(&old, 4, 1, f); fclose(f);
-        Records c; c.load("/tmp/save");
-        check(c.race[2][1][0] == 0 && c.cup[1][1][0] == 2, "times from 1.0 are cleared, its cups are kept");
+        for (uint32_t old : {0x444c5201u, 0x444c5202u}) {
+            records.save();
+            FILE* f = fopen("/tmp/save/records.bin", "r+b"); fwrite(&old, 4, 1, f); fclose(f);
+            Records c; c.load("/tmp/save");
+            check(c.race[2][1][0] == 0 && c.cup[1][1][0] == 2, "times from 1.%d are cleared, its cups are kept", int(old & 15) - 1);
+        }
     }
     if (what.empty()) puts("done");
     g.pause();

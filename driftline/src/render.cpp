@@ -29,13 +29,17 @@ World world, made;          // `made` belongs to the loading thread until useTra
 bool ready = false;
 Pack modelPack;
 std::thread builder;
+GLint uBias;
+float hair = 0;
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
 
-const char* VS3 = R"(attribute vec3 p;attribute vec4 n;attribute vec4 c;attribute vec3 o;
-uniform mat4 mvp;uniform vec3 L;uniform vec4 k;uniform vec4 tint;uniform vec4 over;varying lowp vec4 v;
-void main(){gl_Position=mvp*vec4(p+o*k.z,1.);
+// p.w is the layer of paint that lies on a surface: it moves a hair towards the eye, so that it never flickers through what
+// it is painted on, even far away where the depth buffer can't tell them apart. `bias` is that hair, see gfx::init
+const char* VS3 = R"(attribute vec4 p;attribute vec4 n;attribute vec4 c;attribute vec3 o;
+uniform mat4 mvp;uniform vec3 L;uniform vec4 k;uniform vec4 tint;uniform vec4 over;uniform float bias;varying lowp vec4 v;
+void main(){gl_Position=mvp*vec4(p.xyz+o*k.z,1.);gl_Position.z-=p.w*bias*gl_Position.w;
 float d=max(floor(max(dot(n.xyz,L),0.)*4.+.5)*.25,n.w);
 vec3 b=mix(tint.rgb*c.rgb,c.rgb,max(c.a,k.w))*(k.x+k.y*d);
 v=vec4(mix(b,over.rgb,over.a),mix(1.,c.a,k.w));})";
@@ -129,20 +133,38 @@ void buildItems(MeshBuilder& b) {
                 }
         *m = b.end();
     }
-    {  // Data Acceleration Module: a chip in a hexagon of gold, with two arrows on each side
+    {  // Data Acceleration Module: a daughterboard that stands on its gold contacts, with parts on both faces
         b.begin(1 / CAR_SCALE);
-        auto H = [](int i, float r, float x) { const float a = float(M_PI) / 3 * i; return V3(x, sinf(a) * r, cosf(a) * r); };
-        for (int i = 0; i < 6; i++) {
-            const V3 out = H(i, 1, 0) + H(i + 1, 1, 0);
-            b.quad(H(i, 40, -7), H(i + 1, 40, -7), H(i + 1, 40, 7), H(i, 40, 7), out, rgba(0xffa83d, GLOW));
-            for (float s : {-1.f, 1.f}) {
-                b.quad(H(i, 40, s * 7), H(i + 1, 40, s * 7), H(i + 1, 31, s * 7), H(i, 31, s * 7), {s, 0, 0}, gold);
-                b.tri(V3(s * 5, 0, 0), H(i, 32, s * 5), H(i + 1, 32, s * 5), {s, 0, 0}, rgba(0x3a2a08, GLOW));
+        const uint32_t board = rgba(0x0e7a4a, GLOW), dark = rgba(0x085236, GLOW), copper = rgba(0xffc23d, GLOW), trace = rgba(0x7dffb2, GLOW), chip = rgba(0x120f2a, GLOW), grey = rgba(0x3a3560, GLOW);
+        const float T = 3;  // half its thickness
+        b.box({-T, -46, -26}, {T, 46, 32}, dark);
+        for (float s : {-1.f, 1.f}) {  // a rim of gold, wide enough to read from far off
+            b.box({-T - 1, s * 46 - 3, -26}, {T + 1, s * 46 + 3, 35}, copper);
+            auto flat = [&](float y0, float z0, float y1, float z1, uint32_t c, int layer = 1) {
+                b.layer = int16_t(layer);
+                b.quad({s * (T + .3f * layer), y0, z0}, {s * (T + .3f * layer), y1, z0}, {s * (T + .3f * layer), y1, z1}, {s * (T + .3f * layer), y0, z1}, {s, 0, 0}, c);
+                b.layer = 0;
+            };
+            auto part = [&](float y0, float z0, float y1, float z1, float high, uint32_t c) { b.box({fminf(s * T, s * (T + high)), y0, z0}, {fmaxf(s * T, s * (T + high)), y1, z1}, c); };
+            flat(-43, -26, 43, 32, board);
+            for (int i = 0; i < 9; i++) flat(-38 + i * 8.8f, -38, -32.5f + i * 8.8f, -24, copper, 2);  // the contacts, over the tongue below
+            // Traces run from the contacts up to the processor, and on to the small chips
+            for (int i = 0; i < 4; i++) { const float y = -9 + i * 6.f; flat(y - 1, -24, y + 1, -8, trace, 2); }
+            for (float e : {-1.f, 1.f}) {
+                flat(fminf(e * 15, e * 30), 7, fmaxf(e * 15, e * 30), 9.5f, trace, 2); flat(fminf(e * 15, e * 34), 1, fmaxf(e * 15, e * 34), 3.5f, trace, 2);
+                flat(e * 34 - 1.2f, -20, e * 34 + 1.2f, 3.5f, trace, 2);
+                flat(e * 38 - 4, 23, e * 38 + 4, 31, copper, 2);  // the screw holes
+                part(e * 30 - 7, 8, e * 30 + 7, 20, 4, chip);
+                part(e * 24 - 5, -20, e * 24 + 5, -10, 7, rgba(0xb79bff, GLOW));  // capacitors
             }
+            for (int i = 0; i < 3; i++) part(-14 + i * 11.f, 24, -8 + i * 11.f, 29, 3, grey);
+            // The processor, with the two arrows that say what it is for
+            part(-16, -8, 16, 21, 6, chip);
+            for (float z : {-6.f, 5.f})
+                for (float e : {-1.f, 1.f}) { const float x = s * (T + 6.6f); b.layer = 1; b.quad({x, 0, z + 14}, {x, 0, z + 7}, {x, e * 12, z}, {x, e * 12, z + 7}, {s, 0, 0}, white); b.layer = 0; }
         }
-        for (float s : {-1.f, 1.f})
-            for (float z : {-16.f, 3.f})
-                for (float y : {-1.f, 1.f}) b.quad({s * 8, 0, z + 17}, {s * 8, 0, z + 7}, {s * 8, y * 18, z - 6}, {s * 8, y * 18, z + 4}, {s, 0, 0}, white);
+        b.box({-T, -40, -39}, {T, 42, -26}, dark);
+        b.box({-T - 1, -49, 32}, {T + 1, 49, 36}, copper);
         mModule = b.end();
     }
     const V3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
@@ -239,7 +261,7 @@ void from(int base) {
     if (base == boundBase) return;
     boundBase = base;
     const size_t o = size_t(base) * sizeof(SV);
-    glVertexAttribPointer(0, 3, GL_SHORT, GL_FALSE, sizeof(SV), (void*)o);
+    glVertexAttribPointer(0, 4, GL_SHORT, GL_FALSE, sizeof(SV), (void*)o);
     glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(SV), (void*)(o + 8));
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SV), (void*)(o + 12));
     glVertexAttribPointer(3, 3, GL_BYTE, GL_TRUE, sizeof(SV), (void*)(o + 16));
@@ -479,6 +501,7 @@ void drawDynamic(int first, int count) {
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(DV), (void*)12);
     glUniformMatrix4fv(uMvp, 1, GL_FALSE, viewProj.m);
     glUniform4f(uK, 1, 0, 0, 1);
+    glUniform1f(uBias, hair * 5);  // light lies over all paint
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glDrawArrays(GL_TRIANGLES, first, count);
@@ -577,6 +600,7 @@ void upload(const Pack& p, Buffers& to) {
 }
 void state() {
     glUseProgram(p3);
+    glUniform1f(uBias, hair);
     rgb3(uOver, 0, 0);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
@@ -617,6 +641,10 @@ bool gfx::init() {
     uK = glGetUniformLocation(p3, "k");
     uTint = glGetUniformLocation(p3, "tint");
     uOver = glGetUniformLocation(p3, "over");
+    uBias = glGetUniformLocation(p3, "bias");
+    GLint bits = 24;
+    glGetIntegerv(GL_DEPTH_BITS, &bits);
+    hair = bits >= 24 ? 2e-6f : 5e-5f;
     uScale = glGetUniformLocation(p2, "scale");
     models = place = Buffers();
     ready = false;

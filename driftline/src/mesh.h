@@ -6,7 +6,7 @@
 #include <map>
 #include <vector>
 
-struct SV { int16_t x, y, z, w; int8_t nx, ny, nz, nw; uint32_t c; int8_t ox, oy, oz, ow; };  // static models, 20 bytes
+struct SV { int16_t x, y, z, layer; int8_t nx, ny, nz, nw; uint32_t c; int8_t ox, oy, oz, ow; };  // static models, 20 bytes
 struct Mesh { int first, count, ink, base = 0; };  // the outline is drawn from the first `ink` corners
 constexpr float CAR_SCALE = 1 / 64.f;
 
@@ -16,6 +16,7 @@ struct MeshBuilder {
     std::vector<SV> out;
     float scale = 1;
     int start = 0, ink = 0;
+    int16_t layer = 0;  // of paint lying on a surface: the higher one wins, however far away it is. See VS3 in render.cpp
     void begin(float s) { scale = s; start = int(out.size()); ink = 0; }
     void lights() { ink = int(out.size()) - start; }  // flat strips follow, which need no outline of their own
     Mesh end() { const int n = int(out.size()) - start; return {start, n, ink ? ink : n}; }
@@ -41,7 +42,7 @@ struct MeshBuilder {
         if (dot(n, outward) < 0) { std::swap(b, c); n = -n; }
         n = norm(n) * 127;
         for (V3 p : {a, b, c})
-            out.push_back({int16_t(lrintf(p.x * scale)), int16_t(lrintf(p.y * scale)), int16_t(lrintf(p.z * scale)), 0,
+            out.push_back({int16_t(lrintf(p.x * scale)), int16_t(lrintf(p.y * scale)), int16_t(lrintf(p.z * scale)), layer,
                            int8_t(n.x), int8_t(n.y), int8_t(n.z), int8_t(col >> 24 == GLOW || col >> 24 == TUBE ? 127 : 0), col, 0, 0, 0, 0});
     }
     void quad(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t col) { tri(a, b, c, o, col); tri(a, c, d, o, col); }

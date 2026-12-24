@@ -3,14 +3,14 @@
 
 const char* const CUPS[NUM_CUPS] = {"CIRCUIT CUP", "ECLIPSE CUP"};
 const TrackInfo TRACKS[NUM_TRACKS] = {
-    {"Bitstream Speedway", "Wide, fast and friendly. Learn to drift here.", 1},
-    {"Prism Harbor", "Rolling piers, with a high road and a low road.", 1},
+    {"Bitstream Speedway", "Two endless straights and friendly bends. Learn to drift here.", 1},
+    {"Prism Harbor", "A spiral over the water, then a pier as far as you can see.", 1},
     {"Relay Canyon", "Three leaps over the drop. Boost before each one.", 2},
-    {"Skyline Exchange", "An overpass, a wall ride and freight in every lane.", 2},
+    {"Skyline Exchange", "A night highway: an overpass, a wall ride and freight.", 2},
     {"Voltage Foundry", "Process killers slam and logic bombs roll.", 3},
-    {"Ghost Sector", "Broken half-pipes in the dark. Ride high for boost.", 3},
+    {"Ghost Sector", "Half-pipes in the dark, and a long pier with one open edge.", 3},
     {"Helix Tower", "Up the outside, over the roof upside down, and off the top.", 4},
-    {"Eclipse Core", "One loop, a long way upside down, and hardly any walls.", 5}};
+    {"Eclipse Core", "A loop, a bare bridge and a long way upside down.", 5}};
 const Theme THEMES[NUM_TRACKS] = {
     {0x2a6288, 0x8a2f4a, 0x03040f, 0x14235e, 0x182a6e, 0x0d1233, 0x55e6ff, 0xffa83d, 0xffd21f, 0, 2, 0, 0},
     {0x1f7f8c, 0x3a3fa0, 0x020812, 0x10385a, 0x14446a, 0x0a1c30, 0x5cffd6, 0xb48cff, 0xff8ad8, 1, 1, 3, 1},
@@ -67,68 +67,59 @@ Plan plan(int id) {
     using K = Knot;
     switch (id) {
     case 0:  // Bitstream Speedway
-        k = {K(0, 0, 0, 10), K(58, 0, 0, 10), K(96, 10, 1, 10).roll(12), K(110, 46, 3, 10).roll(8), K(88, 78, 5, 10), K(98, 112, 7, 10).roll(8), K(66, 134, 9, 10).roll(14), K(36, 108, 12, 10).roll(8),
-             K(48, 70, 14, 9), K(38, 32, 15, 12).lift(0), K(38, -10, 15, 12).lift(3), K(50, -48, 14, 9), K(28, -82, 12, 9).roll(-12), K(-8, -82, 10, 9).rough(5, 0), K(-36, -58, 7, 9), K(-72, -72, 4, 9), K(-108, -52, 2, 9).roll(-12).rough(14, 0), K(-102, -14, 0, 10).roll(-10).rough(8, 0), K(-58, 0, 0, 10)};
-        p.dash(.8f, 5); p.ramp(1.25f, -3); p.cubes(1.85f); p.charge(2.55f, 3); p.dash(3.45f); p.ramp(4.35f, 0, 4); p.cubes(5.4f); p.dash(6.45f); p.charge(7.45f, -3); p.cubes(8.3f); p.ramp(9.4f, -6, 3, 9, 2.2f); p.dash(9.55f, 6, 2.5f); p.charge(10.4f, -6, 2.5f);
-        p.ramp(11.4f, 0, 4); p.cubes(12.5f); p.charge(13.45f, 3); p.dash(14.35f); p.cubes(15.45f); p.ramp(16.4f, 3); p.chamber(17.25f, -3.5f);
-        p.corrupt(4.85f, -3, 3.5f, 6, 5, 0); p.worm(14.8f, 5, 5, 0); p.backdoor(4.6f, 7.15f, 1); p.sludge(2.95f, 5); p.sludge(12.9f, -5); p.sludge(5.85f, 4); p.trojan(8.3f, 7);
+        k = {K(0, 0, 0, 12), K(66, 0, 0, 11), K(110, 14, 1, 10).roll(12), K(118, 56, 3, 10).roll(12), K(88, 86, 6, 10), K(94, 124, 8, 10).roll(8), K(60, 148, 11, 10).roll(14), K(30, 116, 13, 10).roll(10),
+             K(38, 74, 15, 10), K(40, 32, 15, 12).lift(0), K(40, -12, 15, 12).lift(3), K(34, -54, 14, 10), K(2, -84, 12, 10).roll(-12).rough(10, 0), K(-60, -88, 9, 10), K(-124, -72, 5, 11), K(-190, -90, 2, 10), K(-240, -74, 0, 10).roll(-12), K(-250, -28, 0, 10).roll(-12).rough(8, 0), K(-206, 0, 0, 12)};
+        p.cubes(.8f, 0, 6); p.dash(1.3f, 0, 3); p.corrupt(3.55f, -3, 3.5f, 6, 5, 0); p.backdoor(4.6f, 7.15f, 1); p.cubes(5.4f); p.charge(7.55f, -3); p.ramp(9.4f, -6, 3, 9, 2.2f); p.dash(9.55f, 6, 2.5f);
+        p.cubes(11.5f); p.trojan(11.5f, 7); p.dash(12.75f); p.sludge(13.9f, 5); p.ramp(14.45f, 0, 4); p.cubes(15.6f); p.chamber(17.75f, -4); p.dash(18.45f, 4, 3);
         break;
     case 1:  // Prism Harbor
-        p.size = 0.94f;
-        k = {K(0, 0, 0, 9), K(48, 0, 0, 9), K(82, -14, 3, 9), K(112, 0, 2, 9).roll(8).rough(0, 13), K(122, 36, 0, 9), K(118, 74, 1, 9).roll(8), K(88, 98, 4, 9).roll(12), K(56, 84, 8, 9).roll(12), K(56, 48, 12, 9).roll(12), K(88, 34, 15, 9), K(126, 36, 16, 9), K(162, 28, 14, 9).roll(8), K(188, 54, 12, 9).roll(14), K(172, 90, 8, 9), K(188, 126, 5, 9).roll(14), K(156, 148, 2, 9).roll(12), K(120, 134, 0, 10), K(94, 131, 0, 12).lift(0), K(60, 128, 2, 12).lift(5),
-             K(22, 128, 2, 12).lift(4), K(-10, 124, 0, 11), K(-38, 100, 5, 9).roll(12).rough(0, 7), K(-30, 64, 7, 9).rough(0, 7), K(-60, 42, 6, 9).roll(-10), K(-94, 54, 5, 9).roll(30).is(TF_MAG), K(-124, 30, 5, 9).roll(80).is(TF_MAG), K(-114, -8, 3, 9).roll(60).is(TF_MAG), K(-76, -14, 0, 9), K(-38, 0, 0, 9)};
-        p.ramp(.5f, 4); p.dash(.95f, -5); p.cubes(1.6f); p.ramp(2.4f, 0, 4); p.dash(3.5f); p.charge(4.5f, 3); p.cubes(5.5f); p.dash(6.5f); p.charge(7.5f, 3); p.ramp(8.4f, 0, 4); p.cubes(9.4f); p.dash(10.5f); p.charge(11.45f); p.ramp(12.35f, 0, 4);
-        p.cubes(13.5f); p.dash(14.4f); p.chamber(16.3f, -6); p.dash(16.5f, 6, 2.5f); p.cubes(17.6f, -6, 3); p.ramp(18.2f, 6, 3, 9, 2.2f); p.dash(19.4f); p.cubes(20.5f); p.charge(22.4f, -3); p.dash(24.3f); p.cubes(25.4f); p.ramp(26.25f, 3); p.dash(27.15f, -4);
-        p.worm(9.9f, 6, 4.4f, 0); p.popup(12.95f, 4.2f, 0); p.corrupt(15.0f, 3, 3.5f, 6, 5, 1); p.firewall(21.4f, 4.5f, 4.6f, 0); p.trojan(1.6f, -7); p.backdoor(5.05f, 8.1f, 1); p.sludge(3.0f, -5); p.sludge(13.9f, 5); p.sludge(23.4f, -4); p.trojan(20.5f, 7);
+        k = {K(0, 0, 0, 10), K(56, 0, 0, 10), K(102, 6, 1, 10).roll(8), K(124, 40, 0, 9), K(116, 78, 1, 9).roll(8), K(86, 98, 4, 9).roll(12), K(56, 82, 8, 9).roll(12), K(56, 48, 12, 9).roll(12), K(88, 34, 15, 9), K(128, 36, 16, 9), K(168, 44, 13, 9).roll(10), K(188, 84, 8, 9).roll(12), K(170, 126, 3, 9).roll(12), K(128, 142, 0, 11),
+             K(96, 142, 0, 12).lift(0), K(56, 142, 2, 12).lift(5), K(14, 142, 2, 12).lift(4), K(-24, 142, 0, 12), K(-90, 142, 0, 12), K(-164, 142, 0, 11), K(-208, 128, 2, 9).roll(30).is(TF_MAG), K(-232, 88, 4, 9).roll(75).is(TF_MAG), K(-228, 42, 4, 9).roll(70).is(TF_MAG), K(-198, 8, 2, 9).roll(25).is(TF_MAG), K(-152, 0, 2, 10), K(-104, -28, 5, 10).roll(6), K(-52, -2, 1, 10)};
+        p.cubes(.8f); p.ramp(2.4f, 0, 4); p.backdoor(4.05f, 7.2f, 1); p.cubes(8.3f); p.dash(9.5f); p.worm(12.45f, 6, 4.4f, 0); p.ramp(14.4f, 6, 3, 9, 2.2f); p.charge(14.45f, -6, 2.5f);
+        p.dash(17.25f, 0, 3); p.cubes(17.8f, 0, 6); p.dash(18.6f, 0, 3); p.chamber(19.4f); p.cubes(24.05f); p.sludge(25.0f, 4); p.dash(26.5f, -4);
         break;
     case 2:  // Relay Canyon
-        p.size = 0.94f;
-        k = {K(0, 0, 0, 9), K(42, 0, 0, 9), K(74, 12, 2, 9), K(100, 4, 6, 9), K(118, 0, 9, 9).is(TF_GAP), K(146, 0, 4, 11), K(178, 18, 3, 9).roll(14), K(172, 56, 2, 9), K(196, 90, 3, 9).roll(8), K(168, 122, 4, 9).roll(14), K(130, 112, 6, 9).roll(8),
-             K(112, 80, 9, 9).rough(8, 0), K(78, 70, 12, 9).roll(-8), K(48, 88, 14, 9), K(22, 62, 15, 9).roll(10), K(38, 28, 16, 12).lift(0), K(38, -10, 17, 12).lift(3), K(46, -48, 18, 9).roll(-8).rough(12, 0), K(18, -76, 19, 9).roll(-8), K(-10, -80, 20, 9).is(TF_GAP), K(-40, -82, 13, 11), K(-70, -80, 9, 9), K(-102, -94, 7, 9).is(TF_MAG), K(-140, -86, 6, 9).roll(-45).is(TF_MAG), K(-152, -50, 7, 9).roll(-75).is(TF_MAG), K(-124, -24, 8, 9).roll(-42).is(TF_MAG),
-             K(-126, 6, 10, 9), K(-102, 16, 11, 9), K(-84, 10, 12, 9).is(TF_GAP), K(-58, 2, 5, 11), K(-28, 0, 0, 9)};
-        p.chamber(.3f, -4, 3, 18); p.cubes(1.35f); p.dash(3.3f, 0, 6.5f); p.cubes(5.6f); p.charge(6.45f, 3); p.dash(7.45f); p.ramp(8.35f, -2, 4); p.cubes(9.5f); p.ramp(10.35f, 0, 4); p.charge(11.45f, 3); p.cubes(12.45f); p.dash(13.45f); p.ramp(14.4f, -6, 3, 9, 2.2f); p.charge(14.4f, 6, 2.5f);
-        p.dash(15.5f, 6, 2.5f); p.chamber(15.35f, -6); p.dash(16.7f); p.charge(17.35f, -3); p.dash(18.4f, 0, 6.5f); p.cubes(20.6f); p.dash(22.6f); p.charge(23.45f); p.dash(24.5f); p.cubes(25.45f); p.dash(27.5f, 0, 6); p.ramp(29.35f, -4);
-        p.firewall(2.45f, 4.5f, 4.4f, 0); p.popup(7.95f, 4, 0); p.worm(13.0f, 6, 4.2f, 0); p.corrupt(21.35f, 0, 4, 6, 4.6f, 1); p.trojan(12.45f, 7); p.backdoor(6.9f, 9.3f, 1); p.sludge(4.9f, -5); p.sludge(18.95f, 5); p.sludge(23.95f, -4); p.trojan(20.6f, -7);
+        p.size = .96f;
+        k = {K(0, 0, 0, 12), K(66, 0, 0, 11), K(98, 0, 5, 10), K(118, 0, 9, 10).is(TF_GAP), K(147, 0, 4, 12), K(182, 14, 3, 9).roll(14), K(192, 58, 2, 9).roll(8), K(196, 96, 3, 9).roll(10), K(168, 126, 4, 9).roll(14), K(128, 114, 6, 9).roll(8),
+             K(110, 82, 9, 9).rough(9, 0), K(78, 72, 12, 9).roll(-8), K(48, 88, 14, 9), K(22, 62, 15, 9).roll(10), K(38, 28, 16, 12).lift(0), K(38, -10, 17, 12).lift(3), K(44, -50, 18, 9).roll(-8).rough(12, 0), K(14, -80, 19, 9).roll(-10), K(-14, -84, 20, 10).is(TF_GAP), K(-41, -86, 12, 13), K(-90, -86, 8, 12), K(-160, -88, 7, 11), K(-214, -94, 6, 9).roll(-12).is(TF_MAG), K(-254, -80, 6, 9).roll(-50).is(TF_MAG), K(-264, -44, 7, 9).roll(-75).is(TF_MAG), K(-238, -16, 8, 9).roll(-42).is(TF_MAG),
+             K(-206, -4, 10, 9), K(-178, -2, 12, 10).is(TF_GAP), K(-151, 0, 5, 12), K(-116, 0, 0, 12), K(-60, 0, 0, 12)};
+        p.cubes(.75f, 0, 6); p.dash(2.3f, 0, 6.5f); p.cubes(5.5f); p.backdoor(6.1f, 8.5f, 1); p.popup(7.95f, 4, 0); p.charge(9.45f, 3); p.cubes(12.4f); p.ramp(14.4f, -6, 3, 9, 2.2f); p.dash(14.6f, 6, 2.5f); p.dash(17.35f, 0, 6.5f);
+        p.cubes(20.1f, 0, 6); p.firewall(20.85f, 4.5f, 4.4f, 0); p.dash(21.45f, 0, 3); p.dash(26.45f, 0, 6.5f); p.chamber(29.2f, 0, 3.4f);
         break;
     case 3:  // Skyline Exchange: crosses over itself
-        k = {K(0, 0, 0, 10), K(56, 0, 0, 10), K(102, -10, 0, 10), K(138, 8, 2, 10).roll(12).rough(0, 13), K(132, 46, 5, 10), K(166, 74, 8, 10).roll(-10), K(144, 112, 11, 10).roll(14), K(104, 106, 13, 10).roll(8), K(88, 76, 15, 10), K(54, 86, 16, 10), K(30, 62, 16, 10).roll(-8), K(46, 22, 16, 12).lift(0), K(40, -14, 16, 12).lift(3), K(26, -44, 16, 10),
-             K(-2, -72, 14, 10).roll(-40).is(TF_MAG), K(-42, -82, 11, 9).roll(-85).is(TF_MAG), K(-88, -72, 9, 9).roll(-90).is(TF_MAG), K(-114, -38, 7, 9).roll(-85).is(TF_MAG), K(-126, 2, 4, 9).roll(-30).is(TF_MAG), K(-106, 36, 2, 10).roll(-14), K(-72, 38, 1, 10).roll(-8), K(-54, 10, 0, 10), K(-26, 0, 0, 10)};
-        p.ramp(.35f, -5); p.dash(.8f, 5); p.cubes(1.5f); p.charge(2.45f, 3); p.ramp(4.35f, 0, 4); p.dash(5.5f); p.cubes(6.4f); p.dash(7.4f); p.ramp(8.35f, 0, 4); p.charge(9.5f, -3); p.cubes(10.45f); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.4f, -6, 2.5f); p.dash(12.5f, 6, 2.5f); p.ramp(12.4f, -6, 3, 9, 2.2f);
-        p.chamber(14.35f); p.dash(15.5f, 4); p.cubes(16.4f); p.dash(17.4f, -4); p.charge(18.5f); p.ramp(19.35f, 0, 4); p.cubes(20.55f); p.dash(21.6f);
-        for (int i = 0; i < 6; i++) p.tanker(1.5f + i * 3.4f, i % 3 * 5.f - 5, 9.5f);
-        p.firewall(3.55f, 5, 4.4f, 0); p.popup(10.95f, 4, 0); p.corrupt(13.5f, 0, 4, 6, 4.4f, 0); p.trojan(6.4f, 7); p.backdoor(4.5f, 7.3f, 1); p.sludge(2.0f, -5); p.sludge(8.9f, 5); p.sludge(16.9f, 0, 4); p.sludge(20.0f, 5); p.trojan(20.55f, -7);
+        k = {K(0, 0, 0, 12), K(60, 0, 0, 12), K(108, -6, 0, 11), K(142, 14, 2, 10).roll(12).rough(0, 12), K(136, 54, 5, 10), K(164, 84, 8, 10).roll(-8), K(140, 120, 11, 10).roll(14), K(100, 110, 13, 10).roll(10), K(82, 74, 15, 10).rough(0, 5), K(50, 74, 16, 10), K(28, 52, 16, 10).roll(-8), K(44, 22, 16, 12).lift(0), K(40, -14, 16, 12).lift(3), K(26, -48, 16, 10).roll(6),
+             K(-10, -78, 15, 10).roll(8), K(-60, -84, 13, 12), K(-120, -84, 10, 12), K(-180, -86, 9, 10).roll(-25).is(TF_MAG), K(-224, -72, 9, 9).roll(-85).is(TF_MAG), K(-250, -34, 7, 9).roll(-90).is(TF_MAG), K(-250, 14, 4, 9).roll(-50).is(TF_MAG), K(-222, 40, 1, 10).roll(-16), K(-186, 28, 0, 10), K(-150, 4, 0, 11), K(-104, 0, 0, 12)};
+        p.cubes(.85f, 0, 6); p.dash(1.5f, 0, 3); p.ramp(3.4f, 0, 4); p.backdoor(3.9f, 7.0f, 1); p.cubes(5.4f); p.charge(8.5f, -3); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.5f, -6, 2.5f);
+        p.cubes(14.5f); p.dash(15.3f, 0, 3); p.dash(16.4f, 0, 3); p.cubes(20.6f); p.sludge(21.45f, 5); p.chamber(23.5f, 0, 3.4f);
+        for (int i = 0; i < 4; i++) p.tanker(1.5f + i * 6.f, i % 3 * 6.f - 6, 9.5f);
         break;
     case 4:  // Voltage Foundry
-        k = {K(0, 0, 0, 9), K(48, 0, 0, 9), K(82, 12, 0, 9).roll(10), K(84, 46, 0, 9).rough(0, 6), K(112, 68, 0, 9).roll(-8), K(104, 102, 0, 9).roll(12), K(72, 110, 0, 10), K(42, 104, 0, 12).lift(0), K(8, 104, 0, 12).lift(3), K(-22, 104, 0, 11).lift(0), K(-62, 104, 0, 9), K(-94, 84, 2, 9).roll(12).rough(0, 11), K(-88, 48, 6, 9).roll(14).rough(0, 11), K(-52, 38, 10, 9).roll(14).rough(0, 11), K(-30, 66, 14, 9).roll(10),
-             K(-36, 104, 15, 9), K(-28, 140, 13, 9), K(-58, 164, 9, 9).roll(8), K(-100, 168, 6, 9).roll(40).is(TF_MAG), K(-140, 150, 6, 9).roll(80).is(TF_MAG), K(-138, 110, 4, 9).roll(30).is(TF_MAG), K(-156, 74, 1, 9).rough(5, 0), K(-138, 36, 0, 9), K(-104, 12, 0, 9), K(-68, -10, 0, 9).roll(-8), K(-32, 0, 0, 9)};
-        p.ramp(.45f, 4); p.cubes(1.35f); p.dash(2.4f, 0, 3); p.ramp(3.3f, 0, 4); p.charge(4.4f, -3); p.cubes(5.5f); p.dash(6.35f, 0, 3); p.dash(7.6f, 6, 2.5f); p.chamber(8.3f, -6); p.ramp(8.3f, 6, 3, 9, 2.2f); p.cubes(10.4f); p.charge(11.45f, 3); p.dash(12.4f);
-        p.ramp(13.4f, 0, 4); p.cubes(14.45f); p.dash(15.7f); p.ramp(16.4f, 0, 4); p.charge(17.45f, 3); p.dash(18.5f); p.cubes(20.5f); p.ramp(21.4f, 0, 4); p.dash(22.35f); p.charge(23.3f); p.cubes(24.3f); p.ramp(25.35f, 0, 4);
-        p.press(6.75f, -5, 4, 3, 0); p.press(6.95f, 5, 4, 3, 1.5f); p.corrupt(9.5f, 0, 4, 6, 4.4f, 0); p.popup(1.8f, 4, 0); p.worm(16.95f, 6, 4, 0); p.firewall(22.85f, 4.5f, 4, 0); p.sweeper(24.75f, 7, 3.6f, 0); p.trojan(5.5f, -7); p.backdoor(3.2f, 5.95f, 1); p.sludge(10.9f, -4); p.sludge(14.95f, 4); p.sludge(19.4f, 4); p.trojan(20.5f, 7);
+        k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(86, 14, 0, 9).roll(10), K(86, 50, 0, 9).rough(0, 6), K(112, 74, 0, 9).roll(-8), K(100, 108, 0, 9).roll(12), K(64, 114, 0, 11), K(34, 110, 0, 12).lift(0), K(0, 110, 0, 12).lift(3), K(-34, 110, 0, 12).lift(0), K(-90, 110, 0, 12), K(-160, 110, 0, 11), K(-196, 92, 2, 9).roll(12).rough(0, 11), K(-196, 52, 6, 9).roll(14).rough(0, 11), K(-158, 38, 10, 9).roll(14).rough(0, 11), K(-134, 66, 14, 9).roll(10),
+             K(-138, 108, 15, 9), K(-134, 148, 12, 9), K(-164, 172, 8, 9).roll(8), K(-206, 172, 6, 9).roll(40).is(TF_MAG), K(-246, 152, 6, 9).roll(80).is(TF_MAG), K(-256, 110, 4, 9).roll(50).is(TF_MAG), K(-252, 64, 1, 9).roll(10), K(-230, 18, 0, 9).roll(14), K(-180, 0, 0, 11), K(-110, 0, 0, 12), K(-50, 0, 0, 12)};
+        p.cubes(.85f); p.backdoor(3.2f, 5.95f, 1); p.cubes(4.5f); p.press(6.3f, -5, 4, 3, 0); p.press(6.62f, 5, 4, 3, 1.5f); p.charge(8.3f, -6, 2.5f); p.ramp(8.3f, 6, 3, 9, 2.2f);
+        p.dash(9.6f, 0, 3); p.cubes(10.2f, 0, 6); p.dash(10.8f, 0, 3); p.sweeper(14.65f, 6, 3.6f, 0); p.ramp(16.4f, 0, 4); p.cubes(17.5f); p.dash(22.4f); p.chamber(24.45f, 0, 3.4f); p.dash(25.5f, 0, 3);
         break;
     case 5:  // Ghost Sector: half-pipes
-        k = {K(0, 0, 0, 9), K(50, 0, 0, 9), K(88, 10, -4, 11).bowl(3), K(106, 46, -8, 11).bowl(5).is(TF_MAG), K(84, 80, -8, 11).bowl(5).is(TF_MAG), K(46, 98, -7, 10).bowl(3), K(10, 118, -5, 9), K(2, 154, -1, 9).roll(-12), K(34, 178, 3, 9).roll(-12).rough(0, 6), K(66, 156, 7, 9).roll(-12), K(54, 120, 9, 9), K(22, 88, 10, 9), K(-16, 80, 9, 9).rough(15, 0), K(-44, 102, 7, 9).roll(-8).rough(7, 0),
-             K(-40, 140, 5, 9).is(TF_OPEN_L), K(-70, 166, 1, 9).roll(12), K(-108, 150, -3, 11).bowl(4), K(-120, 110, -6, 11).bowl(5).is(TF_MAG), K(-98, 76, -6, 11).bowl(5).is(TF_MAG), K(-120, 40, -4, 10).bowl(3), K(-96, 4, -2, 12).lift(0), K(-50, 0, 0, 12).lift(3)};
-        p.ramp(.5f, -3); p.cubes(1.45f); p.dash(2.6f, 8, 2); p.ramp(3.35f, 0, 4); p.dash(4.5f, -8, 2); p.cubes(5.35f); p.charge(6.35f); p.dash(7.45f); p.charge(8.4f, -3); p.cubes(9.4f); p.ramp(10.3f, 0, 4); p.dash(11.45f); p.ramp(12.35f, 0, 4); p.cubes(13.5f);
-        p.charge(14.4f, -3); p.dash(15.45f); p.cubes(16.4f); p.dash(17.5f, 8, 2); p.ramp(18.35f, 0, 4); p.charge(19.6f); p.dash(20.5f, 6, 2.5f); p.charge(20.5f, -6, 2.5f); p.chamber(21.3f, -6, 3, 18); p.ramp(21.35f, 6, 3, 9, 2.2f);
-        p.corrupt(2.05f, 0, 4, 6, 4.4f, 0); p.worm(6.85f, 7, 4, 0); p.popup(12.95f, 3.8f, 0); p.sweeper(16.85f, 7, 3.6f, 1); p.firewall(20.05f, 5, 4, 0); p.trojan(5.35f, 7); p.backdoor(6.9f, 9.7f, -1); p.sludge(4.0f, 5); p.sludge(11.9f, -5); p.sludge(15.0f, 4); p.trojan(13.5f, -7);
+        k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(90, 10, -4, 11).bowl(3), K(108, 48, -8, 11).bowl(5).is(TF_MAG), K(86, 82, -8, 11).bowl(5).is(TF_MAG), K(46, 98, -7, 10).bowl(3), K(12, 118, -5, 9), K(4, 156, -1, 9).roll(-12), K(38, 180, 3, 9).roll(-12).rough(0, 6), K(70, 156, 7, 9).roll(-12), K(56, 118, 9, 9), K(20, 88, 10, 9), K(-22, 84, 9, 9).rough(14, 0), K(-52, 110, 7, 9).roll(-8).rough(7, 0),
+             K(-56, 148, 5, 9), K(-90, 172, 3, 10).roll(10), K(-140, 172, 1, 12).is(TF_OPEN_L), K(-210, 172, -1, 12).is(TF_OPEN_L), K(-256, 156, -3, 11).bowl(4), K(-280, 112, -6, 11).bowl(5).is(TF_MAG), K(-278, 62, -6, 11).bowl(5).is(TF_MAG), K(-250, 18, -4, 11).bowl(3), K(-206, 0, -1, 12), K(-164, 0, 0, 12).lift(0), K(-116, 0, 0, 12).lift(3), K(-66, 0, 0, 12)};
+        p.cubes(.85f); p.dash(2.6f, 8, 2); p.dash(4.5f, -8, 2); p.cubes(5.4f); p.trojan(5.4f, 7); p.backdoor(6.9f, 9.7f, -1); p.ramp(10.4f, 0, 4); p.cubes(12.5f); p.trojan(12.5f, -7); p.sludge(13.95f, -4);
+        p.dash(15.5f, 0, 3); p.corrupt(16.3f, 0, 4, 6, 4.4f, 0); p.dash(17.4f, 0, 3); p.cubes(18.5f); p.dash(20.5f, -8, 2); p.chamber(22.2f); p.charge(23.55f, -6, 2.5f); p.ramp(23.55f, 6, 3, 9, 2.2f);
         break;
     case 6:  // Helix Tower: up the helix, along the ceiling, and a long way down
-        p.size = .88f;
-        k = {K(0, 0, 0, 9), K(50, 0, 0, 9), K(90, 10, 1, 9).roll(12).rough(0, 12), K(110, 46, 5, 9).roll(16), K(90, 82, 9, 9).roll(16), K(50, 86, 13, 9).roll(16), K(28, 54, 17, 9).roll(16), K(52, 22, 21, 9).roll(16), K(92, 28, 25, 9).roll(10), K(112, 60, 28, 9), K(100, 96, 31, 9), K(126, 126, 33, 9).roll(-8), K(108, 160, 35, 9).roll(40).is(TF_MAG),
-             K(66, 170, 36, 9).roll(110).is(TF_MAG), K(22, 160, 36, 9).roll(180).is(TF_MAG), K(-12, 126, 36, 9).roll(180).is(TF_MAG), K(-54, 146, 36, 9).roll(180).is(TF_MAG), K(-92, 158, 36, 9).roll(168).is(TF_MAG), K(-132, 146, 36, 9).roll(115).is(TF_MAG), K(-156, 110, 35, 10).roll(52).is(TF_MAG),
-             K(-163, 76, 34, 10).roll(12).is(TF_MAG), K(-165, 44, 33, 11).is(TF_GAP), K(-166, 8, 28, 13), K(-168, -38, 22, 11), K(-146, -70, 16, 9).roll(12), K(-108, -62, 10, 9).roll(10), K(-90, -24, 5, 12).roll(4).lift(0), K(-60, 4, 1, 12).lift(3), K(-28, 0, 0, 9)};
-        p.ramp(.45f, 4); p.cubes(1.3f); p.dash(2.5f, 4); p.charge(3.4f, 3); p.cubes(4.4f); p.dash(5.5f, 4); p.charge(7.4f, 2); p.ramp(8.3f, 0, 4); p.cubes(9.5f); p.ramp(10.35f, 0, 3.5f); p.dash(11.45f); p.dash(12.5f); p.charge(13.5f);
-        p.chamber(14.4f, 0, 3.2f); p.cubes(15.6f); p.dash(16.45f); p.charge(18.4f); p.dash(20.45f, 0, 7); p.cubes(22.5f); p.dash(23.45f); p.charge(24.4f, -4); p.ramp(26.4f, 6, 3, 9, 2.2f); p.dash(26.4f, -6, 2.5f); p.charge(27.35f, 6, 2.5f); p.dash(27.4f, -6, 2.5f); p.cubes(28.3f);
-        p.popup(6.4f, 4, 0); p.worm(9.95f, 6, 4, 0); p.corrupt(17.5f, 0, 4, 6, 4.4f, 0); p.firewall(25.85f, 4.5f, 4, 0); p.trojan(4.4f, -7); p.backdoor(23.15f, 25.5f, 1); p.sludge(1.9f, 5); p.sludge(8.9f, -4); p.sludge(11.0f, 4); p.trojan(15.6f, 6.5f);  // the first chamber of the roof hangs upside down
+        p.size = .92f;
+        k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(92, 10, 1, 9).roll(12).rough(0, 12), K(112, 46, 5, 9).roll(16), K(92, 82, 9, 9).roll(16), K(52, 86, 13, 9).roll(16), K(30, 54, 17, 9).roll(16), K(54, 22, 21, 9).roll(16), K(94, 28, 25, 9).roll(10), K(120, 62, 29, 9).roll(8), K(124, 108, 33, 9).roll(10), K(104, 148, 35, 9).roll(40).is(TF_MAG),
+             K(62, 166, 36, 9).roll(110).is(TF_MAG), K(16, 166, 36, 10).roll(180).is(TF_MAG), K(-60, 162, 36, 11).roll(180).is(TF_MAG), K(-140, 162, 36, 10).roll(180).is(TF_MAG), K(-188, 158, 36, 9).roll(168).is(TF_MAG), K(-230, 146, 36, 9).roll(115).is(TF_MAG), K(-256, 110, 35, 10).roll(52).is(TF_MAG),
+             K(-263, 76, 34, 10).roll(12).is(TF_MAG), K(-265, 44, 33, 11).is(TF_GAP), K(-266, 13, 26, 13), K(-268, -36, 20, 11), K(-246, -68, 16, 9).roll(12), K(-206, -62, 10, 9).roll(8), K(-184, -26, 5, 9).roll(-8), K(-146, 0, 1, 11), K(-104, 0, 0, 12).lift(0), K(-60, 0, 0, 12).lift(3)};
+        p.cubes(.85f); p.charge(3.4f, 3); p.cubes(5.5f); p.ramp(8.4f, 0, 4); p.firewall(9.55f, 4.5f, 4, 0); p.cubes(10.4f); p.chamber(13.35f, 0, 3.4f); p.dash(14.3f, 0, 3); p.cubes(14.8f); p.dash(15.4f, 0, 3);
+        p.dash(19.45f, 0, 7); p.cubes(21.6f); p.backdoor(22.15f, 24.5f, 1); p.dash(26.4f, 0, 3); p.ramp(27.45f, 6, 3, 9, 2.2f); p.dash(27.6f, -6, 2.5f);  // the chamber hangs upside down from the roof
         break;
     default:  // Eclipse Core
-        p.size = .88f;
-        k = {K(0, 0, 0, 9), K(46, 0, 0, 9), K(86, 0, 0, 8).loop(26, 20), K(136, 22, 0, 9).is(TF_OPEN_L), K(172, 42, 3, 9).roll(14).is(TF_OPEN_L), K(172, 80, 7, 9), K(196, 112, 10, 9).roll(8).is(TF_OPEN_L), K(168, 144, 13, 9).roll(12), K(128, 130, 16, 9), K(106, 98, 18, 9).is(TF_OPEN_L | TF_OPEN_R), K(68, 94, 20, 9).is(TF_MAG),
-             K(34, 82, 22, 9).roll(50).is(TF_MAG), K(8, 50, 24, 9).roll(120).is(TF_MAG), K(-20, 12, 25, 9).roll(180).is(TF_MAG), K(-44, -26, 26, 9).roll(180).is(TF_MAG), K(-82, -50, 27, 9).roll(180).is(TF_MAG), K(-124, -52, 28, 9).roll(200).is(TF_MAG), K(-154, -24, 29, 9).roll(270).is(TF_MAG), K(-150, 14, 30, 9).roll(340).is(TF_MAG),
-             K(-142, 44, 30, 9).roll(360).is(TF_GAP), K(-135, 70, 22, 12).roll(360), K(-140, 114, 19, 10).roll(360), K(-118, 144, 14, 9).roll(348).rough(11, 0), K(-88, 132, 10, 9).roll(352).rough(9, 0), K(-76, 96, 7, 9).roll(360).rough(5, 0), K(-88, 60, 4, 12).roll(360).lift(0), K(-68, 26, 2, 12).roll(364).lift(3), K(-34, 4, 0, 9).roll(360)};
-        p.dash(.7f, 0, 4); p.cubes(1.3f); p.dash(1.6f, 0, 4); p.cubes(3.4f); p.charge(4.4f); p.dash(5.5f); p.cubes(6.5f); p.ramp(7.4f, 0, 4); p.charge(8.45f); p.dash(9.45f); p.cubes(10.5f); p.dash(11.4f); p.chamber(13.35f, 0, 3.2f);
-        p.cubes(14.45f, 0, 4); p.dash(15.45f); p.charge(16.4f); p.dash(17.4f); p.cubes(18.5f, 0, 4); p.dash(19.45f, 0, 6.5f); p.charge(21.45f); p.cubes(22.45f); p.dash(23.45f); p.ramp(24.45f, 6, 3, 9, 2.2f); p.dash(24.45f, -6, 2.5f); p.charge(25.4f, -6, 2.5f); p.dash(25.4f, 6, 2.5f); p.cubes(26.5f); p.ramp(27.3f, 0, 4);
-        p.corrupt(6.0f, 0, 4, 6, 4.4f, 0); p.sweeper(19.98f, 6, 3.6f, 0); p.worm(12.4f, 5, 4, 0); p.firewall(15.0f, 4.5f, 4, 0); p.popup(23.95f, 3.8f, 0); p.trojan(10.5f, 7); p.backdoor(5.15f, 8.2f, 1); p.sludge(6.95f, -4); p.sludge(11.9f, 4); p.sludge(16.9f, -4); p.sludge(20.9f, 4); p.trojan(22.45f, -7);
+        p.size = .92f;
+        k = {K(0, 0, 0, 11), K(70, 0, 0, 11), K(150, 0, 0, 9), K(190, 0, 0, 8).loop(26, 20), K(240, 22, 0, 9).is(TF_OPEN_L), K(278, 42, 3, 9).roll(14).is(TF_OPEN_L), K(290, 84, 8, 9).roll(10), K(262, 116, 13, 9).roll(14), K(216, 112, 17, 10), K(176, 102, 18, 11).is(TF_OPEN_L | TF_OPEN_R), K(110, 98, 19, 11), K(72, 94, 20, 9).is(TF_MAG),
+             K(36, 82, 22, 9).roll(50).is(TF_MAG), K(8, 50, 24, 9).roll(120).is(TF_MAG), K(-20, 12, 25, 9).roll(180).is(TF_MAG), K(-44, -26, 26, 9).roll(180).is(TF_MAG), K(-82, -50, 27, 9).roll(180).is(TF_MAG), K(-124, -52, 28, 9).roll(200).is(TF_MAG), K(-154, -24, 29, 9).roll(270).is(TF_MAG), K(-150, 14, 30, 9).roll(340).is(TF_MAG),
+             K(-142, 44, 30, 9).roll(360).is(TF_GAP), K(-135, 70, 22, 12).roll(360), K(-140, 114, 19, 10).roll(360), K(-118, 144, 14, 9).roll(348).rough(11, 0), K(-88, 132, 10, 9).roll(352).rough(9, 0), K(-76, 96, 7, 9).roll(360).rough(5, 0), K(-88, 60, 4, 12).roll(360).lift(0), K(-68, 26, 2, 12).roll(364).lift(3), K(-34, 4, 0, 10).roll(360)};
+        p.cubes(.85f); p.dash(1.6f, 0, 3); p.dash(2.45f, 0, 4); p.backdoor(5.5f, 7.6f, 1); p.cubes(6.5f); p.sweeper(8.3f, 6, 3.6f, 0); p.dash(9.2f, 0, 3); p.dash(10.2f, 0, 3); p.cubes(10.7f, 0, 4);
+        p.chamber(14.35f, 0, 3.2f); p.cubes(16.5f, 0, 4); p.dash(19.45f, 0, 6.5f); p.corrupt(21.55f, 0, 4, 6, 4.4f, 0); p.cubes(22.5f); p.trojan(22.5f, -7); p.ramp(26.4f, 6, 3, 9, 2.2f); p.charge(26.4f, -6, 2.5f);
         break;
     }
     return p;
@@ -515,7 +506,7 @@ void Track::scatter() {
             else put(k.s, (j - 2) * 190 * side * (kind & 1 ? 1 : -1), 55);
         }
         kind++;
-        s += span + 4200;
+        s += span + 7600;  // far apart: they are something to steer for, not a carpet
     }
 }
 

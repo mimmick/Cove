@@ -197,8 +197,12 @@ void Game::hud(const Snapshot& s, Player& p) {
     {
         const float x = LEFT + (race.trial ? 26 : 178), y = H - EDGE - 40, k = 1 + .4f * p.chip;
         rect(x - 26, y - 22, 150, 52, rgba(C_INK, 190), -8);
-        for (int i = 0; i < 6; i++) { const float a = 2 * PI * i / 6, b = a + PI / 3; gfx::line(x + sinf(a) * 15 * k, y + cosf(a) * 15 * k, x + sinf(b) * 15 * k, y + cosf(b) * 15 * k, 5, rgba(C_YELLOW)); }
-        for (float d : {-6.f, 2.f}) { gfx::line(x - 6, y + d + 6, x, y + d, 3, white); gfx::line(x + 6, y + d + 6, x, y + d, 3, white); }
+        // A little circuit board: a rim, a processor with an arrow on it, and a row of contacts
+        rect(x - 20 * k, y - 15 * k, 40 * k, 26 * k, rgba(C_YELLOW)); rect(x - 17 * k, y - 12 * k, 34 * k, 23 * k, rgba(0x0e7a4a));
+        for (int i = 0; i < 5; i++) rect(x + (-15 + i * 6.6f) * k, y + 11 * k, 4 * k, 5 * k, rgba(C_YELLOW));
+        for (float e : {-1.f, 1.f}) for (float d : {-5.f, 3.f}) gfx::line(x + e * 7 * k, y + d * k, x + e * 15 * k, y + d * k, 2, rgba(0x7dffb2));
+        rect(x - 9 * k, y - 9 * k, 18 * k, 17 * k, rgba(0x120f2a));
+        for (float e : {-1.f, 1.f}) gfx::line(x + e * 6 * k, y + 3 * k, x, y - 4 * k, 3, white);
         snprintf(t, sizeof t, "%d", me.data);
         text(x + 38, y - 20, 34, rgba(me.data == FULL_DATA ? C_YELLOW : C_WHITE), t, 1);
         if (me.data == FULL_DATA) text(x + 58, y - 12, 22, rgba(C_YELLOW), "MAX");

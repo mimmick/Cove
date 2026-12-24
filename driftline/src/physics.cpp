@@ -223,7 +223,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     k.hover = !ground && k.air > .16f && wants && (k.boost > 0 || charged);
     k.boosting = !stunned && ((ground && (meter || charged)) || k.hover || (!ground && (k.free > 0 || k.coil > 0)));
     if (k.virus > 0) k.boost = fmaxf(0, k.boost - 26 * DT);
-    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + 4.5f * DT);  // it recharges by itself, slowly
+    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + .4f * DT);  // it recharges by itself, so slowly that it only helps whoever has run dry
     if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
     car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
 

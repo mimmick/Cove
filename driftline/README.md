@@ -4,6 +4,10 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 
 ![Racing on Bitstream Speedway](docs/race.png)
 
+![A very long straight in Relay Canyon](docs/straight.png)
+
+![Data Acceleration Modules](docs/modules.png)
+
 ![Inside a backdoor](docs/backdoor.png)
 
 ![Data sludge on the inside of a bend](docs/sludge.png)
@@ -14,9 +18,10 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Eight racers, one to four of them people on a split screen. Three speed classes, single races and time trials with saved records
 - Drifting fills the boost meter, and it fills quicker the longer you hold the drift. Spend it when you like. In the air it lifts you into a hover, with a little steering
 - Go supersonic and your car leaves a wall of light behind it. Glance along one for boost. Hit it head on and you spin
-- Boost also comes back slowly by itself, and a trick off a ramp gives back half of what is missing. The faster you hit the ramp and the more modules you carry, the wilder the trick
-- Data Acceleration Modules lie along every track. Each one on board adds pull and a little speed, up to 16: 40% more pull and 5.6% more top speed. A hit knocks half of them out in a ring around the car, for anyone to pick up
+- Boost trickles back by itself, but very slowly: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. The faster you hit the ramp and the more modules you carry, the wilder the trick
+- Data Acceleration Modules, little circuit boards, stand along every track. Each one on board adds pull and a little speed, up to 16: 40% more pull and 5.6% more top speed. A hit knocks half of them out in a ring around the car, for anyone to pick up
 - Green pads fill the boost meter while you drive over them. Magnetic chambers pull you through their coils to top speed and spend no boost
+- Every track is paced like a kart circuit: a few sharp bends, one danger zone, then a very long straight of 220 to 410 metres with a few boosters and room to race
 - Every track crosses over itself, splits in two somewhere, and has a backdoor: a way through a wall that is only light. Few of the bots dare to take it
 - Data sludge slows a car down, but boost carries it across. Some long bends are filled with it on the inside, for those with enough boost to cut the corner
 - Hazards: firewalls, worms, corrupted sectors, pop-ups, trojans that pass for Mystery Boxes, process killers, logic bombs and infected freight. A virus slows the car and drains its boost
