@@ -148,16 +148,34 @@ static Device& device(int32_t id) {
     d = {id, {}, 0, 0};
     return d;
 }
+// PlayStation controllers have shapes on their buttons. Only Java knows who made a controller
+static JNIEnv* env = nullptr;
+static uint8_t makeOf(int32_t id) {
+    static struct { int32_t id = INT32_MIN; uint8_t make = MAKE_XBOX; } all[8];
+    static int next = 0;
+    for (auto& d : all) if (d.id == id) return d.make;
+    auto& d = all[next++ & 7];
+    d.id = id; d.make = MAKE_XBOX;
+    if (!env || env->PushLocalFrame(8)) return d.make;
+    if (jclass c = env->FindClass("android/view/InputDevice")) {
+        const jmethodID get = env->GetStaticMethodID(c, "getDevice", "(I)Landroid/view/InputDevice;"), vendor = env->GetMethodID(c, "getVendorId", "()I");
+        jobject o = get && vendor ? env->CallStaticObjectMethod(c, get, jint(id)) : nullptr;
+        if (o && !env->ExceptionCheck() && env->CallIntMethod(o, vendor) == 0x054c) d.make = MAKE_PLAYSTATION;
+    }
+    env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+    return d.make;
+}
 static void setAxis(int64_t t, Device& d, int a, float v) {
     if (v == d.last[a]) return;
     d.last[a] = v;
-    input.push({t, uint16_t(AXIS_FLAG | a), true, v, d.id});
+    input.push({t, uint16_t(AXIS_FLAG | a), true, v, d.id, makeOf(d.id)});
 }
 static void setHat(int64_t t, const Device& d, int neg, int pos, float v, int& state) {
     int s = v > .5f ? 1 : v < -.5f ? -1 : 0;
     if (s == state) return;
-    if (state) input.push({t, uint16_t(state > 0 ? pos : neg), true, 0, d.id});
-    if (s) input.push({t, uint16_t(s > 0 ? pos : neg), true, 1, d.id});
+    if (state) input.push({t, uint16_t(state > 0 ? pos : neg), true, 0, d.id, makeOf(d.id)});
+    if (s) input.push({t, uint16_t(s > 0 ? pos : neg), true, 1, d.id, makeOf(d.id)});
     state = s;
 }
 static int32_t onInput(android_app*, AInputEvent* e) {
@@ -170,7 +188,7 @@ static int32_t onInput(android_app*, AInputEvent* e) {
         if (code <= 0 || code >= key::COUNT) return 0;
         bool pad = AInputEvent_getSource(e) & (AINPUT_SOURCE_GAMEPAD & ~AINPUT_SOURCE_CLASS_BUTTON);
         if (act == AKEY_EVENT_ACTION_MULTIPLE || (act == AKEY_EVENT_ACTION_DOWN && AKeyEvent_getRepeatCount(e))) return 1;
-        input.push({AKeyEvent_getEventTime(e), uint16_t(code), pad, act == AKEY_EVENT_ACTION_DOWN ? 1.f : 0.f, AInputEvent_getDeviceId(e)});
+        input.push({AKeyEvent_getEventTime(e), uint16_t(code), pad, act == AKEY_EVENT_ACTION_DOWN ? 1.f : 0.f, AInputEvent_getDeviceId(e), makeOf(AInputEvent_getDeviceId(e))});
         return 1;
     }
     if ((AInputEvent_getSource(e) & AINPUT_SOURCE_JOYSTICK) != AINPUT_SOURCE_JOYSTICK) return 0;
@@ -284,6 +302,7 @@ void android_main(android_app* app) {
     setpriority(PRIO_PROCESS, 0, -8);
     timeline.load();
     gfx::prepare();
+    app->activity->vm->AttachCurrentThread(&env, nullptr);
     game.init(app->activity->internalDataPath, nowNs());
     LOGI("ready in %.1f ms", (nowNs() - t0) / 1e6);
 

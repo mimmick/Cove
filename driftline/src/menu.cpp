@@ -26,6 +26,7 @@ const char* const AA[] = {"Off", "2x", "4x"};
 const char* const SPEED[] = {"Cruise", "Rush", "Hyper"};
 const char* const SKILL[] = {"Easy", "Normal", "Hard"};
 const char* const WHO[] = {"Off", "TV remote only", "Always"};
+const char* const HINTS[] = {"Off", "When useful", "Always"};
 const char* const CUP[] = {"Circuit Cup", "Eclipse Cup"};
 const char* const TRACK[] = {"Bitstream Speedway", "Prism Harbor", "Relay Canyon", "Skyline Exchange", "Voltage Foundry", "Ghost Sector", "Helix Tower", "Eclipse Core"};
 const char* const VEHICLE[] = {"Pulse", "Mainframe", "Vertex", "Cycle", "Sentry", "Halo", "Lance", "Ronin", "Arcade", "Wraith"};
@@ -62,7 +63,7 @@ const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widen
 const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), PICK("Automatic throttle", S_AUTO_GAS, WHO, "Drives forward by itself. Hold brake to slow down."),
                           PICK("Steering help", S_HELP, WHO, "Holds your lane, and starts a drift when you hold a direction through a bend."),
                           SLIDE("Steering sensitivity", S_STEER_SENS, .3f, 3, .05f, "%.2f"),
-                          SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."), DO("Reset controls", AC_RESET_CTL)};
+                          SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."), PICK("Button tips", S_HINTS, HINTS, "Shows the buttons of whatever each player holds, as they are set."), DO("Reset controls", AC_RESET_CTL)};
 const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f"),
                        SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f", "0 turns it off.")};
 const Item PAUSE_[] = {DO("RESUME", AC_RESUME), DO("RESTART", AC_AGAIN), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE RACE", AC_LEAVE)};
@@ -460,8 +461,8 @@ void Game::menuDraw() {
 
     if (screen == SC_BINDS) {
         text(130, 44, 60, W, "CHANGE BUTTONS");
-        static const char* const cols[BIND_SLOTS] = {"GAMEPAD", "GAMEPAD 2", "KEYBOARD", "TV REMOTE"};
-        for (int k = 0; k < BIND_SLOTS; k++) text(540 + k * 178.f, 122, 22, DIM, cols[k], 1);
+        static const char* const cols[BIND_SLOTS] = {"GAMEPAD", "GAMEPAD 2", "GAMEPAD 3", "KEYBOARD", "TV REMOTE"};
+        for (int k = 0; k < BIND_SLOTS; k++) text(520 + k * 144.f, 122, 22, DIM, cols[k], 1);
         for (int r = 0; r < BIND_ROWS; r++) {
             int a = r + scroll;
             float y = 154 + r * 52.f;
@@ -470,9 +471,9 @@ void Game::menuDraw() {
             text(134, y + 6, 30, s ? Y : W, ACTION_NAMES[a]);
             for (int k = 0; k < BIND_SLOTS; k++) {
                 bool c = s && k == bindSlot;
-                rect(454 + k * 178.f, y, 170, 46, c ? Y : s ? rgba(0x3a2f7d) : ROW, -10);
+                rect(454 + k * 144.f, y, 137, 46, c ? Y : s ? rgba(0x3a2f7d) : ROW, -10);
                 bindName(cfg.bind[a][k], t, sizeof t);
-                text(537 + k * 178.f, y + 8, 26, c ? INK : W, c && waitBind > 0 ? "..." : t, 1);
+                text(520 + k * 144.f, y + 11, 22, c ? INK : W, c && waitBind > 0 ? "..." : t, 1);
             }
         }
         float h = 468.f * BIND_ROWS / int(A_COUNT);
@@ -493,18 +494,32 @@ void Game::menuDraw() {
     text(200 - in, 40, 72, W, p.title);
     rect(200 - in, 126, 90, 7, Y, -2);
     if (screen == SC_HELP) {
-        static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Accelerate / brake", "A / B", "W / S", "By itself / Down"},
-            {"Steer", "Left stick", "A / D", "Left / Right"}, {"Drift: hold in a bend", "R1 or R2", "Space", "Hold Left / Right"}, {"Boost, hover in the air", "X", "Shift", "Up"},
-            {"Use item", "L1 or L2", "E", "OK"}, {"Trick: near a ramp's edge", "R1 or R2", "Space", "By itself"}, {"Look behind", "Y", "Q", "Menu"}, {"Pause", "Start", "Esc", "Back"}};
-        for (int i = 0; i < 9; i++)
-            for (int k = 0; k < 4; k++)
-                text(k ? 400 + k * 200.f : 200, 146 + i * 38.f, i ? 28 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
+        // The buttons as they are set, drawn the way they look on each kind of controller
+        static const struct { const char* what; Action a, with; const char* remote; } rows[] = {{"Accelerate", A_GAS, A_COUNT, "By itself"}, {"Brake, reverse", A_BRAKE, A_COUNT, nullptr},
+            {"Steer", A_STEER_L, A_STEER_R, nullptr}, {"Drift, hop, trick", A_DRIFT, A_COUNT, "Hold Left / Right"}, {"Boost, hover in the air", A_BOOST, A_COUNT, nullptr},
+            {"Use item", A_ITEM, A_COUNT, nullptr}, {"Throw it behind you", A_UP, A_ITEM, nullptr}, {"Look behind", A_REAR, A_COUNT, nullptr}};
+        static const char* const heads[] = {"GAMEPAD", "KEYBOARD", "TV REMOTE"};
+        static constexpr int FROM[] = {0, 3, 4, 5};
+        for (int k = 0; k < 3; k++) text(620 + k * 200.f, 138, 22, DIM, heads[k], 1);
+        for (int i = 0; i < 9; i++) {
+            const float y = 164 + i * 32.f;
+            text(200, y, 27, Y, i < 8 ? rows[i].what : "Pause");
+            for (int k = 0; k < 3; k++) {
+                uint16_t c[6];
+                int n = 0;
+                if (i == 8) c[n++] = k == 0 ? key::BTN_START : k == 1 ? key::ESCAPE : key::BACK;
+                else for (Action a : {rows[i].a, rows[i].with}) if (a < A_COUNT) for (int b = FROM[k]; b < FROM[k + 1]; b++) if (cfg.bind[a][b] && n < 6) c[n++] = cfg.bind[a][b];
+                if (k == 2 && i < 8 && rows[i].remote) text(620 + k * 200.f, y, 25, W, rows[i].remote, 1);
+                else if (n) keyCaps(620 + k * 200.f - keyCaps(0, 0, 28, c, n, input.make, 0) / 2, y, 28, c, n, input.make);
+            }
+        }
+        text(200, 456, 21, DIM, "One button can drift and brake: it drifts while you accelerate, and brakes or reverses when you don't.");
         static const char* const tips[] = {"Drifting fills your boost, faster the longer you hold it. A trick gives back half of what is missing.",
             "Boost in the air to hover and steer. Data modules add pull and speed, up to 16. A hit knocks out half.",
             "At top speed your car leaves a light wall. Glance along one for boost. Hit it head on and you spin.",
             "Data sludge slows you down, unless you boost across it. Viruses drain your boost for a few seconds.",
-            "Some walls are only light. Watch for one that flickers."};
-        for (int i = 0; i < 5; i++) text(200, 484 + i * 25.f, 23, W, tips[i]);
+            "A green gate in the wall is a backdoor. Drive through the light and follow the narrow way behind it."};
+        for (int i = 0; i < 5; i++) text(200, 482 + i * 24.f, 21, W, tips[i]);
         rect(200, 614, 200, 56, Y, -14);
         text(292, 619, 42, INK, "BACK", 1);
         return;

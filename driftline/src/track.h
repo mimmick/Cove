@@ -54,7 +54,7 @@ struct Hazard {
 };
 struct Cube { float s, lat; V3 pos, up; };
 
-// A backdoor: a narrow way of its own between two places of the road, behind walls that are only light.
+// A backdoor: a narrow way of its own between two places of the road, behind gates of green light in the wall.
 struct Cut {
     float from, to;               // where it leaves the road and comes back
     int8_t side;
@@ -96,7 +96,7 @@ struct Track {
     std::vector<Hazard> hazards;
     std::vector<Cube> cubes;             // Mystery Boxes
     std::vector<Cube> data;              // Data Acceleration Modules
-    static constexpr int MAX_DATA = 128;
+    static constexpr int MAX_DATA = 64;
     std::vector<Cut> cuts;
     V3 lo, hi;                           // the space it takes up
 

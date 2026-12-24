@@ -147,6 +147,9 @@ void Game::line() {
         k.steer = k.heldFor = k.driftFor = k.latch = k.shake = k.rear = k.orbit = k.noteTime = k.flash = k.warned = 0;
         k.way = 0;
         k.auto_ = false;
+        k.tip = TIP_NONE;
+        k.tipTime = k.tipWait = 0;
+        for (uint8_t& n : k.tipSeen) n = 0;
         k.place = float(slots[p]);
     }
     for (Particle& p : parts) p.life = 0;
@@ -217,12 +220,19 @@ void Game::control(int p, KartInput& c) {
     if (me.blocked) { if (pad.held(A_ITEM) || pad.held(A_GAS) || pad.held(A_BOOST)) return; me.blocked = false; }
     auto wants = [&](Setting s) { return cfg.i(s) == 2 || (cfg.i(s) == 1 && pad.onRemote); };
     const bool help = wants(S_HELP), keys = pad.onRemote || !pad.onPad;
-    const float gas = pad.action(A_GAS), brake = pad.action(A_BRAKE);
+    const float gas = pad.action(A_GAS);
+    float brake = pad.action(A_BRAKE);
+    bool drift = pad.held(A_DRIFT);
+    const bool by_itself = wants(S_AUTO_GAS);
+    // One button can do both: it drifts with the accelerator down, and brakes and reverses without
+    if (brake > .02f && pad.action(A_DRIFT) > .02f) {
+        if (gas > .1f || !k.onGround || (by_itself && len(k.vel) > 500)) brake = 0; else drift = false;
+    }
     c.throttle = gas - brake;
-    if (wants(S_AUTO_GAS) && brake < .1f) c.throttle = 1;
+    if (by_itself && brake < .1f) c.throttle = 1;
     const float stick = clampf((pad.action(A_STEER_R) - pad.action(A_STEER_L)) * cfg.v[S_STEER_SENS], -1, 1);
     c.pitch = clampf(pad.action(A_UP) - pad.action(A_DOWN), -1, 1);
-    c.hop = pad.held(A_DRIFT);
+    c.hop = drift;
     c.boost = pad.held(A_BOOST);
     c.item = pad.held(A_ITEM);
     c.back = c.pitch > .6f || pad.held(A_REAR);
@@ -285,6 +295,7 @@ void Game::tick() {
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
         if (k.noteTime > 0) k.noteTime -= TICK_DT;
+        advise(k);
     }
     // Pressing a button skips the flight round the track
     if (phase == P_INTRO && race.clock < -4 && screen == SC_NONE)
@@ -428,7 +439,7 @@ void Game::effects() {
             const Kart& c = cur.kart[i];
             Trail& t = trails[i];
             t.p[t.head] = c.pos - c.rot.f * 34 - c.rot.u * 12;
-            t.side[t.head] = c.rot.r * 33;
+            t.side[t.head] = c.rot.r * (c.body >= FIRST_CYCLE ? 9.f : 33.f);
             t.up[t.head] = c.rot.u;
             t.on[t.head] = c.gone > 0 ? 0 : uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drift && c.onGround ? 4 : 0));
             t.tier[t.head] = c.tier;
@@ -663,11 +674,21 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     const float dist = cfg.v[S_CAM_DIST] * (1 + .10f * p.far) * (done ? .9f : 1), high = cfg.v[S_CAM_HEIGHT] * (done ? .7f : 1);
     const float k = p.rear > 0 || done ? 0 : tilt;
     V3 pos = c.pos - f * (dist * sqrtf(1 - k * k * .6f)) + p.up * (high - dist * k * .75f);
-    // Never through the road, or below its edge
+    // Beside the divider of a split road it keeps to the side of the car, clear of it
+    const float lat = t.locate(pos, c.at).lat, own = c.at.lat < 0 ? -1.f : 1.f;
+    const bool divided = c.at.cut < 0 && road.flags & TF_SPLIT;
+    p.aside += ((divided ? own * fmaxf(0, Track::SPINE + 130 - lat * own) : 0) - p.aside) * ease(7);
+    pos += road.r * p.aside;
+    // Never through the road, or below its edge, and over the top of a wall that it would end up in
     const Track::Place at = t.locate(pos, c.at);
     const Sample under = t.road(at);
     if (!(under.flags & TF_GAP) && fabsf(at.lat) < under.half + 400 && at.up > -400) {
-        const float floor = Track::height(under, clampf(at.lat, -under.half, under.half)) + 55, now = dot(pos - under.pos, under.u);
+        float floor = Track::height(under, clampf(at.lat, -under.half, under.half)) + 55;
+        const float now = dot(pos - under.pos, under.u);
+        auto over = [&](float top, float inside) { floor = fmaxf(floor, lerpf(floor, top + 35, smooth(clampf(1 + inside / 90, 0, 1)))); };
+        const bool left = at.lat < 0;
+        if (at.cut < 0 && !(under.flags & (left ? TF_OPEN_L | TF_DOOR_L : TF_OPEN_R | TF_DOOR_R)))
+            over(Track::height(under, left ? -under.half : under.half) + Track::WALL, fabsf(at.lat) - under.half - (left ? under.outL : under.outR));
         if (now < floor) pos += under.u * (floor - now);
     }
     V3 look = c.pos + f * 420 + p.up * (30 - 75 * clampf(cam.aspect * 9 / 16 - 1, 0, 1) + 400 * k * .8f);  // lower in a wide view, to keep the car in it

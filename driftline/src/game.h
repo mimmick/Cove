@@ -9,6 +9,8 @@ enum Mode : uint8_t { M_MENU, M_CUP, M_SINGLE, M_TRIAL };
 enum Phase : uint8_t { P_LOADING, P_INTRO, P_RACE, P_OVER };
 enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_COUNT };
 
+enum Tip : uint8_t { TIP_NONE, TIP_TRICK, TIP_HOVER, TIP_DRIFT, TIP_BOOST, TIP_REVERSE, TIP_COUNT };
+
 // Someone at the screen: their controller, their car, and the camera that follows it
 struct Player {
     bool in = false, ready = false;   // on the join screen
@@ -19,7 +21,7 @@ struct Player {
     const Pad* pad = &input;
     Camera cam;
     V3 dir{1, 0, 0}, up{0, 0, 1};     // where the camera looks along the road, and its idea of up
-    float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0;
+    float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0, aside = 0;
     bool fresh = true;                // the camera jumps to its place instead of gliding there
     // Steering for a remote or a keyboard, whose keys are either down or up
     float steer = 0, heldFor = 0, driftFor = 0, latch = 0;
@@ -31,6 +33,9 @@ struct Player {
     uint32_t noteColor = 0;
     float noteTime = 0, flash = 0, slot = 0, chip = 0, place = 0, warned = 0;
     uint32_t flashColor = 0;
+    Tip tip = TIP_NONE;               // which buttons would help right now, for how long, and how often it was said
+    float tipTime = 0, tipWait = 0, stuck = 0;
+    uint8_t tipSeen[TIP_COUNT] = {};
 };
 constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};
 
@@ -82,6 +87,8 @@ private:
     void world();
     void nameplates(const Snapshot& s, const Player& p);
     void hud(const Snapshot& s, Player& p);        // what belongs to one player
+    void advise(Player& p);
+    void tips(const Player& p);                    // the buttons, as they are on what this player holds
     void board(const Snapshot& s);                 // what they share
     void map(float x, float y, float size, const Snapshot* s, int id, bool mirror, float width);
     // menus (menu.cpp)

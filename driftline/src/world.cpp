@@ -211,8 +211,9 @@ struct Builder {
     World& w;
     MeshBuilder b;
     int n;
+    float ground;          // how far down the grid lies
     uint32_t left, right;  // the edge colours, swapped when the track is mirrored
-    Builder(const Track& track, World& world) : t(track), th(THEMES[track.id]), w(world), n(track.n()) {
+    Builder(const Track& track, World& world) : t(track), th(THEMES[track.id]), w(world), n(track.n()), ground(track.lo.z - 2400 - world.origin.z) {
         left = t.mirror ? th.right : th.left;
         right = t.mirror ? th.left : th.right;
     }
@@ -361,6 +362,14 @@ struct Builder {
             b.quad(P(k, -S0, 0), P(q, -S0, 0), P(q, -12, hq + 130), P(k, -12, hi + 130), -k.r, rgba(mix(th.accent, CONCRETE, .72f)));
             b.quad(P(k, S0, hi), P(q, S0, hq), P(q, 12, hq + 130), P(k, 12, hi + 130), k.r, rgba(mix(th.accent, CONCRETE, .72f)));
             b.quad(P(k, -12, hi + 130), P(q, -12, hq + 130), P(q, 12, hq + 130), P(k, 12, hi + 130), up, lit(mix(th.accent, 0xffffff, .4f)));
+            if (hi > 60 && hq > 60) {  // threads of light along the tall side, and a rib between its plates
+                auto side = [&](const Sample& e, float q, float top) { return P(e, lerpf(-S0, -12, q) - 1, q * (top + 130)); };
+                b.layer = 2;
+                for (float z : {.12f, .45f, .78f}) b.quad(side(k, z, hi), side(q, z, hq), side(q, z + 9 / (hq + 130), hq), side(k, z + 9 / (hi + 130), hi), -k.r, lit(mix(z < .2f ? left : th.accent, CONCRETE, .35f)));
+                b.layer = 1;
+                if (i % 2 == 0) b.quad(side(k, 0, hi), side(k, 0, hi) + k.f * 14, side(k, 1, hi) + k.f * 14, side(k, 1, hi), -k.r, rgba(mix(th.accent, CONCRETE, .88f)));
+                b.layer = 0;
+            }
             const Sample &before = t.sample[t.wrap(i - 1)];
             auto cap = [&](const Sample& e, float dir) {
                 const V3 tip = e.pos - w.origin + e.f * (dir * 420);
@@ -388,6 +397,11 @@ struct Builder {
                     b.quad(Q(px + 32, 10, 4), Q(px + 66, 10, 4), Q(px + 34, 58, 4), Q(px, 58, 4), in, lit(th.accent));
                 }
                 b.layer = 0;
+                // On a post, on an arm that the wall carries
+                const float h = Track::height(k, s * k.half), wall = at - s * 72;
+                const Frame g{P(k, 0, h), k.f, k.r, k.u};
+                obox(b, g, {-9, fminf(at + s * 12, at + s * 30), 44}, {9, fmaxf(at + s * 12, at + s * 30), 190}, rgba(0x241e54));
+                obox(b, g, {-9, fminf(wall, at + s * 20), 44}, {9, fmaxf(wall, at + s * 20), 62}, rgba(0x241e54));
             }
         }
         // Hoops of light where the road grips the car
@@ -404,6 +418,10 @@ struct Builder {
                 b.quad(Q(a0, R), Q(a1, R), Q(a1, R + 34), Q(a0, R + 34), -k.f, rgba(0x241e54));
                 b.quad(Q(a0, R) + along, Q(a1, R) + along, Q(a1, R + 34) + along, Q(a0, R + 34) + along, k.f, rgba(0x241e54));
             }
+            for (float s : {-1.f, 1.f}) {  // its feet, which reach out from under the road
+                const float e = s * (k.half + (s < 0 ? k.outL : k.outR)), f = s * (R + 34);
+                obox(b, {P(k, 0, 0), k.f, k.r, k.u}, {-4, fminf(e, f), -66}, {30, fmaxf(e, f), -40}, rgba(CONCRETE));
+            }
         }
         // Pillars down into the dark
         if (i % 22 == 4 && k.u.z > .8f) {
@@ -413,10 +431,13 @@ struct Builder {
                 const V3 d = t.sample[j].pos - k.pos;
                 if (d.z < -300 && d.x * d.x + d.y * d.y < 2600.f * 2600.f) clear = false;
             }
+            for (const Cut& c : t.cuts)
+                for (const Sample& e : c.sample) { const V3 d = e.pos - k.pos; if (d.z < 100 && d.x * d.x + d.y * d.y < 700.f * 700.f) clear = false; }
             if (clear) {
+                const float foot = ground - o.z;  // all the way to the grid
                 const Frame g{o, norm(::flat(k.f)), norm(::flat(k.r)), {0, 0, 1}};
-                obox(b, g, {-70, -210, -2600}, {70, 210, 6}, rgba(mix(CONCRETE, th.cold, .16f)), 0, false);
-                for (float s : {-1.f, 1.f}) obox(b, g, {-74, s * 120 - 9, -2600}, {74, s * 120 + 9, -90}, lit(mix(s < 0 ? left : right, CONCRETE, .4f)), 0, false);
+                obox(b, g, {-70, -210, foot}, {70, 210, 6}, rgba(mix(CONCRETE, th.cold, .16f)), 0, false);
+                for (float s : {-1.f, 1.f}) obox(b, g, {-74, s * 120 - 9, foot}, {74, s * 120 + 9, -90}, lit(mix(s < 0 ? left : right, CONCRETE, .4f)), 0, false);
             }
         }
     }
@@ -470,6 +491,11 @@ struct Builder {
                     const V3 p = t.coil(f, k, float(e) / M, 20) - w.origin;
                     const Frame g{p, k.f, k.r, k.u};
                     obox(b, g, {-46, -30, -34}, {46, 30, 10}, lit(e ? 0xff4fa8 : 0x55e6ff));
+                    const V3 base = S(k, clampf(dot(p + w.origin - k.pos, k.r), 40 - k.half, k.half - 40));  // held up by a beam, from an emitter in the road
+                    const Frame h{base, k.f, k.r, k.u};
+                    obox(b, h, {-34, -26, -4}, {34, 26, 7}, rgba(0x241e54));
+                    const V3 x = k.f * 7, y = k.r * 7;
+                    for (const V3& d : {x, y}) for (float q : {-1.f, 1.f}) b.quad(base - d, base + d, p + d, p - d, cross(d, k.u) * q, lit(e ? 0x9a3a78 : 0x3a8aa8));
                 }
             }
         } else if (f.kind == FT_RAMP) {
@@ -510,10 +536,11 @@ struct Builder {
         const Frame f = frame(k);
         for (float s : {-1.f, 1.f}) {
             const float y = s * (k.half + 110);
-            obox(b, f, {-70, fminf(y - 60, y + 60), -400}, {70, fmaxf(y - 60, y + 60), 760}, rgba(CONCRETE));
+            obox(b, f, {-70, fminf(y - 60, y + 60), -170}, {70, fmaxf(y - 60, y + 60), 760}, rgba(CONCRETE));
             obox(b, f, {-46, fminf(y, y - s * 66), -60}, {46, fmaxf(y, y - s * 66), 700}, lit(s < 0 ? left : right));
             obox(b, f, {-100, fminf(y - s * 90, y + s * 110), 640}, {100, fmaxf(y - s * 90, y + s * 110), 720}, rgba(0x241e54));
         }
+        obox(b, f, {-64, -k.half - 166, -190}, {64, k.half + 166, -72}, rgba(CONCRETE));  // the road rests on its sill
         obox(b, f, {-60, -k.half - 160, 720}, {60, k.half + 160, 930}, rgba(CONCRETE));
         for (float s : {-1.f, 1.f}) {
             const float x = s * 63;
@@ -569,16 +596,18 @@ struct Builder {
         }
     }
 
-    // Presses hang in a frame that stands beside the road
+    // Presses hang from a beam on two posts beside the road
     void gantry(const Hazard& z) {
         const Sample k = t.at(z.s);
-        const Frame f = frame(k, z.lat);
+        const Frame f = frame(k);
+        const float l = -k.half - k.outL - 70, r = k.half + k.outR + 70;
         for (float s : {-1.f, 1.f}) {
-            const float y = s * (z.w + 34);
-            obox(b, f, {-60, y - 18, 640}, {60, y + 18, 1160}, rgba(0x241e54));
-            obox(b, f, {-64, y - 5, 660}, {64, y + 5, 1140}, lit(0xff6a2a));
+            const float y = s < 0 ? l : r, in = s < 0 ? l + 100 : r - 100;
+            obox(b, f, {-50, fminf(y, y - s * 48), -84}, {50, fmaxf(y, y - s * 48), 1160}, rgba(0x241e54));
+            obox(b, f, {-54, y - s * 24 - 5, -40}, {54, y - s * 24 + 5, 1140}, lit(0xff6a2a));
+            obox(b, f, {-46, fminf(y, in), -84}, {46, fmaxf(y, in), -50}, rgba(0x241e54));
         }
-        obox(b, f, {-90, -z.w - 70, 1150}, {90, z.w + 70, 1240}, rgba(CONCRETE));
+        obox(b, f, {-90, l - 30, 1150}, {90, r + 30, 1240}, rgba(CONCRETE));
         // A warning painted on the road
         for (int j = 0; j < 6; j++) {
             const float x0 = -z.len * .5f, x1 = z.len * .5f, y0 = -z.w + 2 * z.w * j / 6, y1 = y0 + z.w / 6;
@@ -609,7 +638,7 @@ struct Builder {
             const float L = z.len * .5f, W = z.w;
             obox(b, f, {-L, -W, 14}, {L, W, 300}, rgba(0x2a245c), rgba(0x3a3278));
             obox(b, f, {-L - 14, -W - 14, 0}, {L + 14, W + 14, 34}, lit(0xff6a2a));
-            obox(b, f, {-L * .4f, -W * .5f, 300}, {L * .4f, W * .5f, 760}, rgba(CONCRETE));
+            obox(b, f, {-L * .4f, -W * .5f, 300}, {L * .4f, W * .5f, 1170}, rgba(CONCRETE));  // long enough to reach the beam when it is down
             for (float s : {-1.f, 1.f})
                 {   // a skull of pixels: this one ends processes
                     b.layer = 1;
@@ -758,9 +787,9 @@ struct Builder {
             b.layer = 0;
             if (rnd() < .35f) { tower(b, f, {-9, -9, roof}, {9, 9, roof + 700}, rgba(dark)); obox(b, f, {-14, -14, roof + 700}, {14, 14, roof + 740}, lit(0xff3a4a)); }
         } else if (kind == 1) {  // solar sails over the harbour
-            tower(b, f, {-40, -14, base}, {40, 14, high * .5f + 700}, rgba(dark));
+            tower(b, f, {-40, -14, base}, {40, 14, high + 900}, rgba(dark));
             for (float q : {-1.f, 1.f}) {
-                const V3 foot = f.at(q * 60, 0, high * .1f), top = f.at(q * 40, 0, high + 900), out = f.at(q * (s * 1.5f), s * .25f, high * .1f + 250);
+                const V3 foot = f.at(q * 38, 0, high * .1f), top = f.at(q * 38, 0, high + 890), out = f.at(q * (s * 1.5f), s * .25f, high * .1f + 250);
                 b.tri(foot, top, out, f.r, lit(mix(neon, dark, .78f)));
                 b.tri(foot, top, out, -f.r, lit(mix(neon, dark, .78f)));
                 const V3 e = norm(out - top) * 1.f, side = norm(cross(e, f.r)) * 16;
@@ -809,9 +838,9 @@ struct Builder {
                 for (float q : {-1.f, 1.f}) b.quad(g.at(x0, q * (s * .22f + 4), z), g.at(x0 + s * .5f, q * (s * .22f + 4), z), g.at(x0 + s * .5f, q * (s * .22f + 4), z + 18), g.at(x0, q * (s * .22f + 4), z + 18), g.r * q, lit(mix(neon, dark, .45f)));
                 b.layer = 0;
             }
-        } else {  // shards adrift, and rings
+        } else {  // splinters that stand in the grid
             const float h = high + 1200 * rnd(), l = s * (1 + rnd());
-            const V3 top = f.at(0, 0, h + l), low = f.at(0, 0, h - l * 1.6f), c[4] = {f.at(s * .5f, 0, h), f.at(0, s * .4f, h), f.at(-s * .5f, 0, h), f.at(0, -s * .4f, h)};
+            const V3 top = f.at(0, 0, h + l), low = f.at(0, 0, base), c[4] = {f.at(s * .5f, 0, h), f.at(0, s * .4f, h), f.at(-s * .5f, 0, h), f.at(0, -s * .4f, h)};
             for (int i = 0; i < 4; i++) {
                 const V3 m = c[i] + c[(i + 1) & 3] - f.at(0, 0, h) * 2;
                 b.tri(c[i], c[(i + 1) & 3], top, m, rgba(i & 1 ? dark : mix(dark, th.warm, .3f)));
@@ -827,7 +856,7 @@ struct Builder {
     void surroundings() {
         Rnd rnd{uint32_t(t.id * 977 + 5)};
         static const uint8_t KIND[NUM_TRACKS] = {0, 1, 2, 0, 3, 4, 0, 5};
-        const float ground = t.lo.z - 2400 - w.origin.z, M = 9000, CELL = 7000;
+        const float M = 9000, CELL = 7000;
         struct Lot { V3 p; float size, high; int cell; };
         std::vector<Lot> lots;
         const float WIDE = KIND[t.id] == 2 ? 2.2f : 1.4f;  // mesas spread out at the foot
@@ -841,12 +870,10 @@ struct Builder {
                 const float q = dot(d, d);
                 if (q < near) { near = q; level = t.sample[i].pos.z; }
             }
+            for (const Cut& c : t.cuts) for (const Sample& k : c.sample) { const V3 d = ::flat(k.pos) - p; near = fminf(near, dot(d, d)); }
             near = sqrtf(near);
             const float room = near - size * 2 - 1500;
-            if (room < 0) {
-                if (near < 700 || t.sample[0].half > near) continue;
-                continue;
-            }
+            if (room < 0) continue;
             bool taken = false;
             for (const Lot& l : lots) taken |= len(l.p + ::flat(w.origin) - p) < (l.size + size) * WIDE + 200;
             if (taken) continue;

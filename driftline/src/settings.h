@@ -7,7 +7,7 @@ enum Setting {
     S_STEER_SENS, S_DEADZONE, S_AUTO_GAS, S_HELP,
     S_VOL_MASTER, S_VOL_ENGINE, S_VOL_SFX, S_VOL_MUSIC,
     S_CLASS, S_BOT_SKILL, S_MIRROR, S_CUP, S_TRACK, S_BODY, S_COLOUR,
-    S_SPLIT, S_SPLIT_RACE,  // new settings go at the end, so that older files still load
+    S_SPLIT, S_SPLIT_RACE, S_HINTS,  // new settings go at the end, so that older files still load
     S_COUNT
 };
 struct Settings {

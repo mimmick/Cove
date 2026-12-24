@@ -16,7 +16,7 @@ const ItemInfo ITEMS[IT_COUNT] = {
     {"Uplink", "Rides a stream of light past the others", 0x4fd0e0}};
 
 namespace {
-constexpr float DT = TICK_DT, WALL_HIGH = 105, CAR = 95;
+constexpr float DT = TICK_DT, CAR = 95;
 //                      first, 2nd-3rd, middle, 6th-7th, last
 constexpr uint8_t ODDS[IT_COUNT][5] = {{0, 0, 0, 0, 0},
                                        {28, 26, 20, 8, 0},
@@ -229,6 +229,7 @@ void Race::moveWalls(RaceEvents& ev) {
             o.kind = on ? item ? 2 : 1 : 0;
             o.until = clock + (item ? 6.5f : 1.2f);
             o.up = k.rot.u;
+            o.r = k.rot.r;
             o.p = k.pos - k.rot.f * 70 - k.rot.u * 17;
         }
     // Half the cars each tick
@@ -237,6 +238,8 @@ void Race::moveWalls(RaceEvents& ev) {
         if (k.gone > 0 || k.ride > 0 || k.spin > 0) continue;
         for (int j = 0; j < cars; j++) {
             const LightWall& w = walls[j];
+            const int body = physics::kart(j).body;
+            const float row = LightWall::row(body), top = LightWall::high(body) + 23;  // a car that flies higher clears it
             for (int n = 0; n + 1 < LightWall::N; n++) {
                 if (i == j && n >= LightWall::N - 16) break;  // its own, fresh from the car
                 const LightWall::Post &a = w.post[(w.head + n) % LightWall::N], &b = w.post[(w.head + n + 1) % LightWall::N];
@@ -248,10 +251,10 @@ void Race::moveWalls(RaceEvents& ev) {
                 if (l < 1 || l > 600) continue;
                 const V3 f = d * (1 / l);
                 const float along = dot(q, f), high = dot(q, a.up);
-                if (along < -10 || along > l + 10 || high < -60 || high > WALL_HIGH + 10) continue;
+                if (along < -10 || along > l + 10 || high < -60 || high > top) continue;
                 const V3 side = cross(a.up, f);
                 const float off = dot(q, side);
-                if (fabsf(off) > 44) continue;
+                if (fabsf(off) > 44 + row) continue;
                 const float into = -dot(k.vel, side) * (off < 0 ? -1 : 1), speed = len(k.vel);
                 if (into <= 0) continue;
                 if (k.charge > 0) continue;

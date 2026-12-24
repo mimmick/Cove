@@ -89,7 +89,7 @@ Plan plan(int id) {
     case 3:  // Skyline Exchange: crosses over itself
         k = {K(0, 0, 0, 12), K(60, 0, 0, 12), K(108, -6, 0, 11), K(142, 14, 2, 10).roll(12).rough(0, 12), K(136, 54, 5, 10), K(164, 84, 8, 10).roll(-8), K(140, 120, 11, 10).roll(14), K(100, 110, 13, 10).roll(10), K(82, 74, 15, 10).rough(0, 5), K(50, 74, 16, 10), K(28, 52, 16, 10).roll(-8), K(44, 22, 16, 12).lift(0), K(40, -14, 16, 12).lift(3), K(26, -48, 16, 10).roll(6),
              K(-10, -78, 15, 10).roll(8), K(-60, -84, 13, 12), K(-120, -84, 10, 12), K(-180, -86, 9, 10).roll(-25).is(TF_MAG), K(-224, -72, 9, 9).roll(-85).is(TF_MAG), K(-250, -34, 7, 9).roll(-90).is(TF_MAG), K(-250, 14, 4, 9).roll(-50).is(TF_MAG), K(-222, 40, 1, 10).roll(-16), K(-186, 28, 0, 10), K(-150, 4, 0, 11), K(-104, 0, 0, 12)};
-        p.cubes(.85f, 0, 6); p.dash(1.5f, 0, 3); p.ramp(3.4f, 0, 4); p.backdoor(3.9f, 7.0f, 1); p.cubes(5.4f); p.charge(8.5f, -3); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.5f, -6, 2.5f);
+        p.cubes(.85f, 0, 6); p.dash(1.5f, 0, 3); p.ramp(3.4f, 0, 4); p.backdoor(3.6f, 7.2f, 1); p.cubes(5.4f); p.charge(8.5f, -3); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.5f, -6, 2.5f);
         p.cubes(14.5f); p.dash(15.3f, 0, 3); p.dash(16.4f, 0, 3); p.cubes(20.6f); p.sludge(21.45f, 5); p.chamber(23.5f, 0, 3.4f);
         for (int i = 0; i < 4; i++) p.tanker(1.5f + i * 6.f, i % 3 * 6.f - 6, 9.5f);
         break;
@@ -456,9 +456,10 @@ Track::Place Track::locate(V3 p, const Place& was) const {
     return o;
 }
 
-// Strings of modules along the bots' line, rows across the road and slants over it, by turns.
-// Every jump has a few in the air above it.
+// Modules stand side by side in short strips across the road, far apart. A strip hangs over every other ramp and
+// every gap, and one waits in every backdoor.
 void Track::scatter() {
+    constexpr float APART = 200;
     data.clear();
     auto put = [&](float s, float lat, float up) {
         if (data.size() >= MAX_DATA) return;
@@ -468,16 +469,18 @@ void Track::scatter() {
         const V3 u = normal(k, lat);
         data.push_back({wrapS(s), lat, surface(k, lat) + u * up, u});
     };
+    auto strip = [&](float s, float mid, float up, int count) { for (int j = 0; j < count; j++) put(s, mid + (j - (count - 1) * .5f) * APART, up); };
+    int ramps = 0;
     for (const Feature& f : features)
-        if (f.kind == FT_RAMP) {  // along the arc of a car that leaves it at an ordinary speed
-            const float go = 1700, rise = go * f.h / f.len;
-            for (int j = 1; j <= 3; j++) { const float t = j * .16f; put(f.s + f.len + go * t, f.lat, f.h + rise * t - 325 * t * t + 30); }
+        if (f.kind == FT_RAMP && ramps++ % 2 == 0) {  // where a car that leaves it at an ordinary speed is after a moment
+            const float go = 1700, rise = go * f.h / f.len, t = .32f;
+            strip(f.s + f.len + go * t, f.lat, f.h + rise * t - 325 * t * t + 30, 3);
         }
     for (int i = 0; i < n(); i++)
         if (sample[i].flags & TF_GAP && !(sample[wrap(i - 1)].flags & TF_GAP)) {
             int e = i;
             while (sample[wrap(e)].flags & TF_GAP) e++;
-            for (int j = 1; j <= 3; j++) put(sample[i].s + (e - i) * length / n() * j * .25f, 0, 110);
+            strip(sample[i].s + (e - i) * length / n() * .5f, 0, 110, 3);
         }
     auto clear = [&](float from, float to) {
         for (float s = from; s < to; s += STEP) if (at(s).flags & TF_GAP) return false;
@@ -488,25 +491,17 @@ void Track::scatter() {
         return true;
     };
     for (const Cut& c : cuts)  // the pay for finding it
-        for (int j = 0; j < 4 && data.size() < MAX_DATA; j++) {
-            const Sample& k = c.sample[c.in + (c.out - c.in) * (j + 1) / 5];
-            data.push_back({k.s, 1e5f, k.pos + k.u * 55, k.u});
+        for (int j = -1; j <= 1 && data.size() < MAX_DATA; j++) {
+            const Sample& k = c.sample[(c.in + c.out) / 2];
+            data.push_back({k.s, 1e5f, k.pos + k.r * (j * 150.f) + k.u * 55, k.u});
         }
-    const float side = mirror ? -1.f : 1.f;
-    int kind = 0;
-    for (float s = 1500; s < length - 2600;) {
-        const float span = kind % 3 == 1 ? 120 : 920;
-        if (!clear(s, s + span)) { s += 200; continue; }
-        const bool split = at(s).flags & TF_SPLIT || at(s + span).flags & TF_SPLIT;
-        for (int j = 0; j < 5; j++) {
-            const Sample k = at(s + j * 230);
-            if (split) { put(k.s, k.half * .5f * (kind & 1 ? 1 : -1) * side, 55); continue; }
-            if (kind % 3 == 0) put(k.s, k.line, 55);
-            else if (kind % 3 == 1) { if (j < 4) put(s, at(s).line * .4f + (j - 1.5f) * 210, 55); }
-            else put(k.s, (j - 2) * 190 * side * (kind & 1 ? 1 : -1), 55);
-        }
-        kind++;
-        s += span + 7600;  // far apart: they are something to steer for, not a carpet
+    int side = mirror ? -1 : 1;
+    for (float s = 2400; s < length - 2600;) {
+        if (!clear(s - 60, s + 60)) { s += 200; continue; }
+        const Sample k = at(s);
+        if (k.flags & TF_SPLIT) strip(s, k.half * .5f * side, 55, 3), side = -side;  // on one of the two ways
+        else strip(s, k.line * .5f, 55, 4);
+        s += 21000;  // far apart: they are something to steer for, not a carpet
     }
 }
 

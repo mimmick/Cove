@@ -24,7 +24,7 @@ const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Pulse
                                  {1.03f, 0.94f, 0.96f, 1.08f}};  // Wraith
 
 namespace {
-constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.15f, BACK = 1.5f, SPINE_NEAR = 190, MAX_RISE = 650;
+constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.15f, BACK = 1.5f, SPINE_NEAR = 190, MAX_RISE = 650, DRY = 5;
 
 // The road as Bullet wants it. One track is in memory at a time.
 struct World {
@@ -215,15 +215,20 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
 
     c.throttle = held || climbing ? 0 : stunned ? .01f : in.throttle;
     if (k.slow > 0) c.throttle = clampf(c.throttle, -1, 1);
-    float want = k.rough && !charged && !(wants && k.boost > 0) ? base * .52f : base;
+
+    // An empty meter gives nothing. Without this, what trickles back would leak out again at once while the button is held
+    if (k.boost <= 0) k.dry = true;
+    else if (k.dry && k.boost >= (in.boost ? 20 : DRY)) k.dry = false;
+    const bool fuel = k.boost > 0 && !k.dry;
+    float want = k.rough && !charged && !(wants && fuel) ? base * .52f : base;
     if (k.supersonic && charged) want = top;
 
     // Boost: from the meter, or free from dashes, drifts, tricks and items
-    const bool meter = wants && !charged && k.boost > 0;
-    k.hover = !ground && k.air > .16f && wants && (k.boost > 0 || charged);
+    const bool meter = wants && !charged && fuel;
+    k.hover = !ground && k.air > .16f && wants && (fuel || charged);
     k.boosting = !stunned && ((ground && (meter || charged)) || k.hover || (!ground && (k.free > 0 || k.coil > 0)));
     if (k.virus > 0) k.boost = fmaxf(0, k.boost - 26 * DT);
-    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + .4f * DT);  // it recharges by itself, so slowly that it only helps whoever has run dry
+    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + .8f * DT);  // it recharges by itself, slowly
     if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
     car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
 

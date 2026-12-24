@@ -15,7 +15,7 @@
 namespace {
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
 struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
-constexpr int MAX_DV = 15000, MAX_UQ = 1600;
+constexpr int MAX_DV = 20000, MAX_UQ = 2400;
 DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
@@ -441,30 +441,32 @@ void band(V3 o, V3 ax, V3 ay, float in, float out, int n, uint32_t c) {
         p = q;
     }
 }
-constexpr float WALL_LOW = -4, WALL_HIGH = 92;
 // What a supersonic car leaves behind it, and a Light Wall for longer. Cars do run into it. It fades just before it goes.
+// A cycle leaves one wall, and a car one behind each of its rows of wheels
 void lightWall(const LightWall& w, const Kart& c, const Camera& cam, uint32_t rgb, float clock, bool own, bool laying) {
     constexpr int N = LightWall::N;
-    V3 a = c.pos - c.rot.f * 66 - c.rot.u * 17, ua = c.rot.u;
-    float ka = laying ? 1 : 0;
-    for (int k = 1; k < N; k++) {
-        const LightWall::Post& q = w.post[(w.head - k + N) % N];
-        const float kb = q.kind ? clampf((q.until - clock) / .45f, 0, 1) : 0;
-        const float gap = len(q.p - a);
-        if (ka > 0 && kb > 0 && gap < 700) {
-            const V3 mid = (a + q.p) * .5f;
-            if (seen(mid, gap)) {
-                const int dim = own ? 105 : 160;
-                lightPane(a, ua, q.p, q.up, WALL_LOW, WALL_HIGH, q.kind == 2 ? mix(rgb, 0xffa83d, .3f) : rgb, ka, kb, dim / 2, dim + 50);
+    const float high = LightWall::high(c.body), row = LightWall::row(c.body);
+    const int dim = int((own ? 105 : 160) * (row > 0 ? .8f : 1));
+    for (float s : {-1.f, 1.f}) {
+        V3 a = c.pos - c.rot.f * 66 - c.rot.u * 17 + c.rot.r * (s * row), ua = c.rot.u;
+        float ka = laying ? 1 : 0;
+        for (int k = 1; k < N; k++) {
+            const LightWall::Post& q = w.post[(w.head - k + N) % N];
+            const V3 b = q.p + q.r * (s * row);
+            const float kb = q.kind ? clampf((q.until - clock) / .45f, 0, 1) : 0;
+            const float gap = len(b - a);
+            if (ka > 0 && kb > 0 && gap < 700 && seen((a + b) * .5f, gap)) {
+                lightPane(a, ua, b, q.up, LightWall::LOW, high, q.kind == 2 ? mix(rgb, 0xffa83d, .3f) : rgb, ka, kb, dim / 2, dim + 50);
                 // A bright edge that faces the camera, white near by
-                const V3 ra = a + ua * WALL_HIGH, rb = q.p + q.up * WALL_HIGH, eye = cam.pos - rb;
+                const V3 ra = a + ua * high, rb = b + q.up * high, eye = cam.pos - rb;
                 const float far = len(eye);
-                const V3 e = norm(cross(rb - ra, eye)) * fmaxf(2.6f, far * .0017f);
+                const V3 e = norm(cross(rb - ra, eye)) * fmaxf(row > 0 ? 2.1f : 2.6f, far * .0017f);
                 const uint32_t ca = rgba(far < 3000 ? 0xe9fbff : rgb, int(255 * ka));
                 if (ndv + 6 <= MAX_DV) { dtri(ra - e, ra + e, rb + e, ca); dtri(ra - e, rb + e, rb - e, ca); }
             }
+            a = b; ua = q.up; ka = kb;
         }
-        a = q.p; ua = q.up; ka = kb;
+        if (row <= 0) break;
     }
 }
 void trail(const Trail& t, const Kart& c, const Camera& cam, uint32_t neon) {
@@ -816,7 +818,7 @@ void gfx::scene(const Scene& sc) {
             case HZ_PRESS: at += b.u * (d.h * 420); break;
             case HZ_FIREWALL: at = t.surface(t.at(z.s), 0); break;
             case HZ_WORM: b.f = turn(b.f, b.u, s.clock * 2.4f + j); b.r = cross(b.u, b.f); size = (j ? 1.f - .045f * j : 1.35f) * (1 + .07f * sinf(s.clock * 9 - j)); break;
-            case HZ_POPUP: if (d.h <= 0) continue; at += b.u * ((d.h - 1) * (z.h + 6)); break;
+            case HZ_POPUP: if (d.h <= 0) continue; b.u = b.u * d.h; break;  // it grows out of its slot, so that nothing hangs out under the road
             case HZ_TROJAN: if (race.lure[i % 64] > 0) continue; break;
             default: break;
             }
@@ -897,21 +899,51 @@ void gfx::scene(const Scene& sc) {
             }
         }
     }
-    // Backdoors: the wall in front of them is only light. It looks like the rest of the wall, except when it slips
-    if (!t.cuts.empty())
-        for (int i = 0; i < t.n(); i++) {
-            const Sample &k = t.sample[i], &q = t.sample[t.wrap(i + 1)];
-            if (!(k.flags & (TF_DOOR_L | TF_DOOR_R)) || len(k.pos - cam.pos) > 6000 || !seen(k.pos, k.half + 300)) continue;
-            const float s = k.flags & TF_DOOR_L ? -1.f : 1.f;
-            const uint32_t c = (s < 0) != t.mirror ? THEMES[t.id].left : THEMES[t.id].right;
-            const V3 a = t.surface(k, s * (k.half + (s < 0 ? k.outL : k.outR))), b = t.surface(q, s * (q.half + (s < 0 ? q.outL : q.outR)));
-            const int beat = int(sc.time * 10);
-            const bool slip = (beat + i * 3) % 23 < 2;
-            const float H = Track::WALL;
-            auto panel = [&](float z0, float z1, uint32_t col) { dtri(a + k.u * z0, b + q.u * z0, b + q.u * z1, col); dtri(a + k.u * z0, b + q.u * z1, a + k.u * z1, col); };
-            panel(0, H * .8f, rgba(slip ? 0x1a5a2a : mix(c, 0x140f38, .66f), slip ? 120 : 235));
-            panel(H * .8f, H + 3, rgba(slip ? 0x5dff6a : c));
-            if (slip) for (int j = 0; j < 3; j++) { const float x = ((beat * 7 + i * 5 + j * 11) % 10) / 10.f, z = 12 + j * 24.f; const V3 p = lerp(a, b, x) + k.u * z - k.r * (s * 5), w = (b - a) * .16f, h = k.u * 15; dtri(p, p + w, p + w + h, rgba(0x5dff6a)); dtri(p, p + w + h, p + h, rgba(0x5dff6a)); }
+    // Backdoors: a gate of green light in the wall. You see through it, and arrows on it and on the road lead in
+    for (const Cut& c : t.cuts)
+        for (bool in : {true, false}) {
+            const Sample mid = t.at(in ? c.from : c.to);
+            if (len(mid.pos - cam.pos) > (sc.views > 1 ? 5500 : 8000) || !seen(mid.pos, 1800)) continue;
+            const float e = c.side, H = Track::WALL, beat = fmodf(sc.time * 1.7f, 1);
+            const int flag = c.side < 0 ? TF_DOOR_L : TF_DOOR_R;
+            const uint32_t G = 0x5dff6a;
+            const int at = t.wrap(int((in ? c.from : c.to) / t.length * t.n()));
+            int first = at, last = at;
+            while (first > at - 30 && t.sample[t.wrap(first - 1)].flags & flag) first--;
+            while (last < at + 30 && t.sample[t.wrap(last)].flags & flag) last++;
+            auto foot = [&](const Sample& k) { return t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))); };
+            auto pane = [&](V3 a, V3 ua, V3 b, V3 ub, float z0, float z1, uint32_t col) { dtri(a + ua * z0, b + ub * z0, b + ub * z1, col); dtri(a + ua * z0, b + ub * z1, a + ua * z1, col); };
+            const float top = in ? 235 : H;  // the way in has a lintel above it, the way out is only a wall
+            for (int i = first; i < last; i++) {
+                const Sample &k = t.sample[t.wrap(i)], &q = t.sample[t.wrap(i + 1)];
+                const V3 a = foot(k), b = foot(q), d = b - a;
+                lightPane(a, k.u, b, q.u, 0, H * .92f, G, 1, 1, 105, 30);
+                pane(a, k.u, b, q.u, H * .92f, H + 2, rgba(G, in ? 150 : 235));
+                const float scan = 6 + beat * H * .8f;
+                pane(a, k.u, b, q.u, scan, scan + 4, rgba(0xd8ffdc, int(150 * (1 - beat))));
+                if (!in) continue;
+                pane(a, k.u, b, q.u, top - 16, top, rgba(G));
+                pane(a, k.u, b, q.u, top - 30, top - 21, rgba(0xd8ffdc, 170));
+                // An arrow that runs along it, the way you are going
+                const V3 p = lerp(a, b, beat) - k.r * (e * 6), l = norm(d) * 46, w = norm(d) * 24, m = p + k.u * 50, h = k.u * 32;
+                const uint32_t col = rgba(C_WHITE, int(235 * sinf(beat * float(M_PI))));
+                for (float z : {-1.f, 1.f}) { const V3 o = p - l + k.u * 50 + h * z; dtri(o, m, m + w, col); dtri(o, m + w, o + w, col); }
+            }
+            if (!in) continue;
+            for (int x : {first, last}) {  // its two posts
+                const Sample& k = t.sample[t.wrap(x)];
+                const V3 p = foot(k);
+                for (const V3& w : {k.f * 13, k.r * 13}) pane(p - w, k.u, p + w, k.u, 0, top + 14, rgba(G));
+                glow(p + k.u * 9 - k.r * (e * 30), k.f * 210, k.r * 170, 10, G, 120);
+            }
+            for (int j = 0; j < 5; j++) {  // on the road, one after the other, turning towards it
+                const Sample k = t.at(t.sample[t.wrap(first)].s - 1500 + j * 330.f);
+                const float lat = e * (k.half - 640 + j * 100);
+                const V3 p = t.surface(k, lat) + k.u * 11, fwd = norm(k.f + k.r * (e * (.18f + j * .1f))), side = cross(k.u, fwd);
+                const float on = fmodf(sc.time * 1.4f - j * .25f + 4, 1);
+                const uint32_t col = rgba(mix(G, C_WHITE, .4f * (1 - on)), 90 + int(150 * (1 - on)));
+                for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 95) - fwd * 90; dtri(o, p, p + fwd * 50, col); dtri(o, p + fwd * 50, o + fwd * 50, col); }
+            }
         }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
@@ -1082,7 +1114,7 @@ float gfx::text(float x, float y, float size, uint32_t c, const char* str, int a
     return w;
 }
 void gfx::arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t c) {
-    int n = int(ceilf(fabsf(to - from) / .12f));
+    const int n = int(ceilf(fabsf(to - from) / clampf(sqrtf(1.2f / fmaxf(r1, 1)), .1f, .5f)));  // small ones need fewer corners
     for (int i = 0; i < n; i++) {
         float a = lerpf(from, to, float(i) / n), b = lerpf(from, to, float(i + 1) / n);
         const V3 p[4] = {{cx + cosf(a) * r0, cy + sinf(a) * r0, 0}, {cx + cosf(b) * r0, cy + sinf(b) * r0, 0},

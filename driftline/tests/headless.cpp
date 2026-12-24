@@ -72,7 +72,7 @@ int main(int argc, char** argv) {
         run(1.6f, true); shot("20-intro"); press(BTN_A); run(1.9f, true); shot("21-countdown");
         g.autopilot = true;
         run(2.0f, true); shot("22-go"); run(5, true); shot("23-race"); run(9, true); shot("24-race"); run(12, true); shot("25-race");
-        g.autopilot = false; key1(BTN_A, 1); key1(BTN_L1, 1); run(.6f, true); shot("26-item"); key1(BTN_L1, 0);
+        g.autopilot = false; key1(BTN_R1, 1); key1(BTN_Y, 1); run(.6f, true); shot("26-item"); key1(BTN_Y, 0);
         press(BTN_START); shot("27-pause"); press(BTN_START); g.autopilot = true;
         while (g.screen != SC_RESULT) step(16666667, false);
         run(1.2f, true); shot("28-result");
@@ -98,7 +98,8 @@ int main(int argc, char** argv) {
         auto first = [&](int track, FeatureKind k) { static Track t; t.build(track, false); for (const Feature& f : t.features) if (f.kind == k) return f.s; return 0.f; };
         g.race.load(0, false); const float box = g.race.track.cubes[0].s;
         until(0, box - 700, "40-boxes"); until(0, box - 330, "45-boxes-close");
-        until(0, g.race.track.data[4].s - 380, "46-modules");
+        const auto& data = g.race.track.data;
+        for (size_t i = 0; i + 3 < data.size(); i++) if (data[i].s == data[i + 3].s && data[i].s > 20000) { until(0, data[i].s - 800, "46-modules"); break; }
         until(0, first(0, FT_CHARGE) - 700, "41-charge"); until(0, first(0, FT_CHAMBER) - 900, "42-chamber");
         until(6, first(6, FT_CHAMBER) - 700, "43-roof"); until(1, first(1, FT_CHAMBER) + 700, "44-inside");
         auto danger = [&](int track, HazardKind k) { static Track t; t.build(track, false); for (const Hazard& z : t.hazards) if (z.kind == k) return z.s; return 0.f; };
@@ -113,23 +114,69 @@ int main(int argc, char** argv) {
             until(t, k.sample[k.wrap(at + 3)].s, name);
             printf("     %s: the longest straight is %.0f m, %.0f%% of a lap\n", TRACKS[t].name, best * k.length / k.n() / 100, 100.f * best / k.n());
         }
-        for (int t : {0, 5}) {  // alone, to see whether the wall in front of a backdoor passes for one
+        for (int t : {0, 5}) {  // alone, to see that nobody can miss the way into a backdoor
             race(t, 1);
             g.mode = M_MENU; g.start(M_TRIAL, t);
             const Kart& k = g.now().kart[0];
             while (g.race.clock < 1) step(16666667, false);
-            for (int i = 0; i < 60 * 80 && Race::distance(g.race.track, k.at.s, g.race.track.cuts[0].from) > 1100; i++) step(16666667, false);
+            for (int i = 0; i < 60 * 80 && Race::distance(g.race.track, k.at.s, g.race.track.cuts[0].from) > 2100; i++) step(16666667, false);
             shot(t ? "58-door2" : "58-door");
         }
         for (int t : {0, 3}) {  // and into a backdoor, driven by a bot that always dares
-            race(t, 4);
             const Kart& k = g.now().kart[0];
-            for (int i = 0; i < 60 * 200 && k.at.cut < 0; i++) { g.race.bots[0].dare = true; step(16666667, false); }
+            for (int go = 0; go < 3 && k.at.cut < 0; go++) {  // others in its way can keep it out for a whole race
+                race(t, 4);
+                for (int i = 0; i < 60 * 200 && k.at.cut < 0; i++) { g.race.bots[0].dare = true; step(16666667, false); }
+            }
             check(k.at.cut >= 0, "a bot finds the backdoor of %s", TRACKS[t].name);
             run(.7f); shot(t ? "60-backdoor" : "59-backdoor");
         }
         g.autopilot = false;
         if (what == "near") return 0;
+    }
+    if (what.empty() || what == "walls") {  // light walls behind a cycle and a car, from behind and from another car
+        g.autopilot = true;
+        for (int body : {6, 0, 3}) {
+            cfg.v[S_BODY] = float(body);
+            race(0, 4);
+            for (int i = 0; i < 60 * 60 && !(fabsf(g.race.track.at(g.now().kart[0].at.s).bend) < 1 / 12000.f && g.now().kart[0].onGround && g.now().kart[0].spin <= 0); i++) step(16666667, false);
+            physics::kart(0).charge = 4; run(1.2f, true); shot("95-walls" + std::to_string(body));
+            const LightWall& w = g.race.walls[0];
+            const LightWall::Post& p = w.post[(w.head + LightWall::N - 5) % LightWall::N];
+            check(p.kind == 1 && LightWall::high(body) == (body == 6 ? 54 : 45), "body %d leaves %d of them, %.0f high", body, LightWall::row(body) > 0 ? 2 : 1, LightWall::high(body) - LightWall::LOW);
+        }
+        cfg.v[S_BODY] = 6; g.autopilot = false;
+        if (what == "walls") return 0;
+    }
+    if (what.empty() || what == "tips") {  // the buttons on screen, for each kind of controller
+        for (int i = 0; i < 4; i++) {  // Xbox, PlayStation, keyboard, remote
+            auto touch = [&] { if (i < 2) { input.push({now, uint16_t(BTN_L3), true, 1, 0, uint8_t(i)}); input.push({now, uint16_t(BTN_L3), true, 0, 0, uint8_t(i)}); } else { const int k = i == 2 ? int(E) : int(DPAD_LEFT); key1(k, 1, 0, false); key1(k, 0, 0, false); } run(.03f); };
+            g.autopilot = true;
+            race(0, -2); touch(); shot("90-tips" + std::to_string(i) + "-start");
+            while (g.race.clock < 5) step(16666667, false);
+            g.race.racer[0].item = IT_DISC; g.race.racer[0].count = 1; g.race.racer[0].roll = 0; g.autopilot = false; touch(); shot("91-tips" + std::to_string(i) + "-item"); g.autopilot = true;
+            int seen = 0;
+            for (int f = 0; f < 60 * 50 && !(seen & 1 << TIP_TRICK && seen & 1 << TIP_DRIFT) && !g.race.racer[0].done; f++) {
+                step(16666667, false);
+                const Player& p = g.players[0];
+                if (p.tipTime > .5f && !(seen & 1 << p.tip)) { seen |= 1 << p.tip; shot("92-tips" + std::to_string(i) + "-" + std::to_string(p.tip)); }
+            }
+            check(seen != 0, "tips come up while driving (%x)", seen);
+            g.screen = SC_NONE; press(i < 2 ? int(BTN_START) : int(ESCAPE)); if (i < 2) touch(); g.open(SC_HELP); shot("93-help" + std::to_string(i)); g.back(); g.back();
+        }
+        for (int view : {0, 1}) {  // four players, each with something else in hand
+            cfg.v[S_SPLIT] = float(view); cfg.v[S_HINTS] = 2;
+            for (int p = 0; p < 4; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t(p + 6); g.players[p].colour = uint8_t(p); input.assign(p, p); }
+            for (int n : {4, 2}) {
+                g.numPlayers = n; input.playing = n; g.mode = M_MENU; g.start(M_SINGLE, 1); run(.2f);
+                while (g.race.clock < 4) step(16666667, false);
+                for (int p = 0; p < n; p++) { const int k = p < 2 ? int(BTN_L3) : p == 2 ? int(E) : int(DPAD_LEFT); input.push({now, uint16_t(k), p < 2, 1, p, uint8_t(p == 1)}); input.push({now, uint16_t(k), p < 2, 0, p, uint8_t(p == 1)}); g.race.racer[p].item = IT_DISC; g.race.racer[p].count = 1; g.race.racer[p].roll = 0; }
+                g.autopilot = false; shot("94-split" + std::to_string(n) + std::to_string(view)); g.autopilot = true;
+            }
+        }
+        cfg.v[S_HINTS] = 1; cfg.v[S_SPLIT] = 0; g.numPlayers = 1; input.playing = 0;
+        g.autopilot = false;
+        if (what == "tips") return 0;
     }
     if (what.empty() || what == "items") {  // every item, in hand and just used, with a crowd around the car
         g.autopilot = true;
@@ -142,14 +189,16 @@ int main(int argc, char** argv) {
             g.autopilot = false;
             r.item = ItemKind(it); r.count = it == IT_SURGE3 ? 3 : 1; r.roll = 0;
             run(.1f); char t[32]; snprintf(t, sizeof t, "%d-%s", 60 + it * 2, names[it]); shot(t);
-            key1(BTN_L1, 1); run(.25f); key1(BTN_L1, 0); if (it == IT_GLITCH) { key1(BTN_Y, 1); run(.1f); }
+            key1(BTN_Y, 1); run(.25f); key1(BTN_Y, 0); if (it == IT_GLITCH) { key1(BTN_R3, 1); run(.1f); }
             snprintf(t, sizeof t, "%d-%s-used", 61 + it * 2, names[it]); shot(t);
-            if (it == IT_GLITCH) key1(BTN_Y, 0);
+            if (it == IT_GLITCH) key1(BTN_R3, 0);
             // A crash, a flood or a backdoor at that moment locks the item: press again once it is over
             auto used = [&] { return it == IT_SURGE3 ? r.count < 3 : r.item != it; };
             for (int i = 0; i < 8 && !used(); i++) {
                 printf("     %s again: spin %.1f slow %.1f cut %d gone %.1f\n", ITEMS[it].name, k.spin, k.slow, k.at.cut, k.gone);
-                run(1); key1(BTN_L1, 1); run(.1f); key1(BTN_L1, 0);
+                g.autopilot = true; for (int j = 0; j < 60 * 20 && (j < 60 || k.at.cut >= 0); j++) step(16666667, false); g.autopilot = false;  // out of a backdoor
+                if (used()) break;
+                key1(BTN_Y, 1); run(.1f); key1(BTN_Y, 0);
             }
             check(used(), "%s can be used", ITEMS[it].name);
             r.item = IT_NONE; g.autopilot = true; run(4);
@@ -177,7 +226,7 @@ int main(int argc, char** argv) {
             g.start(M_TRIAL, 0);  // alone: the engine takes the cars of a full grid in no fixed order
             input.onRemote = false; g.race.clock = -.1f; g.phase = P_INTRO; g.players[0].blocked = false;
             const int64_t t0 = now; int k = 0;
-            const struct { int ms; uint16_t c; float v; } ev[] = {{33, BTN_A, 1}, {2471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {2503, BTN_R1, 1}, {3277, BTN_R1, 0}, {3301, uint16_t(AXIS_FLAG | AX_LX), 0}, {3707, BTN_X, 1}, {4511, uint16_t(AXIS_FLAG | AX_LX), -1}};
+            const struct { int ms; uint16_t c; float v; } ev[] = {{33, BTN_R1, 1}, {2471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {2503, BTN_L1, 1}, {3277, BTN_L1, 0}, {3301, uint16_t(AXIS_FLAG | AX_LX), 0}, {3707, BTN_X, 1}, {4511, uint16_t(AXIS_FLAG | AX_LX), -1}};
             while (now < t0 + 6000000000ll) {
                 int64_t dt = 1000000000ll / fps[r];
                 if (now + dt > t0 + 6000000000ll) dt = t0 + 6000000000ll - now;
@@ -188,6 +237,40 @@ int main(int argc, char** argv) {
         }
         const float apart = len(end[3] - end[1]) + len(end[1] - end[2]);
         check(apart == 0, "driving is identical at 24, 60 and 500 frames a second (%.3f uu apart)", apart);
+    }
+    {   // The gamepad: the right shoulder drives, the left one drifts or reverses, A, B and X boost, Y uses the item
+        const Kart& k = g.now().kart[0];
+        const uint16_t RT = AXIS_FLAG | AX_RT, LT = AXIS_FLAG | AX_LT, LX = AXIS_FLAG | AX_LX, LY = AXIS_FLAG | AX_LY;
+        auto speed = [&] { return dot(k.vel, k.rot.f); };
+        auto fill = [&](float v) { physics::kart(0).boost = v; };
+        for (int side : {0, 1}) {
+            const uint16_t gas = side ? uint16_t(BTN_R1) : RT, left = side ? uint16_t(BTN_L1) : LT;
+            race(0, .2f); fill(0); key1(gas, 1); run(3); const float drove = speed();
+            key1(left, 1); key1(LX, .9f); bool drifted = false; for (int i = 0; i < 60; i++) { run(.02f); drifted |= k.drift != 0; }
+            key1(LX, 0); key1(gas, 0); float back = 0; for (int i = 0; i < 100; i++) { run(.05f); back = fminf(back, speed()); }
+            check(drove > 900 && drifted && back < -100, "%s drives (%.0f), %s drifts, and reverses without it (%.0f)", side ? "RB" : "RT", drove, side ? "LB" : "LT", back);
+        }
+        for (uint16_t b : {BTN_A, BTN_B, BTN_X}) {
+            race(0, .2f); key1(RT, 1); run(.5f); fill(50); key1(b, 1); run(.3f); const bool on = k.boosting; key1(b, 0); run(.1f);
+            check(on && !k.boosting && k.boost < 45, "button %d boosts", b);
+        }
+        race(0, 0); g.mode = M_MENU; g.start(M_TRIAL, 0); while (g.race.clock < .2f) step(16666667, false); key1(RT, 1); run(2); fill(30); key1(BTN_A, 1);  // alone, so that nobody's slipstream or light wall fills it
+        int late = 0; for (int i = 0; i < 180; i++) { step(16666667, false); late += i > 80 && k.boosting && k.free <= 0 && k.charge <= 0 && k.coil <= 0; }
+        check(!late && k.boost < 20, "an empty meter gives no boost while the button is held (%d frames, %.1f in it)", late, k.boost);
+        for (int behind : {0, 1}) {
+            race(0, 3); g.race.racer[0].item = IT_DISC; g.race.racer[0].count = 1; g.race.racer[0].roll = 0;
+            if (behind) key1(LY, 1); key1(BTN_Y, 1); run(.1f);
+            const Shot* s = nullptr; for (const Shot& q : g.race.shots) if (q.kind == IT_DISC && q.owner == 0) s = &q;
+            check(s && (s->vs < 0) == !!behind, "Y throws a disc %s", behind ? "behind with the stick down" : "ahead");
+        }
+        input.releaseAll();
+        // The tips follow what is held, and what it is set to
+        uint16_t c[6];
+        key1(BTN_A, 1); key1(BTN_A, 0); run(.05f); const bool pad = input.binds(A_BOOST, c) == 3 && c[0] == BTN_A;
+        key1(key::W, 1, 0, false); key1(key::W, 0, 0, false); run(.05f); const bool board = input.binds(A_BOOST, c) == 1 && c[0] == SHIFT_L;
+        key1(DPAD_LEFT, 1, 0, false); key1(DPAD_LEFT, 0, 0, false); run(.05f); const bool remote = input.binds(A_BOOST, c) == 1 && c[0] == DPAD_UP;
+        cfg.bind[A_BOOST][4] = 183; const bool set = input.binds(A_BOOST, c) == 1 && c[0] == 183; cfg.defaultBinds();
+        check(pad && board && remote && set, "tips show the buttons of a gamepad, a keyboard, a remote and new settings");
     }
     // A TV remote that sends one key at a time gets round: only Left and Right, held where the road bends
     for (int track : {0, 2, 6}) {
@@ -224,6 +307,13 @@ int main(int argc, char** argv) {
         records.race[2][1][0] = 77.5f; records.save();
         Settings a; a.load("/tmp/save"); Records b; b.load("/tmp/save");
         check(a.i(S_BODY) == 3 && b.race[2][1][0] == 77.5f, "settings and records are kept");
+        {   // a file of 1.2: one setting fewer, and four buttons to an action. The buttons start afresh, the rest stays
+            const uint32_t m = 0x444c0000 + 2 + ((S_COUNT - 1) << 8);
+            uint16_t old[A_COUNT][4] = {{BTN_A}};
+            FILE* f = fopen("/tmp/save/settings.bin", "wb"); fwrite(&m, 4, 1, f); fwrite(cfg.v, 4, S_COUNT - 1, f); fwrite(old, sizeof old, 1, f); fclose(f);
+            Settings n; n.load("/tmp/save");
+            check(n.i(S_BODY) == 3 && n.bind[A_GAS][0] == BTN_R1 && n.i(S_HINTS) == 1, "settings of 1.2 are kept, with the new buttons");
+        }
         records.cup[1][1][0] = 2; records.save();
         for (uint32_t old : {0x444c5201u, 0x444c5202u}) {
             records.save();

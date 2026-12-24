@@ -11,6 +11,7 @@ struct Kart {
     float boost = 0;              // the meter, 0 to 100
     uint8_t data = 0;             // Data Acceleration Modules on board, 0 to 16: each adds to its pull and a little to its speed
     uint8_t spill = 0;            // modules just knocked out of it, for the race to lay on the road
+    bool dry = false;             // the meter ran out: no boost until there is a little in it again
     bool charging = false;        // on a pad that fills the meter
     float coil = 0;               // above 0 in a magnetic chamber
     bool onGround = true, boosting = false, supersonic = false, hover = false, rough = false, mag = false;

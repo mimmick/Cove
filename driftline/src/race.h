@@ -31,8 +31,11 @@ struct Shot {   // something loose on the track
 constexpr int MAX_SHOTS = 24;
 
 struct LightWall {
+    static constexpr float LOW = -4, HIGH = 54, HIGH_CAR = 45;  // from the wheels up. A cycle leaves one, and a car two that are 15% lower
+    static constexpr float high(int body) { return body >= FIRST_CYCLE ? HIGH : HIGH_CAR; }
+    static constexpr float row(int body) { return body >= FIRST_CYCLE ? 0 : 31.f; }  // from the middle of a car to each of its rows of wheels
     static constexpr int N = 96, TICKS = 9;  // a post every nine ticks: about 7 s
-    struct Post { V3 p, up; float until = 0; uint8_t kind = 0; } post[N];  // kind: 0 none, 1 supersonic, 2 the item
+    struct Post { V3 p, up, r; float until = 0; uint8_t kind = 0; } post[N];  // kind: 0 none, 1 supersonic, 2 the item
     int head = 0;                            // the next post to write
 };
 struct Racer {

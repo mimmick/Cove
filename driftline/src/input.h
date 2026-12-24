@@ -20,7 +20,8 @@ enum Action : uint8_t {
     A_GAS, A_BRAKE, A_STEER_L, A_STEER_R, A_DRIFT, A_BOOST, A_ITEM, A_REAR, A_UP, A_DOWN,
     A_COUNT
 };
-constexpr int BIND_SLOTS = 4;
+constexpr int BIND_SLOTS = 5;  // three for a gamepad, then a keyboard and a TV remote
+enum Make : uint8_t { MAKE_XBOX, MAKE_PLAYSTATION };  // whose signs a gamepad has on its buttons
 extern const char* const ACTION_NAMES[A_COUNT];
 
 struct InputEvent {
@@ -29,6 +30,7 @@ struct InputEvent {
     bool gamepad;
     float value;     // key: 0 or 1. axis: -1..1
     int32_t dev = 0; // which controller
+    uint8_t make = MAKE_XBOX;
 };
 
 constexpr int MAX_PLAYERS = 4;
@@ -44,6 +46,8 @@ public:
     float axis(Axis a) const { return axes[a]; }
     bool onRemote = true;    // last used device was a TV remote
     bool onPad = true;       // ... or a gamepad rather than a keyboard
+    uint8_t make = MAKE_XBOX;
+    int binds(Action a, uint16_t* out) const;  // the buttons for it on whatever was used last, up to three
 private:
     float read(uint16_t code) const;
     uint32_t keys[key::COUNT / 32] = {};

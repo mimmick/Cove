@@ -6,7 +6,7 @@
 Settings cfg;
 Records records;
 static char path[512], recordPath[512];
-constexpr uint32_t magic(int count, int version = 2) { return 0x444c0000 + version + (count << 8); }  // 2: the buttons of 1.1
+constexpr uint32_t magic(int count, int version = 3) { return 0x444c0000 + version + (count << 8); }  // it goes up when the buttons change
 constexpr uint32_t RECORD_MAGIC = 0x444c5203, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
 constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
@@ -17,7 +17,7 @@ void Settings::defaults() {
         1, .12f, 1, 1,           // sticks. Automatic throttle and steering help for the TV remote only
         80, 55, 100, 65,
         1, 1, 0, 0, 0, 6, 0,     // the second speed class, with the first light cycle
-        0, 0,
+        0, 0, 1,                 // button tips when they are useful
     };
     memcpy(v, d, sizeof v);
     defaultBinds();
@@ -25,18 +25,18 @@ void Settings::defaults() {
 
 void Settings::defaultBinds() {
     using namespace key;
-    // Columns: gamepad, gamepad again, keyboard, TV remote
+    // Columns: gamepad, twice more, keyboard, TV remote. Drift and brake share the left of a gamepad: see Game::control
     const uint16_t d[A_COUNT][BIND_SLOTS] = {
-        {BTN_A, 0, W, 0},                            // Accelerate
-        {BTN_B, 0, S, DPAD_DOWN},                    // Brake, reverse
-        {axisCode(AX_LX, -1), 0, A, DPAD_LEFT},      // Steer left
-        {axisCode(AX_LX, +1), 0, D, DPAD_RIGHT},     // Steer right
-        {BTN_R1, axisCode(AX_RT, +1), SPACE, MEDIA_PLAY_PAUSE},  // Hop, drift, trick
-        {BTN_X, 0, SHIFT_L, DPAD_UP},                // Boost, hover
-        {BTN_L1, axisCode(AX_LT, +1), E, DPAD_CENTER},  // Item
-        {BTN_Y, BTN_R3, Q, MENU},                    // Look behind
-        {axisCode(AX_LY, +1), 0, S, DPAD_DOWN},      // Nose up
-        {axisCode(AX_LY, -1), 0, 0, 0},              // Nose down
+        {BTN_R1, axisCode(AX_RT, +1), 0, W, 0},           // Accelerate
+        {BTN_L1, axisCode(AX_LT, +1), 0, S, DPAD_DOWN},   // Brake, reverse
+        {axisCode(AX_LX, -1), 0, 0, A, DPAD_LEFT},        // Steer left
+        {axisCode(AX_LX, +1), 0, 0, D, DPAD_RIGHT},       // Steer right
+        {BTN_L1, axisCode(AX_LT, +1), 0, SPACE, MEDIA_PLAY_PAUSE},  // Drift, hop, trick
+        {BTN_A, BTN_X, BTN_B, SHIFT_L, DPAD_UP},          // Boost, hover
+        {BTN_Y, 0, 0, E, DPAD_CENTER},                    // Item
+        {BTN_R3, BTN_SELECT, 0, Q, MENU},                 // Look behind
+        {axisCode(AX_LY, +1), 0, 0, S, DPAD_DOWN},        // Nose up
+        {axisCode(AX_LY, -1), 0, 0, 0, 0},                // Nose down
     };
     memcpy(bind, d, sizeof bind);
 }
@@ -50,14 +50,14 @@ void Settings::load(const char* dir) {
     Settings t = *this;  // a file from an earlier version has fewer: the rest keep their defaults
     bool got = fread(&m, 4, 1, f) == 1;
     const int n = m >> 8 & 0xff;
-    got = got && n >= FIRST_COUNT && n <= S_COUNT && (m == magic(n) || m == magic(n, 1)) && fread(t.v, 4, n, f) == size_t(n) && fread(t.bind, sizeof t.bind, 1, f) == 1;
+    got = got && n >= FIRST_COUNT && n <= S_COUNT && m >= magic(n, 1) && m <= magic(n) && fread(t.v, 4, n, f) == size_t(n);
+    if (m == magic(n)) got = got && fread(t.bind, sizeof t.bind, 1, f) == 1;  // an earlier version had its buttons elsewhere: they start afresh
     fclose(f);
     if (!got) return;
     for (float x : t.v) if (!(std::isfinite(x) && fabsf(x) < 1000)) return;
     static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, 4}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
-        {S_MIRROR, 2}, {S_CUP, 2}, {S_TRACK, 8}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}};
+        {S_MIRROR, 2}, {S_CUP, 2}, {S_TRACK, 8}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}};
     for (auto& l : LIMITS) if (t.i(l.s) < 0 || t.i(l.s) >= l.n) return;
-    if (m == magic(n, 1)) memcpy(t.bind, bind, sizeof bind);  // 1.0 had its buttons elsewhere
     *this = t;
 }
 

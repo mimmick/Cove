@@ -6,6 +6,7 @@
 
 static constexpr float PI = float(M_PI);
 static constexpr uint32_t DIM = 0xa9a5cc;
+static constexpr float MAP_ROOM = 76;  // what the shared map takes from each quarter of the screen
 const char* const PLACE_END[MAX_CARS] = {"st", "nd", "rd", "th", "th", "th", "th", "th"};
 static constexpr uint32_t PLACE_COLOR[MAX_CARS] = {0xffd21f, 0xd6e6ff, 0xffa268, 0xffffff, 0xffffff, 0xffffff, 0xc8c4e8, 0xc8c4e8};
 
@@ -48,6 +49,178 @@ void itemIcon(ItemKind k, float x, float y, float s, int a, float time) {
     }
 }
 
+// A button: a disc for those of a gamepad and a remote, a cap for a shoulder button or a key
+float keyCap(float x, float y, float h, uint16_t c, uint8_t make, int a) {
+    using namespace gfx;
+    using namespace key;
+    const bool ps = make == MAKE_PLAYSTATION;
+    const float u = h / 30, cx = x + h / 2, cy = y + h / 2;
+    const uint32_t white = rgba(C_WHITE, a), ink = rgba(C_INK, a);
+    auto disc = [&](uint32_t rim) { if (a) { arc(cx, cy, 0, h / 2, 0, 2 * PI, rgba(rim, a)); arc(cx, cy, 0, h / 2 - 2.4f * u, 0, 2 * PI, ink); } };
+    auto arrow = [&](float dx, float dy, float at, float big = 1) {  // a triangle that points away from the middle
+        const V3 o(cx + dx * at * u, cy + dy * at * u, 0), d(dx * 6 * u * big, dy * 6 * u * big, 0), n(-dy * 5.5f * u * big, dx * 5.5f * u * big, 0), q[4] = {o + n, o + d, o - n, o + d};
+        if (a) quad(q, white);
+    };
+    if (c >= BTN_A && c <= BTN_Y && c != 98) {
+        const int i = c == BTN_A ? 0 : c == BTN_B ? 1 : c == BTN_X ? 2 : 3;
+        static constexpr uint32_t COL[2][4] = {{0x6dd64b, 0xff5247, 0x4aa8ff, 0xffd21f}, {0x7fb2ff, 0xff6a78, 0xff8fd0, 0x5fe0b8}};
+        const uint32_t col = COL[ps][i];
+        disc(col);
+        if (!a) return h;
+        if (!ps) { static const char* const S[] = {"A", "B", "X", "Y"}; text(cx, cy - 12.5f * u, 23 * u, rgba(col, a), S[i], 1); return h; }
+        const float r = 6.5f * u, w = 2.6f * u;
+        auto l = [&](float x0, float y0, float x1, float y1) { line(cx + x0 * r, cy + y0 * r, cx + x1 * r, cy + y1 * r, w, rgba(col, a)); };
+        if (i == 0) { l(-1, -1, 1, 1); l(-1, 1, 1, -1); }
+        else if (i == 1) arc(cx, cy, r - w / 2, r + w / 2, 0, 2 * PI, rgba(col, a));
+        else if (i == 2) { l(-1, -1, 1, -1); l(1, -1, 1, 1); l(1, 1, -1, 1); l(-1, 1, -1, -1); }
+        else { l(0, -1.15f, 1.1f, .8f); l(1.1f, .8f, -1.1f, .8f); l(-1.1f, .8f, 0, -1.15f); }
+        return h;
+    }
+    if (c >= DPAD_UP && c <= DPAD_RIGHT) {
+        disc(0xb8b4dc);
+        arrow(c == DPAD_LEFT ? -1.f : c == DPAD_RIGHT ? 1.f : 0, c == DPAD_UP ? -1.f : c == DPAD_DOWN ? 1.f : 0, -3.5f, 1.45f);
+        return h;
+    }
+    const int axis = c & AXIS_FLAG ? c >> 1 & 7 : -1;
+    if (axis >= 0 && axis < AX_LT) {  // a stick, and which way
+        disc(0xb8b4dc);
+        const float s = c & 1 ? -1.f : 1.f, dx = axis & 1 ? 0 : s, dy = axis & 1 ? s : 0;
+        if (a) text(cx - dx * 4 * u, cy - dy * 4.5f * u - 9 * u, 16 * u, white, axis < AX_RX ? "L" : "R", 1);
+        arrow(dx, dy, dy ? 6.5f : 6);
+        return h;
+    }
+    char t[24];
+    const char* s = t;
+    switch (c) {
+    case BTN_L1: s = ps ? "L1" : "LB"; break;
+    case BTN_R1: s = ps ? "R1" : "RB"; break;
+    case BTN_L2: s = ps ? "L2" : "LT"; break;
+    case BTN_R2: s = ps ? "R2" : "RT"; break;
+    case BTN_L3: s = ps ? "L3" : "LS"; break;
+    case BTN_R3: s = ps ? "R3" : "RS"; break;
+    case BTN_START: s = ps ? "OPTIONS" : "START"; break;
+    case BTN_SELECT: s = ps ? "SHARE" : "VIEW"; break;
+    case ESCAPE: s = "Esc"; break;
+    case BACK: s = "Back"; break;
+    default: if (axis == AX_LT) s = ps ? "L2" : "LT"; else if (axis == AX_RT) s = ps ? "R2" : "RT"; else bindName(c, t, sizeof t);
+    }
+    const float size = 21 * u, w = fmaxf(h, textWidth(size, s) + 14 * u);
+    if (a) { rect(x, y, w, h, rgba(0xb8b4dc, a)); rect(x + 2.4f * u, y + 2.4f * u, w - 4.8f * u, h - 4.8f * u, ink); text(x + w / 2, cy - 11.5f * u, size, white, s, 1); }
+    return w;
+}
+float keyCaps(float x, float y, float h, const uint16_t* c, int n, uint8_t make, int a) {
+    float w = 0;
+    for (int i = 0; i < n; i++) w += (i ? h * .14f : 0) + keyCap(x + w + (i ? h * .14f : 0), y, h, c[i], make, a);
+    return w;
+}
+
+namespace {
+struct Prompt { uint16_t c[6]; int n = 0; const char* label = ""; };
+constexpr int MAX_PROMPTS = 8;
+// Rows of buttons with what they do, centred on x, the last one at the bottom
+void prompts(const Prompt* p, int n, float x, float bottom, float h, float room, uint8_t make, int a) {
+    using namespace gfx;
+    if (a <= 0) return;
+    const float size = h * .8f, gap = h * .75f;
+    float width[MAX_PROMPTS], total = 0;
+    for (int i = 0; i < n; i++) { width[i] = keyCaps(0, 0, h, p[i].c, p[i].n, make, 0) + h * .3f + textWidth(size, p[i].label); total += width[i] + (i ? gap : 0); }
+    const float want = total / std::max(1, int(ceilf(total / room))), limit = fminf(fmaxf(want * 1.12f, want + 20), fmaxf(room, want));  // rows of about the same length
+    int row[MAX_PROMPTS], rows = 0;
+    float wide[MAX_PROMPTS] = {};
+    for (int i = 0; i < n; i++) {
+        if (!i || wide[rows - 1] + gap + width[i] > limit) wide[rows++] = width[i]; else wide[rows - 1] += gap + width[i];
+        row[i] = rows - 1;
+    }
+    float at = 0;
+    for (int i = 0; i < n; i++) {
+        const int r = row[i];
+        const float y = bottom - (rows - r) * (h + 11) + 6;
+        if (!i || row[i - 1] != r) { at = x - wide[r] / 2; rect(at - 14, y - 4, wide[r] + 28, h + 8, rgba(C_INK, a * 175 / 255), -5); }
+        const float k = keyCaps(at, y, h, p[i].c, p[i].n, make, a) + h * .3f;
+        text(at + k, y + h / 2 - size * .54f, size, rgba(C_WHITE, a), p[i].label);
+        at += width[i] + gap;
+    }
+}
+}  // namespace
+
+// Which tip would help right now
+void Game::advise(Player& p) {
+    const Kart& k = cur.kart[p.car];
+    p.tipTime = fmaxf(0, p.tipTime - TICK_DT);
+    p.tipWait = fmaxf(0, p.tipWait - TICK_DT);
+    if (cfg.i(S_HINTS) != 1 || !race.running || race.racer[p.car].done || k.gone > 0 || k.spin > 0 || k.ride > 0) { p.tipTime = 0; return; }
+    const Track& t = race.track;
+    const float speed = len(k.vel);
+    Tip now = TIP_NONE;
+    const bool pushing = p.pad->held(A_GAS) || cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && p.pad->onRemote);
+    p.stuck = speed < 200 && race.clock > 3 && pushing ? p.stuck + TICK_DT : 0;
+    if (race.racer[p.car].wrongWay || p.stuck > 1) now = TIP_REVERSE;
+    else if (race.clock < 9) return;  // every button is on show then
+    else if (k.at.cut < 0) {
+        if (!p.pad->onRemote && k.trick <= 0 && speed > 700) {  // a remote does tricks by itself
+            for (const Feature& f : t.features) if (f.kind == FT_RAMP) { const float d = Race::distance(t, k.at.s, f.s + f.len); if (d > 0 && d < speed * .9f && fabsf(k.at.lat - f.lat) < f.w + 40) now = TIP_TRICK; }
+            if (t.at(k.at.s + speed * .4f).flags & TF_GAP) now = TIP_TRICK;
+        }
+        if (!now && !k.onGround && k.air > .25f && !k.hover && k.boost > 15) now = TIP_HOVER;
+        if (!now && k.onGround && !k.drift && speed > 900 && fabsf(t.at(k.at.s + 500).bend) > 1 / 3000.f && !(k.mag)) now = TIP_DRIFT;
+        if (!now && k.onGround && !k.boosting && k.boost > 92 && fabsf(t.at(k.at.s + 700).bend) < 1 / 9000.f) now = TIP_BOOST;
+    }
+    if (now && now == p.tip && p.tipTime > 0) { p.tipTime = fmaxf(p.tipTime, .35f); return; }
+    if (now && p.tipTime <= 0 && (p.tipWait <= 0 || now == TIP_REVERSE) && (p.tipSeen[now] < 3 || now == TIP_REVERSE)) { p.tip = now; p.tipTime = 1.6f; p.tipWait = 4; p.tipSeen[now]++; }
+}
+
+void Game::tips(const Player& p) {
+    const int mode = cfg.i(S_HINTS);
+    if (!mode || screen != SC_NONE) return;
+    const Pad& pad = *p.pad;
+    const bool one = numPlayers == 1;
+    const float h = one ? 26 : p.h < 700 && p.w < 700 ? 22 : 24, bottom = p.H - (one ? 26 : 12);
+    // On a shared screen they fit between the modules and the speed, and beside the map
+    const float side = !one && p.h < 700 && p.w < 700 ? MAP_ROOM : 0, l = 338 + (p.x > 0 ? side : 0);
+    const float right = numPlayers == 2 && p.h < 700 && p.y == 0 ? 1100 : p.W - 206 - (p.x > 0 ? 0 : side), x = one ? 640 : (l + right) / 2, room = one ? 640 : right - l - 30;
+    Prompt q[MAX_PROMPTS];
+    int n = 0;
+    auto add = [&](std::initializer_list<Action> as, const char* label) {
+        Prompt& k = q[n];
+        for (Action a : as) k.n += pad.binds(a, k.c + k.n);
+        k.label = label;
+        if (k.n) n++;
+    };
+    const Racer& r = race.racer[p.car];
+    if (r.item && r.roll <= 0 && !r.done) {  // beside the item. Those that are thrown can go backwards
+        const float LEFT = (one ? 48 : 30) + (p.x > 0 && !one && p.h < 700 && p.w < 700 ? MAP_ROOM : 0), y = (one ? 48 : 30) + (one ? 58 : 42);
+        add({A_ITEM}, r.item == IT_GLITCH ? "Drop" : r.item == IT_DISC || r.item == IT_SEEKER || r.item == IT_PURGE ? "Throw" : "Use");
+        if (r.item == IT_DISC) add({A_UP, A_ITEM}, "Behind");
+        float at = LEFT + 116;
+        for (int i = 0; i < n; i++) { at += keyCaps(at, y, h, q[i].c, q[i].n, pad.make, 255) + 7; at += gfx::text(at, y + 2, h * .8f, rgba(C_WHITE), q[i].label) + 18; }
+        n = 0;
+        for (Prompt& k : q) k = Prompt();
+    }
+    uint16_t a[6], b[6];
+    const int nb = pad.binds(A_BRAKE, b);
+    const bool shared = pad.binds(A_DRIFT, a) == nb && nb && !memcmp(a, b, nb * 2), auto_ = cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && pad.onRemote);
+    const bool all = !r.done && race.clock > -3.4f && (mode == 2 || race.clock < 9);
+    if (all && r.warn < .02f && p.tipTime <= 0) {
+        if (!auto_) add({A_GAS}, "Accelerate");
+        if (pad.onRemote) { add({A_STEER_L, A_STEER_R}, "Steer, hold in a bend to drift"); add({A_BRAKE}, "Brake"); }
+        else if (shared) add({A_DRIFT}, "Drift, or reverse");
+        else { add({A_DRIFT}, "Drift"); add({A_BRAKE}, "Brake"); }
+        add({A_BOOST}, "Boost"); add({A_ITEM}, "Item"); add({A_REAR}, "Look back");
+        prompts(q, n, x, bottom, h, room, pad.make, int(255 * clampf(mode == 2 ? 1 : (9 - race.clock) * 2, 0, 1)));
+        return;
+    }
+    if (p.tipTime <= 0 || r.warn > .02f) return;
+    switch (p.tip) {
+    case TIP_TRICK: add({A_DRIFT}, "Trick"); break;
+    case TIP_HOVER: add({A_BOOST}, "Hover"); break;
+    case TIP_DRIFT: if (pad.onRemote) add({A_STEER_L, A_STEER_R}, "Hold to drift"); else add({A_DRIFT}, "Hold and steer to drift"); break;
+    case TIP_BOOST: add({A_BOOST}, "Boost"); break;
+    case TIP_REVERSE: add({A_BRAKE}, shared && !auto_ ? "Reverse: let go of the accelerator" : "Reverse"); break;
+    default: break;
+    }
+    prompts(q, n, x, bottom, h + 6, room, pad.make, int(255 * clampf(p.tipTime * 4, 0, 1)));
+}
+
 // A map: the current track with the cars on it, or any track on its own
 void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mirrored, float wide) {
     const Outline& o = outline[id];
@@ -57,11 +230,19 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
         for (int i = 0; i < OUTLINE; i++) {
             const int j = (i + 1) % OUTLINE;
             const V3 a = P(o.x[i], o.y[i]), b = P(o.x[j], o.y[j]);
-            gfx::line(a.x, a.y, b.x, b.y, pass ? wide : wide + 5, pass ? rgba(0xe6eaff, 230) : rgba(C_INK, 190));
+            gfx::line(a.x, a.y, b.x, b.y, pass ? wide : wide + 5, pass ? rgba(0xe6eaff, 165) : rgba(C_INK, 120));
         }
     const V3 a = P(o.x[0], o.y[0]);
     gfx::rect(a.x - 3, a.y - 8, 6, 16, rgba(C_YELLOW));
     if (!s) return;
+    for (const Cut& c : race.track.cuts) {  // the backdoor, thin and green
+        V3 a;
+        for (int i = 0; i <= 8; i++) {
+            const V3 q = c.sample[c.in + (c.out - c.in) * i / 8].pos, b = P((q.x - mapX) * mapK, ((mirrored ? -q.y : q.y) - mapY) * mapK);
+            if (i) gfx::line(a.x, a.y, b.x, b.y, 2.5f, rgba(0x5dff6a, 200));
+            a = b;
+        }
+    }
     for (int n = race.cars - 1; n >= 0; n--) {  // the leader on top, and players above everyone
         const int i = race.order[n];
         const Kart& k = s->kart[i];
@@ -80,7 +261,7 @@ void Game::nameplates(const Snapshot& s, const Player& p) {
         if (z < 260 || z > 2600) continue;
         float x, y;
         if (!gfx::project(p.cam, s.kart[i].pos + p.cam.rot.u * 85, x, y) || x < 0 || x > p.W || y < 60) continue;
-        if (numPlayers == 1 && ((x < 270 && y > 180) || (x > 1020 && y < 420))) continue;  // not over the order or the map
+        if (numPlayers == 1 && ((x < 270 && y > 180) || (x > 980 && y < 445))) continue;  // not over the order or the map
         const float size = clampf(17000 / z, 15, 24), w = gfx::textWidth(size, names[i]) + size * .7f;
         const int a = int(255 * clampf((2600 - z) / 600, 0, 1)), d2 = driver(i);
         gfx::rect(x - w / 2, y - size * 1.3f, w, size * 1.2f, rgba(C_INK, a * 170 / 255), -4);
@@ -96,7 +277,7 @@ void Game::hud(const Snapshot& s, Player& p) {
     const Racer& r = race.racer[p.car];
     const float W = p.W, H = p.H, midX = W / 2, midY = H / 2, EDGE = numPlayers == 1 ? 48 : 30;
     // In quarters, what lies next to the shared map makes room for it
-    const float quarter = p.h < 700 && p.w < 700 ? 62.f : 0, LEFT = EDGE + (p.x > 0 ? quarter : 0), RIGHT = W - EDGE - (p.x > 0 ? 0 : quarter);
+    const float quarter = p.h < 700 && p.w < 700 ? MAP_ROOM : 0, LEFT = EDGE + (p.x > 0 ? quarter : 0), RIGHT = W - EDGE - (p.x > 0 ? 0 : quarter);
     const uint32_t neon = COLOURS[colours[p.car]].neon, white = rgba(C_WHITE), ink = rgba(C_INK);
     if (p.flash > 0) vignette(p.flashColor, int(170 * clampf(p.flash, 0, 1)));
     if (me.slow > 0) {  // flooded: the picture drops lines
@@ -226,11 +407,11 @@ void Game::hud(const Snapshot& s, Player& p) {
         snprintf(t, sizeof t, "%d", int(len(me.vel) * .2f + .5f));  // in the city's own km/h
         text(cx - 2, cy - 30, 50, white, t, 1);
         text(cx - 2, cy + 18, 18, rgba(DIM), "KM/H", 1);
-        text(cx - 2, cy + 60, 20, rgba(me.hover ? neon : C_YELLOW), me.hover ? "HOVER" : "BOOST", 1);
+        text(cx - 2, cy + 60, 20, rgba(me.hover ? neon : me.dry ? 0xff5a3c : C_YELLOW), me.hover ? "HOVER" : me.dry ? "EMPTY" : "BOOST", 1);
     }
     // The order, down the left side, and the map
     if (numPlayers == 1) {
-        map(W - EDGE - 96, midY - 40, 190, &s, trackId, mirror, 4);
+        map(W - EDGE - 115, midY - 30, 228, &s, trackId, mirror, 4);
         if (!race.trial)
             for (int n = 0; n < race.cars; n++) {
                 const int i = race.order[n];
@@ -275,6 +456,7 @@ void Game::hud(const Snapshot& s, Player& p) {
         rect(midX - w / 2 * in - 8, y + 46, w * in, 4, rgba(p.noteColor, a), -1);
         if (in > .8f) text(midX - 5, y + 4, 34, rgba(p.noteColor, a), p.note, 1);
     }
+    tips(p);
     if (numPlayers > 1) {  // whose view this is
         snprintf(t, sizeof t, "P%d", int(&p - players) + 1);
         text(LEFT + 116, EDGE - 6, 34, rgba(PLAYER_COLOR[&p - players]), t);
@@ -294,7 +476,9 @@ void Game::board(const Snapshot& s) {
         if (mode == M_CUP) snprintf(t, sizeof t, "%s   RACE %d OF 4%s", CUPS[cup], leg + 1, mirror ? "   MIRRORED" : "");
         else snprintf(t, sizeof t, "%s%s", mode == M_TRIAL ? "TIME TRIAL" : "SINGLE RACE", mirror ? "   MIRRORED" : "");
         text(x + 2, 596, 28, rgba(C_YELLOW), t);
-        text(1230, 596, 24, rgba(DIM), input.onRemote ? "OK  skips" : "A  skips", 2);
+        text(1230, 596, 24, rgba(DIM), "skips", 2);
+        const uint16_t c = input.onRemote ? key::DPAD_CENTER : input.onPad ? key::BTN_A : key::W;
+        keyCap(1176 - keyCap(0, 0, 28, c, input.make, 0), 595, 28, c, input.make);
         return;
     }
     const float mid = numPlayers > 1 ? 360 : 260;  // on the seam between the views, clear of every car
@@ -307,7 +491,13 @@ void Game::board(const Snapshot& s) {
             arc(x, mid - 70, 36, 40, 0, 2 * PI, rgba(0x5a54a0));
             if (on) { arc(x, mid - 70, 0, r + 6, 0, 2 * PI, rgba(i == 2 ? 0xffd21f : 0xff3a4a, 90)); arc(x, mid - 70, 0, r - 4, 0, 2 * PI, rgba(i == 2 ? 0xffd21f : 0xff3a4a)); }
         }
-        if (numPlayers == 1 && c > -.4f) text(640, mid - 14, 26, rgba(C_WHITE), "Press Boost just before GO", 1);
+        if (numPlayers == 1 && c > -.4f) {
+            uint16_t k[6];
+            const int n = input.binds(A_BOOST, k);
+            const float w = keyCaps(0, 0, 28, k, n, input.make, 0) + 8, all = w + gfx::textWidth(26, "just before GO");
+            keyCaps(640 - all / 2, mid - 14, 28, k, n, input.make);
+            text(640 - all / 2 + w, mid - 14, 26, rgba(C_WHITE), "just before GO");
+        }
     } else if (race.clock < .9f) {
         const float k = 1 + .5f * fmaxf(0, 1 - race.clock * 6);
         const int a = int(255 * clampf((.9f - race.clock) * 4, 0, 1));
@@ -316,8 +506,8 @@ void Game::board(const Snapshot& s) {
     }
     if (numPlayers > 1 && race.clock > 1) {  // one small map for everyone, where the views meet
         const bool side = cfg.i(S_SPLIT) == 1;
-        const float size = numPlayers == 2 ? 140 : 104, x = numPlayers == 2 && !side ? 930 : 640, y = numPlayers == 3 && !side ? 430 : numPlayers == 2 && side ? 400 : 360;
-        arc(x, y, 0, size * .62f, 0, 2 * PI, rgba(C_INK, 150));
+        const float size = numPlayers == 2 ? 168 : 125, x = numPlayers == 2 && !side ? 930 : 640, y = numPlayers == 3 && !side ? 430 : numPlayers == 2 && side ? 400 : 360;
+        arc(x, y, 0, size * .62f, 0, 2 * PI, rgba(C_INK, 105));
         map(x, y, size, &s, trackId, mirror, 3);
     }
 }
