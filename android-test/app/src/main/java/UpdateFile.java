@@ -6,12 +6,10 @@ import android.os.ParcelFileDescriptor;
 import java.io.*;
 
 public class UpdateFile extends ContentProvider {
-    private static String name(Release.App app){
-        return app==Release.App.HOME?"Cove.apk":app==Release.App.PLAYER?"CovePlayer.apk":"CoveGame.apk";
-    }
+    private static String name(Release.App app){return app.file+".apk";}
     static Uri uri(Context c,Release.App app){return Uri.parse("content://"+c.getPackageName()+".update/"+name(app));}
     private static Release.App app(Context c,Uri u){
-        for(Release.App app:Release.App.values())if(uri(c,app).equals(u))return app;
+        for(Release.App app:Release.App.ALL)if(uri(c,app).equals(u))return app;
         return null;
     }
     private boolean known(Uri u){return app(getContext(),u)!=null;}

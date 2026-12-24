@@ -63,7 +63,7 @@ final class Updater {
     void versions(){
         if(transfer!=null||waiting||installing){say("Finish the current update first.");return;}
         List<Release.App> apps=new ArrayList<>(Arrays.asList(Release.App.HOME,Release.App.PLAYER));
-        if(BrowserPackage.supported())apps.add(Release.App.GAME);
+        if(BrowserPackage.supported())apps.addAll(Release.App.GAMES);
         String[] labels=new String[apps.size()+1];
         for(int i=0;i<apps.size();i++)labels[i]=apps.get(i).label;
         labels[apps.size()]="Edit repository address";
@@ -130,7 +130,9 @@ final class Updater {
     }
     void check(boolean user){check(user,null);}
     void browser(){check(true,Release.App.PLAYER);}
-    void game(){check(true,Release.App.GAME);}
+    void game(GamePackage game){
+        for(Release.App app:Release.App.GAMES)if(app.game==game)check(true,app);
+    }
     private void check(boolean user,Release.App app){
         if(!user){
             long now=System.currentTimeMillis(),last=prefs.getLong("lastAuto",0);
@@ -165,11 +167,15 @@ final class Updater {
     }
     private Release.Catalog catalog(String source){
         PackageManager pm=a.getPackageManager();
-        PackageInfo browser=BrowserPackage.installed(pm,BrowserPackage.ID,0),game=BrowserPackage.installed(pm,GamePackage.ID,0);
+        PackageInfo browser=BrowserPackage.installed(pm,BrowserPackage.ID,0);
+        List<Release.Track> games=new ArrayList<>();
+        for(Release.App app:Release.App.GAMES){
+            PackageInfo game=BrowserPackage.installed(pm,app.game.id,0);
+            games.add(new Release.Track(app,app.game.prefix,game==null?null:game.versionName,BrowserPackage.abi(game)));
+        }
         String prefix=a.getPackageName().equals("tv.cove.home")?"v":"home-v";
         return new Release.Catalog(source,new Release.Track(Release.App.HOME,prefix,version,null),
-            new Release.Track(Release.App.PLAYER,"player-v",browser==null?null:browser.versionName,BrowserPackage.abi(browser)),
-            new Release.Track(Release.App.GAME,"game-v",game==null?null:game.versionName,BrowserPackage.abi(game)));
+            new Release.Track(Release.App.PLAYER,"player-v",browser==null?null:browser.versionName,BrowserPackage.abi(browser)),games);
     }
     private String error(Exception e){
         if(e instanceof java.net.UnknownHostException||e instanceof java.net.ConnectException)
@@ -182,26 +188,29 @@ final class Updater {
     private void finish(Release.Catalog c,boolean legacy){
         transfer=null;checking=false;
         if(!repo().equals(c.repo)){if(manual)check(true,only);return;}
-        // A first install is offered only when asked for. The game's belongs to its tile in Games.
+        // A first install is offered only when asked for. A game's belongs to its tile in Games.
         List<Release> updates=new ArrayList<>();
         Release fresh=null;
         // Cove TV goes last because installing it closes this screen.
-        for(Release.Track t:new Release.Track[]{c.player,c.game,c.home}){
+        List<Release.Track> order=new ArrayList<>();
+        order.add(c.player);order.addAll(c.games);order.add(c.home);
+        for(Release.Track t:order){
             if(t.next==null||only!=null&&only!=t.app)continue;
             if(t.installed!=null)updates.add(t.next);
             else if(manual&&(only==t.app||t.app==Release.App.PLAYER))fresh=t.next;
         }
         if(!manual&&(!automatic()||hidden()||updates.isEmpty()))return;
-        String text=only!=null?c.track(only).summary():c.home.summary()+"\n"+c.player.summary()+
-            (c.game.installed!=null?"\n"+c.game.summary():"");
-        if(only==Release.App.GAME&&c.game.installed==null&&c.game.next==null&&!c.game.incomplete)
-            text=GamePackage.NAME+" is not available to download yet. Try again later.";
-        String title=only==Release.App.GAME?GamePackage.NAME:"Software updates";
+        Release.Track game=only!=null&&only.game!=null?c.track(only):null;
+        String text=only!=null?c.track(only).summary():c.home.summary()+"\n"+c.player.summary();
+        if(only==null)for(Release.Track t:c.games)if(t.installed!=null)text+="\n"+t.summary();
+        if(game!=null&&game.installed==null&&game.next==null&&!game.incomplete)
+            text=only.label+" is not available to download yet. Try again later.";
+        String title=game!=null?only.label:"Software updates";
         if(updates.isEmpty()&&fresh==null){box(title).setMessage(text).setPositiveButton("Close",null).show();return;}
         List<Release> offers=new ArrayList<>(updates);
         if(fresh!=null)offers.add(0,fresh);
         if(fresh!=null&&fresh.app==Release.App.PLAYER&&legacy)text+="\n\nPlayer installs separately. The original blue browser and its data will stay on the TV.";
-        if(only==Release.App.GAME)text="Version "+offers.get(0).tag+"   ·   "+size(offers.get(0));
+        if(game!=null)text="Version "+offers.get(0).tag+"   ·   "+size(offers.get(0));
         else for(Release r:offers)text+=(r==offers.get(0)?"\n\n":"\n")+r.app.label+" download   "+size(r);
         AlertDialog.Builder prompt=box(title).setNegativeButton("Later",null);
         final Release install=fresh;
@@ -271,7 +280,7 @@ final class Updater {
         }
     }
     private String id(Release.App app){
-        return app==Release.App.HOME?a.getPackageName():app==Release.App.PLAYER?BrowserPackage.ID:GamePackage.ID;
+        return app==Release.App.HOME?a.getPackageName():app==Release.App.PLAYER?BrowserPackage.ID:app.game.id;
     }
     private void cancelDownload(Release.Transfer task){
         if(transfer!=task)return;
@@ -342,7 +351,7 @@ final class Updater {
             throw new IOException("The signing certificate does not match the installed app.");
         if(r.app!=Release.App.HOME){
             boolean browser=r.app==Release.App.PLAYER;
-            if(cert.length!=1||!(browser?BrowserPackage.CERT:GamePackage.CERT).equals(Release.hex(java.security.MessageDigest.getInstance("SHA-256").digest(cert[0].toByteArray()))))
+            if(cert.length!=1||!(browser?BrowserPackage.CERT:r.app.game.cert).equals(Release.hex(java.security.MessageDigest.getInstance("SHA-256").digest(cert[0].toByteArray()))))
                 throw new IOException("Unrecognized signing certificate for "+r.app.label+".");
             try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(file)){
                 boolean found=false;

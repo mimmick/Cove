@@ -9,14 +9,25 @@ import java.util.*;
 /** One pass over the public release list, with independent app and browser versions. */
 final class Release {
     /** Each app Cove can install, with its own release tags and version numbers. */
-    enum App {
-        HOME("Cove TV",100),PLAYER("Cove Player Browser",200),GAME(GamePackage.NAME,100);
-        final String label;
-        final long limit;
-        App(String label,int megabytes){this.label=label;limit=megabytes*1024L*1024;}
-        String file(String version,String abi){
-            return this==HOME?"Cove-"+version+".apk":(this==PLAYER?"CovePlayer-":GamePackage.NAME+"-")+version+"-"+abi+".apk";
+    static final class App {
+        static final App HOME=new App("Cove TV","Cove",100,null),PLAYER=new App("Cove Player Browser","CovePlayer",200,null);
+        static final List<App> GAMES,ALL;
+        static{
+            List<App> games=new ArrayList<>();
+            for(GamePackage game:GamePackage.ALL)games.add(new App(game.name,game.name,100,game));
+            GAMES=Collections.unmodifiableList(games);
+            List<App> all=new ArrayList<>(Arrays.asList(HOME,PLAYER));
+            all.addAll(games);
+            ALL=Collections.unmodifiableList(all);
         }
+        final String label,file;
+        final long limit;
+        /** Set only for games. */
+        final GamePackage game;
+        private App(String label,String file,int megabytes,GamePackage game){
+            this.label=label;this.file=file;limit=megabytes*1024L*1024;this.game=game;
+        }
+        String file(String version,String abi){return file+"-"+version+(this==HOME?"":"-"+abi)+".apk";}
     }
     final App app;
     final String tag,url,sha256,abi;
@@ -77,13 +88,18 @@ final class Release {
     }
     static final class Catalog {
         final String repo;
-        final Track home,player,game;
-        private final Track[] tracks;
+        final Track home,player;
+        final List<Track> games;
+        private final List<Track> tracks;
         java.util.List<Release> history;
-        Catalog(String repo,Track home,Track player,Track game){
-            this.repo=repo;this.home=home;this.player=player;this.game=game;tracks=new Track[]{home,player,game};
+        Catalog(String repo,Track home,Track player,List<Track> games){
+            this.repo=repo;this.home=home;this.player=player;this.games=games;
+            tracks=new ArrayList<>(Arrays.asList(home,player));tracks.addAll(games);
         }
-        Track track(App app){return app==App.HOME?home:app==App.PLAYER?player:game;}
+        Track track(App app){
+            for(Track t:tracks)if(t.app==app)return t;
+            throw new IllegalArgumentException(app.label);
+        }
         void add(JSONArray page)throws IOException{
             for(int i=0;i<page.length();i++){
                 JSONObject r=page.optJSONObject(i);

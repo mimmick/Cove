@@ -346,22 +346,23 @@ public class MainActivity extends Activity {
             }
         }
         // Cove's own apps keep a tile while they are not installed. Opening it offers the download.
-        for(int n=0;n<2;n++){
-            boolean game=n==1;
-            String id=game?GamePackage.ID:BrowserPackage.ID;
+        List<GamePackage> own=new ArrayList<>(Arrays.asList(GamePackage.ALL));
+        own.add(0,null); // Cove Player Browser
+        for(GamePackage game:own){
+            String id=game!=null?game.id:BrowserPackage.ID;
             if(found.containsKey(id)||!BrowserPackage.supported())continue;
             long updated=updated(pm,getPackageName());
             AppCache.Entry old=known.get(id);
             if(old!=null&&old.matches("",false,updated)){tiles.put(id,old);continue;}
             try{
-                Drawable art=getDrawable(game?R.drawable.game_banner:R.drawable.web_banner);
+                Drawable art=getDrawable(game!=null?game.banner:R.drawable.web_banner);
                 if(banner==null)banner=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);
                 art.setBounds(0,0,320,180);
                 art.draw(new Canvas(banner));String edge=edgeArt(banner,bytes);bytes.reset();
                 banner.compress(Bitmap.CompressFormat.JPEG,92,bytes);
-                JSONObject item=new JSONObject().put("id",id).put("name",game?GamePackage.NAME:"Cove Player Browser")
+                JSONObject item=new JSONObject().put("id",id).put("name",game!=null?game.name:"Cove Player Browser")
                     .put("wide",true).put("edge",edge).put("icon","data:image/jpeg;base64,"+android.util.Base64.encodeToString(bytes.toByteArray(),2));
-                if(game)item.put("game",true).put("get",true);
+                if(game!=null)item.put("game",true).put("get",true);
                 tiles.put(id,new AppCache.Entry(id,"",false,updated,item.toString()));
                 redrawn=true;
             }catch(Exception ignored){}
@@ -831,7 +832,8 @@ public class MainActivity extends Activity {
                     i=getPackageManager().getLeanbackLaunchIntentForPackage(id);
                     if(i==null){updater.browser();return;}
                 }
-                if(GamePackage.ID.equals(id)&&i==null){updater.game();return;}
+                GamePackage game=GamePackage.find(id);
+                if(game!=null&&i==null){updater.game(game);return;}
                 if(i==null)i=playback.get(id);
                 if(i==null&&PlaybackInfo.supported(id))i=getPackageManager().getLeanbackLaunchIntentForPackage(id);
                 try{if(i!=null){startActivity(i);return;}}catch(RuntimeException ignored){}
