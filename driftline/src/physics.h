@@ -9,6 +9,9 @@ struct Kart {
     float steer = 0, wheel[4] = {}, roll = 0;  // front wheels, suspension travel (up is positive), and how far the wheels have turned
     uint8_t body = 0;
     float boost = 0;              // the meter, 0 to 100
+    uint8_t data = 0;             // Data Acceleration Modules on board, 0 to 10: each adds to its pull and a little to its speed
+    bool charging = false;        // on a pad that fills the meter
+    float coil = 0;               // above 0 in a magnetic chamber
     bool onGround = true, boosting = false, supersonic = false, hover = false, rough = false, mag = false;
     int8_t drift = 0;             // which way it is locked: -1 left, 1 right
     uint8_t tier = 0;             // how far the drift has built up, 0 to 3
@@ -30,13 +33,14 @@ struct KartInput {
     bool hop = false, boost = false, item = false, back = false;
 };
 struct KartEvents {  // a bit for each car
-    uint16_t hopped = 0, landed = 0, tricked = 0, tricks = 0, kicked = 0, dashed = 0, scraped = 0, spun = 0, fell = 0, back = 0, bumped = 0, drifted = 0, tierUp = 0, sonic = 0;
+    uint16_t hopped = 0, landed = 0, tricked = 0, tricks = 0, kicked = 0, dashed = 0, scraped = 0, spun = 0, fell = 0, back = 0, bumped = 0, drifted = 0, tierUp = 0, sonic = 0, charged = 0, coiled = 0;
     float hard[MAX_CARS] = {};    // how hard it hit something
 };
 struct CarShape { V3 size, offset, frontWheel, backWheel; float frontRad, backRad; };
 struct Stats { float top, accel, grip, drift; };  // each about 1
 extern const Stats STATS[NUM_BODIES];
 
+constexpr int FULL_DATA = 10, DATA_LOST = 3;  // how many a car can carry, and how many a hit or a fall costs
 constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
 
 namespace physics {

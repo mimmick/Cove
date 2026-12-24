@@ -29,7 +29,7 @@ struct Player {
     float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
     char note[44] = "";               // what just happened to it
     uint32_t noteColor = 0;
-    float noteTime = 0, flash = 0, slot = 0, place = 0, warned = 0;
+    float noteTime = 0, flash = 0, slot = 0, chip = 0, place = 0, warned = 0;
     uint32_t flashColor = 0;
 };
 constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};

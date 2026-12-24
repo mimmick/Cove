@@ -363,6 +363,45 @@ struct Builder {
                 }
             }
             for (float s : {-1.f, 1.f}) b.quad(S(k0, f.lat + s * f.w, 5), S(k0, f.lat + s * (f.w - 12), 5), S(k1, f.lat + s * (f.w - 12), 5), S(k1, f.lat + s * f.w, 5), k0.u, lit(0xff4fa8));
+        } else if (f.kind == FT_CHARGE) {  // a battery let into the road, with a bolt down its middle
+            const uint32_t green = lit(0x7dffb2);
+            const int N = 5;
+            for (int j = 0; j < N; j++) {
+                const Sample a = t.at(f.s + f.len * j / N), c = t.at(f.s + f.len * (j + 1) / N), m = t.at(f.s + f.len * (j + .12f) / N);
+                b.quad(S(a, f.lat - f.w, 4), S(a, f.lat + f.w, 4), S(c, f.lat + f.w, 4), S(c, f.lat - f.w, 4), k0.u, rgba(0x0b2a2e));
+                for (float s : {-1.f, 1.f}) {  // its cells, which the renderer lights one after another
+                    b.quad(S(m, f.lat + s * f.w * .42f, 6), S(m, f.lat + s * f.w * .86f, 6), S(c, f.lat + s * f.w * .86f, 6), S(c, f.lat + s * f.w * .42f, 6), k0.u, lit(0x1c6b58));
+                    b.quad(S(a, f.lat + s * f.w, 6), S(a, f.lat + s * (f.w - 14), 6), S(c, f.lat + s * (f.w - 14), 6), S(c, f.lat + s * f.w, 6), k0.u, green);
+                }
+            }
+            auto Z = [&](float q, float x) { const Sample k = t.at(f.s + f.len * q); return S(k, f.lat + f.w * x, 7); };
+            b.tri(Z(.95f, .16f), Z(.42f, -.3f), Z(.5f, .08f), k0.u, lit(0xe9fff4));
+            b.tri(Z(.05f, -.16f), Z(.58f, .3f), Z(.5f, -.08f), k0.u, lit(0xe9fff4));
+        } else if (f.kind == FT_CHAMBER) {
+            const int N = 5;
+            for (int j = 0; j < N; j++) {
+                const Sample a = t.at(f.s + f.len * j / N), c = t.at(f.s + f.len * (j + 1) / N);
+                b.quad(S(a, f.lat - f.w, 4), S(a, f.lat + f.w, 4), S(c, f.lat + f.w, 4), S(c, f.lat - f.w, 4), k0.u, rgba(0x160f3c));
+                for (float s : {-1.f, 1.f}) b.quad(S(a, f.lat + s * f.w, 6), S(a, f.lat + s * (f.w - 22), 6), S(c, f.lat + s * (f.w - 22), 6), S(c, f.lat + s * f.w, 6), k0.u, lit(s < 0 ? 0x55e6ff : 0xff4fa8));
+            }
+            // The coils float over it, high enough at their ends for a car to slip out underneath
+            for (int c = 0; c < Track::COILS; c++) {
+                const Sample k = t.at(f.s + f.len * (c + .5f) / Track::COILS);
+                const V3 deep = k.f * 34;
+                const int M = 10;
+                for (int j = 0; j < M; j++) {
+                    auto Q = [&](int i, float grow, V3 off) { return t.coil(f, k, float(i) / M, grow) - w.origin + off; };
+                    const V3 out = Q(j, 0, {}) - (S(k, f.lat));
+                    b.quad(Q(j, 40, -deep), Q(j + 1, 40, -deep), Q(j + 1, 40, deep), Q(j, 40, deep), out, rgba(j & 1 ? 0x2a2560 : 0x352f78));
+                    b.quad(Q(j, 0, -deep), Q(j + 1, 0, -deep), Q(j + 1, 0, deep), Q(j, 0, deep), -out, rgba(0x120f33));
+                    for (float s : {-1.f, 1.f}) b.quad(Q(j, 0, deep * s), Q(j + 1, 0, deep * s), Q(j + 1, 40, deep * s), Q(j, 40, deep * s), k.f * s, rgba(0x241e54));
+                }
+                for (int e : {0, M}) {  // a pole at each end: one blue, one pink
+                    const V3 p = t.coil(f, k, float(e) / M, 20) - w.origin;
+                    const Frame g{p, k.f, k.r, k.u};
+                    obox(b, g, {-46, -30, -34}, {46, 30, 10}, lit(e ? 0xff4fa8 : 0x55e6ff));
+                }
+            }
         } else if (f.kind == FT_RAMP) {
             auto T = [&](float q, float lat, float up) { return lerp(S(k0, lat), S(k1, lat, f.h), q) + k0.u * up; };
             const float l = f.lat - f.w, r = f.lat + f.w;

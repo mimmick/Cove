@@ -44,6 +44,8 @@ struct Plan {
     void dash(float at, float lat = 0, float w = 2) { f.push_back({FT_DASH, at, lat, w, 3.6f, 0}); }
     void cubes(float at, float lat = 0, float w = 5) { f.push_back({FT_CUBES, at, lat, w, 0, 0}); }
     void ramp(float at, float lat = 0, float w = 3, float len = 9, float h = 2) { f.push_back({FT_RAMP, at, lat, w, len, h}); }
+    void charge(float at, float lat = 0, float w = 2.2f) { f.push_back({FT_CHARGE, at, lat, w, 10, 0}); }
+    void chamber(float at, float lat = 0, float w = 3, float len = 20) { f.push_back({FT_CHAMBER, at, lat, w, len, 0}); }
     void press(float at, float lat, float w, float period, float phase) { z.push_back({HZ_PRESS, at, lat, w, 4, 7, period, phase}); }
     void sweeper(float at, float w, float period, float phase) { z.push_back({HZ_SWEEPER, at, 0, w, 1.3f, 1.3f, period, phase}); }
     void tanker(float at, float lat, float speed) { z.push_back({HZ_TANKER, at, lat, 1.15f, 4.2f, 2.4f, speed, 0}); }
@@ -58,22 +60,26 @@ Plan plan(int id) {
         k = {K(0, 0, 0, 10), K(60, 0, 0, 10), K(112, 6, 1, 10).roll(10), K(144, 45, 3, 10).roll(20), K(126, 88, 2, 10).roll(12), K(84, 98, 0, 9),
              K(46, 80, 0, 9).rough(0, 6), K(6, 86, 3, 9).rough(6, 0), K(-26, 116, 5, 9), K(-68, 120, 3, 9).roll(-6), K(-98, 86, 0, 9).rough(5, 0), K(-94, 40, 0, 9), K(-62, 6, 0, 10), K(-30, 0, 0, 10)};
         p.dash(1.2f, -5); p.dash(1.2f, 5); p.cubes(2.1f); p.dash(4.3f, 4); p.ramp(5.35f, 0, 4); p.cubes(7.2f); p.dash(8.6f, 0, 3); p.ramp(9.7f, -3); p.cubes(11.3f);
+        p.charge(6.15f, -4); p.charge(10.4f, 3); p.chamber(12.35f, 4);
         break;
     case 1:  // Prism Harbor
         k = {K(0, 0, 0, 9), K(55, 0, 0, 9), K(100, -8, 4, 9), K(140, 6, 0, 9), K(166, 44, 4, 9).roll(8), K(158, 92, 0, 10), K(120, 120, 0, 12).lift(0), K(76, 122, 2, 12).lift(5),
              K(30, 122, 2, 12).lift(4), K(-8, 120, 0, 11), K(-44, 98, 5, 9).roll(8).rough(0, 7), K(-46, 62, 7, 9).roll(10).rough(0, 7), K(-84, 44, 4, 9).roll(-8), K(-104, 18, 1, 9), K(-76, -4, 0, 9).roll(-10), K(-36, 0, 0, 9)};
         p.cubes(1.3f); p.ramp(1.75f, 4); p.dash(3.4f, -4); p.cubes(5.1f); p.dash(6.75f, 6, 2.5f); p.cubes(7.4f, -6, 3); p.dash(7.7f, 6, 2.5f); p.ramp(8.4f, 6, 3, 9, 2.2f); p.dash(11.4f, 3); p.cubes(12.7f); p.dash(14.6f, 0, 3);
+        p.chamber(6.2f, -6); p.charge(10.3f); p.charge(13.3f, 3);
         break;
     case 2:  // Relay Canyon
         k = {K(0, 0, 0, 9), K(50, 0, 0, 9), K(94, 4, 5, 9), K(112, 8, 9, 9).is(TF_GAP), K(140, 20, 4, 11), K(166, 56, 2, 9).roll(14), K(152, 98, 2, 9).roll(10).rough(0, 8), K(112, 104, 5, 9), K(92, 80, 8, 9).roll(-10).rough(8, 0),
              K(60, 58, 12, 9), K(26, 62, 16, 9), K(8, 66, 19, 9).is(TF_GAP), K(-22, 74, 12, 11), K(-58, 92, 6, 9), K(-100, 88, 3, 9).roll(-12), K(-118, 50, 5, 9).roll(-10), K(-104, 18, 8, 9), K(-86, 5, 11, 9).is(TF_GAP), K(-60, 0, 4, 11), K(-28, 0, 0, 9)};
         p.cubes(1.1f); p.dash(2.35f, 0, 6.5f); p.cubes(5.2f); p.dash(6.6f, 5, 2); p.ramp(8.5f, 3); p.cubes(9.4f); p.dash(10.35f, 0, 6.5f); p.cubes(12.8f); p.dash(16.3f, 0, 6.5f);
         p.press(4.5f, -5, 3, 3.6f, 0); p.press(13.4f, 4, 3.4f, 3.2f, 1);
+        p.chamber(.4f, -4, 3, 18); p.charge(7.35f, -4); p.charge(14.5f);
         break;
     case 3:  // Skyline Exchange: crosses over itself
         k = {K(0, 0, 0, 10), K(56, 0, 0, 10), K(108, 0, 0, 10), K(150, 18, 2, 10).roll(12), K(160, 62, 6, 10).roll(14), K(124, 86, 10, 10).roll(8), K(78, 66, 14, 10), K(48, 22, 16, 10), K(34, -28, 16, 10),
              K(8, -72, 12, 10).roll(24).is(TF_MAG), K(-36, -90, 8, 9).roll(52).is(TF_MAG), K(-80, -70, 6, 9).roll(52).is(TF_MAG), K(-100, -30, 4, 10).roll(20).is(TF_MAG), K(-82, 0, 1, 10), K(-40, 0, 0, 10)};
         p.dash(.8f, 5); p.cubes(1.6f); p.cubes(4.6f); p.dash(6.2f, 0, 3); p.ramp(7.4f, 4, 3); p.ramp(7.4f, -4, 3); p.cubes(8.4f); p.dash(10.1f, 4); p.dash(10.9f, -4); p.cubes(12.6f); p.dash(13.5f, 5);
+        p.charge(5.3f); p.chamber(9.3f); p.charge(11.5f, 3);
         for (int i = 0; i < 6; i++) p.tanker(1.5f + i * 2.3f, i % 3 * 5.f - 5, 9.5f);
         break;
     case 4:  // Voltage Foundry
@@ -82,18 +88,21 @@ Plan plan(int id) {
         p.cubes(1.2f); p.dash(1.7f, 0, 3); p.cubes(3.6f); p.dash(5.6f, 6, 2.5f); p.dash(6.6f, -6, 2.5f); p.ramp(8.5f, 0, 4); p.cubes(9.6f); p.dash(11.5f, -3); p.cubes(13.4f); p.dash(14.5f, 0, 3);
         p.press(4.3f, -5, 4, 3, 0); p.press(4.55f, 5, 4, 3, 1.5f); p.press(6.2f, -6, 3.4f, 2.8f, .5f); p.press(12.3f, 4, 4, 3, .8f); p.press(12.7f, -4, 4, 3, 2.3f);
         p.sweeper(8.2f, 7, 3.4f, 0); p.sweeper(14.9f, 7, 3.8f, 1);
+        p.charge(3.1f, 3); p.charge(10.6f, 3); p.chamber(15.15f, 0, 3, 18);
         break;
     case 5:  // Ghost Sector: half-pipes
         k = {K(0, 0, 0, 9), K(52, 0, 0, 9), K(96, 10, -4, 11).bowl(3), K(118, 50, -8, 11).bowl(5).is(TF_MAG), K(96, 90, -8, 11).bowl(5).is(TF_MAG), K(54, 92, -6, 10).bowl(3), K(26, 64, -3, 9).rough(6, 0), K(-10, 54, 0, 9), K(-28, 84, 2, 9).roll(8),
              K(-20, 124, 2, 9).is(TF_OPEN_R), K(-52, 152, 0, 9).roll(-10), K(-98, 146, -3, 11).bowl(4), K(-126, 106, -6, 11).bowl(5).is(TF_MAG), K(-122, 60, -6, 11).bowl(5).is(TF_MAG), K(-102, 20, -3, 10).bowl(3), K(-50, 0, 0, 9)};
         p.cubes(1.2f); p.dash(2.8f, 8, 2); p.dash(3.4f, -8.5f, 2); p.cubes(4.6f); p.ramp(6.6f, -3, 3); p.dash(7.6f, 4); p.cubes(8.8f); p.dash(10.6f, 0, 3); p.dash(11.9f, 8.5f, 2); p.dash(12.6f, -8.5f, 2); p.cubes(13.5f); p.dash(14.6f);
         p.sweeper(5.5f, 7, 4, 0); p.sweeper(9.4f, 6, 3.6f, 1);
+        p.charge(8.1f, 3); p.charge(10.95f, -3); p.chamber(15.1f, 0, 3, 18);
         break;
     case 6:  // Helix Tower: up the helix, along the ceiling, and a long way down
         k = {K(0, 0, 0, 9), K(50, 0, 0, 9), K(96, 8, 1, 9).roll(10), K(124, 48, 5, 9).roll(16), K(104, 92, 10, 9).roll(16), K(58, 98, 15, 9).roll(16), K(34, 58, 20, 9).roll(16), K(62, 22, 25, 9).roll(16), K(104, 34, 29, 9).roll(12),
              K(116, 78, 32, 8).is(TF_MAG), K(100, 122, 33, 8).roll(90).is(TF_MAG), K(66, 146, 34, 8).roll(180).is(TF_MAG), K(20, 152, 34, 8).roll(180).is(TF_MAG), K(-24, 146, 34, 8).roll(270).is(TF_MAG), K(-62, 128, 34, 9).roll(360).is(TF_MAG),
              K(-88, 104, 35, 10).roll(360).is(TF_GAP), K(-122, 68, 13, 14).roll(360), K(-140, 24, 8, 11).roll(350), K(-108, -4, 3, 9).roll(345), K(-52, 0, 0, 9).roll(360)};
         p.cubes(1.2f); p.dash(2.5f, 4); p.cubes(4.4f); p.dash(5.5f, 4); p.dash(6.5f, 4); p.cubes(7.6f); p.dash(8.7f, 0, 3); p.dash(11.3f, 0, 3); p.cubes(12.4f, 0, 4); p.dash(14.4f, 0, 7); p.cubes(16.7f); p.dash(18.4f);
+        p.charge(10.2f, 0, 3); p.chamber(11.65f, 0, 3.2f); p.charge(17.3f, 3);  // the chamber hangs under the roof
         break;
     default:  // Eclipse Core
         k = {K(0, 0, 0, 9), K(46, 0, 0, 9), K(84, 0, 0, 7).loop(17, 18), K(136, 18, 0, 9).is(TF_OPEN_L), K(176, 40, 3, 9).roll(16).is(TF_OPEN_L), K(182, 88, 8, 9).roll(18).is(TF_OPEN_L), K(140, 114, 13, 9).roll(8).is(TF_OPEN_L | TF_OPEN_R), K(92, 98, 17, 9).is(TF_OPEN_L | TF_OPEN_R),
@@ -101,6 +110,7 @@ Plan plan(int id) {
              K(-138, 78, 15, 9).roll(345).is(TF_OPEN_L | TF_OPEN_R), K(-126, 38, 12, 9).roll(350).is(TF_OPEN_R), K(-146, 0, 9, 9).roll(350).is(TF_OPEN_R), K(-126, -36, 7, 9).roll(344), K(-84, -40, 5, 7).roll(360).loop(15, 17), K(-44, -14, 2, 9).roll(360), K(-20, 0, 0, 9).roll(360)};
         p.dash(.7f, 0, 4); p.cubes(1.2f); p.dash(1.6f, 0, 4); p.cubes(3.4f); p.dash(5.4f, 4); p.ramp(6.7f, 0, 4); p.cubes(7.5f); p.dash(8.5f, 0, 3); p.cubes(10.5f, 0, 4); p.dash(11.4f, 0, 6.5f); p.cubes(13.6f); p.dash(15.5f, -4); p.cubes(16.5f); p.dash(17.6f, 0, 4);
         p.sweeper(7.2f, 6, 3.6f, 0); p.sweeper(14.5f, 6, 3.4f, 1);
+        p.charge(4.3f); p.chamber(9.4f, 0, 3.2f); p.charge(19.3f);
         break;
     }
     return p;
@@ -267,6 +277,56 @@ void Track::build(int which, bool flip) {
         const V3 pa = a.pos + a.r * lat[wrap(i - 4)], p = k.pos + k.r * lat[i], pb = b.pos + b.r * lat[wrap(i + 4)];
         const V3 d0 = norm(p - pa), d1 = norm(pb - p);
         sample[i].bend = dot(cross(d0, d1), k.u) / (len(pb - pa) * .5f);
+    }
+    scatter();
+}
+
+// Strings of modules along the bots' line, rows across the road and slants over it, by turns.
+// Every jump has a few in the air above it.
+void Track::scatter() {
+    data.clear();
+    auto put = [&](float s, float lat, float up) {
+        if (data.size() >= MAX_DATA) return;
+        const Sample k = at(s);
+        const float room = k.half - (k.flags & (TF_OPEN_L | TF_OPEN_R) ? 330 : 150);
+        lat = clampf(lat, -room, room);
+        const V3 u = normal(k, lat);
+        data.push_back({wrapS(s), lat, surface(k, lat) + u * up, u});
+    };
+    for (const Feature& f : features)
+        if (f.kind == FT_RAMP) {  // along the arc of a car that leaves it at an ordinary speed
+            const float go = 1700, rise = go * f.h / f.len;
+            for (int j = 1; j <= 3; j++) { const float t = j * .16f; put(f.s + f.len + go * t, f.lat, f.h + rise * t - 325 * t * t + 30); }
+        }
+    for (int i = 0; i < n(); i++)
+        if (sample[i].flags & TF_GAP && !(sample[wrap(i - 1)].flags & TF_GAP)) {
+            int e = i;
+            while (sample[wrap(e)].flags & TF_GAP) e++;
+            for (int j = 1; j <= 3; j++) put(sample[i].s + (e - i) * length / n() * j * .25f, 0, 110);
+        }
+    auto clear = [&](float from, float to) {
+        for (float s = from; s < to; s += STEP) if (at(s).flags & TF_GAP) return false;
+        auto hits = [&](float s, float l) { float d = s - from; d -= length * floorf(d / length + .5f); return d < to - from && d + l > 0; };
+        for (const Feature& f : features) if (hits(f.s - 200, f.len + (f.kind == FT_RAMP ? 1100 : 400))) return false;
+        for (const Hazard& z : hazards) if (z.kind != HZ_TANKER && hits(z.s - 500, 1000)) return false;
+        for (const Cube& c : cubes) if (hits(c.s - 350, 700)) return false;
+        return true;
+    };
+    const float side = mirror ? -1.f : 1.f;
+    int kind = 0;
+    for (float s = 1500; s < length - 2600;) {
+        const float span = kind % 3 == 1 ? 120 : 920;
+        if (!clear(s, s + span)) { s += 200; continue; }
+        const bool split = at(s).flags & TF_SPLIT || at(s + span).flags & TF_SPLIT;
+        for (int j = 0; j < 5; j++) {
+            const Sample k = at(s + j * 230);
+            if (split) { put(k.s, k.half * .5f * (kind & 1 ? 1 : -1) * side, 55); continue; }
+            if (kind % 3 == 0) put(k.s, k.line, 55);
+            else if (kind % 3 == 1) { if (j < 4) put(s, at(s).line * .4f + (j - 1.5f) * 210, 55); }
+            else put(k.s, (j - 2) * 190 * side * (kind & 1 ? 1 : -1), 55);
+        }
+        kind++;
+        s += span + 4200;
     }
 }
 

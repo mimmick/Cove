@@ -1,6 +1,8 @@
 // Runs the whole game without a window: scripted input in, pictures out.
 //   game            every check
 //   game shots      only the pictures
+//   game near       only what stands on the road, from close by
+//   game checks     only the checks
 #include "../src/game.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -84,6 +86,32 @@ int main(int argc, char** argv) {
         }
         g.autopilot = false;
         if (what == "shots") return 0;
+    }
+    if (what.empty() || what == "near") {  // boxes, modules, pads and chambers, just ahead of the car
+        g.autopilot = true;
+        auto until = [&](int track, float s, const char* name) {
+            const Kart& k = g.now().kart[0];
+            race(track, 6);
+            for (int i = 0; i < 60 * 80 && fabsf(Race::distance(g.race.track, k.at.s, s)) > 60; i++) step(16666667, false);
+            shot(name);
+        };
+        auto first = [&](int track, FeatureKind k) { static Track t; t.build(track, false); for (const Feature& f : t.features) if (f.kind == k) return f.s; return 0.f; };
+        g.race.load(0, false); const float box = g.race.track.cubes[0].s;
+        until(0, box - 700, "40-boxes"); until(0, box - 330, "45-boxes-close");
+        until(0, first(0, FT_CHARGE) - 700, "41-charge"); until(0, first(0, FT_CHAMBER) - 900, "42-chamber");
+        until(6, first(6, FT_CHAMBER) - 700, "43-roof"); until(1, first(1, FT_CHAMBER) + 700, "44-inside");
+        g.autopilot = false;
+        if (what == "near") return 0;
+    }
+    // Rows of buttons are walked with left and right, and up and down leave them alone
+    for (Screen sc : {SC_RESULT, SC_PODIUM}) {
+        g.mode = sc == SC_RESULT ? M_SINGLE : M_CUP; g.screen = SC_NONE; g.open(sc);
+        const int n = sc == SC_RESULT ? 3 : 2;
+        bool good = true;
+        for (int i = 1; i <= n; i++) { press(DPAD_RIGHT); good &= g.sel == i % n; press(DPAD_DOWN); press(DPAD_UP); press(DPAD_DOWN); good &= g.sel == i % n; }
+        press(DPAD_LEFT); good &= g.sel == n - 1;
+        check(good, "left and right walk the buttons after a %s", sc == SC_RESULT ? "race" : "cup");
+        g.screen = SC_NONE; g.mode = M_MENU;
     }
     // Handling must not depend on the frame rate: the same timed input at 24, 60 and 500 frames a second.
     // The first run only warms up: the engine is a hair different right after it has been made

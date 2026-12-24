@@ -234,6 +234,11 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     }
     const Page p = PAGE;
     if (!p.n) return;
+    if (screen == SC_RESULT || screen == SC_PODIUM) {  // these stand side by side
+        dy = dx;
+        dx = 0;
+        if (!dy) return;
+    }
     if (dy) {
         if (repeat && (sel + dy < 0 || sel + dy >= p.n)) return;  // a held key stops at the ends
         sel = (sel + dy + p.n) % p.n;
@@ -496,10 +501,11 @@ void Game::menuDraw() {
                 text(k ? 400 + k * 200.f : 200, 146 + i * 38.f, i ? 28 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
         static const char* const tips[] = {"Drifting fills your boost, faster the longer you hold it. Letting go gives a kick of speed.",
             "Boost in the air to hover: you fall slowly and can steer. Mystery Boxes hold items.",
-            "At top speed your car leaves a light wall. Glance along one for boost. Hit it head on and you spin."};
-        for (int i = 0; i < 3; i++) text(200, 494 + i * 29.f, 24, W, tips[i]);
-        rect(200, 604, 200, 56, Y, -14);
-        text(292, 609, 42, INK, "BACK", 1);
+            "At top speed your car leaves a light wall. Glance along one for boost. Hit it head on and you spin.",
+            "Data modules add pull and speed, up to ten. Green pads fill your boost, and magnetic coils fling you to top speed."};
+        for (int i = 0; i < 4; i++) text(200, 492 + i * 28.f, 24, W, tips[i]);
+        rect(200, 614, 200, 56, Y, -14);
+        text(292, 619, 42, INK, "BACK", 1);
         return;
     }
     for (int i = 0; i < p.n; i++) {

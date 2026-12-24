@@ -69,6 +69,9 @@ bool run(Voice& v, float dt, float& out) {
     case SFX_BLAST: len = 1.5f; f = 38 + 90 * fall(7); s = low(noise(), .04f + .3f * fall(5)) * 1.9f * fall(2.6f) * end() + osc(v.ph) * .8f * fall(2.5f) * end(); break;
     case SFX_SLAM: len = .5f; f = 45 + 80 * fall(12); s = osc(v.ph) * .9f * fall(6) * end() + low(noise(), .3f) * .6f * fall(30); break;
     case SFX_WARN: len = .1f; f = 988; s = low(saw(v.ph), .3f) * .2f * end(); break;
+    case SFX_DATA: len = .22f; f = t < .045f ? 1319 : 1976; s = (bell(2, .3f) + osc(v.ph * 2) * .25f) * .15f * end() * end(); break;
+    case SFX_CHARGE: len = .75f; f = 180 + 900 * t * t; s = (low(saw(v.ph) + saw(v.ph * 1.5f), .25f) * .2f + osc(v.ph * 2) * .08f) * end() * fminf(1, t * 25) * (.7f + .3f * osc(t * (18 + 20 * t))); break;
+    case SFX_COIL: len = 1.f; f = 70 + 520 * t; s = (low(saw(v.ph) + saw(v.ph * 1.01f), .12f + .3f * t) * .4f + low(noise(), .1f + .4f * t) * .4f) * end() * fminf(1, t * 20) * (.55f + .45f * osc(t * (14 + 16 * t))); break;
     case SFX_FALL: len = 1.1f; f = 700 - 560 * t; s = (osc(v.ph) * .24f + low(noise(), .1f) * .3f) * end(); break;
     case SFX_RETURN: len = .8f; f = 200 + 700 * smooth(t * 2); s = (bell(1.5f, .4f) * .2f + low(noise(), .3f) * .12f) * end() * fminf(1, t * 8); break;
     case SFX_DRAFT: len = .7f; f = 200 + 300 * t; s = low(noise(), .1f + .4f * t) * .7f * end() * fminf(1, t * 10); break;

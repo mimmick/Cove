@@ -47,7 +47,7 @@ struct Racer {
     float warn = 0;               // something is about to hit it: how close, 0 to 1
     int points = 0;
 };
-enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM };
+enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM, FX_DATA };
 struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };
 struct RaceEvents : KartEvents {
     Fx fx[32];
@@ -74,6 +74,7 @@ public:
     Shot shots[MAX_SHOTS];
     LightWall walls[MAX_CARS];
     float cubeWait[160] = {};     // seconds until each cube is back
+    float dataWait[Track::MAX_DATA] = {};  // and each module
     Bot bots[MAX_CARS];
 
     void load(int id, bool mirror) { track.build(id, mirror); physics::load(track); }

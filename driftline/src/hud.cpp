@@ -160,6 +160,17 @@ void Game::hud(const Snapshot& s, Player& p) {
         text(LEFT + 4, H - EDGE - big + 12, big, ink, t); text(LEFT, H - EDGE - big + 6, big, rgba(PLACE_COLOR[place]), t);
         text(LEFT + w + 9, H - EDGE - 94, 46, ink, PLACE_END[place]); text(LEFT + w + 6, H - EDGE - 97, 46, rgba(PLACE_COLOR[place]), PLACE_END[place]);
     }
+    // Data modules, beside the place: ten cells and how many are full
+    {
+        const float x = LEFT + (race.trial ? 26 : 178), y = H - EDGE - 40, k = 1 + .4f * p.chip;
+        rect(x - 26, y - 22, 150, 52, rgba(C_INK, 190), -8);
+        for (int i = 0; i < 6; i++) { const float a = 2 * PI * i / 6, b = a + PI / 3; gfx::line(x + sinf(a) * 15 * k, y + cosf(a) * 15 * k, x + sinf(b) * 15 * k, y + cosf(b) * 15 * k, 5, rgba(C_YELLOW)); }
+        for (float d : {-6.f, 2.f}) { gfx::line(x - 6, y + d + 6, x, y + d, 3, white); gfx::line(x + 6, y + d + 6, x, y + d, 3, white); }
+        snprintf(t, sizeof t, "%d", me.data);
+        text(x + 38, y - 20, 34, rgba(me.data == FULL_DATA ? C_YELLOW : C_WHITE), t, 1);
+        if (me.data == FULL_DATA) text(x + 58, y - 12, 22, rgba(C_YELLOW), "MAX");
+        for (int i = 0; i < FULL_DATA; i++) rect(x - 20 + i * 13.4f, y + 20, 11, 6, i < me.data ? rgba(C_YELLOW) : rgba(0x5a54a0, 150), -1);
+    }
     // Boost, bottom right: the meter round the speed. A drift shows inside it
     {
         const float cx = RIGHT - 88, cy = H - EDGE - 80, a0 = 2.2f, a1 = a0 + 5.0f, b = me.boost / MAX_BOOST;

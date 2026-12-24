@@ -123,7 +123,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     rs::CarControls& c = car.controls;
     c = rs::CarControls();
 
-    for (float* t : {&k.free, &k.safe, &k.charge, &k.slow, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
+    if (k.coil > 0 && k.coil <= DT) k.free = fmaxf(k.free, .6f);  // thrown out of a chamber
+    for (float* t : {&k.coil, &k.free, &k.safe, &k.charge, &k.slow, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
     const Sample road = track->at(k.at.s);
     const bool above = fabsf(k.at.lat) < road.half + 300 && k.at.up > -120;
     // The wheels would happily climb a wall. That counts as being in the air, and it is brought down again
@@ -135,8 +136,10 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const V3 fall = k.mag ? -road.u : V3(0, 0, -1);
     k.down = norm(k.down + (fall - k.down) * fminf(1, DT * (k.mag ? 14 : 7)));
 
-    const float top = CLASS_TOP[speedClass] * (k.charge > 0 ? 1.04f : 1) * (k.slow > 0 ? .62f : 1);
-    float base = CLASS_BASE[speedClass] * st.top * k.pace * (k.slow > 0 ? .62f : 1);
+    // A full load of modules pulls 30% harder and drives 5% faster
+    const float gear = 1 + .005f * k.data, pull = st.accel * (1 + .03f * k.data);
+    const float top = CLASS_TOP[speedClass] * gear * (k.charge > 0 ? 1.04f : 1) * (k.slow > 0 ? .62f : 1);
+    float base = CLASS_BASE[speedClass] * gear * st.top * k.pace * (k.slow > 0 ? .62f : 1);
     if (k.charge > 0) base = fmaxf(base, top * .93f);
     const bool stunned = k.spin > 0;
     const V3 up = ground ? k.rot.u : -k.down;
@@ -148,7 +151,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
 
     k.rough = ground && (k.at.lat < -road.half - 20 || k.at.lat > road.half + 20);
     const bool wants = in.boost && !stunned && k.slow <= 0 && !held;
-    const bool charged = k.free > 0 || k.charge > 0;
+    const bool charged = k.free > 0 || k.charge > 0 || k.coil > 0;
 
     // Leaving and meeting the ground
     if (ground) {
@@ -193,7 +196,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     // Boost: from the meter, or free from dashes, drifts, tricks and items
     const bool meter = wants && !charged && k.boost > 0;
     k.hover = !ground && k.air > .16f && wants && (k.boost > 0 || charged);
-    k.boosting = !stunned && ((ground && (meter || k.free > 0 || k.charge > 0)) || k.hover || (!ground && k.free > 0));
+    k.boosting = !stunned && ((ground && (meter || charged)) || k.hover || (!ground && (k.free > 0 || k.coil > 0)));
     if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
     car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
 
@@ -206,7 +209,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             // turned in. The tyres are let go, as in a powerslide, and the arc is held here instead.
             const float in01 = .5f + .5f * clampf(in.steer * k.drift, -1, 1);
             const float curve = lerpf(1 / 3600.f, 1 / 830.f, in01) * st.grip * k.drift, cap = k.boosting ? top : want * .985f;
-            speed += clampf(cap - speed, -500 * DT, (k.boosting ? 990.f : 620 * st.accel) * DT);
+            speed += clampf(cap - speed, -500 * DT, (k.boosting ? 990.f : 620 * pull) * DT);
             const V3 way = turn(norm(along), up, curve * speed * DT);
             vel = way * speed + up * fminf(rise, 0);
             const V3 nose = turn(way, up, k.drift * lerpf(.24f, .50f, in01)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
@@ -229,7 +232,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             if (in.throttle > 0) {
                 if (ahead > want) c.throttle = .01f;
                 const float reach = k.boosting ? top : want;
-                const float gain = k.boosting ? 990 : ahead > 1000 ? 420 * st.accel : 260 * st.accel;
+                const float gain = k.boosting ? 990 : ahead > 1000 ? 420 * pull : 260 * pull;
                 if (ahead < reach && ahead > -200) vel += k.rot.f * fminf(gain * DT, reach - ahead);
             }
             if (ahead > (k.boosting ? top : want)) vel += k.rot.f * fmaxf(-(k.rough ? 1500.f : 420.f) * DT, (k.boosting ? top : want) - ahead);
@@ -251,10 +254,10 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         }
     } else if (!held) {
         // In the air the car stays level by itself. With boost in hand it hovers: it falls slowly and can be steered.
-        const float pull = k.hover ? .3f : 1;
+        const float weight = k.hover ? .3f : 1;
         if (climbing) vel += k.down * (2200 * DT) + road.r * ((k.at.lat > 0 ? -900.f : 900.f) * DT);
         if (lift > MAX_RISE) vel += k.down * ((lift - MAX_RISE) * fminf(1, 12 * DT));  // no wall or half-pipe throws it out of the track
-        vel += k.down * ((pull - 1) * G * DT);
+        vel += k.down * ((weight - 1) * G * DT);
         V3 level = -k.down;
         if (above && k.at.up < 500 && dot(road.u, level) > .3f) level = norm(level + track->normal(road, clampf(k.at.lat, -road.half, road.half)) * 1.5f);
         V3 head = norm(along);
@@ -281,7 +284,28 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (stunned) k.spun += (k.tumble ? 9.f : 11.5f) * DT * clampf(k.spin * 2.2f, .15f, 1); else k.spun = 0;
     if (held) { vel = up * rise; body.m_angularVelocity.setZero(); }
 
-    // Dash panels and ramps
+    // Panels, pads, chambers and ramps
+    const bool wasCharging = k.charging;
+    k.charging = false;
+    if (!held && !stunned && k.at.up < 420)
+        for (const Feature& f : track->features) {
+            if (f.kind != FT_CHAMBER && f.kind != FT_CHARGE) continue;
+            float d = k.at.s - f.s;
+            if (d < -track->length / 2) d += track->length;
+            if (d < 0 || d > f.len || fabsf(k.at.lat - f.lat) > f.w + 30) continue;
+            if (f.kind == FT_CHARGE) {
+                if (!ground) continue;
+                k.charging = true;
+                if (!wasCharging) ev.charged |= 1 << i;
+                k.boost = fminf(MAX_BOOST, k.boost + 95 * DT);
+            } else if (dot(k.rot.f, road.f) > .3f && k.slow <= 0) {
+                if (k.coil <= 0) ev.coiled |= 1 << i;
+                k.coil = .1f;
+                const float go = dot(vel, road.f), full = top * 1.05f;
+                if (go < full) vel += road.f * fminf(1900 * DT, full - go);
+                if (!k.drift) vel += road.r * clampf((f.lat - k.at.lat) * 2.5f - dot(vel, road.r), -700 * DT, 700 * DT);  // and towards the middle
+            }
+        }
     if (ground && !held)
         for (const Feature& f : track->features) {
             float d = k.at.s - f.s;
@@ -426,6 +450,9 @@ void physics::hurt(int i, bool tumble, KartEvents& ev) {
     k.tier = 0;
     k.supersonic = false;
     k.boost = fmaxf(0, k.boost - 15);
+    k.data = uint8_t(k.data > DATA_LOST ? k.data - DATA_LOST : 0);
+    k.coil = 0;
+    k.charging = false;
     if (tumble) {
         push(i, -k.down * 520 - k.vel * .75f);
         cars[i]->_rigidBody.m_angularVelocity = b3(k.rot.r * -4.f + k.rot.f * 2.f);
@@ -440,8 +467,9 @@ void physics::lose(int i, KartEvents& ev) {
     Kart& k = karts[i];
     if (k.gone > 0) return;
     k.gone = BACK;
-    k.drift = 0; k.tier = 0; k.free = 0; k.spin = 0; k.trick = 0; k.charge = 0; k.ride = 0;
-    k.boosting = k.supersonic = k.hover = false;
+    k.drift = 0; k.tier = 0; k.free = 0; k.spin = 0; k.trick = 0; k.charge = 0; k.ride = 0; k.coil = 0;
+    k.data = uint8_t(k.data > DATA_LOST ? k.data - DATA_LOST : 0);
+    k.boosting = k.supersonic = k.hover = k.charging = false;
     ev.fell |= 1 << i;
     cars[i]->_rigidBody.m_linearVelocity.setZero();
 }

@@ -18,11 +18,12 @@ void Bot::think(const Race& r, int me) {
     if (road.flags & TF_SPLIT || t.at(k.at.s + reach + 700).flags & TF_SPLIT) aim = road.half * .5f * (road.flags & TF_SPLIT ? (k.at.lat > 0 ? 1.f : -1.f) : (me & 1 ? 1.f : -1.f));
 
     // A box, or a dash panel, if it is not far off the way
-    float nearest = 1500;
+    constexpr float FAR = 2400;
+    float nearest = FAR;
     if (!(road.flags & TF_SPLIT)) {
         for (const Feature& f : t.features) {
             const float d = Race::distance(t, k.at.s, f.s);
-            if (f.kind != FT_DASH || d < 150 || d > nearest || fabsf(f.lat - k.at.lat) > d * .42f) continue;
+            if (f.kind == FT_RAMP || (f.kind == FT_CHARGE && k.boost > 60) || d < (f.kind == FT_DASH ? 150 : -f.len) || d > (f.kind == FT_DASH ? fminf(nearest, 1500) : nearest) || fabsf(f.lat - k.at.lat) > fmaxf(d, 60) * .42f) continue;
             nearest = d;
             aim = clampf(aim, f.lat - f.w * .6f, f.lat + f.w * .6f);
         }
@@ -33,6 +34,18 @@ void Bot::think(const Race& r, int me) {
                 if (d < 120 || d > 1500 || r.cubeWait[c] > d / fmaxf(speed, 400)) continue;
                 const float off = fabsf(t.cubes[c].lat - k.at.lat - (me % 3 - 1) * 90);
                 if (off < best && off < d * .4f) { best = off; aim = t.cubes[c].lat; }
+            }
+            if (best < 1e9f) nearest = 0;
+        }
+        // Then modules, while there is room for more
+        if (!open && nearest >= FAR && k.data < FULL_DATA && r.skill > 0) {
+            float best = 1100;
+            for (size_t c = 0; c < t.data.size(); c++) {
+                const float d = Race::distance(t, k.at.s, t.data[c].s);
+                if (d < 160 || d > best || r.dataWait[c] > d / fmaxf(speed, 400)) continue;
+                if (fabsf(t.data[c].lat - k.at.lat) > d * .25f || fabsf(t.data[c].lat - aim) > 420) continue;
+                best = d;
+                aim = t.data[c].lat;
             }
         }
     }

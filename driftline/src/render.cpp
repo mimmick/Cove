@@ -20,11 +20,11 @@ DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
 
-GLuint p3, p2, vbDyn, vbUi, ibQuad, font;
-GLint uMvp, uL, uK, uTint, uOver, uScale;
+GLuint p3, p2, pBox, vbDyn, vbUi, ibQuad, font;
+GLint uMvp, uL, uK, uTint, uOver, uScale, uBoxMvp, uBoxL, uBoxHue, uBoxPh;
 struct Buffers { GLuint v = 0, i = 0; } models, place;  // cars and items, and the track that is loaded
 Garage garage;
-Mesh mCube, mDisc, mSeeker, mGlitch, mPurge;
+Mesh mBox, mBoxFar, mModule, mDisc, mSeeker, mGlitch, mPurge;
 World world, made;          // `made` belongs to the loading thread until useTrack() takes it
 bool ready = false;
 Pack modelPack;
@@ -39,6 +39,26 @@ void main(){gl_Position=mvp*vec4(p+o*k.z,1.);
 float d=max(floor(max(dot(n.xyz,L),0.)*4.+.5)*.25,n.w);
 vec3 b=mix(tint.rgb*c.rgb,c.rgb,max(c.a,k.w))*(k.x+k.y*d);
 v=vec4(mix(b,over.rgb,over.a),mix(1.,c.a,k.w));})";
+// A Mystery Box: Boostline's ball of drifting light, cut into voxels that will not stay in place. All of it
+// happens to the corners, so a box costs one draw call. o is the middle of a corner's voxel, c three random numbers,
+// ph the time wrapped at three speeds, and a number that jumps for the glitches.
+const char* VSB = R"(attribute vec3 p;attribute vec4 n;attribute vec4 c;attribute vec3 o;
+uniform mat4 mvp;uniform vec3 L;uniform vec3 hue;uniform vec4 ph;varying lowp vec4 v;
+void main(){float s=c.r*6.2832;vec3 d=normalize(o+vec3(.0001));vec3 at=o*3584.;
+float core=step(dot(o,o),.01);
+float loose=pow(max(0.,sin(ph.x*2.+s)*.5+sin(ph.y*3.+c.g*6.2832)*.5),7.)*(1.-core);
+float tear=step(.9,fract(c.g*7.+ph.w))*(1.-core);
+vec3 q=d*2.4;
+q+=.75*sin(q.yzx*1.6+vec3(ph.x,ph.y,-ph.x));q+=.4*sin(q.zxy*2.7+vec3(-ph.y*2.,ph.x,ph.z));
+float a=abs(sin(q.x)+sin(q.y)+sin(q.z)),b=abs(sin(q.x*1.9+q.z)+sin(q.y*2.1-ph.x));
+float wisp=.14/(a+.14),thin=.06/(b+.06);
+vec3 w=at+d*(120.*sin(ph.x*3.+s)+2300.*loose)+tear*(c.rgb-.5)*1700.+(p-at)*(1.-.55*loose);
+gl_Position=mvp*vec4(w,1.);
+float r=abs(d.z),ring=step(r,.1),groove=step(r,.36)*(1.-ring);
+vec3 k=hue*(.5+wisp*1.1)+vec3(.85,.95,1.)*(thin*.5+wisp*wisp*.5);
+k=mix(k,hue*.16+vec3(.02,.01,.06),groove);k=mix(k,vec3(1.),max(ring,tear));
+k*=.74+.4*max(dot(n.xyz,L),0.);
+v=vec4(mix(k,mix(hue,vec3(1.),.6),core),1.);})";
 const char* FS3 = "varying lowp vec4 v;void main(){gl_FragColor=v;}";
 const char* VS2 = R"(attribute vec2 p;attribute vec2 t;attribute float s;attribute vec4 c;uniform vec2 scale;
 varying mediump vec3 u;varying lowp vec4 v;
@@ -78,24 +98,52 @@ void ngon(MeshBuilder& b, V3 c, V3 x, V3 y, float r0, float r1, int n, V3 out, u
 }
 void buildItems(MeshBuilder& b) {
     const uint32_t core = rgba(0x120f33), pink = rgba(0xff4fa8, GLOW), cyan = rgba(0x55e6ff, GLOW), white = rgba(0xf2fcff, GLOW), gold = rgba(0xffd21f, GLOW);
-    {  // Mystery Box: a glowing cube in a frame of light, with a question on every side
+    // Mystery Box: a ball of voxels round a bright core. Its shader does the rest
+    for (Mesh* m : {&mBox, &mBoxFar}) {
         b.begin(1 / CAR_SCALE);
-        const float R = 46, E = 6;
-        const V3 X[3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-        for (int a = 0; a < 3; a++)
-            for (float s : {-1.f, 1.f}) {
-                const V3 n = X[a] * s, x = a == 2 ? X[0] : cross(n, X[2]), y = a == 2 ? X[1] : X[2];
-                auto Q = [&](float px, float py, float l = 0) { return n * (R + l) + x * px + y * py; };
-                b.quad(Q(-R, -R), Q(R, -R), Q(R, R), Q(-R, R), n, rgba(a == 2 ? 0x7a2a9a : 0x2a49c8, GLOW));
-                for (int k = 0; k < 4; k++) {
-                    const float c = k & 1 ? 1.f : -1.f, lo = R - E;
-                    if (k < 2) b.quad(Q(-R, c * R, .5f), Q(R, c * R, .5f), Q(R, c * lo, .5f), Q(-R, c * lo, .5f), n, a == 2 ? pink : cyan);
-                    else b.quad(Q(c * R, -R, .5f), Q(c * R, R, .5f), Q(c * lo, R, .5f), Q(c * lo, -R, .5f), n, a == 2 ? pink : cyan);
+        const int N = m == &mBox ? 3 : 2;  // voxels from the middle to the edge
+        const float R = 54, E = R / (N + .5f);
+        uint32_t seed = 77;
+        for (int x = -N; x <= N; x++)
+            for (int y = -N; y <= N; y++)
+                for (int z = -N; z <= N; z++) {
+                    const V3 at = {float(x), float(y), float(z)};
+                    const float far = len(at);
+                    const bool core = far < .5f;
+                    if (!core && (far > N + .4f || far <= N - .75f)) continue;
+                    const V3 c = at * E;
+                    const float h = core ? R * .55f : E * .47f;
+                    const size_t from = b.out.size();
+                    for (int f = 0; f < 6; f++) {
+                        const V3 n = V3(f / 2 == 0, f / 2 == 1, f / 2 == 2) * (f & 1 ? 1.f : -1.f), u(n.y, n.z, n.x), w = cross(n, u);
+                        if (!core && dot(n, at) < .3f) continue;  // turned inwards
+                        b.quad(c + (n - u - w) * h, c + (n + u - w) * h, c + (n + u + w) * h, c + (n - u + w) * h, n, 0);
+                    }
+                    seed = seed * 1664525u + 1013904223u;
+                    for (size_t i = from; i < b.out.size(); i++) {
+                        SV& q = b.out[i];
+                        q.c = seed >> 8 | 0xff000000u;
+                        const V3 o = c * (64 * 127 / 3584.f);
+                        q.ox = int8_t(lrintf(o.x)); q.oy = int8_t(lrintf(o.y)); q.oz = int8_t(lrintf(o.z));
+                    }
                 }
-                auto bar = [&](float x0, float x1, float y0, float y1) { b.quad(Q(x0, y0, 1), Q(x1, y0, 1), Q(x1, y1, 1), Q(x0, y1, 1), n, white); };
-                bar(-14, 14, 20, 27); bar(-14, -7, 12, 20); bar(7, 14, 4, 20); bar(-3.5f, 14, -3, 4); bar(-3.5f, 3.5f, -11, -3); bar(-3.5f, 3.5f, -25, -18);
+        *m = b.end();
+    }
+    {  // Data Acceleration Module: a chip in a hexagon of gold, with two arrows on each side
+        b.begin(1 / CAR_SCALE);
+        auto H = [](int i, float r, float x) { const float a = float(M_PI) / 3 * i; return V3(x, sinf(a) * r, cosf(a) * r); };
+        for (int i = 0; i < 6; i++) {
+            const V3 out = H(i, 1, 0) + H(i + 1, 1, 0);
+            b.quad(H(i, 40, -7), H(i + 1, 40, -7), H(i + 1, 40, 7), H(i, 40, 7), out, rgba(0xffa83d, GLOW));
+            for (float s : {-1.f, 1.f}) {
+                b.quad(H(i, 40, s * 7), H(i + 1, 40, s * 7), H(i + 1, 31, s * 7), H(i, 31, s * 7), {s, 0, 0}, gold);
+                b.tri(V3(s * 5, 0, 0), H(i, 32, s * 5), H(i + 1, 32, s * 5), {s, 0, 0}, rgba(0x3a2a08, GLOW));
             }
-        mCube = b.endOutlined();
+        }
+        for (float s : {-1.f, 1.f})
+            for (float z : {-16.f, 3.f})
+                for (float y : {-1.f, 1.f}) b.quad({s * 8, 0, z + 17}, {s * 8, 0, z + 7}, {s * 8, y * 18, z - 6}, {s * 8, y * 18, z + 4}, {s, 0, 0}, white);
+        mModule = b.end();
     }
     const V3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
     {  // Disc
@@ -160,6 +208,11 @@ void buildItems(MeshBuilder& b) {
 }
 
 // ---- Drawing --------------------------------------------------------------
+uint32_t boxHue(float time, int c) {  // drifts from one neon colour to the next
+    static const uint32_t H[4] = {0x55e6ff, 0xff4fa8, 0xffa83d, 0xb79bff};
+    const float x = time * .5f + c * .5f;
+    return mix(H[int(x) & 3], H[(int(x) + 1) & 3], smooth((x - floorf(x)) * 5 - 2));
+}
 M4 viewProj;
 int boundBase = -1;
 GLuint boundTo = 0;
@@ -530,7 +583,7 @@ void gfx::prepare() {
         buildItems(b);
         buildGarage(b, garage);
         modelPack = Pack();
-        for (Mesh* m : {&mCube, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.hoop, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
+        for (Mesh* m : {&mBox, &mBoxFar, &mModule, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.hoop, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
         for (Mesh& m : garage.body) m = modelPack.add(b, m);
     });
 }
@@ -541,7 +594,12 @@ bool gfx::init() {
     const char* a2[] = {"p", "t", "s", "c"};
     p3 = program(VS3, FS3, a3, 4);
     p2 = program(VS2, FS2, a2, 4);
-    if (!p3 || !p2) return false;
+    pBox = program(VSB, FS3, a3, 4);
+    if (!p3 || !p2 || !pBox) return false;
+    uBoxMvp = glGetUniformLocation(pBox, "mvp");
+    uBoxL = glGetUniformLocation(pBox, "L");
+    uBoxHue = glGetUniformLocation(pBox, "hue");
+    uBoxPh = glGetUniformLocation(pBox, "ph");
     uMvp = glGetUniformLocation(p3, "mvp");
     uL = glGetUniformLocation(p3, "L");
     uK = glGetUniformLocation(p3, "k");
@@ -643,18 +701,38 @@ void gfx::scene(const Scene& sc) {
     if (sc.showCars)
         for (int i = 0; i < race.cars; i++)
             if (s.kart[i].gone <= 0) drawKart(s.kart[i], sc.sway[i], sc.colour[i], len(s.kart[i].pos - cam.pos), sc.time);
-    const float spinA = sc.time * 1.6f;
-    if (!race.trial)
+    for (size_t c = 0; c < t.data.size(); c++) {
+        const Cube& q = t.data[c];
+        const float back = 1 - clampf(race.dataWait[c] / .3f, 0, 1), far = len(q.pos - cam.pos);
+        if (back <= 0 || far > (sc.views > 1 ? 3800 : 7000) || !seen(q.pos, 50)) continue;
+        const Sample& k = t.sample[int(q.s / t.length * t.n()) % t.n()];
+        draw(mModule, q.pos, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
+    }
+    if (!race.trial) {
+        glUseProgram(pBox);
+        const float turn1 = 2 * float(M_PI);
+        const int jump = int(sc.time * 9);
         for (size_t c = 0; c < t.cubes.size() && c < 160; c++) {
             const Cube& q = t.cubes[c];
             const float back = 1 - clampf(race.cubeWait[c] / .35f, 0, 1), far = len(q.pos - cam.pos);
-            if (back <= 0 || far > (sc.views > 1 ? 5500 : 9000) || !seen(q.pos, 90)) continue;
-            const float a = spinA + c * .7f;
+            if (back <= 0 || far > (sc.views > 1 ? 5500 : 9000) || !seen(q.pos, 110)) continue;
             const V3 f = norm(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
-            Basis b = facing(turn(f, q.up, a), q.up);
-            b.u = norm(b.u + b.f * .25f); b.f = cross(b.r, b.u);
-            draw(mCube, q.pos + q.up * (9 * sinf(sc.time * 2.6f + c)), b, CAR_SCALE * back, 0, far < 3500 ? 3 : 0, 1, 0);
+            Basis b = facing(turn(f, q.up, sc.time * 1.1f + c * .7f), q.up);
+            b.u = norm(b.u + b.f * .35f); b.f = cross(b.r, b.u);
+            const Mesh& m = far < 2600 ? mBox : mBoxFar;
+            from(m.base);
+            const M4 mvp = mul(viewProj, model(q.pos + q.up * (9 * sinf(sc.time * 2.6f + c)), b, CAR_SCALE * (1 + (1 - back) * .8f) * back));
+            glUniformMatrix4fv(uBoxMvp, 1, GL_FALSE, mvp.m);
+            glUniform3f(uBoxL, dot(SUN, b.f), dot(SUN, b.r), dot(SUN, b.u));
+            const uint32_t h = boxHue(sc.time, int(c));
+            glUniform3f(uBoxHue, (h >> 16 & 255) / 255.f, (h >> 8 & 255) / 255.f, (h & 255) / 255.f);
+            // Each has its own moment. Every so often one loses hold of a few voxels for an instant
+            const float o = c * 1.7f, slip = (jump + int(c) * 5) % 4 ? fmodf((jump * 37 + int(c) * 11) % 101 / 101.f, 1) : -9;
+            glUniform4f(uBoxPh, fmodf(sc.time * 1.3f + o, turn1), fmodf(sc.time * .9f + o, turn1), fmodf(sc.time * 1.05f + o, turn1), slip);
+            glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
         }
+        glUseProgram(p3);
+    }
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot& q = race.shots[i];
         if (!q.kind || !seen(s.shot[i], 130)) continue;
@@ -694,6 +772,39 @@ void gfx::scene(const Scene& sc) {
 
     // Then everything made of light, over it
     ndv = 0;
+    for (const Feature& f : t.features) {
+        if (f.kind != FT_CHARGE && f.kind != FT_CHAMBER) continue;
+        const Sample mid = t.at(f.s + f.len / 2);
+        if (len(mid.pos - cam.pos) > (sc.views > 1 ? 4500 : 8000) || !seen(mid.pos, f.w + f.len)) continue;
+        if (f.kind == FT_CHARGE) {  // the cells fill up one after another, and all blink when they are full
+            const float full = fmodf(sc.time * 1.3f, 1) * 7;
+            for (int j = 0; j < 5; j++) {
+                const float on = full > 6 ? .5f + .5f * sinf(sc.time * 40) : clampf(full - j, 0, 1);
+                if (on <= 0) continue;
+                const Sample a = t.at(f.s + f.len * (j + .12f) / 5), c = t.at(f.s + f.len * (j + 1) / 5);
+                for (float s : {-1.f, 1.f}) {
+                    const V3 p = t.surface(a, f.lat + s * f.w * .42f) + a.u * 10, q = t.surface(a, f.lat + s * f.w * .86f) + a.u * 10, r = t.surface(c, f.lat + s * f.w * .86f) + c.u * 10, o = t.surface(c, f.lat + s * f.w * .42f) + c.u * 10;
+                    dtri(p, q, r, rgba(0x7dffb2, int(235 * on))); dtri(p, r, o, rgba(0x7dffb2, int(235 * on)));
+                }
+            }
+            glow(t.surface(mid, f.lat) + mid.u * 9, mid.f * (f.len * .62f), mid.r * (f.w * 1.5f), 14, 0x7dffb2, 90);
+        } else {  // a pulse runs from coil to coil, faster than the cars
+            const float at = fmodf(sc.time * 2.2f, 1) * (Track::COILS + 2);
+            for (int c = 0; c < Track::COILS; c++) {
+                const Sample k = t.at(f.s + f.len * (c + .5f) / Track::COILS);
+                const float on = clampf(1 - fabsf(at - c - .5f) * .7f, .22f, 1);
+                V3 p0 = t.coil(f, k, 0, -5), p1 = t.coil(f, k, 0, 22);
+                for (int j = 1; j <= 12; j++) {
+                    const float q = j / 12.f;
+                    const V3 q0 = t.coil(f, k, q, -5), q1 = t.coil(f, k, q, 22);
+                    const uint32_t col = rgba(mix(mix(0x55e6ff, 0xff4fa8, q), C_WHITE, on * on * .7f), int(245 * on));
+                    for (float s : {-36.f, 36.f}) { dtri(p0 + k.f * s, p1 + k.f * s, q1 + k.f * s, col); dtri(p0 + k.f * s, q1 + k.f * s, q0 + k.f * s, col); }
+                    p0 = q0; p1 = q1;
+                }
+                glow(t.surface(k, f.lat) + k.u * 9, k.f * 190, k.r * (f.w * 1.1f), 10, mix(0x55e6ff, 0xff4fa8, .5f), int(120 * on));
+            }
+        }
+    }
     for (const Feature& f : t.features) {  // dash panels run towards where they send you
         if (f.kind != FT_DASH) continue;
         const Sample k = t.at(f.s + f.len / 2);
@@ -720,7 +831,8 @@ void gfx::scene(const Scene& sc) {
         for (size_t c = 0; c < t.cubes.size() && c < 160; c++) {
             const Cube& q = t.cubes[c];
             const float far = len(q.pos - cam.pos), k = 1 - clampf(race.cubeWait[c] / .35f, 0, 1);
-            if (k > 0 && far < 4500 && seen(q.pos, 120)) glow(q.pos - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, c % 2 ? 0xff4fa8 : 0x55e6ff, 150);
+            if (k > 0 && far < 4500 && seen(q.pos, 120)) glow(q.pos - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, boxHue(sc.time, int(c)), 150);
+            if (k > 0 && far < 4500 && seen(q.pos, 160)) glow(q.pos, cam.rot.r * (135 * k), cam.rot.u * (135 * k), 12, boxHue(sc.time, int(c)), 105 + int(35 * sinf(sc.time * 7 + c)));
         }
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot& q = race.shots[i];

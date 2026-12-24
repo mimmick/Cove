@@ -61,6 +61,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
     }
     for (Shot& s : shots) s = Shot();
     for (float& w : cubeWait) w = 0;
+    for (float& w : dataWait) w = 0;
     physics::grid(track, n, bodies, slots, cls);
     physics::hold(true);
 }
@@ -392,6 +393,19 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
                 break;
             }
         }
+    // Modules: half the cars each tick
+    for (size_t c = 0; c < track.data.size(); c++) {
+        if (dataWait[c] > 0) { dataWait[c] = fmaxf(0, dataWait[c] - DT); continue; }
+        for (int i = ticks & 1; i < cars; i += 2) {
+            Kart& k = physics::kart(i);
+            const V3 d = k.pos - track.data[c].pos;
+            if (dot(d, d) > 115 * 115 || k.gone > 0 || racer[i].done) continue;
+            dataWait[c] = 5;
+            if (k.data < FULL_DATA) k.data++;
+            ev.add(FX_DATA, i, track.data[c].pos);
+            break;
+        }
+    }
     if (running) {
         moveShots(ev);
         moveWalls(ev);

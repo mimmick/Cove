@@ -22,7 +22,11 @@ struct Sample {
     float line, bend;        // the bots' line across the road, and how sharply it turns (1 / radius, right is positive)
     uint8_t flags;
 };
-enum FeatureKind : uint8_t { FT_DASH, FT_CUBES, FT_RAMP, FT_COINS };
+enum FeatureKind : uint8_t {
+    FT_DASH, FT_CUBES, FT_RAMP,
+    FT_CHARGE,   // a pad that fills the boost meter while a car is on it
+    FT_CHAMBER,  // a row of magnetic coils that pulls cars through to top speed
+};
 struct Feature {
     FeatureKind kind;
     float s, lat, w, len, h;  // w is half the width
@@ -69,7 +73,9 @@ struct Track {
     std::vector<Sample> sample;
     std::vector<Feature> features;
     std::vector<Hazard> hazards;
-    std::vector<Cube> cubes;
+    std::vector<Cube> cubes;             // Mystery Boxes
+    std::vector<Cube> data;              // Data Acceleration Modules
+    static constexpr int MAX_DATA = 128;
     V3 lo, hi;                           // the space it takes up
 
     void build(int id, bool mirror);
@@ -88,4 +94,11 @@ struct Track {
     // Offsets across the road where its surface has a corner. Used by both the collision mesh and the model.
     static int columns(const Sample& k, float* lat, float* h);
     static constexpr int COLS = 14;
+    static constexpr int COILS = 6;                           // in every chamber
+    V3 coil(const Feature& f, const Sample& k, float t, float grow) const {  // a point on one, from its left end to its right
+        const float a = lerpf(.42f, float(M_PI) - .42f, t);
+        return surface(k, f.lat) - k.r * (cosf(a) * (f.w + 90 + grow)) + k.u * (sinf(a) * (330 + grow));
+    }
+private:
+    void scatter();                      // lays out the modules, once everything else has its place
 };

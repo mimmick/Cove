@@ -438,6 +438,7 @@ void Game::effects() {
             emit(p, c.vel * .55f + c.rot.u * (120 + 110 * rnd()) + c.rot.r * (-c.drift * 190 + 130 * rnd()) , 6 + 2.f * c.tier, .32f, rgba(rnd() > .4f ? C_WHITE : TIER[c.tier]));
         } else if (c.boosting) emit(c.pos - c.rot.f * 84, c.vel * .7f - c.rot.f * 300 + V3(rnd(), rnd(), rnd()) * 220, 7, .28f, tickCount & 8 ? rgba(C_WHITE) : rgba(neon));
         if (c.rough && len(c.vel) > 300) emit(c.pos - c.rot.f * 30 + c.rot.r * (rnd() * 34) - c.rot.u * 14, c.vel * .3f + c.rot.u * 200 + V3(rnd(), rnd(), rnd()) * 140, 9, .4f, rgba(THEMES[trackId].accent, 170));
+        if (c.charging) emit(c.pos + c.rot.r * (rnd() * 60) + c.rot.f * (rnd() * 60) - c.rot.u * 16, c.vel * .85f + c.rot.u * 330, 8, .35f, rgba(rnd() > .3f ? C_WHITE : 0x7dffb2));
         if (c.hover) emit(c.pos + c.rot.r * (rnd() * 44) - c.rot.u * 22, c.vel * .8f - c.rot.u * 240, 6, .3f, rgba(neon));
     }
 }
@@ -463,6 +464,10 @@ void Game::events(const RaceEvents& e) {
         if (mine && e.tierUp & bit) audio::play(SFX_TIER, .5f + .2f * c.tier);
         if (e.kicked & bit) { audio::play(SFX_KICK, g); burst(c.pos - c.rot.f * 50, c.vel * .7f, c.rot.r, c.rot.u, 12, 420, 9, .3f, rgba(TIER[2])); }
         if (e.dashed & bit) { audio::play(SFX_DASH, g); lit(i, C_YELLOW, .25f); }
+        if (e.charged & bit) { audio::play(SFX_CHARGE, g * .9f); lit(i, 0x7dffb2, .25f); }
+        if (e.coiled & bit) { audio::play(SFX_COIL, g); lit(i, neon, .3f); jolt(i, .2f); }
+        if (c.data < prev.kart[i].data)  // knocked loose
+            for (int n = 0; n < 12; n++) emit(c.pos, c.vel * .3f + V3(rnd(), rnd(), rnd()) * 460 + c.rot.u * 420, 13, .8f, rgba(n % 3 ? C_YELLOW : C_WHITE));
         if (e.tricks & bit) { audio::play(SFX_TRICK, g); burst(c.pos, c.vel * .9f, c.rot.r, c.rot.u, 12, 380, 9, .4f, rgba(neon)); }
         if (mine && e.tricked & bit) tell(i, C_YELLOW, "TRICK BOOST");
         if (e.sonic & bit) {  // breaking through: a ring round the tail
@@ -485,7 +490,7 @@ void Game::events(const RaceEvents& e) {
         switch (f.kind) {
         case FX_BOX:
             audio::play(SFX_BOX, g);
-            for (int k = 0; k < 14; k++) emit(f.at + V3(rnd(), rnd(), rnd()) * 40, c->vel * .5f + V3(rnd(), rnd(), rnd()) * 520, 13, .5f, rgba(COLOURS[k % 5].neon));
+            for (int k = 0; k < 26; k++) emit(f.at + V3(rnd(), rnd(), rnd()) * 50, c->vel * .6f + V3(rnd(), rnd(), rnd()) * 620, 14, .6f, rgba(k % 4 ? COLOURS[k % 5].neon : C_WHITE));  // it bursts into its voxels
             break;
         case FX_GOT: if (mine) { audio::play(SFX_GOT); players[driver(f.car)].slot = 1; } break;
         case FX_USE: {
@@ -520,6 +525,13 @@ void Game::events(const RaceEvents& e) {
             break;
         case FX_BOUNCE: audio::play(SFX_BOUNCE, loud(f.at)); burst(f.at, {}, {1, 0, 0}, {0, 0, 1}, 6, 260, 7, .3f, rgba(color)); break;
         case FX_CUT: burst(f.at, {}, {1, 0, 0}, {0, 1, 0}, 12, 420, 10, .45f, rgba(color)); audio::play(SFX_BOX, loud(f.at) * .6f); break;
+        case FX_DATA:
+            if (!mine) break;
+            audio::play(SFX_DATA);
+            players[driver(f.car)].chip = 1;
+            for (int k = 0; k < 7; k++) emit(f.at, c->vel * .8f + V3(rnd(), rnd(), rnd()) * 300 + up * 120, 8, .35f, rgba(k & 1 ? C_WHITE : C_YELLOW));
+            if (c->data == FULL_DATA && prev.kart[f.car].data < FULL_DATA) tell(f.car, C_YELLOW, "MODULES FULL");
+            break;
         case FX_LAP: if (mine) audio::play(SFX_LAP); break;
         case FX_LAST: if (mine) audio::play(SFX_FINAL); break;
         case FX_FINISH:
@@ -743,6 +755,7 @@ void Game::world() {
         if (!frozen) {
             p.flash = fmaxf(0, p.flash - frameDt * 1.6f);
             p.slot *= expf(-frameDt * 7);
+            p.chip *= expf(-frameDt * 8);
             p.place += (race.racer[p.car].place - p.place) * (1 - expf(-frameDt * 10));
         }
         if (screen != SC_RESULT && !intro) hud(sc.s, p);
