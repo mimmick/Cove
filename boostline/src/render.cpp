@@ -27,7 +27,7 @@ GLuint p3, p2, pBall, ibStatic, vbStatic, vbDyn, vbUi, ibQuad, font;
 GLint uBallMvp, uEye, uHue, uPhase;
 GLint uMvp, uL, uK, uTint, uOver, uScale;
 struct Mesh { int first, count, ink; };  // the outline is drawn from the first `ink` corners
-Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mOrb, mWheel, mWheelFar, mFlame, mBody[NUM_BODIES];
+Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mOrb, mWheel, mWheelFar, mHoop, mHoopFar, mFlame, mBody[NUM_BODIES];
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
@@ -513,8 +513,11 @@ void buildHalo(MeshBuilder& b) {
     line(b, {-58.5f, 36, 28}, {-58.5f, 36, 17}, {0, -3, 0}, {-1, 0, 0}, TAIL);
 }
 
+#include "cycles.h"
+
 void buildCar(MeshBuilder& b, int body) {
-    static void (*const build[NUM_BODIES])(MeshBuilder&) = {buildPulse, buildMainframe, buildVertex, buildCycle, buildSentry, buildHalo};
+    static void (*const build[NUM_BODIES])(MeshBuilder&) = {buildPulse, buildMainframe, buildVertex, buildCycle, buildSentry, buildHalo,
+                                                              buildLance, buildRonin, buildArcade, buildWraith};
     build[body](b);
 }
 
@@ -921,6 +924,11 @@ void buildModels(MeshBuilder& b) {
         mOrb = b.endOutlined();
     }
     buildWheel(b);
+    for (Mesh* m : {&mHoop, &mHoopFar}) {
+        b.begin(1 / CAR_SCALE);
+        buildHoop(b, m == &mHoop ? 18 : 9);
+        *m = b.end();
+    }
     buildFlame(b);
     for (int i = 0; i < NUM_BODIES; i++) {
         b.begin(1 / CAR_SCALE);
@@ -989,32 +997,47 @@ void drawBall(V3 at, const Basis& r, const Camera& cam, uint32_t hue, float time
 
 void drawCar(const CarView& c, const Sway& sway, float roll, float dist, float time) {
     if (!seen(c.pos, 170)) return;
-    const bool far = dist > 1500;
-    Basis body = c.rot;  // tilted by its springs, while the wheels stay on the ground
-    body.f = norm(c.rot.f + c.rot.u * sway.pitch);
-    body.r = norm(c.rot.r + c.rot.u * sway.roll);
+    const bool far = dist > 1500, cycle = c.body >= FIRST_CYCLE;
+    Basis car = c.rot;
+    V3 at = c.pos;
+    if (cycle && sway.lean != 0) {  // leaning into a bend, about the line where the tyres touch the ground
+        const float cs = cosf(sway.lean), sn = sinf(sway.lean);
+        car.r = c.rot.r * cs - c.rot.u * sn;
+        car.u = c.rot.u * cs + c.rot.r * sn;
+        at += (car.u - c.rot.u) * 17;
+    }
+    Basis body = car;  // tilted by its springs, while the wheels stay on the ground
+    body.f = norm(car.f + car.u * sway.pitch);
+    body.r = norm(car.r + car.u * sway.roll);
     body.u = cross(body.f, body.r);
-    const V3 seat = c.pos + c.rot.u * sway.lift;
+    const V3 seat = at + car.u * sway.lift;
     draw(mBody[c.body], seat, body, CAR_SCALE, TEAM[c.team], clampf(dist * .0022f, .9f, 9), .74f, .44f);
-    CarShape sh = physics::shape(c.body);
-    for (int w = 0; w < 4; w++) {
-        bool front = w < 2;
-        float q = w & 1 ? 1.f : -1.f, rad = front ? sh.frontRad : sh.backRad;
-        V3 lp(front ? sh.frontWheel.x : sh.backWheel.x, q * (sh.size.y / 2 - 5.5f), rad - 17 + c.wheel[w]);
-        Basis b = c.rot;
+    auto wheel = [&](float x, float y, float spring, float rad, float wide, bool front, bool hoop) {
+        Basis b = car;
         if (front) {
             float cs = cosf(c.steer), sn = sinf(c.steer);
-            b.f = c.rot.f * cs + c.rot.r * sn;
-            b.r = c.rot.r * cs - c.rot.f * sn;
+            b.f = car.f * cs + car.r * sn;
+            b.r = car.r * cs - car.f * sn;
         }
         float a = roll * 15 / rad, cs = cosf(a), sn = sinf(a);
         V3 f = b.f * cs - b.u * sn, u = b.u * cs + b.f * sn;
-        b.f = f; b.u = u;
-        draw(far ? mWheelFar : mWheel, c.pos + c.rot.f * lp.x + c.rot.r * lp.y + c.rot.u * lp.z, b, CAR_SCALE * rad / 15, TEAM[c.team], 0, .74f, .44f);
+        b.f = f; b.u = u; b.r = b.r * wide;
+        draw(hoop ? far ? mHoopFar : mHoop : far ? mWheelFar : mWheel, at + car.f * x + car.r * y + car.u * (rad - 17 + spring), b, CAR_SCALE * rad / 15, TEAM[c.team], 0, .74f, .44f);
+    };
+    if (cycle) {
+        const CycleWheels& k = CYCLES[c.body - FIRST_CYCLE];
+        wheel(k.frontX, 0, (c.wheel[0] + c.wheel[1]) * .5f, k.frontRad, k.frontWide * 15 / k.frontRad, true, k.hoop);
+        wheel(k.backX, 0, (c.wheel[2] + c.wheel[3]) * .5f, k.backRad, k.backWide * 15 / k.backRad, false, k.hoop && k.backWide < 2);
+    } else {
+        const CarShape sh = physics::shape(c.body);
+        for (int w = 0; w < 4; w++) {
+            const bool front = w < 2;
+            wheel(front ? sh.frontWheel.x : sh.backWheel.x, (w & 1 ? 1 : -1) * (sh.size.y / 2 - 5.5f), c.wheel[w], front ? sh.frontRad : sh.backRad, 1, front, false);
+        }
     }
     if (c.boosting) {
-        static const V3 nozzle[NUM_BODIES] = {{-52, 0, 9.5f}, {-62, 0, 5}, {-63, 0, 4}, {-56, 0, 6}, {-54, 0, 9}, {-59, 0, 4}};
-        V3 n = nozzle[c.body];
+        static const V3 nozzle[FIRST_CYCLE] = {{-52, 0, 9.5f}, {-62, 0, 5}, {-63, 0, 4}, {-56, 0, 6}, {-54, 0, 9}, {-59, 0, 4}};
+        const V3 n = cycle ? CYCLES[c.body - FIRST_CYCLE].nozzle : nozzle[c.body];
         Basis b = body;
         b.f = b.f * (1 + .22f * sinf(time * 71) + .12f * sinf(time * 113));  // flicker
         draw(mFlame, seat + body.f * n.x + body.u * n.z, b, CAR_SCALE, TEAM[c.team], 0, 1, 0);
@@ -1249,6 +1272,9 @@ Models buildIndexed() {
         if (slot[i] < 0) { slot[i] = int32_t(m.points.size()); m.points.push_back(p); }
         m.index.push_back(uint16_t(slot[i]));
     }
+#ifdef BOOSTLINE_TEST
+    printf("%s models: %zu corners, %zu points of 65536 at most\n", m.points.size() < 65536 ? "ok  " : "FAIL", mb.out.size(), m.points.size());
+#endif
     return m;
 }
 Models ready;

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include "audio.h"
 #include "bot.h"
 #include "render.h"
@@ -76,6 +77,8 @@ private:
     void menuDraw();
     bool joinKey(const InputEvent& e);
     void joinMove(Player& p, int dx, int dy);
+    static constexpr int PLATES = 6;  // cars in a row under the menu. The row follows the chosen one
+    static int firstPlate() { return std::max(0, std::min(cfg.i(S_BODY) - PLATES / 2, NUM_BODIES - PLATES)); }
     void joinTick();
     void joinDraw();
     int joined() const { int n = 0; for (const Player& p : players) n += p.in; return n; }

@@ -21,7 +21,7 @@ struct Pulse {
 constexpr int MAX_PULSES = 4;
 constexpr uint32_t C_RESET = 0x7dffb2;  // the flip reset colour
 // How a car's body sits on its springs. Only for the eye: the physics and the hitbox know nothing of it.
-struct Sway { float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0; };
+struct Sway { float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0, lean = 0; };
 struct Scene {
     Snapshot s;          // already blended between two ticks
     Camera cam;

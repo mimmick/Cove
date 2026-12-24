@@ -4,7 +4,7 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 
 ![Gameplay](docs/gameplay.png)
 
-![The six cars: Pulse, Mainframe, Vertex, Cycle, Sentry and Halo](docs/cars.png)
+![The ten vehicles: Pulse, Mainframe, Vertex, Cycle, Sentry and Halo, then the light cycles Lance, Ronin, Arcade and Wraith](docs/cars.png)
 
 ![Four players on one screen](docs/split.png)
 
@@ -35,7 +35,7 @@ Most of this is about delay. The newest tick already contains what you just pres
 
 ## How close it is to Rocket League
 
-- The car physics are RocketSim's. Pulse uses the Octane hitbox, which the Fennec shares. Mainframe has the Dominus one, Vertex the Plank, Cycle the Hybrid, Sentry the Merc and Halo the Breakout. Driving, turning, boost, flip and air rotation numbers are within 1.5% of published measurements ([driving and dodges](https://github.com/samuelpmish/RLUtilities), [throttle](https://callumdevlin.github.io/ProjectPages/rlbot/ground-kinematics/)). `tests/test_mechanics.cpp` checks each one, then performs every mechanic with controller input. Air rotation follows RocketSim's constants, which are about 6% stronger than RLUtilities' older fit. Steering is nudged by up to 1% so that it agrees with both RocketSim and the published table
+- The car physics are RocketSim's. Pulse uses the Octane hitbox, which the Fennec shares. Mainframe has the Dominus one, Vertex the Plank, Cycle the Hybrid, Sentry the Merc and Halo the Breakout. The two-wheeled light cycles use them too: Lance the Breakout, Ronin the Octane, Arcade the Hybrid and Wraith the Dominus. They lean into bends, but only for the eye. Driving, turning, boost, flip and air rotation numbers are within 1.5% of published measurements ([driving and dodges](https://github.com/samuelpmish/RLUtilities), [throttle](https://callumdevlin.github.io/ProjectPages/rlbot/ground-kinematics/)). `tests/test_mechanics.cpp` checks each one, then performs every mechanic with controller input. Air rotation follows RocketSim's constants, which are about 6% stronger than RLUtilities' older fit. Steering is nudged by up to 1% so that it agrees with both RocketSim and the published table
 - The arena is generated in code. Its wall, ramp, corner and ceiling curves follow measurements of the standard arena, but it is 20% longer and 33% taller, with goals 33% taller. Every edge inside a goal is ramped, so you can drive up its walls and along its roof
 - A flip can be used for 2.75 seconds after a jump, instead of 1.25
 - A car holds up to 200 boost instead of 100, used at the usual rate. Big pads still give 100. A pad on the ceiling above each one fills the whole tank

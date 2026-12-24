@@ -36,7 +36,7 @@ void Game::start(Mode m) {
     for (int p = 0; p < numPlayers; p++) count[players[p].team]++;
     n = std::max({n, count[0], count[1]});  // bots fill whatever is left
     uint8_t bodies[MAX_CARS];
-    for (int i = 0; i < MAX_CARS; i++) bodies[i] = uint8_t((i * 5 + 1) % NUM_BODIES);
+    for (int i = 0; i < MAX_CARS; i++) bodies[i] = uint8_t((i * 3 + 1) % NUM_BODIES);
     if (numPlayers == 1) { players[0] = Player(); players[0].body = uint8_t(cfg.i(S_BODY)); }
     int next[2] = {0, n}, driven = 0;  // the blue cars come first
     for (int p = 0; p < numPlayers; p++) {
@@ -263,11 +263,12 @@ void Game::springs() {
         const CarView &c = cur.cars[i], &was = prev.cars[i];
         Sway& w = sway[i];
         const V3 push = c.vel - was.vel;
-        float lift = 1.8f, pitch = 0, roll = 0;
+        float lift = 1.8f, pitch = 0, roll = 0, lean = 0;
         if (c.onGround && !c.demoed) {
             lift = 0;
             pitch = .034f * clampf(dot(push, c.rot.f) * TICK_HZ / 2600, -1, 1);
             roll = .042f * clampf(dot(push, c.rot.r) * TICK_HZ / 3600, -1, 1);
+            lean = clampf(dot(push, c.rot.r) * TICK_HZ / 5000, -.6f, .6f);  // a cycle goes the other way, and further
             const float hit = dot(push, c.rot.u);  // the floor pushing back, spread over a few ticks
             if (hit > 5) w.vLift = fmaxf(w.vLift - hit * .2f, -90);
         }
@@ -279,6 +280,7 @@ void Game::springs() {
         spring(w.lift, w.vLift, lift);
         spring(w.pitch, w.vPitch, pitch);
         spring(w.roll, w.vRoll, roll);
+        w.lean += (lean - w.lean) * .06f;
     }
 }
 
@@ -822,7 +824,7 @@ void Game::render(int w, int h) {
             if (players[i].in) gfx::preview(players[i].body, players[i].team, 2.5f + time * .7f, 52 + i * 300.f, 256, 276, 150, players[i].ready);
     if (screen == SC_MAIN) gfx::preview(body, 0, 2.5f + time * .5f, 470, 130, 760, 460);
     if (screen == SC_PLAY || screen == SC_FREE)  // the chosen car turns, the others wait at an angle
-        for (int i = 0; i < NUM_BODIES; i++) gfx::preview(i, 0, i == body ? 2.5f + time * .8f : 2.5f, 67 + i * 192.f, 484, 186, 128, i == body);
+        for (int k = 0, i = firstPlate(); k < PLATES; k++, i++) gfx::preview(i, 0, i == body ? 2.5f + time * .8f : 2.5f, 67 + k * 192.f, 484, 186, 128, i == body);
 }
 
 void Game::world() {

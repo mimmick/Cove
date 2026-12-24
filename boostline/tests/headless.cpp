@@ -164,6 +164,24 @@ int main() {
         input.releaseAll(); testSetCar(0, {0, 0, 400}, {0, 0, -600}, 0, 0, 0); for (int i = 0; i < 60; i++) { run(.016f); dip = fminf(dip, g.sway[0].lift); }
         printf("%s suspension: squats %.1f degrees, leans %.1f, dips %.1f uu on landing\n", squat > .008f && squat < .06f && lean > .008f && lean < .07f && dip < -.8f && dip > -5 ? "ok  " : "FAIL", squat * 57.3f, lean * 57.3f, dip);
     }
+    {  // A light cycle leans into a bend, stands up again, and every body can be chosen
+        extern void testSetCar(int, V3, V3, float, float, float);
+        float right = 0, left = 0;
+        for (float dir : {1.f, -1.f}) {
+            cfg.v[S_BODY] = 6; input.releaseAll(); g.start(M_FREE); testSetCar(0, {0, 0, 17}, {0, 1200, 0}, float(M_PI) / 2, 0, 0);
+            input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); input.push({now, uint16_t(AXIS_FLAG | AX_LX), true, dir}); run(.6f, true);
+            (dir > 0 ? right : left) = g.sway[0].lean;
+            shot(dir > 0 ? "34-lean-right" : "35-lean-left");
+            input.releaseAll();
+        }
+        run(1.5f);
+        printf("%s a cycle leans %.0f degrees right and %.0f left, then %.1f\n", right > .15f && left < -.15f && fabsf(g.sway[0].lean) < .03f ? "ok  " : "FAIL", right * 57.3f, left * 57.3f, g.sway[0].lean * 57.3f);
+        bool seen = true;
+        for (int i = 0; i < NUM_BODIES; i++) { cfg.v[S_BODY] = float(i); const int f = Game::firstPlate(); seen &= f >= 0 && i >= f && i < f + Game::PLATES && f + Game::PLATES <= NUM_BODIES; }
+        g.start(M_MENU); g.screen = SC_NONE; g.open(SC_PLAY); run(.5f, true); shot("36-cycles");
+        printf("%s the chosen car is always in the row\n", seen ? "ok  " : "FAIL");
+        cfg.defaults();
+    }
     // Split screen: controllers join, each drives only its own car, and the views leave no gap
     {
         const int32_t D[4] = {11, 12, 13, 14};

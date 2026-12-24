@@ -24,7 +24,7 @@ const char* const AA[] = {"Off", "2x", "4x"};
 const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
 const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend"};
 const char* const FREE_BOOST[] = {"Normal", "Unlimited"};
-const char* const BODY[] = {"Pulse", "Mainframe", "Vertex", "Cycle", "Sentry", "Halo"};
+const char* const BODY[] = {"Pulse", "Mainframe", "Vertex", "Cycle", "Sentry", "Halo", "Lance", "Ronin", "Arcade", "Wraith"};
 #define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
 #define SLIDE(label, set, lo, hi, step, fmt, ...) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
 #define DO(label, act, ...) {label, ACT, act, 0, 0, 0, nullptr, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
@@ -511,10 +511,14 @@ void Game::menuDraw() {
     }
     if (p.items[sel].tip) text(200, 178 + p.n * 56.f, 26, DIM, p.items[sel].tip);
     if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the cars that Game::render draws
-        static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp"};
-        for (int i = 0; i < NUM_BODIES; i++) {
+        static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp",
+                                                        "Cycle, long reach", "Cycle, quick to turn", "Cycle, all-rounder", "Cycle, big hits"};
+        const int first = firstPlate();
+        if (first > 0) text(48, 548, 44, Y, "<", 1);
+        if (first + PLATES < NUM_BODIES) text(1232, 548, 44, Y, ">", 1);
+        for (int k = 0, i = first; k < PLATES; k++, i++) {
             bool on = i == cfg.i(S_BODY);
-            float x = 67 + i * 192.f;
+            float x = 67 + k * 192.f;
             if (on) rect(x - 5, 473, 196, 204, Y, 0);
             rect(x, 478, 186, 194, on ? rgba(0x5546c4) : ROW, 0);
             rect(x, 618, 186, 54, on ? Y : ROW, 0);
