@@ -7,10 +7,10 @@ const TrackInfo TRACKS[NUM_TRACKS] = {
     {"Prism Harbor", "Rolling piers, with a high road and a low road.", 1},
     {"Relay Canyon", "Three leaps over the drop. Boost before each one.", 2},
     {"Skyline Exchange", "An overpass, a wall ride and freight in every lane.", 2},
-    {"Voltage Foundry", "Presses slam and cores sweep across the line.", 3},
+    {"Voltage Foundry", "Process killers slam and logic bombs roll.", 3},
     {"Ghost Sector", "Broken half-pipes in the dark. Ride high for boost.", 3},
     {"Helix Tower", "Up the outside, over the roof upside down, and off the top.", 4},
-    {"Eclipse Core", "Two loops, a corkscrew and hardly any walls.", 5}};
+    {"Eclipse Core", "One loop, a long way upside down, and hardly any walls.", 5}};
 const Theme THEMES[NUM_TRACKS] = {
     {0x2a6288, 0x8a2f4a, 0x03040f, 0x14235e, 0x182a6e, 0x0d1233, 0x55e6ff, 0xffa83d, 0xffd21f, 0, 2, 0, 0},
     {0x1f7f8c, 0x3a3fa0, 0x020812, 0x10385a, 0x14446a, 0x0a1c30, 0x5cffd6, 0xb48cff, 0xff8ad8, 1, 1, 3, 1},
@@ -125,7 +125,7 @@ Plan plan(int id) {
         p.size = .88f;
         k = {K(0, 0, 0, 9), K(46, 0, 0, 9), K(86, 0, 0, 8).loop(26, 20), K(136, 22, 0, 9).is(TF_OPEN_L), K(172, 42, 3, 9).roll(14).is(TF_OPEN_L), K(172, 80, 7, 9), K(196, 112, 10, 9).roll(8).is(TF_OPEN_L), K(168, 144, 13, 9).roll(12), K(128, 130, 16, 9), K(106, 98, 18, 9).is(TF_OPEN_L | TF_OPEN_R), K(68, 94, 20, 9).is(TF_MAG),
              K(34, 82, 22, 9).roll(50).is(TF_MAG), K(8, 50, 24, 9).roll(120).is(TF_MAG), K(-20, 12, 25, 9).roll(180).is(TF_MAG), K(-44, -26, 26, 9).roll(180).is(TF_MAG), K(-82, -50, 27, 9).roll(180).is(TF_MAG), K(-124, -52, 28, 9).roll(200).is(TF_MAG), K(-154, -24, 29, 9).roll(270).is(TF_MAG), K(-150, 14, 30, 9).roll(340).is(TF_MAG),
-             K(-142, 44, 30, 9).roll(360).is(TF_GAP), K(-134, 78, 23, 12).roll(360), K(-140, 114, 19, 10).roll(360), K(-118, 144, 14, 9).roll(348).rough(11, 0), K(-88, 132, 10, 9).roll(352).rough(9, 0), K(-76, 96, 7, 9).roll(360).rough(5, 0), K(-88, 60, 4, 12).roll(360).lift(0), K(-68, 26, 2, 12).roll(364).lift(3), K(-34, 4, 0, 9).roll(360)};
+             K(-142, 44, 30, 9).roll(360).is(TF_GAP), K(-135, 70, 22, 12).roll(360), K(-140, 114, 19, 10).roll(360), K(-118, 144, 14, 9).roll(348).rough(11, 0), K(-88, 132, 10, 9).roll(352).rough(9, 0), K(-76, 96, 7, 9).roll(360).rough(5, 0), K(-88, 60, 4, 12).roll(360).lift(0), K(-68, 26, 2, 12).roll(364).lift(3), K(-34, 4, 0, 9).roll(360)};
         p.dash(.7f, 0, 4); p.cubes(1.3f); p.dash(1.6f, 0, 4); p.cubes(3.4f); p.charge(4.4f); p.dash(5.5f); p.cubes(6.5f); p.ramp(7.4f, 0, 4); p.charge(8.45f); p.dash(9.45f); p.cubes(10.5f); p.dash(11.4f); p.chamber(13.35f, 0, 3.2f);
         p.cubes(14.45f, 0, 4); p.dash(15.45f); p.charge(16.4f); p.dash(17.4f); p.cubes(18.5f, 0, 4); p.dash(19.45f, 0, 6.5f); p.charge(21.45f); p.cubes(22.45f); p.dash(23.45f); p.ramp(24.45f, 6, 3, 9, 2.2f); p.dash(24.45f, -6, 2.5f); p.charge(25.4f, -6, 2.5f); p.dash(25.4f, 6, 2.5f); p.cubes(26.5f); p.ramp(27.3f, 0, 4);
         p.corrupt(6.0f, 0, 4, 6, 4.4f, 0); p.sweeper(19.98f, 6, 3.6f, 0); p.worm(12.4f, 5, 4, 0); p.firewall(15.0f, 4.5f, 4, 0); p.popup(23.95f, 3.8f, 0); p.trojan(10.5f, 7); p.backdoor(5.15f, 8.2f, 1); p.sludge(6.95f, -4); p.sludge(11.9f, 4); p.sludge(16.9f, -4); p.sludge(20.9f, 4); p.trojan(22.45f, -7);

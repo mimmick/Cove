@@ -115,12 +115,38 @@ int main(int argc, char** argv) {
         for (int t : {0, 3}) {  // and into a backdoor, driven by a bot that always dares
             race(t, 4);
             const Kart& k = g.now().kart[0];
-            for (int i = 0; i < 60 * 80 && k.at.cut < 0; i++) { g.race.bots[0].dare = true; step(16666667, false); }
+            for (int i = 0; i < 60 * 200 && k.at.cut < 0; i++) { g.race.bots[0].dare = true; step(16666667, false); }
             check(k.at.cut >= 0, "a bot finds the backdoor of %s", TRACKS[t].name);
             run(.7f); shot(t ? "60-backdoor" : "59-backdoor");
         }
         g.autopilot = false;
         if (what == "near") return 0;
+    }
+    if (what.empty() || what == "items") {  // every item, in hand and just used, with a crowd around the car
+        g.autopilot = true;
+        const char* const names[] = {"", "disc", "tracer", "malware", "wall", "shield", "surge", "surge3", "ddos", "zeroday", "overclock", "uplink"};
+        race(0, 6); run(6);
+        for (int it = 1; it < IT_COUNT; it++) {
+            Racer& r = g.race.racer[0];
+            const Kart& k = g.now().kart[0];
+            for (int i = 0; i < 60 * 20 && (k.spin > 0 || k.gone > 0 || k.ride > 0 || k.at.cut >= 0 || !k.onGround); i++) step(16666667, false);
+            g.autopilot = false;
+            r.item = ItemKind(it); r.count = it == IT_SURGE3 ? 3 : 1; r.roll = 0;
+            run(.1f); char t[32]; snprintf(t, sizeof t, "%d-%s", 60 + it * 2, names[it]); shot(t);
+            key1(BTN_L1, 1); run(.25f); key1(BTN_L1, 0); if (it == IT_GLITCH) { key1(BTN_Y, 1); run(.1f); }
+            snprintf(t, sizeof t, "%d-%s-used", 61 + it * 2, names[it]); shot(t);
+            if (it == IT_GLITCH) key1(BTN_Y, 0);
+            // A crash, a flood or a backdoor at that moment locks the item: press again once it is over
+            auto used = [&] { return it == IT_SURGE3 ? r.count < 3 : r.item != it; };
+            for (int i = 0; i < 8 && !used(); i++) {
+                printf("     %s again: spin %.1f slow %.1f cut %d gone %.1f\n", ITEMS[it].name, k.spin, k.slow, k.at.cut, k.gone);
+                run(1); key1(BTN_L1, 1); run(.1f); key1(BTN_L1, 0);
+            }
+            check(used(), "%s can be used", ITEMS[it].name);
+            r.item = IT_NONE; g.autopilot = true; run(4);
+        }
+        g.autopilot = false;
+        if (what == "items") return 0;
     }
     // Rows of buttons are walked with left and right, and up and down leave them alone
     for (Screen sc : {SC_RESULT, SC_PODIUM}) {

@@ -79,6 +79,7 @@ public:
     Drop drops[64];
     float cubeWait[160] = {};     // seconds until each cube is back
     float dataWait[Track::MAX_DATA] = {};  // and each module
+    float lure[64] = {};          // and each trojan
     Bot bots[MAX_CARS];
 
     void load(int id, bool mirror) { track.build(id, mirror); physics::load(track); }
@@ -103,11 +104,9 @@ private:
     void modules(RaceEvents& ev);
     void places();
     ItemKind draw(int i);
-    float held[MAX_CARS] = {};
     bool itemHeld[MAX_CARS] = {}, boostHeld[MAX_CARS] = {};
     float early[MAX_CARS] = {};
     int ticks = 0, nextDrop = 0;
-    float lure[64];               // seconds until a trojan is back
     uint32_t rng = 1;
     uint32_t rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
 };
