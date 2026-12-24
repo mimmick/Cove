@@ -12,13 +12,15 @@ import android.widget.FrameLayout;
 final class Cursor implements Choreographer.FrameCallback,SurfaceHolder.Callback {
     interface Follower { void moved(float scrollX,float scrollY); }
     private static final long WAIT=300;
+    /** How long a cursor stays after its last use. */
+    static final long REST=3000;
     private final Follower follower;
     private final CursorPath path;
     private final int size;
     private final Handler main=new Handler(Looper.getMainLooper());
     private final View dot;
     private final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Runnable follow=this::follow;
+    private final Runnable follow=this::follow,rest=this::rest,rested;
     private final Rect from,to=new Rect();
     private HandlerThread thread;
     private Handler clock=main;
@@ -26,11 +28,11 @@ final class Cursor implements Choreographer.FrameCallback,SurfaceHolder.Callback
     private SurfaceControl layer;
     private Surface picture;
     private SurfaceControl.Transaction change;
-    private boolean visible,clear=true,shown,ticking,asked;
-    private long askedAt;
+    private boolean visible,clear=true,shown,ticking,asked,asleep=true,timing;
+    private long askedAt,awakeUntil;
 
-    Cursor(FrameLayout stage,float density,Follower follower){
-        this.follower=follower;path=new CursorPath(density);size=Math.round(19*density);from=new Rect(0,0,size,size);
+    Cursor(FrameLayout stage,float density,Follower follower,Runnable rested){
+        this.follower=follower;this.rested=rested;path=new CursorPath(density);size=Math.round(19*density);from=new Rect(0,0,size,size);
         dot=new View(stage.getContext()){@Override protected void onDraw(Canvas c){paint(c);}};
         dot.setVisibility(View.INVISIBLE);stage.addView(dot,size,size);
         if(Build.VERSION.SDK_INT<29)return;
@@ -56,16 +58,37 @@ final class Cursor implements Choreographer.FrameCallback,SurfaceHolder.Callback
     synchronized boolean visible(){return visible;}
     synchronized void setVisible(boolean value){visible=value;show();}
     synchronized void setClear(boolean value){clear=value;show();}
+    synchronized boolean awake(){return !asleep;}
+    /** Show the cursor and restart its hide timer. True when it was hidden. */
+    synchronized boolean wake(){
+        boolean was=asleep;
+        asleep=false;awakeUntil=SystemClock.uptimeMillis()+REST;
+        if(!timing){timing=true;clock.postDelayed(rest,REST);}
+        if(was)show();
+        return was;
+    }
+    synchronized void sleep(){asleep=true;show();}
+    // Runs on the cursor's thread, so a busy page cannot keep the cursor on screen.
+    private void rest(){
+        synchronized(this){
+            long now=SystemClock.uptimeMillis();
+            if(path.moving())awakeUntil=now+REST;
+            timing=awakeUntil>now;
+            if(timing){clock.postDelayed(rest,awakeUntil-now);return;}
+            asleep=true;show();
+        }
+        main.post(rested);
+    }
     synchronized void bounds(int width,int height){path.bounds(width-size,height-size);show();}
     synchronized void place(float x,float y){path.place(x,y);show();}
     synchronized boolean moving(){return path.moving();}
     synchronized int direction(){return path.direction();}
     void press(int key,boolean scroll,boolean full){
-        synchronized(this){path.press(key,SystemClock.uptimeMillis(),scroll,full);show();tick();}
+        synchronized(this){wake();path.press(key,SystemClock.uptimeMillis(),scroll,full);show();tick();}
         report();
     }
-    synchronized void tilt(float x,float y,float axis,boolean full){path.tilt(x,y,axis,SystemClock.uptimeMillis(),full);tick();}
-    synchronized void stop(long at){path.stop(at,SystemClock.uptimeMillis());show();}
+    synchronized void tilt(float x,float y,float axis,boolean full){wake();path.tilt(x,y,axis,SystemClock.uptimeMillis(),full);tick();}
+    synchronized void stop(long at){if(path.moving())wake();path.stop(at,SystemClock.uptimeMillis());show();}
 
     private void tick(){
         if(ticking)return;
@@ -93,7 +116,7 @@ final class Cursor implements Choreographer.FrameCallback,SurfaceHolder.Callback
         follower.moved(sx,sy);
     }
     private void show(){
-        boolean on=visible&&!clear;
+        boolean on=visible&&!clear&&!asleep;
         if(thread==null){
             dot.setX(path.shownX());dot.setY(path.shownY());
             int state=on?View.VISIBLE:View.INVISIBLE;
@@ -124,6 +147,7 @@ final class Cursor implements Choreographer.FrameCallback,SurfaceHolder.Callback
         }catch(RuntimeException e){
             // Keep a working cursor on a TV that refuses the layer.
             drop();close();
+            if(!asleep)wake();
         }
         show();
     }
@@ -136,7 +160,7 @@ final class Cursor implements Choreographer.FrameCallback,SurfaceHolder.Callback
         change=null;picture=null;layer=null;shown=false;
     }
     synchronized void close(){
-        path.stop(0,0);ticking=false;
+        path.stop(0,0);ticking=timing=false;clock.removeCallbacks(rest);
         if(thread!=null)thread.quitSafely();
         thread=null;clock=main;
     }

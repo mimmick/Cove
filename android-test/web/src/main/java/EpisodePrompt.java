@@ -68,6 +68,27 @@ final class EpisodePrompt {
         Button b=a.episodeButton(panel,label);b.setOnClickListener(v->action.run());return b;
     }
 
+    // The less common answers share one row and stay quieter than Yes and No.
+    private void others(){
+        LinearLayout row=new LinearLayout(a);row.setBaselineAligned(false);row.setClipChildren(false);
+        LinearLayout.LayoutParams below=new LinearLayout.LayoutParams(-1,-2);below.topMargin=a.dp(12);panel.addView(row,below);
+        quiet(row,"Choose another episode",this::choose);
+        if(a.check.enabled)quiet(row,"Something else is playing",this::other);
+    }
+    private void quiet(LinearLayout row,String label,Runnable action){
+        Button b=a.episodeButton(row,label);b.setOnClickListener(v->action.run());
+        b.setTextSize(15);b.setMinHeight(a.dp(46));b.setMinimumHeight(a.dp(46));b.setPadding(a.dp(6),a.dp(6),a.dp(6),a.dp(6));
+        int[] focus={android.R.attr.state_focused},hover={android.R.attr.state_hovered},plain={};
+        StateListDrawable pane=new StateListDrawable();
+        pane.addState(focus,a.pane(0xffd2fff8,0xee66ddda,0xffffffff));
+        pane.addState(hover,a.pane(0x885699a7,0x88245779,0x8a9dfff7));
+        pane.addState(plain,a.pane(0x265f829f,0x1a253355,0x2ecdeaff));
+        b.setBackground(pane);
+        b.setTextColor(new ColorStateList(new int[][]{focus,plain},new int[]{0xff092435,0xffb9c8da}));
+        LinearLayout.LayoutParams half=(LinearLayout.LayoutParams)b.getLayoutParams();
+        half.width=0;half.weight=1;half.topMargin=0;if(row.getChildCount()>1)half.leftMargin=a.dp(10);
+    }
+
     /** Playback moved on. This is the only question that can answer itself. */
     void next(String code){
         show("Did the next episode start?",code.isEmpty()?"The player restarted near the beginning.":"The player now shows "+code+".");
@@ -83,8 +104,7 @@ final class EpisodePrompt {
         circle.leftMargin=a.dp(12);row.addView(ring,circle);
         yes.setOnClickListener(v->{a.nextEpisode();close();});
         button("No, same episode",()->{a.declined=true;close();});
-        button("Choose another episode",this::choose);
-        if(a.check.enabled)button("Something else is playing",this::other);
+        others();
         CheckBox auto=new CheckBox(a);
         auto.setText("Autoplay the next episode");auto.setTextSize(16);auto.setMinHeight(a.dp(48));
         auto.setPadding(a.dp(8),0,a.dp(12),0);auto.setFocusable(true);
@@ -105,8 +125,7 @@ final class EpisodePrompt {
         show("Are you watching S"+s+" E"+n+"?",a.shortcutName+(title.isEmpty()?"":"  ·  "+title)+"\nMy List has S"+a.strip.s+" E"+a.strip.n+".");
         button("Yes, S"+s+" E"+n,()->save(s,n)).requestFocus();
         button("No, still S"+a.strip.s+" E"+a.strip.n,()->{a.check.quiet=true;close();});
-        button("Choose another episode",this::choose);
-        button("Something else is playing",this::other);
+        others();
     }
     /** Nothing on the page names this show. A row is given when the page names another My List title. */
     void still(int row){

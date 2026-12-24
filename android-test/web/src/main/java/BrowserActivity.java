@@ -23,26 +23,40 @@ public final class BrowserActivity extends Activity {
     WebExtensionController extensions;
     WebExtension blocker;
     GeckoRuntime runtime;
-    boolean playing,foreground,idle;
+    boolean playing,foreground,mouseIdle=true;
     FrameLayout surface;
-    final Runnable idleTimer=this::hideCursor;
+    // The mouse and the remote cursor each hide on their own timer. Using one never wakes or hides the other.
+    final Runnable mouseTimer=this::hideMouse;
     void keepAwake(){page.setKeepScreenOn(foreground&&playing&&full);}
-    void hideCursor(){
-        surface.removeCallbacks(idleTimer);
-        if(strip!=null)strip.highlight(null);
-        idle=true;pointer.setClear(true);arrow.setVisibility(View.INVISIBLE);
+    private void hideMouse(){
+        mouseIdle=true;
+        if(mouse)arrow.setVisibility(View.INVISIBLE);
         surface.setPointerIcon(PointerIcon.getSystemIcon(this,PointerIcon.TYPE_NULL));
     }
+    // The remote cursor has already hidden itself. Put away what followed it.
+    private void rested(){
+        if(pointer.awake())return;
+        if(strip!=null)strip.highlight(null);
+        if(!mouse)arrow.setVisibility(View.INVISIBLE);
+        pointer.setClear(scrollMode);
+    }
+    void hideCursors(){
+        surface.removeCallbacks(mouseTimer);
+        pointer.sleep();rested();hideMouse();
+    }
     void activity(boolean physical){
-        if(physical){scrollMode=false;if(strip!=null)strip.highlight(null);}
-        if(idle||physical!=mouse){
-            idle=false;mouse=physical;
-            surface.setPointerIcon(physical?PointerIcon.getSystemIcon(this,PointerIcon.TYPE_ARROW):null);
-            pointer.setClear(mouse||idle);arrow.setVisibility(View.INVISIBLE);
-            if(scrollMode)pointer.setClear(true);else if(!mouse)updateArrow(pointer.getX(),pointer.getY());
+        if(!physical){
+            boolean woke=pointer.wake();
+            if(!woke&&!mouse)return;
+            mouse=false;arrow.setVisibility(View.INVISIBLE);pointer.setClear(scrollMode);
+            if(!scrollMode)updateArrow(pointer.getX(),pointer.getY());
+            return;
         }
-        surface.removeCallbacks(idleTimer);
-        if(foreground)surface.postDelayed(idleTimer,3000);
+        if(strip!=null)strip.highlight(null);
+        if(!mouse){mouse=true;scrollMode=false;arrow.setVisibility(View.INVISIBLE);pointer.setClear(false);}
+        if(mouseIdle){mouseIdle=false;surface.setPointerIcon(PointerIcon.getSystemIcon(this,PointerIcon.TYPE_ARROW));}
+        surface.removeCallbacks(mouseTimer);
+        if(foreground)surface.postDelayed(mouseTimer,Cursor.REST);
     }
     SiteTools menu;
     PlayerUpdater updates;
@@ -266,7 +280,7 @@ public final class BrowserActivity extends Activity {
         fastSearch=getPreferences(0).getBoolean("liteSearch",true);
         FrameLayout stage=surface=new FrameLayout(this){
             @Override public PointerIcon onResolvePointerIcon(MotionEvent e,int index){
-                if(idle)return PointerIcon.getSystemIcon(getContext(),PointerIcon.TYPE_NULL);
+                if(mouseIdle)return PointerIcon.getSystemIcon(getContext(),PointerIcon.TYPE_NULL);
                 return super.onResolvePointerIcon(e,index);
             }
         };
@@ -309,7 +323,7 @@ public final class BrowserActivity extends Activity {
         welcome.setBackgroundColor(0xff101e32);welcome.setTextColor(0xffefe8ff);
         welcome.setTextSize(19);welcome.setText("Cove Player Browser\n\nPress OK to search or enter a website.\nMove to the top edge and press OK on the arrow for the toolbar.\nHold an arrow at the edge to scroll.");
         stage.addView(welcome,-1,-1);
-        pointer=new Cursor(stage,density,this::moved);
+        pointer=new Cursor(stage,density,this::moved,this::rested);
         menu=new SiteTools(this);
         arrow=new View(this){
             final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -394,7 +408,7 @@ public final class BrowserActivity extends Activity {
                 if(enabled){
                     page.requestFocus();pointer.setVisible(true);
                     getWindow().getDecorView().setSystemUiVisibility(5894);
-                    hideCursor();
+                    hideCursors();
                 }else{
                     getWindow().getDecorView().setSystemUiVisibility(0);
                     page.post(()->{if(!full&&active)browse();});
@@ -656,7 +670,7 @@ public final class BrowserActivity extends Activity {
     }
     void hideOverlay(){
         cancelBarTimer();bar.hide();strip.setEdge(false);paintStatus();toolbar.setVisibility(View.INVISIBLE);
-        arrow.setVisibility(View.INVISIBLE);pointer.setClear(mouse||idle);
+        arrow.setVisibility(View.INVISIBLE);pointer.setClear(scrollMode);
     }
     void controls(){
         scrollMode=false;cancelHold();
@@ -672,13 +686,13 @@ public final class BrowserActivity extends Activity {
         }else page.requestFocus();
     }
     void updateArrow(float x,float y){
-        if(mouse||idle)return;
+        if(mouse||!pointer.awake())return;
         boolean edge=bar.arrow(full,pointer.visible(),y);
         if(edge){
             arrow.setX(TopBar.left(x+pointer.getWidth()*.5f,page.getWidth(),arrow.getWidth()));
             if(arrow.getVisibility()!=View.VISIBLE){arrow.setVisibility(View.VISIBLE);pointer.setClear(true);}
         }else if(arrow.getVisibility()==View.VISIBLE){
-            arrow.setVisibility(View.INVISIBLE);pointer.setClear(mouse||idle);
+            arrow.setVisibility(View.INVISIBLE);pointer.setClear(scrollMode);
         }
     }
     @Override public void onBackPressed(){
@@ -766,7 +780,7 @@ public final class BrowserActivity extends Activity {
     void moved(float scrollX,float scrollY){
         if(pointer.moving()){
             if(!foreground||!hasWindowFocus()||bar.visible()||!pointer.visible()){stopMotion();return;}
-            if(idle)activity(false);
+            if(!pointer.awake())activity(false);
         }
         float y=pointer.getY();
         if(y<=dp(8)&&!bar.visible()&&!mouse)strip.setEdge(true);
@@ -910,10 +924,10 @@ public final class BrowserActivity extends Activity {
                 .putExtra("visit",visit).putExtra("elapsed",clock.known()&&played?Math.max(1,position()):viewing.watched()>0?viewing.watched():elapsed).putExtra("timedPlayback",clock.known()&&played||viewing.watched()>0).putExtra("manualS",strip.manual?strip.s:0).putExtra("manualE",strip.manual?strip.n:0).putExtra("confirmedSteps",confirmedSteps).putExtra("declined",declined).putExtra("answer",check.answer()));
         }catch(RuntimeException ignored){}
     }
-    @Override protected void onPause(){cancelHold();noteProgress();saveLate();{if(sourceId==null&&!declined&&!strip.manual&&!check.quiet)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursor();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
+    @Override protected void onPause(){cancelHold();noteProgress();saveLate();{if(sourceId==null&&!declined&&!strip.manual&&!check.quiet)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursors();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
     @Override protected void onResume(){super.onResume();if(visit!=null)started=SystemClock.elapsedRealtime();session.setPriorityHint(GeckoSession.PRIORITY_HIGH);session.setActive(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
     @Override protected void onDestroy(){
-        toolbar.removeCallbacks(askEpisode);check.close();prompt.close();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(idleTimer);session.setMediaSessionDelegate(null);
+        toolbar.removeCallbacks(askEpisode);check.close();prompt.close();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(mouseTimer);session.setMediaSessionDelegate(null);
         extensions.setPromptDelegate(null);extensions.setExtensionProcessDelegate(null);
         pointer.close();page.releaseSession();session.close();super.onDestroy();
     }
