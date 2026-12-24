@@ -1,0 +1,488 @@
+// Driving. The only file that touches RocketSim (MIT), which it shares with Boostline: the same car,
+// suspension, tyres, boost and collisions, run at the same 120 ticks a second. What a kart racer needs
+// on top is here: the locked drift, hovering, gravity that follows the road, and coming back after a fall.
+#include "physics.h"
+#include "../../boostline/third_party/RocketSim/src/RocketSim.h"
+#include "../../boostline/third_party/RocketSim/src/Sim/Arena/Arena.h"
+#include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionDispatch/btInternalEdgeUtility.h"
+#include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btTriangleInfoMap.h"
+#include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btTriangleIndexVertexArray.h"
+#include <memory>
+
+namespace rs = RocketSim;
+
+//                                  top   accel  grip  drift
+const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Pulse
+                                 {1.03f, 0.88f, 0.94f, 1.02f},   // Mainframe
+                                 {1.02f, 0.92f, 1.04f, 0.96f},   // Vertex
+                                 {0.99f, 1.06f, 1.03f, 1.00f},   // Cycle
+                                 {1.04f, 0.84f, 0.90f, 1.00f},   // Sentry
+                                 {1.01f, 0.96f, 0.98f, 1.05f},   // Halo
+                                 {1.02f, 1.02f, 0.92f, 1.06f},   // Lance
+                                 {0.98f, 1.14f, 1.08f, 0.98f},   // Ronin
+                                 {1.00f, 1.05f, 0.98f, 1.08f},   // Arcade
+                                 {1.03f, 0.94f, 0.96f, 1.08f}};  // Wraith
+
+namespace {
+constexpr float G = 650, HOP = 170, DT = TICK_DT, STUN = 1.15f, BACK = 1.5f;
+
+// The road as Bullet wants it. One track is in memory at a time.
+struct World {
+    TrackMesh mesh;
+    std::vector<int> index;
+    std::vector<btVector3> points;
+    std::unique_ptr<btTriangleIndexVertexArray> tris;
+    std::unique_ptr<btBvhTriangleMeshShape> shape;
+    std::unique_ptr<btTriangleInfoMap> edges;
+    std::unique_ptr<btRigidBody> body;
+};
+std::unique_ptr<World> world;
+rs::Arena* arena = nullptr;
+rs::Car* cars[MAX_CARS];
+Kart karts[MAX_CARS];
+struct Mind {  // what only this file needs to know about a car
+    bool hopHeld = false, hopping = false, wasGround = true;
+    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0;
+    V3 before;
+} mind[MAX_CARS];
+const Track* track = nullptr;
+int numCars = 0, speedClass = 1;
+bool held = false;
+uint16_t bumps = 0;
+
+V3 v(const btVector3& a) { return {a.x(), a.y(), a.z()}; }
+btVector3 b3(V3 a) { return {a.x, a.y, a.z}; }
+const rs::CarConfig& config(int body) {
+    static const rs::CarConfig* const C[NUM_BODIES] = {&rs::CAR_CONFIG_OCTANE, &rs::CAR_CONFIG_DOMINUS, &rs::CAR_CONFIG_PLANK, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_MERC, &rs::CAR_CONFIG_BREAKOUT,
+                                                       &rs::CAR_CONFIG_BREAKOUT, &rs::CAR_CONFIG_OCTANE, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_DOMINUS};
+    return *C[body];
+}
+
+void place(int i, V3 pos, const Basis& b, V3 vel) {
+    rs::CarState s;
+    s.pos = {pos.x, pos.y, pos.z};
+    s.vel = {vel.x, vel.y, vel.z};
+    s.rotMat = rs::RotMat(rs::Vec(b.f.x, b.f.y, b.f.z), rs::Vec(b.r.x, b.r.y, b.r.z), rs::Vec(b.u.x, b.u.y, b.u.z));
+    s.isOnGround = true;
+    s.boost = karts[i].boost;
+    cars[i]->SetState(s);
+}
+void read(int i) {
+    const rs::Car& c = *cars[i];
+    Kart& k = karts[i];
+    const btTransform& t = c._rigidBody.getWorldTransform();
+    const btMatrix3x3& m = t.m_basis;
+    k.pos = v(t.m_origin) * BT_TO_UU;
+    k.vel = v(c._rigidBody.m_linearVelocity) * BT_TO_UU;
+    k.rot = {v(m.getColumn(0)), v(m.getColumn(1)), v(m.getColumn(2))};
+    k.onGround = c._internalState.isOnGround;
+    for (int w = 0; w < 4; w++) {
+        const auto& wi = c._bulletVehicle.m_wheelInfo[w];
+        const auto& wc = w < 2 ? c.config.frontWheels : c.config.backWheels;
+        const float centre = wi.m_chassisConnectionPointCS.z() * BT_TO_UU - wi.m_raycastInfo.m_suspensionLength * BT_TO_UU;
+        k.wheel[w] = clampf(centre - (wc.wheelRadius - 17), -7, 7);
+    }
+}
+
+// Where a car comes back: the last place it was safely on the road, or beyond the gap it fell into
+float returnPoint(const Kart& k, const Mind& m) {
+    const int n = track->n();
+    int i = int(m.lastSafe / track->length * n);
+    for (int j = 0; j < 14; j++)
+        if (track->sample[track->wrap(i + j)].flags & TF_GAP) {
+            i += j;
+            while (track->sample[track->wrap(i)].flags & TF_GAP) i++;
+            i += 3;
+            break;
+        }
+    (void)k;
+    return track->sample[track->wrap(i)].s;
+}
+
+void release(int i, KartEvents& ev) {
+    Kart& k = karts[i];
+    if (!k.drift) return;
+    static const float KICK[4] = {0, .3f, .55f, .9f};
+    if (k.tier && k.onGround) { k.free = fmaxf(k.free, KICK[k.tier]); ev.kicked |= 1 << i; }
+    k.drift = 0;
+    k.driftTime = 0;
+    k.tier = 0;
+    mind[i].align = .28f;
+}
+
+void drive(int i, const KartInput& in, KartEvents& ev) {
+    Kart& k = karts[i];
+    Mind& m = mind[i];
+    rs::Car& car = *cars[i];
+    btRigidBody& body = car._rigidBody;
+    const Stats& st = STATS[k.body];
+    rs::CarControls& c = car.controls;
+    c = rs::CarControls();
+
+    for (float* t : {&k.free, &k.safe, &k.charge, &k.slow, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
+    const bool ground = k.onGround;
+    const Sample road = track->at(k.at.s);
+    const bool above = fabsf(k.at.lat) < road.half + 300 && k.at.up > -120;
+
+    // Which way is down. On magnetic road it is into the road, so loops and ceilings feel level.
+    k.mag = road.flags & TF_MAG && above && k.at.up < 900;
+    const V3 fall = k.mag ? -road.u : V3(0, 0, -1);
+    k.down = norm(k.down + (fall - k.down) * fminf(1, DT * (k.mag ? 14 : 7)));
+
+    const float top = CLASS_TOP[speedClass] * (k.charge > 0 ? 1.04f : 1) * (k.slow > 0 ? .62f : 1);
+    float base = CLASS_BASE[speedClass] * st.top * k.pace * (k.slow > 0 ? .62f : 1);
+    if (k.charge > 0) base = fmaxf(base, top * .93f);
+    const bool stunned = k.spin > 0;
+    const V3 up = ground ? k.rot.u : -k.down;
+    V3 vel = k.vel;
+    const float rise = dot(vel, up);
+    V3 along = vel - up * rise;
+    float speed = len(along);
+    const float ahead = dot(vel, k.rot.f);
+
+    k.rough = ground && (k.at.lat < -road.half - 20 || k.at.lat > road.half + 20);
+    const bool wants = in.boost && !stunned && k.slow <= 0 && !held;
+    const bool charged = k.free > 0 || k.charge > 0;
+
+    // Leaving and meeting the ground
+    if (ground) {
+        if (!m.wasGround && k.air > .1f) {
+            ev.landed |= 1 << i;
+            if (k.trick > 0) { k.free = fmaxf(k.free, .65f); k.boost = fminf(MAX_BOOST, k.boost + 10); ev.tricked |= 1 << i; k.trick = 0; }
+        }
+        k.air = 0;
+    } else {
+        k.air += DT;
+        if (k.trick > 0) k.trick += DT;
+    }
+    // A press just before or after leaving a ramp is a trick
+    const bool pressed = in.hop && !m.hopHeld;
+    m.hopHeld = in.hop;
+    if (pressed) m.hop = .22f; else m.hop = fmaxf(0, m.hop - DT);
+    const float lift = dot(k.vel, -k.down);
+    if (!ground && k.air < .28f && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned && lift > 90) { k.trick = DT; ev.tricks |= 1 << i; m.hop = 0; }
+
+    if (ground && !stunned && !held) {
+        if (m.hopping && k.vel.x == k.vel.x && m.off > .06f) m.hopping = false;
+        if (pressed && !k.drift) {
+            vel += up * HOP;
+            m.hopping = true;
+            m.off = 0;
+            ev.hopped |= 1 << i;
+        } else if (in.hop && !k.drift && !m.hopping && fabsf(in.steer) > .3f && speed > 650 && !k.rough) {
+            k.drift = in.steer > 0 ? 1 : -1;
+            k.driftTime = 0;
+            k.tier = 0;
+            ev.drifted |= 1 << i;
+        }
+    }
+    if (m.hopping) { m.off += DT; if (m.off > .7f) m.hopping = false; }
+    if (k.drift && (!in.hop || stunned || speed < 520 || (!ground && k.air > .45f) || (k.rough && !charged))) release(i, ev);
+
+    c.throttle = held ? 0 : stunned ? .01f : in.throttle;
+    if (k.slow > 0) c.throttle = clampf(c.throttle, -1, 1);
+    float want = k.rough && !charged && !(wants && k.boost > 0) ? base * .52f : base;
+    if (k.supersonic && charged) want = top;
+
+    // Boost: from the meter, or free from dashes, drifts, tricks and items
+    const bool meter = wants && !charged && k.boost > 0;
+    k.hover = !ground && k.air > .16f && wants && (k.boost > 0 || charged);
+    k.boosting = !stunned && ((ground && (meter || k.free > 0 || k.charge > 0)) || k.hover || (!ground && k.free > 0));
+    if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
+    car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
+
+    if (ground && !held) {
+        if (stunned) {
+            const float slow = fmaxf(0, 1 - 1.9f * DT);
+            vel = up * rise + along * slow;
+        } else if (k.drift) {
+            // The locked drift. The car travels on an arc that the stick tightens or widens, with its nose
+            // turned in. The tyres are let go, as in a powerslide, and the arc is held here instead.
+            const float in01 = .5f + .5f * clampf(in.steer * k.drift, -1, 1);
+            const float curve = lerpf(1 / 3600.f, 1 / 830.f, in01) * st.grip * k.drift, cap = k.boosting ? top : want * .985f;
+            speed += clampf(cap - speed, -500 * DT, (k.boosting ? 990.f : 620 * st.accel) * DT);
+            const V3 way = turn(norm(along), up, curve * speed * DT);
+            vel = way * speed + up * fminf(rise, 0);
+            const V3 nose = turn(way, up, k.drift * lerpf(.24f, .50f, in01)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
+            const float off = asinf(clampf(dot(cross(flatF, nose), up), -1, 1));
+            btVector3 spin = body.m_angularVelocity;
+            const V3 w = v(spin);
+            const float turnRate = clampf(curve * speed + off * 9, -5, 5);
+            body.m_angularVelocity = b3(w + up * (turnRate - dot(w, up)));
+            c.handbrake = true;
+            c.throttle = .01f;
+            k.driftTime += DT;
+            // Slow at first, then quicker and quicker. Easing off the corner fills it more slowly
+            k.boost = fminf(MAX_BOOST, k.boost + (7 + 15 * fminf(k.driftTime, 3.2f)) * lerpf(.55f, 1, in01) * st.drift * DT);
+            const int tier = k.driftTime > 2.9f ? 3 : k.driftTime > 1.7f ? 2 : k.driftTime > .85f ? 1 : 0;
+            if (tier > k.tier) ev.tierUp |= 1 << i;
+            k.tier = uint8_t(tier);
+            c.steer = -.5f * k.drift + in.steer * .5f;
+        } else {
+            c.steer = clampf(in.steer * st.grip, -1, 1);
+            if (in.throttle > 0) {
+                if (ahead > want) c.throttle = .01f;
+                const float reach = k.boosting ? top : want;
+                const float gain = k.boosting ? 990 : ahead > 1000 ? 420 * st.accel : 260 * st.accel;
+                if (ahead < reach && ahead > -200) vel += k.rot.f * fminf(gain * DT, reach - ahead);
+            }
+            if (ahead > (k.boosting ? top : want)) vel += k.rot.f * fmaxf(-(k.rough ? 1500.f : 420.f) * DT, (k.boosting ? top : want) - ahead);
+            if (m.align > 0 && speed > 300) {  // out of a drift the speed swings round to where the nose points
+                const V3 nose = norm(k.rot.f - up * dot(k.rot.f, up)), way = norm(along);
+                const float off = asinf(clampf(dot(cross(way, nose), up), -1, 1));
+                const V3 now = vel - up * dot(vel, up);
+                vel = turn(norm(now), up, off * fminf(1, DT * 11)) * len(now) + up * dot(vel, up);
+            }
+        }
+    } else if (!held) {
+        // In the air the car stays level by itself. With boost in hand it hovers: it falls slowly and can be steered.
+        const float pull = k.hover ? .3f : 1;
+        vel += k.down * ((pull - 1) * G * DT);
+        V3 level = -k.down;
+        if (above && k.at.up < 500 && dot(road.u, level) > .3f) level = norm(level + track->normal(road, clampf(k.at.lat, -road.half, road.half)) * 1.5f);
+        V3 head = norm(along);
+        if (k.hover) {
+            const V3 side = cross(-k.down, norm(k.rot.f + k.down * dot(k.rot.f, -k.down)));
+            vel += side * (in.steer * 950 * DT) + -k.down * (in.pitch * 420 * DT);
+            const float fly = dot(vel, head);
+            if (fly < top) vel += head * fminf(700 * DT, top - fly);
+        } else if (k.free > 0 && speed < top) vel += head * (900 * DT);
+        if (road.flags & TF_GAP) vel += road.r * (-dot(vel, road.r) * fminf(1, .9f * DT));  // a jump leans towards its landing
+        head = turn(head, -k.down, in.steer * (k.hover ? .3f : .16f));
+        if (speed < 200) head = k.rot.f;
+        level = norm(level + cross(level, head) * (in.steer * (k.hover ? .38f : .06f)) - head * (k.hover ? in.pitch * .22f : 0));
+        if (!stunned || !k.tumble) {
+            const V3 err = cross(k.rot.u, level) + cross(k.rot.f, norm(head - level * dot(head, level))) * .8f;
+            const V3 w = v(body.m_angularVelocity);
+            body.m_angularVelocity = b3(w + (err * 7 - w) * fminf(1, DT * 12));
+        }
+    }
+    if (stunned) k.spun += (k.tumble ? 9.f : 11.5f) * DT * clampf(k.spin * 2.2f, .15f, 1); else k.spun = 0;
+    if (held) { vel = up * rise; body.m_angularVelocity.setZero(); }
+
+    // Dash panels and ramps
+    if (ground && !held)
+        for (const Feature& f : track->features) {
+            float d = k.at.s - f.s;
+            if (d < -track->length / 2) d += track->length;
+            if (d < -20 || d > f.len || fabsf(k.at.lat - f.lat) > f.w + 25) continue;
+            if (f.kind == FT_DASH && m.dashWait <= 0 && !stunned) {
+                k.free = fmaxf(k.free, .95f);
+                m.dashWait = .4f;
+                ev.dashed |= 1 << i;
+                if (ahead > 0) vel += k.rot.f * fmaxf(0, fminf(450, top - ahead));
+            } else if (f.kind == FT_RAMP) m.ramp = .35f;
+        }
+
+    body.m_linearVelocity = b3(vel * UU_TO_BT);
+    body.setGravity(b3(k.down * (G * UU_TO_BT)));
+    m.wasGround = ground;
+    m.before = vel;
+    c.ClampFix();
+}
+
+void after(int i, KartEvents& ev) {
+    Kart& k = karts[i];
+    Mind& m = mind[i];
+    read(i);
+    k.steer = cars[i]->_bulletVehicle.m_wheelInfo[0].m_steerAngle;
+    if (k.drift) k.steer = -.3f * k.drift;
+    k.roll = fmodf(k.roll + dot(k.vel, k.rot.f) * DT / 15, 2 * float(M_PI));
+    const Track::Place was = k.at;
+    k.at = track->locate(k.pos, k.at.i);
+    float d = k.at.s - was.s;
+    if (d > track->length / 2) d -= track->length;
+    if (d < -track->length / 2) d += track->length;
+    k.progress += d;
+    const Sample& road = track->sample[k.at.i];
+
+    const float speed = len(k.vel), top = CLASS_TOP[speedClass];
+    const bool fast = k.supersonic ? speed > top * .915f : speed > top * .955f;
+    if (fast && !k.supersonic && k.boosting) ev.sonic |= 1 << i;
+    k.supersonic = fast && (k.supersonic || k.boosting) && k.spin <= 0;
+
+    // What a wall or another car took away in one tick
+    const float lost = len(k.vel - m.before) - G * DT * 2;
+    if (lost > 140 && !held) {
+        ev.hard[i] = lost;
+        const V3 hit = k.vel - m.before;
+        if (fabsf(dot(hit, k.rot.u)) < lost * .7f) {
+            ev.scraped |= 1 << i;
+            if (lost > 700) release(i, ev), k.drift = 0;
+        }
+    }
+
+    if (k.onGround && !(road.flags & TF_GAP) && fabsf(k.at.lat) < road.half) m.lastSafe = k.at.s;
+    // Off the edge, or on its side with no way back
+    const bool under = k.at.up < -700 || (k.at.up < -250 && fabsf(k.at.lat) < road.half + 1500 && !(road.flags & TF_GAP)) || fabsf(k.at.lat) > road.half + 2600 || k.at.up > 5000;
+    const V3 upright = k.at.up < 400 && k.mag ? road.u : -k.down;
+    m.tipped = !held && dot(k.rot.u, upright) < .35f && speed < 500 ? m.tipped + DT : 0;
+    if (under || m.tipped > .8f) physics::lose(i, ev);
+}
+}  // namespace
+
+void physics::prepare() {
+    if (arena) return;
+    rs::InitFromMem({}, true);
+    rs::ArenaConfig cfg;
+    cfg.memWeightMode = rs::ArenaMemWeightMode::LIGHT;
+    cfg.useCustomBroadphase = false;
+    arena = rs::Arena::Create(rs::GameMode::THE_VOID, cfg, TICK_HZ);
+    arena->_bulletWorld.removeCollisionObject(&arena->ball->_rigidBody);  // no ball in a race
+    rs::MutatorConfig rules = arena->GetMutatorConfig();
+    rules.demoMode = rs::DemoMode::DISABLED;
+    rules.bumpForceScale = .3f;
+    rules.carWorldFriction = .08f;     // cars slide along walls instead of stopping at them
+    rules.carWorldRestitution = .12f;
+    arena->SetMutatorConfig(rules);
+    arena->SetCarBumpCallback([](rs::Arena*, rs::Car* by, rs::Car* victim, bool, void*) {
+        for (int i = 0; i < numCars; i++) if (cars[i] == by || cars[i] == victim) bumps |= 1 << i;
+    }, nullptr);
+}
+
+void physics::load(const Track& t) {
+    prepare();
+    while (numCars) arena->RemoveCar(cars[--numCars]->id);
+    if (world) { arena->_bulletWorld.removeCollisionObject(world->body.get()); world.reset(); }
+    world = std::make_unique<World>();
+    World& w = *world;
+    t.collision(w.mesh);
+    w.points.reserve(w.mesh.verts.size());
+    for (V3 p : w.mesh.verts) w.points.push_back(b3(p * UU_TO_BT));
+    w.index.reserve(w.mesh.tris.size() * 3);
+    for (const Tri& q : w.mesh.tris) { w.index.push_back(q.a); w.index.push_back(q.b); w.index.push_back(q.c); }
+    w.tris = std::make_unique<btTriangleIndexVertexArray>(int(w.mesh.tris.size()), w.index.data(), int(3 * sizeof(int)), int(w.points.size()), (btScalar*)w.points.data(), int(sizeof(btVector3)));
+    w.mesh = TrackMesh();
+    w.shape = std::make_unique<btBvhTriangleMeshShape>(w.tris.get(), true);
+    w.edges = std::make_unique<btTriangleInfoMap>();
+    btGenerateInternalEdgeInfo(w.shape.get(), w.edges.get());
+    w.shape->setTriangleInfoMap(w.edges.get());
+    w.body = std::make_unique<btRigidBody>(0.f, nullptr, w.shape.get());
+    w.body->setRestitution(rs::RLConst::ARENA_COLLISION_BASE_RESTITUTION);
+    w.body->setFriction(rs::RLConst::ARENA_COLLISION_BASE_FRICTION);
+    w.body->setRollingFriction(0);
+    w.body->setUserPointer(arena);
+    arena->_bulletWorld.addRigidBody(w.body.get());
+    track = &t;
+}
+
+void physics::grid(const Track& t, int n, const uint8_t* bodies, int cls) {
+    while (numCars) arena->RemoveCar(cars[--numCars]->id);
+    track = &t;
+    speedClass = cls;
+    for (numCars = 0; numCars < n; numCars++) {
+        const int i = numCars;
+        cars[i] = arena->AddCar(i & 1 ? rs::Team::ORANGE : rs::Team::BLUE, config(bodies[i]));
+        karts[i] = Kart();
+        mind[i] = Mind();
+        Kart& k = karts[i];
+        k.body = bodies[i];
+        const float s = -190 - 240.f * (i / 2) - (i & 1 ? 110 : 0), lat = i & 1 ? 330 : -330;
+        const Sample at = t.at(s);
+        place(i, t.surface(at, lat) + at.u * 18, {at.f, at.r, at.u}, {});
+        k.at = t.locate(t.surface(at, lat), -1);
+        k.progress = k.at.s - t.length;
+        mind[i].lastSafe = k.at.s;
+        read(i);
+    }
+}
+void physics::hold(bool on) { held = on; }
+Kart& physics::kart(int i) { return karts[i]; }
+
+void physics::hurt(int i, bool tumble, KartEvents& ev) {
+    Kart& k = karts[i];
+    if (k.spin > 0 || k.safe > 0 || k.charge > 0 || k.ride > 0 || k.gone > 0) return;
+    k.spin = tumble ? 1.5f : STUN;
+    k.tumble = tumble;
+    k.safe = k.spin + 1.4f;
+    k.free = 0;
+    k.trick = 0;
+    k.drift = 0;
+    k.driftTime = 0;
+    k.tier = 0;
+    k.supersonic = false;
+    k.boost = fmaxf(0, k.boost - 15);
+    if (tumble) {
+        push(i, -k.down * 520 - k.vel * .75f);
+        cars[i]->_rigidBody.m_angularVelocity = b3(k.rot.r * -4.f + k.rot.f * 2.f);
+    }
+    ev.spun |= 1 << i;
+}
+void physics::push(int i, V3 p) {
+    cars[i]->_rigidBody.m_linearVelocity += b3(p * UU_TO_BT);
+    karts[i].vel += p;
+}
+void physics::lose(int i, KartEvents& ev) {
+    Kart& k = karts[i];
+    if (k.gone > 0) return;
+    k.gone = BACK;
+    k.drift = 0; k.tier = 0; k.free = 0; k.spin = 0; k.trick = 0; k.charge = 0; k.ride = 0;
+    k.boosting = k.supersonic = k.hover = false;
+    ev.fell |= 1 << i;
+    cars[i]->_rigidBody.m_linearVelocity.setZero();
+}
+
+void physics::tick(const KartInput* in, KartEvents& ev) {
+    bumps = 0;
+    for (int i = 0; i < numCars; i++) {
+        Kart& k = karts[i];
+        if (k.gone > 0 || k.ride > 0) {
+            // Off the track, or carried along the middle of it by an uplink
+            cars[i]->_internalState.isDemoed = true;
+            cars[i]->_internalState.demoRespawnTimer = 9;
+            const Track::Place was = k.at;
+            if (k.gone > 0) {
+                k.gone -= DT;
+                if (k.gone > 0) { k.vel = k.vel * .96f; continue; }
+                k.gone = 0;
+                const Sample s = track->at(returnPoint(k, mind[i]));
+                const float lat = clampf(s.line, -s.half * .4f, s.half * .4f);
+                const V3 p = track->surface(s, s.flags & TF_SPLIT ? s.half * .5f * (i & 1 ? 1 : -1) : lat) + s.u * 70;
+                k.down = s.flags & TF_MAG ? -s.u : V3(0, 0, -1);
+                mind[i] = Mind();
+                mind[i].lastSafe = s.s;
+                k.at = track->locate(p, -1);
+                k.safe = 1.6f;
+                k.free = .5f;
+                place(i, p, {s.f, s.r, s.u}, s.f * (CLASS_BASE[speedClass] * .55f));
+                ev.back |= 1 << i;
+            } else {
+                k.ride -= DT;
+                const float go = CLASS_TOP[speedClass] * 1.05f;
+                const Sample s = track->at(k.at.s + go * DT);
+                k.at.lat += clampf((s.flags & TF_SPLIT ? s.half * .5f : s.line * .6f) - k.at.lat, -900 * DT, 900 * DT);
+                const V3 p = track->surface(s, k.at.lat) + s.u * 40;
+                k.vel = s.f * go;
+                k.pos = p;
+                k.rot = {s.f, s.r, s.u};
+                k.down = s.flags & TF_MAG ? -s.u : V3(0, 0, -1);
+                k.at.s = s.s;
+                k.at.i = int(s.s / track->length * track->n()) % track->n();
+                k.at.up = 40;
+                k.boosting = k.supersonic = true;
+                k.onGround = false;
+                if (!(s.flags & TF_GAP)) mind[i].lastSafe = s.s;
+                if (k.ride <= 0) {
+                    if (s.flags & TF_GAP) k.ride = DT;  // not over a drop
+                    else { k.ride = 0; k.safe = 1; k.free = .5f; mind[i] = Mind(); mind[i].lastSafe = s.s; place(i, p, k.rot, k.vel); }
+                } else place(i, p, k.rot, k.vel);
+            }
+            float d = k.at.s - was.s;
+            if (d > track->length / 2) d -= track->length;
+            if (d < -track->length / 2) d += track->length;
+            k.progress += d;
+            if (k.gone > 0 || k.ride > 0) { cars[i]->_internalState.isDemoed = true; cars[i]->_internalState.demoRespawnTimer = 9; continue; }
+            cars[i]->_internalState.isDemoed = false;
+        }
+        drive(i, in[i], ev);
+    }
+    arena->Step(1);
+    for (int i = 0; i < numCars; i++) if (karts[i].gone <= 0 && karts[i].ride <= 0) after(i, ev);
+    ev.bumped = bumps;
+}
+
+CarShape physics::shape(int body) {
+    const rs::CarConfig& c = config(body);
+    auto w = [](const rs::Vec& a) { return V3(a.x, a.y, a.z); };
+    return {w(c.hitboxSize), w(c.hitboxPosOffset), w(c.frontWheels.connectionPointOffset), w(c.backWheels.connectionPointOffset), c.frontWheels.wheelRadius, c.backWheels.wheelRadius};
+}

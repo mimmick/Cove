@@ -1,0 +1,53 @@
+#pragma once
+#include "track.h"
+
+// One car and what it is doing. Everything the race, the bots and the renderer need.
+struct Kart {
+    V3 pos, vel;
+    Basis rot;
+    V3 down{0, 0, -1};            // which way it falls
+    float steer = 0, wheel[4] = {}, roll = 0;  // front wheels, suspension travel (up is positive), and how far the wheels have turned
+    uint8_t body = 0;
+    float boost = 0;              // the meter, 0 to 100
+    bool onGround = true, boosting = false, supersonic = false, hover = false, rough = false, mag = false;
+    int8_t drift = 0;             // which way it is locked: -1 left, 1 right
+    uint8_t tier = 0;             // how far the drift has built up, 0 to 3
+    float driftTime = 0, free = 0;  // free: seconds of boost that cost nothing
+    float air = 0, trick = 0;     // seconds off the ground, and since a trick began (0: none)
+    float spin = 0, spun = 0;     // seconds left of a spin-out, and how far round it has gone
+    bool tumble = false;          // thrown into the air rather than spun round
+    float safe = 0;               // seconds in which nothing can hurt it
+    float gone = 0;               // seconds until it comes back. Above 0 it is not on the track
+    float charge = 0;             // overclocked: faster, and nothing can hurt it
+    float slow = 0;               // hit by an EMP
+    float ride = 0;               // carried along by an uplink
+    float pace = 1;               // the bots' difficulty and catching up
+    Track::Place at;
+    float progress = 0;           // distance since the start line, over all laps. Negative on the grid
+};
+struct KartInput {
+    float throttle = 0, steer = 0, pitch = 0;  // pitch: 1 pulls the nose up while hovering
+    bool hop = false, boost = false, item = false, back = false;
+};
+struct KartEvents {  // a bit for each car
+    uint16_t hopped = 0, landed = 0, tricked = 0, tricks = 0, kicked = 0, dashed = 0, scraped = 0, spun = 0, fell = 0, back = 0, bumped = 0, drifted = 0, tierUp = 0, sonic = 0;
+    float hard[MAX_CARS] = {};    // how hard it hit something
+};
+struct CarShape { V3 size, offset, frontWheel, backWheel; float frontRad, backRad; };
+struct Stats { float top, accel, grip, drift; };  // each about 1
+extern const Stats STATS[NUM_BODIES];
+
+constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
+
+namespace physics {
+void prepare();                                  // sets up the engine
+void load(const Track& t);                       // swaps in another track. Slow, so it runs on the loading thread
+void grid(const Track& t, int cars, const uint8_t* bodies, int speedClass);
+void hold(bool on);                              // cars stand still during the countdown
+void tick(const KartInput* in, KartEvents& ev);
+Kart& kart(int i);
+void hurt(int i, bool tumble, KartEvents& ev);   // spins a car out, unless something protects it
+void push(int i, V3 v);                          // adds to its speed
+void lose(int i, KartEvents& ev);                // takes it off the track, to come back a moment later
+CarShape shape(int body);
+}
