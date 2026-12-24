@@ -21,10 +21,10 @@ struct Kart {
     float driftTime = 0, free = 0;  // free: seconds of boost that cost nothing
     float air = 0, trick = 0;     // seconds off the ground, and since a trick began (0: none)
     uint8_t stunt = 0;            // how wild that trick is, 0 to 3: more speed and more modules make it wilder
-    float spin = 0, spun = 0;     // seconds left of a spin-out, and how far round it has gone
+    float spin = 0, spun = 0;     // time left of a spin-out, and how far round it has gone
     bool tumble = false;          // thrown into the air rather than spun round
-    float safe = 0;               // seconds in which nothing can hurt it
-    float gone = 0;               // seconds until it comes back. Above 0 it is not on the track
+    float safe = 0;               // real seconds in which nothing can hurt it
+    float gone = 0;               // real seconds until it comes back. Above 0 it is not on the track
     float charge = 0;             // overclocked: faster, and nothing can hurt it
     float slow = 0;               // its connection is gone: everyone else's DDoS
     float virus = 0;              // infected by a corrupt sector: slower, and its boost leaks away
@@ -46,7 +46,10 @@ struct Stats { float top, accel, grip, drift; };  // each about 1
 extern const Stats STATS[NUM_BODIES];
 
 constexpr int FULL_DATA = 16;  // modules a car can carry. A hit knocks out half of them, a fall costs three
-constexpr float DRIFT_WIDE = 1 / 4600.f, DRIFT_TIGHT = 1 / 1180.f;  // the arcs a drift can hold, as 1 / radius
+// The arcs a drift can hold, as 1 / radius: with the stick pulled against it, let go, and pushed into it
+constexpr float DRIFT_WIDE = 1 / 7500.f, DRIFT_MID = 1 / 2000.f, DRIFT_TIGHT = 1 / 900.f;
+inline float driftArc(float stick) { return stick < 0 ? lerpf(DRIFT_MID, DRIFT_WIDE, -stick) : lerpf(DRIFT_MID, DRIFT_TIGHT, stick); }
+inline float driftStick(float arc) { return clampf(arc < DRIFT_MID ? (arc - DRIFT_MID) / (DRIFT_MID - DRIFT_WIDE) : (arc - DRIFT_MID) / (DRIFT_TIGHT - DRIFT_MID), -1, 1); }
 constexpr float STUNT_TIME[4] = {.56f, .72f, .88f, 1.02f};          // how long each kind of trick takes
 constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
 

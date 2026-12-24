@@ -1,5 +1,5 @@
 // The rules of a race: laps, places, Mystery Boxes and what comes out of them, light walls and hazards.
-// It runs at 120 ticks a second and knows nothing of the screen or of who holds a controller.
+// It runs tick by tick and knows nothing of the screen or of who holds a controller.
 #pragma once
 #include "bot.h"
 
@@ -28,15 +28,16 @@ struct Shot {   // something loose on the track
     float s = 0, lat = 0, up = 0, vs = 0, vlat = 0, age = 0;
     V3 pos, n;
 };
-constexpr int MAX_SHOTS = 24;
+constexpr int MAX_SHOTS = 32;
 
 struct LightWall {
     static constexpr float LOW = -4, HIGH = 54, HIGH_CAR = 45;  // from the wheels up. A cycle leaves one, and a car two that are 15% lower
     static constexpr float high(int body) { return body >= FIRST_CYCLE ? HIGH : HIGH_CAR; }
     static constexpr float row(int body) { return body >= FIRST_CYCLE ? 0 : 31.f; }  // from the middle of a car to each of its rows of wheels
-    static constexpr int N = 96, TICKS = 9;  // a post every nine ticks: about 7 s
+    static constexpr int N = 96, TICKS = 9;  // a post every nine ticks: more than the item needs
     struct Post { V3 p, up, r; float until = 0; uint8_t kind = 0; } post[N];  // kind: 0 none, 1 supersonic, 2 the item
     int head = 0;                            // the next post to write
+    float lit = 0;                           // when the last of it goes out
 };
 struct Racer {
     ItemKind item = IT_NONE;
@@ -58,7 +59,7 @@ struct RaceEvents : KartEvents {
     int n = 0;
     void add(FxKind k, int car, V3 at, ItemKind item = IT_NONE, int by = -1) { if (n < 32) fx[n++] = {k, int8_t(car), int8_t(by), item, at}; }
 };
-constexpr int POINTS[MAX_CARS] = {15, 12, 10, 8, 6, 4, 2, 1};
+constexpr int POINTS[MAX_CARS] = {20, 17, 15, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
 
 // What the screen shows, copied after every tick so that two of them can be blended
 struct Snapshot {
@@ -77,17 +78,18 @@ public:
     Racer racer[MAX_CARS];
     Shot shots[MAX_SHOTS];
     LightWall walls[MAX_CARS];
+    static constexpr int MAX_DROPS = 96;
     struct Drop { V3 from, to, n; float age = 99; };  // a module knocked out of a car: it hops to its place in a ring and lies there
     static constexpr float DROP_HOP = .55f, DROP_LIFE = 10;
-    Drop drops[64];
+    Drop drops[MAX_DROPS];
     float cubeWait[160] = {};     // seconds until each cube is back
     float dataWait[Track::MAX_DATA] = {};  // and each module
     float lure[64] = {};          // and each trojan
     Bot bots[MAX_CARS];
 
     void load(int id, bool mirror) { track.build(id, mirror); physics::load(track); }
-    // slots: where each car stands on the grid
-    void start(int n, const uint8_t* bodies, const uint8_t* slots, const bool* human, int cls, int botSkill, bool timeTrial, uint32_t seed);
+    // slots: where each car stands on the grid. same: the bots drive as well or as badly as in the race before
+    void start(int n, const uint8_t* bodies, const uint8_t* slots, const bool* human, int cls, int botSkill, bool timeTrial, uint32_t seed, bool same = false);
     void tick(KartInput* in, RaceEvents& ev);   // fills in the bots' input
     void copy(Snapshot& s) const;
     bool humansDone() const { for (int i = 0; i < cars; i++) if (racer[i].human && !racer[i].done) return false; return true; }
@@ -106,6 +108,7 @@ private:
     void dangers(RaceEvents& ev);
     void modules(RaceEvents& ev);
     void places();
+    void field();                 // who drives how well
     ItemKind draw(int i);
     bool itemHeld[MAX_CARS] = {}, boostHeld[MAX_CARS] = {};
     float early[MAX_CARS] = {};

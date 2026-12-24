@@ -7,7 +7,7 @@ Settings cfg;
 Records records;
 static char path[512], recordPath[512];
 constexpr uint32_t magic(int count, int version = 3) { return 0x444c0000 + version + (count << 8); }  // it goes up when the buttons change
-constexpr uint32_t RECORD_MAGIC = 0x444c5203, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
+constexpr uint32_t RECORD_MAGIC = 0x444c5204, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
 constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
 void Settings::defaults() {

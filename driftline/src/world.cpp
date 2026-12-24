@@ -312,8 +312,9 @@ struct Builder {
             const uint32_t c = s < 0 ? left : right;
             const bool open = k.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R);
             const float out = s < 0 ? k.outL : k.outR, out1 = s < 0 ? q.outL : q.outR;
-            strip(e0, e0 + s * 26, e1, e1 + s * 26, 0, lit(mix(c, a, i & 1 ? .62f : .7f)));
-            strip(e0 + s * 26, s * k.half, e1 + s * 26, s * q.half, 0, lit(open && i & 1 ? mix(c, 0xffffff, .6f) : c));
+            const bool door = k.flags & (s < 0 ? TF_DOOR_L : TF_DOOR_R);  // no wall here, but the way to a backdoor
+            strip(e0, e0 + s * 26, e1, e1 + s * 26, 0, door ? rgba(a) : lit(mix(c, a, i & 1 ? .62f : .7f)));
+            strip(e0 + s * 26, s * k.half, e1 + s * 26, s * q.half, 0, door ? lit(mix(0x5dff6a, a, .35f)) : lit(open && i & 1 ? mix(c, 0xffffff, .6f) : c));
             const float o0 = s * (k.half + out), o1 = s * (q.half + out1);
             if (out > 1 || out1 > 1) {  // slow ground: sludge, in blotches
                 const int N = std::max(3, int(fmaxf(out, out1) / 190));
@@ -323,19 +324,7 @@ struct Builder {
             const V3 in = k.r * -s, away = k.r * s;
             const float h0 = Track::height(k, s * k.half), h1 = Track::height(q, s * q.half);
             const float sink0 = -DEEP, sink1 = -DEEP;
-            if (k.flags & (s < 0 ? TF_DOOR_L : TF_DOOR_R)) {  // only light: see render.cpp
-                const V3 a0 = P(k, o0, h0 - 5), a1 = P(q, o1, h1 - 5), b0 = P(k, o0 + s * Track::APRON, h0 - 5), b1 = P(q, o1 + s * Track::APRON, h1 - 5);
-                b.layer = -2;  // the backdoor runs over it
-                b.quad(a0, a1, b1, b0, up, rgba(mix(th.road, 0x04140a, .6f)));
-                b.quad(b0 - up * 40, b1 - up * 40, b1, b0, away, rgba(0x0c2a18));
-                b.layer = 0;
-                bool leaves = false;
-                for (const Cut& c : t.cuts) { const float d = q.s - c.from; leaves |= fabsf(d - t.length * floorf(d / t.length + .5f)) < 1800; }
-                if (leaves && !(q.flags & (s < 0 ? TF_DOOR_L : TF_DOOR_R))) {
-                    const V3 foot = P(q, o1, h1), tip = foot - q.f * 420, top = foot + q.u * H;
-                    b.tri(tip, foot - q.r * (s * 45), top, in, rgba(mix(c, CONCRETE, .7f)));
-                    b.tri(tip, foot + q.r * (s * 45), top, away, rgba(mix(c, CONCRETE, .8f)));
-                }
+            if (door) {  // the way into a backdoor, or out of it: see backdoor()
             } else if (!open) {
                 b.fade(P(k, o0, h0), P(q, o1, h1), P(q, o1, h1 + H * .8f), P(k, o0, h0 + H * .8f), in, mix(c, CONCRETE, .82f), mix(c, CONCRETE, .5f));
                 b.quad(P(k, o0, h0 + H * .8f), P(q, o1, h1 + H * .8f), P(q, o1, h1 + H), P(k, o0, h0 + H), in, lit(c));
@@ -345,6 +334,7 @@ struct Builder {
                 b.quad(P(k, o0, h0), P(q, o1, h1), P(q, o1 + s * W, h1 - 24), P(k, o0 + s * W, h0 - 24), away + up, lit(mix(c, 0xffffff, .3f)));
                 b.quad(P(k, o0 + s * W, h0 - 24), P(q, o1 + s * W, h1 - 24), P(q, o1 + s * W, sink1), P(k, o0 + s * W, sink0), away, rgba(mix(c, CONCRETE, .8f)));
             }
+            if (door) continue;
             b.layer = 1;
             b.quad(P(k, o0 + s * W, sink0 + 26), P(q, o1 + s * W, sink1 + 26), P(q, o1 + s * W, sink1 + 12), P(k, o0 + s * W, sink0 + 12), away, lit(mix(c, CONCRETE, .25f)));
             b.layer = 0;
@@ -526,7 +516,7 @@ struct Builder {
         const float W = k.half - Track::KERB;
         for (int r = 0; r < 2; r++)
             for (int c = 0; c < 16; c++) patch(r * 55.f, r * 55.f + 55, -W + 2 * W * c / 16, -W + 2 * W * (c + 1) / 16, (r + c) & 1 ? rgba(C_INK) : rgba(0xe9f2ff, GLOW), 2);
-        for (int g = 0; g < 8; g++) {  // the boxes on the grid
+        for (int g = 0; g < MAX_CARS; g++) {  // the boxes on the grid
             const float a = -100 - 240.f * (g / 2) - (g & 1 ? 110 : 0), lat = g & 1 ? 330 : -330;
             const uint32_t c = lit(g & 1 ? right : left);
             patch(a - 14, a, lat - 80, lat + 80, c, 2);
@@ -567,32 +557,47 @@ struct Builder {
         }
     }
 
-    // A backdoor: dark plates and green light, with rails where it has any
+    // A backdoor: dark plates and green light, with a rail on either side
     void backdoor(const Cut& c) {
         const uint32_t dark = mix(th.road, 0x04140a, .6f), green = mix(0x5dff6a, dark, .4f);  // dim, to be found rather than seen
-        for (int i = std::max(0, c.in - 2); i < std::min(int(c.sample.size()) - 1, c.out + 2); i++) {
-            const Sample &k = c.sample[i], &q = c.sample[i + 1];
-            const float W = k.half, D = 40;
-            b.layer = -1;  // where it meets the road, the road lies over it
-            b.quad(P(k, -W, 0), P(k, W, 0), P(q, W, 0), P(q, -W, 0), k.u, rgba(i & 1 ? dark : mix(dark, green, .07f)));
+        constexpr float D = 40;
+        // One length of rail. in: towards the driver
+        auto rail = [&](V3 a, V3 z, V3 u, V3 in) {
+            auto A = [&](float up, float d = 0) { return a + u * up + in * d; };
+            auto Z = [&](float up, float d = 0) { return z + u * up + in * d; };
+            b.quad(A(0), Z(0), Z(48), A(48), in, rgba(mix(dark, green, .12f)));
+            b.quad(A(48), Z(48), Z(60), A(60), in, lit(green));
+            b.quad(A(60), Z(60), Z(60, -8), A(60, -8), u, lit(green));
+            b.quad(A(-D, -8), Z(-D, -8), Z(60, -8), A(60, -8), -in, rgba(mix(dark, green, .12f)));
+            b.layer = 1;
+            b.quad(A(1, 4), Z(1, 4), Z(1, 20), A(1, 20), u, lit(green));
             b.layer = 0;
-            const bool own = i > c.in + 1 && i < c.out - 2;  // no longer under the road
+        };
+        for (int i = c.mouth[0].join; i < c.mouth[1].join; i++) {
+            const Sample &k = c.sample[i], &q = c.sample[i + 1];
+            const float W = k.half;
+            b.quad(P(k, -W, 0), P(k, W, 0), P(q, W, 0), P(q, -W, 0), k.u, rgba(i & 1 ? dark : mix(dark, green, .07f)));
             b.quad(P(k, -W, -D), P(k, W, -D), P(q, W, -D), P(q, -W, -D), -k.u, rgba(mix(dark, 0, .3f)));
-            for (float s : {-1.f, 1.f}) {
-                b.layer = 1;
-                if (own) b.quad(P(k, s * W, 1), P(q, s * W, 1), P(q, s * (W - 16), 1), P(k, s * (W - 16), 1), k.u, lit(green));
-                b.layer = 0;
-                b.quad(P(k, s * W, 0), P(q, s * W, 0), P(q, s * W, -D), P(k, s * W, -D), k.r * s, rgba(mix(dark, green, .15f)));
-                if (t.rail(c, i, s > 0)) {
-                    b.quad(P(k, s * W, 0), P(q, s * W, 0), P(q, s * W, 48), P(k, s * W, 48), k.r * -s, rgba(mix(dark, green, .12f)));
-                    b.quad(P(k, s * W, 0), P(q, s * W, 0), P(q, s * W, 60), P(k, s * W, 60), k.r * s, rgba(mix(dark, green, .12f)));
-                    b.quad(P(k, s * W - 6, 60), P(q, s * W - 6, 60), P(q, s * W + 6, 60), P(k, s * W + 6, 60), k.u, lit(green));
-                    b.quad(P(k, s * W, 48), P(q, s * W, 48), P(q, s * W, 60), P(k, s * W, 60), k.r * -s, lit(green));
+            for (float s : {-1.f, 1.f}) rail(P(k, s * W, 0), P(q, s * W, 0), k.u, k.r * -s);
+            b.layer = 1;
+            for (int j = 0; j < 3; j++) if ((i * 5 + j * 3) % 7 < 3) { const float y = -130.f + j * 110; b.quad(P(k, y, 1), P(k, y + 34, 1), lerp(P(k, y + 34, 1), P(q, y + 34, 1), .5f), lerp(P(k, y, 1), P(q, y, 1), .5f), k.u, lit(mix(green, dark, .45f))); }  // lines of code
+            b.layer = 0;
+        }
+        for (const Cut::Mouth& m : c.mouth) {
+            const V3 u = c.sample[m.join].u, o = V3() - w.origin;
+            const int C = m.cols();
+            for (int r = 0; r < Cut::Mouth::ROWS; r++) {
+                for (int j = 0; j < C; j++) {
+                    const V3 p[4] = {m.at(r, j) + o, m.at(r, j + 1) + o, m.at(r + 1, j + 1) + o, m.at(r + 1, j) + o};
+                    b.quad(p[0], p[1], p[2], p[3], u, rgba(r & 1 ? dark : mix(dark, green, .07f)));
+                    b.quad(p[0] - u * D, p[1] - u * D, p[2] - u * D, p[3] - u * D, -u, rgba(mix(dark, 0, .3f)));
+                }
+                const V3 across = norm(m.at(r, C) - m.at(r, 0));
+                for (int j : {0, C}) {
+                    const V3 a = m.at(r, j), z = m.at(r + 1, j), n = norm(cross(u, z - a));
+                    rail(a + o, z + o, u, dot(n, across) * (j ? -1 : 1) > 0 ? n : -n);
                 }
             }
-            b.layer = 1;
-            for (int j = 0; j < 3; j++) if (own && (i * 5 + j * 3) % 7 < 3) { const float y = -130.f + j * 110; b.quad(P(k, y, 1), P(k, y + 34, 1), lerp(P(k, y + 34, 1), P(q, y + 34, 1), .5f), lerp(P(k, y, 1), P(q, y, 1), .5f), k.u, lit(mix(green, dark, .45f))); }  // lines of code
-            b.layer = 0;
         }
     }
 

@@ -7,8 +7,8 @@
 static constexpr float PI = float(M_PI);
 static constexpr uint32_t DIM = 0xa9a5cc;
 static constexpr float MAP_ROOM = 76;  // what the shared map takes from each quarter of the screen
-const char* const PLACE_END[MAX_CARS] = {"st", "nd", "rd", "th", "th", "th", "th", "th"};
-static constexpr uint32_t PLACE_COLOR[MAX_CARS] = {0xffd21f, 0xd6e6ff, 0xffa268, 0xffffff, 0xffffff, 0xffffff, 0xc8c4e8, 0xc8c4e8};
+const char* const PLACE_END[MAX_CARS] = {"st", "nd", "rd", "th", "th", "th", "th", "th", "th", "th", "th", "th", "th", "th", "th", "th"};
+static constexpr uint32_t PLACE_COLOR[MAX_CARS] = {0xffd21f, 0xd6e6ff, 0xffa268, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xffffff, 0xc8c4e8, 0xc8c4e8, 0xc8c4e8, 0xc8c4e8, 0xa9a5cc, 0xa9a5cc, 0xa9a5cc, 0xa9a5cc};
 
 void timeText(float s, char* out, int n) {
     if (s <= 0) { snprintf(out, n, "-:--.---"); return; }
@@ -146,20 +146,20 @@ void prompts(const Prompt* p, int n, float x, float bottom, float h, float room,
 // Which tip would help right now
 void Game::advise(Player& p) {
     const Kart& k = cur.kart[p.car];
-    p.tipTime = fmaxf(0, p.tipTime - TICK_DT);
-    p.tipWait = fmaxf(0, p.tipWait - TICK_DT);
+    p.tipTime = fmaxf(0, p.tipTime - REAL_DT);
+    p.tipWait = fmaxf(0, p.tipWait - REAL_DT);
     if (cfg.i(S_HINTS) != 1 || !race.running || race.racer[p.car].done || k.gone > 0 || k.spin > 0 || k.ride > 0) { p.tipTime = 0; return; }
     const Track& t = race.track;
     const float speed = len(k.vel);
     Tip now = TIP_NONE;
     const bool pushing = p.pad->held(A_GAS) || cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && p.pad->onRemote);
-    p.stuck = speed < 200 && race.clock > 3 && pushing ? p.stuck + TICK_DT : 0;
+    p.stuck = speed < 200 && race.clock > 3 && pushing ? p.stuck + REAL_DT : 0;
     if (race.racer[p.car].wrongWay || p.stuck > 1) now = TIP_REVERSE;
     else if (race.clock < 9) return;  // every button is on show then
     else if (k.at.cut < 0) {
         if (!p.pad->onRemote && k.trick <= 0 && speed > 700) {  // a remote does tricks by itself
-            for (const Feature& f : t.features) if (f.kind == FT_RAMP) { const float d = Race::distance(t, k.at.s, f.s + f.len); if (d > 0 && d < speed * .9f && fabsf(k.at.lat - f.lat) < f.w + 40) now = TIP_TRICK; }
-            if (t.at(k.at.s + speed * .4f).flags & TF_GAP) now = TIP_TRICK;
+            for (const Feature& f : t.features) if (f.kind == FT_RAMP) { const float d = Race::distance(t, k.at.s, f.s + f.len); if (d > 0 && d < speed * 1.3f && fabsf(k.at.lat - f.lat) < f.w + 40) now = TIP_TRICK; }
+            if (t.at(k.at.s + speed * .6f).flags & TF_GAP) now = TIP_TRICK;
         }
         if (!now && !k.onGround && k.air > .25f && !k.hover && k.boost > 15) now = TIP_HOVER;
         if (!now && k.onGround && !k.drift && speed > 900 && fabsf(t.at(k.at.s + 500).bend) > 1 / 3000.f && !(k.mag)) now = TIP_DRIFT;
@@ -254,7 +254,15 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
 }
 
 void Game::nameplates(const Snapshot& s, const Player& p) {
-    for (int i = race.cars - 1; i >= 0; i--) {
+    if (race.clock < 0) return;  // on the grid they would stand in one another's way
+    // The nearest first, and none on top of another
+    int by[MAX_CARS], shown = 0;
+    float dist[MAX_CARS];
+    struct Plate { float x, y, w, h; } plate[MAX_CARS];
+    for (int i = 0; i < race.cars; i++) by[i] = i, dist[i] = len(s.kart[i].pos - p.cam.pos);
+    std::sort(by, by + race.cars, [&](int a, int b) { return dist[a] < dist[b]; });
+    for (int j = 0; j < race.cars; j++) {
+        const int i = by[j];
         if (i == p.car || s.kart[i].gone > 0) continue;
         const V3 d = s.kart[i].pos - p.cam.pos;
         const float z = dot(d, p.cam.rot.f);
@@ -263,6 +271,10 @@ void Game::nameplates(const Snapshot& s, const Player& p) {
         if (!gfx::project(p.cam, s.kart[i].pos + p.cam.rot.u * 85, x, y) || x < 0 || x > p.W || y < 60) continue;
         if (numPlayers == 1 && ((x < 270 && y > 180) || (x > 980 && y < 445))) continue;  // not over the order or the map
         const float size = clampf(17000 / z, 15, 24), w = gfx::textWidth(size, names[i]) + size * .7f;
+        bool free = true;
+        for (int k = 0; k < shown; k++) free &= fabsf(plate[k].x - x) > (plate[k].w + w) / 2 || fabsf(plate[k].y - y) > (plate[k].h + size) * .65f;
+        if (!free) continue;
+        plate[shown++] = {x, y, w, size};
         const int a = int(255 * clampf((2600 - z) / 600, 0, 1)), d2 = driver(i);
         gfx::rect(x - w / 2, y - size * 1.3f, w, size * 1.2f, rgba(C_INK, a * 170 / 255), -4);
         gfx::rect(x - w / 2 - 4, y - size * .14f, w, 3, rgba(COLOURS[colours[i]].neon, a), 0);
@@ -376,7 +388,7 @@ void Game::hud(const Snapshot& s, Player& p) {
     }
     // Data modules, beside the place: a cell for each and how many are full
     {
-        const float x = LEFT + (race.trial ? 26 : 178), y = H - EDGE - 40, k = 1 + .4f * p.chip;
+        const float x = LEFT + (race.trial ? 26 : r.place > 8 ? 236 : 178), y = H - EDGE - 40, k = 1 + .4f * p.chip;
         rect(x - 26, y - 22, 150, 52, rgba(C_INK, 190), -8);
         // A little circuit board: a rim, a processor with an arrow on it, and a row of contacts
         rect(x - 20 * k, y - 15 * k, 40 * k, 26 * k, rgba(C_YELLOW)); rect(x - 17 * k, y - 12 * k, 34 * k, 23 * k, rgba(0x0e7a4a));
@@ -404,7 +416,7 @@ void Game::hud(const Snapshot& s, Player& p) {
             arc(cx, cy, 48, 56, a0, a1, rgba(TIER[k], 90));
             arc(cx, cy, 48, 56, a0, lerpf(a0, a1, clampf(f, .01f, 1)), rgba(TIER[k == 3 ? int(time * 14) % 3 + 1 : k + 1]));
         }
-        snprintf(t, sizeof t, "%d", int(len(me.vel) * .2f + .5f));  // in the city's own km/h
+        snprintf(t, sizeof t, "%d", int(len(me.vel) * TEMPO * .2f + .5f));  // in the city's own km/h
         text(cx - 2, cy - 30, 50, white, t, 1);
         text(cx - 2, cy + 18, 18, rgba(DIM), "KM/H", 1);
         text(cx - 2, cy + 60, 20, rgba(me.hover ? neon : me.dry ? 0xff5a3c : C_YELLOW), me.hover ? "HOVER" : me.dry ? "EMPTY" : "BOOST", 1);
@@ -413,9 +425,11 @@ void Game::hud(const Snapshot& s, Player& p) {
     if (numPlayers == 1) {
         map(W - EDGE - 115, midY - 30, 228, &s, trackId, mirror, 4);
         if (!race.trial)
-            for (int n = 0; n < race.cars; n++) {
-                const int i = race.order[n];
-                const float y = 196 + n * 36.f;
+            // Eight rows at most: from the front, or the first three and those around this car
+            for (int row = 0, from = clampf(r.place - 2, 3, race.cars - 5); row < std::min(8, race.cars); row++) {
+                const bool split = r.place > 5 && race.cars > 8;
+                const int n = split && row > 2 ? from + row - 3 : row, i = race.order[n];
+                const float y = 196 + row * 36.f + (split && row > 2 ? 10 : 0);
                 const bool own = i == p.car;
                 rect(EDGE, y, own ? 184 : 168, 32, own ? rgba(C_YELLOW, 235) : rgba(C_INK, 160), -6);
                 rect(EDGE, y, 5, 32, rgba(COLOURS[colours[i]].neon), -6);

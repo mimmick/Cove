@@ -2,6 +2,8 @@
 #include "physics.h"
 
 class Race;
+// How good a driver is, whatever the difficulty
+enum Grade : uint8_t { G_BEGINNER, G_FAIR, G_RIVAL, G_ACE };
 // Drives one car: follows the racing line, drifts through the bends, boosts on the straights,
 // goes for the boxes and steers round whatever is in the way.
 struct Bot {
@@ -18,11 +20,15 @@ struct Bot {
         float hug;      // how much of the corner it cuts
         float dare;     // how likely it is to try the backdoors in a lap. Most never do
     } nature{1, 1, 1, 0, 1, 1, 0, 1, 0};
+    Grade grade = G_RIVAL;
+    int skill = 1;                // 0 to 2: how well it looks ahead. From its grade and the difficulty
+    float form = 0;               // a little better or worse than others of its grade today
+    float pace() const { static const float P[4] = {.86f, .94f, .985f, 1.05f}; return P[grade] + form; }
     bool dare = false, cutting = false;
     int door = -1;                // the backdoor it is heading for
     float side = 0, sway = 0, waves = 0, phase = 0;  // its own way round this lap: to which side of the line, and how it winds
     int lapSeen = -1;
-    void deal(int temper);        // one of TEMPERS
+    void deal(int temper, int difficulty);  // temper: one of TEMPERS
     static constexpr int TEMPERS = 8;
     float lane = 0, laneFor = 0;  // how far off the line it likes to be, and for how long
     float itemWait = 1;           // seconds before it uses what it holds

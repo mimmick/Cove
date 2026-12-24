@@ -41,7 +41,7 @@ constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0x
 
 struct Stats2 { float fps = 0, simMs = 0; int ticks = 0; };
 
-// Order of work, every frame: read input, run every 120 Hz tick that is due, then draw a moment
+// Order of work, every frame: read input, run every tick that is due, then draw a moment
 // between the last two ticks. Ticks take input by its timestamps, so a slow or a fast picture
 // never changes how the cars handle.
 class Game {

@@ -243,9 +243,10 @@ int main(int argc, char** argv) {
         const uint16_t RT = AXIS_FLAG | AX_RT, LT = AXIS_FLAG | AX_LT, LX = AXIS_FLAG | AX_LX, LY = AXIS_FLAG | AX_LY;
         auto speed = [&] { return dot(k.vel, k.rot.f); };
         auto fill = [&](float v) { physics::kart(0).boost = v; };
+        auto alone = [&] { race(0, 0); g.mode = M_MENU; g.start(M_TRIAL, 0); while (g.race.clock < .2f) step(16666667, false); };
         for (int side : {0, 1}) {
             const uint16_t gas = side ? uint16_t(BTN_R1) : RT, left = side ? uint16_t(BTN_L1) : LT;
-            race(0, .2f); fill(0); key1(gas, 1); run(3); const float drove = speed();
+            alone(); fill(0); key1(gas, 1); run(2); const float drove = speed();
             key1(left, 1); key1(LX, .9f); bool drifted = false; for (int i = 0; i < 60; i++) { run(.02f); drifted |= k.drift != 0; }
             key1(LX, 0); key1(gas, 0); float back = 0; for (int i = 0; i < 100; i++) { run(.05f); back = fminf(back, speed()); }
             check(drove > 900 && drifted && back < -100, "%s drives (%.0f), %s drifts, and reverses without it (%.0f)", side ? "RB" : "RT", drove, side ? "LB" : "LT", back);
@@ -254,9 +255,34 @@ int main(int argc, char** argv) {
             race(0, .2f); key1(RT, 1); run(.5f); fill(50); key1(b, 1); run(.3f); const bool on = k.boosting; key1(b, 0); run(.1f);
             check(on && !k.boosting && k.boost < 45, "button %d boosts", b);
         }
-        race(0, 0); g.mode = M_MENU; g.start(M_TRIAL, 0); while (g.race.clock < .2f) step(16666667, false); key1(RT, 1); run(2); fill(30); key1(BTN_A, 1);  // alone, so that nobody's slipstream or light wall fills it
+        alone(); key1(RT, 1); run(2); fill(30); key1(BTN_A, 1);  // alone, so that nobody's slipstream or light wall fills it
         int late = 0; for (int i = 0; i < 180; i++) { step(16666667, false); late += i > 80 && k.boosting && k.free <= 0 && k.charge <= 0 && k.coil <= 0; }
         check(!late && k.boost < 20, "an empty meter gives no boost while the button is held (%d frames, %.1f in it)", late, k.boost);
+        {   // The meter fills by itself, 1.6 a second. And a real second takes a car 60% further than a second of the physics
+            alone(); key1(RT, 1); run(1); fill(20);
+            const float from = k.progress, t0 = g.race.clock; float sum = 0; int n = 0;
+            for (int i = 0; i < 60; i++) { step(16666667, false); sum += speed(); n++; }
+            const float dt = g.race.clock - t0, went = (k.progress - from) / dt / (sum / n), got = (k.boost - 20) / dt;
+            check(fabsf(got - 1.6f) < .1f && went > 1.5f && went < 1.7f, "boost comes back at %.2f a second, and time runs %.2f times as fast", got, went);
+        }
+        {   // A drift: against it, let go and into it. Each bends a good deal more sharply than the one before
+            float arc[3];
+            for (int i = 0; i < 3; i++) {
+                alone(); key1(RT, 1); run(1.4f); key1(LX, -1); run(.03f); key1(LT, 1); run(.08f);
+                key1(LX, i == 0 ? 1 : i == 1 ? 0 : -1); run(.3f);
+                const V3 a = norm(k.vel); const float t0 = g.race.clock, v = len(k.vel);
+                run(.1f);
+                arc[i] = k.drift < 0 ? asinf(clampf(-dot(cross(a, norm(k.vel)), k.rot.u), -1, 1)) / ((g.race.clock - t0) * TEMPO * v) : 0;
+                input.releaseAll();
+            }
+            check(arc[0] > 0 && arc[1] > arc[0] * 2.5f && arc[2] > arc[1] * 1.7f, "a drift to the left bends with a radius of %.0f m against it, %.0f m let go, %.0f m into it", .01f / arc[0], .01f / arc[1], .01f / arc[2]);
+        }
+        for (int players : {1, 4}) {  // a full grid: two beginners, two aces, and the rest in two halves
+            race(0, 0); g.numPlayers = players; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.1f);
+            int n[4] = {}, people = 0; for (int i = 0; i < g.race.cars; i++) if (g.race.racer[i].human) people++; else n[g.race.bots[i].grade]++;
+            check(g.race.cars == 16 && people == players && n[G_BEGINNER] == 2 && n[G_ACE] == 2 && n[G_FAIR] + n[G_RIVAL] == 12 - players && abs(n[G_RIVAL] - n[G_FAIR]) < 2, "%d at the screen and 16 on the grid: %d beginners, %d fair, %d rivals, %d aces", people, n[0], n[1], n[2], n[3]);
+        }
+        g.numPlayers = 1; race(0, 0);
         for (int behind : {0, 1}) {
             race(0, 3); g.race.racer[0].item = IT_DISC; g.race.racer[0].count = 1; g.race.racer[0].roll = 0;
             if (behind) key1(LY, 1); key1(BTN_Y, 1); run(.1f);
@@ -315,7 +341,7 @@ int main(int argc, char** argv) {
             check(n.i(S_BODY) == 3 && n.bind[A_GAS][0] == BTN_R1 && n.i(S_HINTS) == 1, "settings of 1.2 are kept, with the new buttons");
         }
         records.cup[1][1][0] = 2; records.save();
-        for (uint32_t old : {0x444c5201u, 0x444c5202u}) {
+        for (uint32_t old : {0x444c5201u, 0x444c5202u, 0x444c5203u}) {
             records.save();
             FILE* f = fopen("/tmp/save/records.bin", "r+b"); fwrite(&old, 4, 1, f); fclose(f);
             Records c; c.load("/tmp/save");

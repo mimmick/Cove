@@ -289,6 +289,13 @@ void Track::build(int which, bool flip) {
     }
     for (const Risk& z : pl.z) hazards.push_back({z.kind, place(z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.kind == HZ_TANKER ? z.period * M : z.period, z.phase});
 
+    for (const Back& c : pl.c)  // no slow ground in front of a way in or out
+        for (float s : {place(c.from), place(c.to)})
+            for (Sample& k : sample) {
+                float d = k.s - s;
+                d -= length * floorf(d / length + .5f);
+                (c.side * int(side) < 0 ? k.outL : k.outR) *= smooth(clampf((fabsf(d) - 1300) / 900, 0, 1));
+            }
     for (const Back& c : pl.c) { Cut o{place(c.from), place(c.to), int8_t(c.side * int(side))}; open(o); cuts.push_back(std::move(o)); }
 
     // The line: a band pulled tight between the edges, so that it cuts every corner
@@ -375,24 +382,71 @@ void Track::open(Cut& c) {
                 break;
             }
         const float base = start ? c.from : c.to;
-        for (int i = int(floorf((base + lo) / length * n())); i <= int(floorf((base + hi) / length * n())); i++) sample[wrap(i)].flags |= out < 0 ? TF_DOOR_L : TF_DOOR_R;
+        // Between the two ways the wall ends a little before their edges part, so that the rail from there on only ever leads forward
+        for (int i = int(floorf((base + lo) / length * n())) + !start; i <= int(floorf((base + hi) / length * n())) - start; i++) sample[wrap(i)].flags |= out < 0 ? TF_DOOR_L : TF_DOOR_R;
         (start ? c.from : c.to) = mid;
     }
     float way = c.to - c.from;
     if (way < 0) way += length;
     for (int i = 0; i < N; i++) c.sample[i].s = wrapS(c.from + way * clampf(float(i - c.in) / (c.out - c.in), 0, 1));
+    mouth(c, true);
+    mouth(c, false);
+    for (int e = 0; e < 2; e++) {
+        // Going in, the rail on the side it leaves to begins first. Coming out, it is the last to end
+        const int near = (c.side > 0) == (e == 1) ? 0 : 1;
+        for (int r = 0; r < Cut::Mouth::ROWS; r++) c.rail[e].push_back(c.mouth[0].at(r, near ? c.mouth[0].cols() : 0));
+        for (int i = c.mouth[0].join; i <= c.mouth[1].join; i++) c.rail[e].push_back(c.sample[i].pos + c.sample[i].r * (e ? c.half : -c.half));
+        for (int r = Cut::Mouth::ROWS - 1; r >= 0; r--) c.rail[e].push_back(c.mouth[1].at(r, near ? 0 : c.mouth[1].cols()));
+    }
 }
 
-bool Track::rail(const Cut& c, int i, int right) const {
-    const Sample& k = c.sample[i];
-    if (k.flags & (right ? TF_OPEN_R : TF_OPEN_L)) return false;
-    for (int j : {i, i + 1}) {  // none where that rim is still over the road
-        const Sample& e = c.sample[j];
-        const Place q = locate(e.pos + e.r * (right ? e.half : -e.half), e.s == c.from || j < int(c.sample.size()) / 2 ? int(c.from / length * n()) : int(c.to / length * n()));
-        const Sample main = at(q.s);
-        if (q.lat * c.side < main.half + (c.side < 0 ? main.outL : main.outR) - 5) return false;
+void Track::mouth(Cut& c, bool in) {
+    Cut::Mouth& m = c.mouth[in ? 0 : 1];
+    const int N = int(c.sample.size()), door = c.side < 0 ? TF_DOOR_L : TF_DOOR_R, base = int((in ? c.from : c.to) / length * n());
+    m.first = m.last = base;
+    while (sample[wrap(m.first - 1)].flags & door) m.first--;
+    while (sample[wrap(m.last)].flags & door) m.last++;
+    auto foot = [&](int i) { const Sample& k = sample[wrap(i)]; return surface(k, c.side * (k.half + (c.side < 0 ? k.outL : k.outR))); };
+    // Along the backdoor, counted from this end of it. Its rim on the near side leaves the road first
+    auto cut = [&](int i) -> const Sample& { return c.sample[in ? i : N - 1 - i]; };
+    const V3 end[2] = {foot(m.first), foot(m.last)};
+    auto rim = [&](int e, int i) { const Sample& k = cut(i); return k.pos + k.r * (c.half * c.side * ((e == 0) == in ? 1.f : -1.f)); };
+    int start[2] = {0, 0};
+    for (int e = 0; e < 2; e++)
+        for (int& i = start[e]; i < N / 2; i++) {  // the first place on the rim that is well away from the road and from the wall's end
+            const V3 p = rim(e, i);
+            const Place q = locate(p, wrap(base));
+            const Sample k = at(q.s);
+            if (q.lat * c.side - k.half - (c.side < 0 ? k.outL : k.outR) > 70 && dot(p - end[e], cut(i).f) * (in ? 1 : -1) > 70) break;
+        }
+    const int J = std::max(start[0], start[1]) + 2;
+    m.join = in ? J : N - 1 - J;
+    std::vector<V3> side[2];
+    for (int e = 0; e < 2; e++) {  // its two rails, in even steps
+        std::vector<V3> way{end[e]};
+        for (int i = start[e]; i <= J; i++) way.push_back(rim(e, i));
+        float all = 0, run = 0;
+        for (size_t i = 1; i < way.size(); i++) all += len(way[i] - way[i - 1]);
+        size_t i = 1;
+        for (int r = 0; r <= Cut::Mouth::ROWS; r++) {
+            const float want = all * r / Cut::Mouth::ROWS;
+            while (i + 1 < way.size() && run + len(way[i] - way[i - 1]) < want) { run += len(way[i] - way[i - 1]); i++; }
+            side[e].push_back(lerp(way[i - 1], way[i], clampf((want - run) / len(way[i] - way[i - 1]), 0, 1)));
+        }
     }
-    return true;
+    const int C = m.cols();
+    m.p.clear();
+    for (int r = 0; r <= Cut::Mouth::ROWS; r++)
+        for (int j = 0; j <= C; j++) {
+            const float t = float(j) / C;
+            V3 p = lerp(side[0][r], side[1][r], t) + (foot(m.first + j) - lerp(end[0], end[1], t)) * (1 - float(r) / Cut::Mouth::ROWS);
+            // It leaves the road level with it, and comes up or down to the backdoor little by little
+            const Place q = locate(p, wrap(base));
+            const Sample k = at(q.s);
+            const float edge = height(k, c.side * (k.half + (c.side < 0 ? k.outL : k.outR)));
+            p += k.u * ((edge - dot(p - k.pos, k.u)) * (1 - smooth(float(r) / Cut::Mouth::ROWS)));
+            m.p.push_back(p);
+        }
 }
 
 Sample Track::road(const Place& p, float ahead, int door) const {
@@ -611,32 +665,15 @@ void Track::collision(TrackMesh& m) const {
             if (!(q.flags & TF_SPLIT)) cap(i + 1);
         }
     }
-    // Beside a door the ground goes on for a little, and where a wall starts again it has a slope to glance off
-    for (int i = 0; i < N; i++) {
-        const Sample &k = sample[i], &q = sample[wrap(i + 1)];
-        for (int d = 0; d < 2; d++) {
-            const int door = d ? TF_DOOR_R : TF_DOOR_L;
-            if (!(k.flags & door)) continue;
-            const float e = d ? 1.f : -1.f;
-            const float a = e * (k.half + (d ? k.outR : k.outL)), b = e * (q.half + (d ? q.outR : q.outL));
-            quad(vert(surface(k, a) - k.r * (e * 6)), vert(surface(k, a) + k.r * (e * APRON)), vert(surface(q, b) + q.r * (e * APRON)), vert(surface(q, b) - q.r * (e * 6)));
-            bool leaves = false;  // cars that go on along the road only meet it where a backdoor begins
-            for (const Cut& c : cuts) { const float d = q.s - c.from; leaves |= fabsf(d - length * floorf(d / length + .5f)) < 1800; }
-            if (q.flags & door || !leaves) continue;
-            const V3 foot = surface(q, b);
-            const uint16_t tip = vert(foot - q.f * 420), top = vert(foot + q.u * WALL), in = vert(foot - q.r * (e * 45)), out = vert(foot + q.r * (e * 45));
-            m.tris.push_back({tip, in, top});
-            m.tris.push_back({tip, out, top});
-        }
-    }
     for (const Cut& c : cuts) {
-        const int base = int(m.verts.size()), L = int(c.sample.size());
-        for (const Sample& k : c.sample) { vert(k.pos - k.r * k.half); vert(k.pos + k.r * k.half); vert(k.pos - k.r * k.half + k.u * CATCH); vert(k.pos + k.r * k.half + k.u * CATCH); }
-        for (int i = 0; i + 1 < L; i++) {
-            const int a = base + i * 4, b = a + 4;
-            if (i >= c.in - 5 && i < c.out + 5) quad(uint16_t(a), uint16_t(a + 1), uint16_t(b + 1), uint16_t(b));
-            if (rail(c, i, 0)) quad(uint16_t(a + 2), uint16_t(a), uint16_t(b), uint16_t(b + 2));
-            if (rail(c, i, 1)) quad(uint16_t(a + 1), uint16_t(a + 3), uint16_t(b + 3), uint16_t(b + 1));
+        const int base = int(m.verts.size()), from = c.mouth[0].join, to = c.mouth[1].join;
+        // Only the ground. Its rails are not solid: a car would catch on every joint of something this narrow
+        for (int i = from; i <= to; i++) { const Sample& k = c.sample[i]; vert(k.pos - k.r * k.half); vert(k.pos + k.r * k.half); }
+        for (int a = base; a < base + (to - from) * 2; a += 2) quad(uint16_t(a), uint16_t(a + 1), uint16_t(a + 3), uint16_t(a + 2));
+        for (const Cut::Mouth& o : c.mouth) {
+            const int g = int(m.verts.size()), C = o.cols(), W = C + 1;
+            for (V3 p : o.p) vert(p);
+            for (int r = 0; r < Cut::Mouth::ROWS; r++) for (int j = 0; j < C; j++) quad(uint16_t(g + r * W + j), uint16_t(g + r * W + j + 1), uint16_t(g + r * W + W + j + 1), uint16_t(g + r * W + W + j));
         }
     }
     // Ramps stand on the road

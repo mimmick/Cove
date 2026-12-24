@@ -350,7 +350,7 @@ void android_main(android_app* app) {
         if (app->destroyRequested) break;
         if (!active) continue;
 
-        // 3. Physics and controls: every 120 Hz tick that is due
+        // 3. Physics and controls: every tick that is due
         int64_t a = nowNs();
         ticks += game.update(a);
         simTime += nowNs() - a;

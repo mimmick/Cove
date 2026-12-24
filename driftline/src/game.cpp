@@ -4,7 +4,8 @@
 #include <cstdio>
 
 static constexpr int64_t SEC = 1000000000;
-static constexpr int MAX_CATCH_UP = 24;  // 200 ms: below 5 fps the game slows down instead of freezing
+static constexpr int64_t TICK_NS = int64_t(double(SEC) / TICK_RATE);
+static constexpr int MAX_CATCH_UP = int(.2f * TICK_RATE);  // 200 ms: below 5 fps the game slows down instead of freezing
 static constexpr float PI = float(M_PI), D = PI / 180, INTRO = 6;  // seconds of flying round the track before the countdown
 
 void Game::init(const char* dir, int64_t now) {
@@ -133,7 +134,7 @@ void Game::line() {
     });
     for (int i = 0; i < n; i++) slots[by[i]] = uint8_t(i);
     for (int p = 0; p < numPlayers && p < n; p++) human[p] = true;
-    race.start(n, bodies, slots, human, cfg.i(S_CLASS), cfg.i(S_BOT_SKILL), mode == M_TRIAL, rng);
+    race.start(n, bodies, slots, human, cfg.i(S_CLASS), cfg.i(S_BOT_SKILL), mode == M_TRIAL, rng, mode == M_CUP && leg > 0);
     race.clock = -3.6f - INTRO;
     race.copy(cur);
     prev = cur;
@@ -188,7 +189,7 @@ int Game::update(int64_t now) {
     // Ticks run as soon as the time they cover begins, with every input known so far. The picture can
     // then show the present moment inside the newest tick, instead of trailing it by a whole tick.
     while (tickTime < now) {
-        tickTime += SEC / TICK_HZ;
+        tickTime += TICK_NS;
         InputEvent e;
         while (input.popBefore(tickTime, e)) {
             const bool fresh = (e.code & AXIS_FLAG) || !input.keyDown(e.code) || screen == SC_JOIN || numPlayers > 1;
@@ -198,7 +199,7 @@ int Game::update(int64_t now) {
         tick();
         if (++n == MAX_CATCH_UP) { tickTime = now; break; }
     }
-    alpha = clampf(1 - float(tickTime - now) / (SEC / TICK_HZ), 0, 1);
+    alpha = clampf(1 - float(tickTime - now) / TICK_NS, 0, 1);
     frameDt = clampf(float(now - lastFrame) / SEC, 0, .1f);
     lastFrame = now;
     return n;
@@ -241,11 +242,11 @@ void Game::control(int p, KartInput& c) {
     c.steer = me.steer;
 
     const int way = stick > .5f ? 1 : stick < -.5f ? -1 : 0;
-    me.heldFor = way && way == me.way ? me.heldFor + TICK_DT : 0;
+    me.heldFor = way && way == me.way ? me.heldFor + REAL_DT : 0;
     me.way = way;
     if (!help) { me.auto_ = false; return; }
     if (c.boost) me.latch = .7f;
-    else if (me.latch > 0) { me.latch -= TICK_DT; c.boost = true; }
+    else if (me.latch > 0) { me.latch -= REAL_DT; c.boost = true; }
     if (!race.running || k.gone > 0 || k.ride > 0 || k.spin > 0) { me.auto_ = false; return; }
 
     const Track& t = race.track;
@@ -269,13 +270,13 @@ void Game::control(int p, KartInput& c) {
     const bool gap = road.flags & TF_GAP || t.road(k.at, 500).flags & TF_GAP;
     if (!me.auto_ && !c.hop && way && me.heldFor > .16f && bend * way > 1 / 4600.f && speed > 850 && k.onGround && !k.rough && !gap) { me.auto_ = true; me.driftFor = 0; }
     if (me.auto_) {
-        me.driftFor = way == (k.drift ? k.drift : way) && way ? 0 : me.driftFor + TICK_DT;
+        me.driftFor = way == (k.drift ? k.drift : way) && way ? 0 : me.driftFor + REAL_DT;
         if (me.driftFor > .22f || gap || (k.drift && bend * k.drift < 1 / 9000.f) || k.rough) me.auto_ = false;
         else {
             c.hop = true;
             if (k.drift) {
-                const float need = bendTo(k.at.lat * .4f + k.drift * room * (way ? .4f : 0)) * k.drift, in01 = (need - DRIFT_WIDE) / (DRIFT_TIGHT - DRIFT_WIDE);
-                c.steer = clampf(in01 * 2 - 1, -1, 1) * k.drift;
+                const float need = bendTo(k.at.lat * .4f + k.drift * room * (way ? .4f : 0)) * k.drift;
+                c.steer = driftStick(need) * k.drift;
             } else c.steer = float(way);
         }
         return;
@@ -294,7 +295,7 @@ void Game::tick() {
     if (!racing || (screen != SC_NONE && screen != SC_RESULT)) return;
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
-        if (k.noteTime > 0) k.noteTime -= TICK_DT;
+        if (k.noteTime > 0) k.noteTime -= REAL_DT;
         advise(k);
     }
     // Pressing a button skips the flight round the track
@@ -316,9 +317,9 @@ void Game::tick() {
     effects();
     springs();
     if (phase == P_RACE && race.humansDone()) {
-        overTime += TICK_DT;
+        overTime += REAL_DT;
         if (overTime > 3.4f) over();
-    } else if (phase == P_OVER) overTime += TICK_DT;
+    } else if (phase == P_OVER) overTime += REAL_DT;
 }
 
 // Everyone at the screen is done: places, points and records are settled
@@ -369,8 +370,8 @@ void Game::springs() {
         }
         auto spring = [](float& x, float& v, float to) {
             constexpr float K = 20;  // radians a second
-            v += ((to - x) * K * K - v * .9f * K) * TICK_DT;
-            x += v * TICK_DT;
+            v += ((to - x) * K * K - v * .9f * K) * REAL_DT;
+            x += v * REAL_DT;
         };
         spring(w.lift, w.vLift, lift);
         spring(w.pitch, w.vPitch, pitch);
@@ -584,7 +585,7 @@ void Game::events(const RaceEvents& e) {
         Player& k = players[p];
         const Racer& r = race.racer[k.car];
         if (r.roll > 0 && tickCount % 9 == 0) audio::play(SFX_TICK);
-        if (r.warn > 0 && (k.warned -= TICK_DT) <= 0) { audio::play(SFX_WARN); k.warned = .34f - .24f * r.warn; }
+        if (r.warn > 0 && (k.warned -= REAL_DT) <= 0) { audio::play(SFX_WARN); k.warned = .34f - .24f * r.warn; }
     }
 }
 
@@ -657,7 +658,7 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     if (c.spin > 0) dir = speed > 250 ? c.vel : p.dir;
     if (c.onGround) dir = dir - up * dot(dir, up) + road.f * (dot(road.f, up) * .5f) ; else dir = dir - up * (dot(norm(dir), up) * .65f);
     dir = norm(dir);
-    const auto ease = [&](float k) { return p.fresh ? 1.f : 1 - expf(-dt * k); };
+    const auto ease = [&](float k) { return p.fresh ? 1.f : 1 - expf(-dt * TEMPO * k); };
     p.up = norm(p.up + (up - p.up) * ease(c.mag ? 11 : 6));
     p.dir = norm(p.dir + (dir - p.dir) * ease(c.drift ? 6 : 9));
     p.far += (clampf(speed / 2300, 0, 1.1f) + (c.boosting ? .35f : 0) - p.far) * ease(4);
@@ -704,7 +705,7 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     }
     cam.rot = along(to, p.up);
     // A wide view sees further to the sides and a tall one further up, so neither looks through a slit
-    cam.fov = 2 * atanf(tanf((cfg.v[S_FOV] + 9 * p.wide) * D / 2) * sqrtf(cam.aspect * 9 / 16)) / D;
+    cam.fov = 2 * atanf(tanf((cfg.v[S_FOV] + 9 * p.wide + 4 * p.far) * D / 2) * sqrtf(cam.aspect * 9 / 16)) / D;
 }
 
 // Three passes over the track. t goes from 0 to 1
@@ -777,7 +778,7 @@ void Game::world() {
         for (Particle& p : parts)
             if (p.life > 0) {
                 p.life -= frameDt;
-                p.p += p.v * frameDt;
+                p.p += p.v * (frameDt * TEMPO);
                 p.v = p.v * (1 - 1.5f * frameDt);
             }
     }

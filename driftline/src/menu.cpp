@@ -53,7 +53,7 @@ const Item SPLIT_CUP_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RAC
 const Item SPLIT_ONE_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RACES), PICK("Track", S_TRACK, TRACK), SHARED};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, steering help and deadzone"), DO("CAMERA", AC_CAMERA, "Distance, height and field of view"),
                           DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume, and music on or off")};
-const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 120 ticks a second either way."),
+const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 192 ticks a second either way."),
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate. Three or four players run at 30."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
@@ -324,7 +324,7 @@ void Game::joinTick() {
             p.navX = x; p.navY = y;
             p.navTime = .3f;
             joinMove(p, x, y);
-        } else if (x && (p.navTime -= TICK_DT) <= 0) { p.navTime = .16f; joinMove(p, x, 0); }
+        } else if (x && (p.navTime -= REAL_DT) <= 0) { p.navTime = .16f; joinMove(p, x, 0); }
     }
 }
 
@@ -385,7 +385,7 @@ void Game::menuTick() {
         if (y) x = 0;
     }
     if (waitBind > 0) {
-        waitBind -= TICK_DT;
+        waitBind -= REAL_DT;
         static float rest[AX_COUNT];
         if (waitBind > 4.8f) for (int a = 0; a < AX_COUNT; a++) rest[a] = input.axis(Axis(a));
         else for (int a = 0; a < AX_COUNT; a++) {
@@ -406,7 +406,7 @@ void Game::menuTick() {
         navX = x; navY = y;
         navTime = .26f;
         if (x || y) menuMove(x, y, false);
-    } else if ((x || y) && (navTime -= TICK_DT) <= 0) {
+    } else if ((x || y) && (navTime -= REAL_DT) <= 0) {
         navTime = x ? .03f : .07f;
         bool slider = false;
         if (screen != SC_BINDS) { const Page p = PAGE; slider = p.n && p.items[sel].kind == SLIDER; }
@@ -514,11 +514,11 @@ void Game::menuDraw() {
             }
         }
         text(200, 456, 21, DIM, "One button can drift and brake: it drifts while you accelerate, and brakes or reverses when you don't.");
-        static const char* const tips[] = {"Drifting fills your boost, faster the longer you hold it. A trick gives back half of what is missing.",
-            "Boost in the air to hover and steer. Data modules add pull and speed, up to 16. A hit knocks out half.",
+        static const char* const tips[] = {"In a drift, steer into the bend to tighten it, or away to run wide. The longer it lasts, the faster your boost fills.",
+            "A trick gives back half your missing boost. Boost in the air to hover. Data modules add speed. A hit knocks out half.",
             "At top speed your car leaves a light wall. Glance along one for boost. Hit it head on and you spin.",
             "Data sludge slows you down, unless you boost across it. Viruses drain your boost for a few seconds.",
-            "A green gate in the wall is a backdoor. Drive through the light and follow the narrow way behind it."};
+            "A green gate in the wall is a backdoor. Drive through it and follow the narrow way behind."};
         for (int i = 0; i < 5; i++) text(200, 482 + i * 24.f, 21, W, tips[i]);
         rect(200, 614, 200, 56, Y, -14);
         text(292, 619, 42, INK, "BACK", 1);
@@ -645,19 +645,19 @@ void Game::resultDraw() {
         text(640 - in, 360, 34, newLap ? Y : W, t, 1);
     } else {
         const bool cup = mode == M_CUP;
-        text(300 - in, 26, 54, W, cup ? CUPS[this->cup] : TRACKS[trackId].name);
-        if (cup) { snprintf(t, sizeof t, "RACE %d OF 4", leg + 1); text(980 - in, 42, 30, Y, t, 2); }
-        for (int n = 0; n < race.cars; n++) {
+        text(72 - in, 26, 54, W, cup ? CUPS[this->cup] : TRACKS[trackId].name);
+        if (cup) { snprintf(t, sizeof t, "RACE %d OF 4", leg + 1); text(1210 - in, 42, 30, Y, t, 2); }
+        for (int n = 0; n < race.cars; n++) {  // in two columns
             const int i = race.order[n], d = driver(i);
-            const float x = 290 - in * (1 + n * .3f), y = 96 + n * 58.f;
-            rect(x, y, 700, 52, d >= 0 ? rgba(numPlayers > 1 ? PLAYER_COLOR[d] : C_YELLOW, 240) : rgba(C_INK, 215), -12);
+            const float x = (n < 8 ? 62 : 654) - in * (1 + n * .2f), y = 100 + n % 8 * 60.f;
+            rect(x, y, 566, 52, d >= 0 ? rgba(numPlayers > 1 ? PLAYER_COLOR[d] : C_YELLOW, 240) : rgba(C_INK, 215), -12);
             rect(x, y, 6, 52, rgba(COLOURS[colours[i]].neon), -12);
             const uint32_t fg = d >= 0 ? INK : W;
             snprintf(t, sizeof t, "%d", n + 1); text(x + 40, y + 6, 38, fg, t, 1);
             text(x + 80, y + 9, 32, fg, names[i]);
-            text(x + 260, y + 14, 24, d >= 0 ? INK : DIM, VEHICLE[bodies[i]]);
-            timeText(race.racer[i].time, t, sizeof t); text(x + (cup ? 530 : 660), y + 9, 32, fg, t, 2);
-            if (cup) { snprintf(t, sizeof t, "+%d", gained[i]); text(x + 596, y + 13, 26, d >= 0 ? INK : DIM, t, 2); snprintf(t, sizeof t, "%d", points[i]); text(x + 664, y + 7, 36, fg, t, 2); }
+            if (!cup) text(x + 236, y + 14, 24, d >= 0 ? INK : DIM, VEHICLE[bodies[i]]);
+            timeText(race.racer[i].time, t, sizeof t); text(x + (cup ? 392 : 536), y + 10, 30, fg, t, 2);
+            if (cup) { snprintf(t, sizeof t, "+%d", gained[i]); text(x + 460, y + 13, 26, d >= 0 ? INK : DIM, t, 2); snprintf(t, sizeof t, "%d", points[i]); text(x + 536, y + 7, 36, fg, t, 2); }
         }
     }
     for (int i = 0; i < p.n; i++) {
@@ -688,16 +688,16 @@ void Game::podiumDraw() {
     }
     for (int n = 3; n < MAX_CARS; n++) {
         const int i = by[n];
-        const float x = 126 + (n - 3) * 208.f;
-        rect(x, 550, 196, 40, driver(i) >= 0 ? Y : rgba(ROW_), -8);
-        snprintf(t, sizeof t, "%d  %s", n + 1, names[i]); text(x + 14, 555, 26, driver(i) >= 0 ? INK : W, t);
-        snprintf(t, sizeof t, "%d", points[i]); text(x + 182, 555, 26, driver(i) >= 0 ? INK : DIM, t, 2);
+        const float x = (n < 10 ? 48 : 133) + (n - 3) % 7 * 170.f, y = n < 10 ? 538 : 574;
+        rect(x, y, 162, 32, driver(i) >= 0 ? Y : rgba(ROW_), -7);
+        snprintf(t, sizeof t, "%d  %s", n + 1, names[i]); text(x + 12, y + 4, 21, driver(i) >= 0 ? INK : W, t);
+        snprintf(t, sizeof t, "%d", points[i]); text(x + 150, y + 4, 21, driver(i) >= 0 ? INK : DIM, t, 2);
     }
     const Page p = PAGE;
     for (int i = 0; i < p.n; i++) {
         const float w = 250, x = 640 + (i - .5f) * 270 - w / 2;
-        rect(x, 618, w, 58, i == sel ? Y : rgba(ROW_), -14);
-        text(x + w / 2 - 5, 625, 38, i == sel ? INK : W, p.items[i].label, 1);
+        rect(x, 622, w, 58, i == sel ? Y : rgba(ROW_), -14);
+        text(x + w / 2 - 5, 629, 38, i == sel ? INK : W, p.items[i].label, 1);
     }
     for (int i = 0; i < 46; i++) {  // light falling like confetti
         const float s = fmodf(sinf(i * 91.7f) * 437.5f, 1), y = fmodf(time * (90 + 60 * fabsf(s)) + i * 137.f, 760) - 20, x = 640 + 640 * sinf(i * 2.39f) + 14 * sinf(time * 2 + i);

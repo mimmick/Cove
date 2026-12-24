@@ -899,52 +899,44 @@ void gfx::scene(const Scene& sc) {
             }
         }
     }
-    // Backdoors: a gate of green light in the wall. You see through it, and arrows on it and on the road lead in
-    for (const Cut& c : t.cuts)
-        for (bool in : {true, false}) {
-            const Sample mid = t.at(in ? c.from : c.to);
-            if (len(mid.pos - cam.pos) > (sc.views > 1 ? 5500 : 8000) || !seen(mid.pos, 1800)) continue;
-            const float e = c.side, H = Track::WALL, beat = fmodf(sc.time * 1.7f, 1);
-            const int flag = c.side < 0 ? TF_DOOR_L : TF_DOOR_R;
-            const uint32_t G = 0x5dff6a;
-            const int at = t.wrap(int((in ? c.from : c.to) / t.length * t.n()));
-            int first = at, last = at;
-            while (first > at - 30 && t.sample[t.wrap(first - 1)].flags & flag) first--;
-            while (last < at + 30 && t.sample[t.wrap(last)].flags & flag) last++;
-            auto foot = [&](const Sample& k) { return t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))); };
-            auto pane = [&](V3 a, V3 ua, V3 b, V3 ub, float z0, float z1, uint32_t col) { dtri(a + ua * z0, b + ub * z0, b + ub * z1, col); dtri(a + ua * z0, b + ub * z1, a + ua * z1, col); };
-            const float top = in ? 235 : H;  // the way in has a lintel above it, the way out is only a wall
-            for (int i = first; i < last; i++) {
-                const Sample &k = t.sample[t.wrap(i)], &q = t.sample[t.wrap(i + 1)];
-                const V3 a = foot(k), b = foot(q), d = b - a;
-                lightPane(a, k.u, b, q.u, 0, H * .92f, G, 1, 1, 105, 30);
-                pane(a, k.u, b, q.u, H * .92f, H + 2, rgba(G, in ? 150 : 235));
-                const float scan = 6 + beat * H * .8f;
-                pane(a, k.u, b, q.u, scan, scan + 4, rgba(0xd8ffdc, int(150 * (1 - beat))));
-                if (!in) continue;
-                pane(a, k.u, b, q.u, top - 16, top, rgba(G));
-                pane(a, k.u, b, q.u, top - 30, top - 21, rgba(0xd8ffdc, 170));
-                // An arrow that runs along it, the way you are going
-                const V3 p = lerp(a, b, beat) - k.r * (e * 6), l = norm(d) * 46, w = norm(d) * 24, m = p + k.u * 50, h = k.u * 32;
-                const uint32_t col = rgba(C_WHITE, int(235 * sinf(beat * float(M_PI))));
-                for (float z : {-1.f, 1.f}) { const V3 o = p - l + k.u * 50 + h * z; dtri(o, m, m + w, col); dtri(o, m + w, o + w, col); }
-            }
-            if (!in) continue;
-            for (int x : {first, last}) {  // its two posts
-                const Sample& k = t.sample[t.wrap(x)];
-                const V3 p = foot(k);
-                for (const V3& w : {k.f * 13, k.r * 13}) pane(p - w, k.u, p + w, k.u, 0, top + 14, rgba(G));
-                glow(p + k.u * 9 - k.r * (e * 30), k.f * 210, k.r * 170, 10, G, 120);
-            }
-            for (int j = 0; j < 5; j++) {  // on the road, one after the other, turning towards it
-                const Sample k = t.at(t.sample[t.wrap(first)].s - 1500 + j * 330.f);
-                const float lat = e * (k.half - 640 + j * 100);
-                const V3 p = t.surface(k, lat) + k.u * 11, fwd = norm(k.f + k.r * (e * (.18f + j * .1f))), side = cross(k.u, fwd);
-                const float on = fmodf(sc.time * 1.4f - j * .25f + 4, 1);
-                const uint32_t col = rgba(mix(G, C_WHITE, .4f * (1 - on)), 90 + int(150 * (1 - on)));
-                for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 95) - fwd * 90; dtri(o, p, p + fwd * 50, col); dtri(o, p + fwd * 50, o + fwd * 50, col); }
-            }
+    // Backdoors: a green gate over the way in, high above any car, and arrows on the road that lead to it. The way out is just open
+    for (const Cut& c : t.cuts) {
+        const Sample mid = t.at(c.from);
+        if (len(mid.pos - cam.pos) > (sc.views > 1 ? 5500 : 8000) || !seen(mid.pos, 1800)) continue;
+        const float e = c.side, beat = fmodf(sc.time * 1.7f, 1);
+        const uint32_t G = 0x5dff6a;
+        const Cut::Mouth& m = c.mouth[0];
+        const int first = m.first, last = m.last;
+        auto foot = [&](const Sample& k) { return t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))); };
+        auto pane = [&](V3 a, V3 ua, V3 b, V3 ub, float z0, float z1, uint32_t col) { dtri(a + ua * z0, b + ub * z0, b + ub * z1, col); dtri(a + ua * z0, b + ub * z1, a + ua * z1, col); };
+        constexpr float TOP = 300;
+        for (int i = first; i < last; i++) {
+            const Sample &k = t.sample[t.wrap(i)], &q = t.sample[t.wrap(i + 1)];
+            const V3 a = foot(k), b = foot(q);
+            pane(a, k.u, b, q.u, TOP - 18, TOP, rgba(G));
+            pane(a, k.u, b, q.u, TOP - 34, TOP - 24, rgba(0xd8ffdc, 170));
         }
+        for (int x : {first, last}) {  // its two posts, on the ends of the wall
+            const Sample& k = t.sample[t.wrap(x)];
+            const V3 p = foot(k) + k.r * (e * 12);
+            for (const V3& w : {k.f * 9, k.r * 9}) pane(p - w, k.u, p + w, k.u, 0, TOP + 14, rgba(G));
+        }
+        for (int j = 0; j < 3; j++) {  // arrows that run in over its floor
+            const float x = fmodf(beat + j / 3.f, 1) * (Cut::Mouth::ROWS - 1.2f);
+            const int r = int(x), h = m.cols() / 2;
+            const V3 p = lerp(m.at(r, h), m.at(r + 1, h), x - r) + mid.u * 9, f = norm(m.at(r + 1, h) - m.at(r, h)), side = cross(mid.u, f);
+            const uint32_t col = rgba(C_WHITE, int(200 * sinf(x / (Cut::Mouth::ROWS - 1.2f) * float(M_PI))));
+            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 80) - f * 70; dtri(o, p, p + f * 36, col); dtri(o, p + f * 36, o + f * 36, col); }
+        }
+        for (int j = 0; j < 5; j++) {  // on the road, one after the other, turning towards it
+            const Sample k = t.at(t.sample[t.wrap(first)].s - 1500 + j * 330.f);
+            const float lat = e * (k.half - 640 + j * 100);
+            const V3 p = t.surface(k, lat) + k.u * 11, fwd = norm(k.f + k.r * (e * (.18f + j * .1f))), side = cross(k.u, fwd);
+            const float on = fmodf(sc.time * 1.4f - j * .25f + 4, 1);
+            const uint32_t col = rgba(mix(G, C_WHITE, .4f * (1 - on)), 90 + int(150 * (1 - on)));
+            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 95) - fwd * 90; dtri(o, p, p + fwd * 50, col); dtri(o, p + fwd * 50, o + fwd * 50, col); }
+        }
+    }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
         if (z.kind == HZ_TANKER || (z.kind == HZ_TROJAN && race.lure[n % 64] > 0)) continue;

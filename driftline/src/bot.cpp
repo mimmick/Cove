@@ -1,6 +1,6 @@
 #include "race.h"
 
-void Bot::deal(int temper) {
+void Bot::deal(int temper, int difficulty) {
     static const Nature T[TEMPERS] = {
         //greed thrift spite draft nerve slide early  hug  dare
         {.70f, 1.0f, .8f, .2f, 1.05f, 1.0f, 0, 1.0f, 0},       // the purist: the line, the whole line
@@ -16,6 +16,15 @@ void Bot::deal(int temper) {
     nature.nerve *= around(1, .06f);
     nature.early = around(nature.early, 110);
     nature.hug = around(nature.hug, .1f);
+    skill = grade == G_BEGINNER ? 0 : grade == G_ACE ? 2 : grade == G_FAIR ? (difficulty > 0) : difficulty;
+    form = around(0, .014f);
+    if (grade == G_BEGINNER) {  // wide of the line, short timid slides, boost forgotten in the tank, late to see trouble
+        nature.hug *= .45f; nature.slide *= .45f; nature.thrift = fmaxf(nature.thrift, 1) * 1.5f; nature.dare = 0; nature.nerve = 1.25f; nature.greed *= .7f; nature.spite *= .6f;
+    } else if (grade == G_FAIR) {
+        nature.hug *= .85f; nature.slide *= .8f; nature.thrift *= 1.25f; nature.dare *= .5f;
+    } else if (grade == G_ACE) {  // knows every corner, spends what it earns and sees things coming
+        nature.hug = fmaxf(nature.hug, .95f); nature.slide = fmaxf(nature.slide, 1.2f); nature.thrift = fminf(nature.thrift, .7f); nature.nerve = clampf(nature.nerve, 1, 1.05f); nature.greed = fmaxf(nature.greed, 1.1f);
+    }
 }
 
 void Bot::think(const Race& r, int me) {
@@ -27,7 +36,7 @@ void Bot::think(const Race& r, int me) {
     if ((laneFor -= DT) < 0) { laneFor = 2 + frand() * 4; lane = (frand() * 2 - 1) * 200; }
     if (lapSeen != self.lap) {  // a new lap, and another way round it
         lapSeen = self.lap;
-        dare = frand() < nature.dare * (r.skill == 0 ? .4f : 1);
+        dare = frand() < nature.dare * (skill == 0 ? .4f : 1);
         side = around((me % 4 - 1.5f) * 95, 110);
         sway = 70 + frand() * 130;
         waves = 3 + int(frand() * 5);
@@ -64,18 +73,18 @@ void Bot::think(const Race& r, int me) {
             float best = 1e9f;
             for (size_t c = 0; c < t.cubes.size(); c++) {
                 const float d = Race::distance(t, k.at.s, t.cubes[c].s);
-                if (d < 120 || d > 1500 || r.cubeWait[c] > d / fmaxf(speed, 400)) continue;
+                if (d < 120 || d > 1500 || r.cubeWait[c] * TEMPO > d / fmaxf(speed, 400)) continue;
                 const float off = fabsf(t.cubes[c].lat - k.at.lat - side * .8f);
                 if (off < best && off < d * .4f * fminf(1, .5f + .5f * nature.greed)) { best = off; aim = t.cubes[c].lat; }
             }
             if (best < 1e9f) nearest = 0;
         }
         // Then modules, while there is room for more
-        if (!open && nearest >= FAR && k.data < FULL_DATA * fminf(1, .45f + .5f * nature.greed) && r.skill > 0) {
+        if (!open && nearest >= FAR && k.data < FULL_DATA * fminf(1, .45f + .5f * nature.greed) && skill > 0) {
             float best = 700 + 420 * nature.greed;
             for (size_t c = 0; c < t.data.size(); c++) {
                 const float d = Race::distance(t, k.at.s, t.data[c].s);
-                if (d < 160 || d > best || r.dataWait[c] > d / fmaxf(speed, 400)) continue;
+                if (d < 160 || d > best || r.dataWait[c] * TEMPO > d / fmaxf(speed, 400)) continue;
                 if (fabsf(t.data[c].lat - k.at.lat) > d * .25f || fabsf(t.data[c].lat - aim) > 160 + 260 * nature.greed) continue;
                 best = d;
                 aim = t.data[c].lat;
@@ -105,7 +114,7 @@ void Bot::think(const Race& r, int me) {
     }
     if (cutting) aim = in.outR > in.outL ? in.half + in.outR * .4f : -in.half - in.outL * .4f;
     // Things in the way
-    const float care = (r.skill == 0 ? .6f : r.skill == 1 ? .85f : 1) / nature.nerve;
+    const float care = (skill == 0 ? .6f : skill == 1 ? .85f : 1) / nature.nerve;
     auto avoid = [&](float s, float lat, float wide, float ahead) {
         const float d = Race::distance(t, k.at.s, s);
         if (d < 40 || d > ahead * care) return;
@@ -120,7 +129,7 @@ void Bot::think(const Race& r, int me) {
         const Hazard& z = t.hazards[n];
         const float d = Race::distance(t, k.at.s, z.s);
         if (z.kind != HZ_TANKER && (d < (z.kind == HZ_CORRUPT ? -z.len : 0) || d > 1700)) continue;
-        const float eta = z.kind == HZ_TANKER ? 0 : fmaxf(d, 0) / fmaxf(speed, 500);
+        const float eta = z.kind == HZ_TANKER ? 0 : fmaxf(d, 0) / fmaxf(speed, 500) / TEMPO;  // on the race clock
         const Race::Danger o = r.danger(z, r.clock + eta);
         switch (z.kind) {
         case HZ_PRESS: if (o.h > .75f && r.danger(z, r.clock + eta + .25f).h > .75f) break; [[fallthrough]];
@@ -128,7 +137,7 @@ void Bot::think(const Race& r, int me) {
         case HZ_SWEEPER: avoid(o.s, o.lat, z.len + 190, 1700); break;
         case HZ_FIREWALL: if (d < 1700 * care) aim = clampf(aim, o.lat - Hazard::GATE + 130, o.lat + Hazard::GATE - 130); break;
         case HZ_CORRUPT: if (o.h > 0) avoid(z.s + z.len / 2, z.lat, z.w + 90, 1700); break;
-        case HZ_TROJAN: if (r.skill > 0 && r.lure[n % 64] <= 0) avoid(z.s, z.lat, 190, r.skill > 1 ? 1500 : 700); break;  // the easy ones fall for it
+        case HZ_TROJAN: if (skill > 0 && r.lure[n % 64] <= 0) avoid(z.s, z.lat, 190, skill > 1 ? 1500 : 700); break;  // the easy ones fall for it
         case HZ_WORM: {  // round the end where there is more room
             float lo = 1e9f, hi = -1e9f;
             for (int j = 0; j < Hazard::CELLS; j++) { const float l = r.danger(z, r.clock + eta, j).lat; lo = fminf(lo, l); hi = fmaxf(hi, l); }
@@ -155,6 +164,7 @@ void Bot::think(const Race& r, int me) {
         if (d > 60 && d < 650 && fabsf(o.at.lat - aim) < 150 && speed > len(o.vel) + 60) aim = o.at.lat + (k.at.lat >= o.at.lat ? 190 : -190);
         // Light walls: stay on this side of them
         const LightWall& w = r.walls[i];
+        if (w.lit < r.clock) continue;
         for (int n = LightWall::N - 2; n > 10; n -= 3) {
             const LightWall::Post& q = w.post[(w.head + n) % LightWall::N];
             if (!q.kind || q.until < r.clock) continue;
@@ -184,7 +194,7 @@ void Bot::think(const Race& r, int me) {
     else if (fabsf(bend) < 1 / (6500.f * nature.slide) || (k.drift && bend * k.drift < 0) || k.spin > 0) drifting = false;
     // And whether there is room for boost
     // The last lap is no time to save
-    const float use = (r.skill == 0 ? 55 : r.skill == 1 ? 35 : 22) * (self.lap >= LAPS ? fminf(1, nature.thrift) : nature.thrift);
+    const float use = (skill == 0 ? 55 : skill == 1 ? 35 : 22) * (self.lap >= LAPS ? fminf(1, nature.thrift) : nature.thrift);
     const bool gap = way(700).flags & TF_GAP || way(0).flags & TF_GAP;
     if (cutting || (k.rough && k.boost > 3)) { boosting = k.boost > 1; return; }
     if (!boosting) boosting = (k.boost > use && (!open || fabsf(bend) < 1 / 8000.f) && fabsf(bend) < 1 / 3500.f && k.onGround && k.free <= 0) || (gap && k.boost > 5);
@@ -210,8 +220,7 @@ void Bot::act(const Race& r, int me, KartInput& out) {
             // The arc that passes through the point ahead
             const V3 u = k.rot.u, f = norm(go - u * dot(go, u)), side = cross(u, f);
             const float need = 2 * dot(d, side) / dot(d, d) * k.drift;
-            const float in01 = (need - DRIFT_WIDE) / (DRIFT_TIGHT - DRIFT_WIDE);
-            out.steer = clampf(in01 * 2 - 1, -1, 1) * k.drift;
+            out.steer = driftStick(need) * k.drift;
             out.hop = true;
             if (need < -1 / 2500.f) { out.hop = false; drifting = false; }
         } else {
@@ -223,7 +232,7 @@ void Bot::act(const Race& r, int me, KartInput& out) {
         }
     } else hopAt = 0;
     // A trick off a lip
-    if (!k.onGround && k.air > .04f && k.air < .1f && k.trick <= 0 && r.skill > 0 && (me * 7 + int(k.at.s / 900) + self.lap) % 10 < 6.5f * nature.nerve) out.hop = true;
+    if (!k.onGround && k.air > .04f && k.air < .1f && k.trick <= 0 && skill > 0 && (me * 7 + int(k.at.s / 900) + self.lap) % 10 < 6.5f * nature.nerve) out.hop = true;
     hopHeld = out.hop;
     out.boost = boosting && k.free <= 0;
     if (!r.running) return;

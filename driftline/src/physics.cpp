@@ -1,5 +1,5 @@
 // Driving. The only file that touches RocketSim (MIT), which it shares with Boostline: the same car,
-// suspension, tyres, boost and collisions, run at the same 120 ticks a second. What a kart racer needs
+// suspension, tyres, boost and collisions, run in the same steps of 1/120 s. What a kart racer needs
 // on top is here: the locked drift, hovering, gravity that follows the road, and coming back after a fall.
 #include "physics.h"
 #include "../../boostline/third_party/RocketSim/src/RocketSim.h"
@@ -24,7 +24,7 @@ const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Pulse
                                  {1.03f, 0.94f, 0.96f, 1.08f}};  // Wraith
 
 namespace {
-constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.15f, BACK = 1.5f, SPINE_NEAR = 190, MAX_RISE = 650, DRY = 5;
+constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.5f, BACK = 1.5f, SPINE_NEAR = 190, MAX_RISE = 650, DRY = 5;
 
 // The road as Bullet wants it. One track is in memory at a time.
 struct World {
@@ -124,7 +124,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     c = rs::CarControls();
 
     if (k.coil > 0 && k.coil <= DT) k.free = fmaxf(k.free, .6f);  // thrown out of a chamber
-    for (float* t : {&k.coil, &k.free, &k.safe, &k.charge, &k.slow, &k.virus, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain, &m.launch}) *t = fmaxf(0, *t - DT);
+    for (float* t : {&k.coil, &k.free, &k.charge, &k.slow, &k.virus, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
+    for (float* t : {&k.safe, &m.launch}) *t = fmaxf(0, *t - REAL_DT);
     const Sample road = track->road(k.at);
     const bool back = k.at.cut >= 0;  // in a backdoor: nothing on the road next to it applies
     const bool above = fabsf(k.at.lat) < road.half + 300 && k.at.up > -120;
@@ -150,7 +151,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     float speed = len(along);
     const float ahead = dot(vel, k.rot.f);
 
-    k.rough = ground && (k.at.lat < -road.half - 20 || k.at.lat > road.half + 20);
+    const bool door = road.flags & (k.at.lat < 0 ? TF_DOOR_L : TF_DOOR_R);  // beside the way into a backdoor, or out of it
+    k.rough = ground && !door && (k.at.lat < -road.half - 20 || k.at.lat > road.half + 20);
     if (ground && !back)
         for (const Feature& f : track->features)
             if (f.kind == FT_SLUDGE && k.at.s > f.s && k.at.s < f.s + f.len) {
@@ -187,7 +189,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         }
         for (float d = 0; d < speed * .45f; d += Track::STEP) edge |= (track->at(k.at.s + d).flags & TF_GAP) != 0;
     }
-    if (pressed) m.hop = edge ? .75f : .35f; else m.hop = fmaxf(0, m.hop - DT);
+    if (pressed) m.hop = edge ? .75f : .35f; else m.hop = fmaxf(0, m.hop - REAL_DT);
     const float lift = dot(k.vel, -k.down);
     if (!ground && lift > 90 && !m.hopping && k.air < .1f) m.launch = .6f;
     if (!ground && m.launch > 0 && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned) {
@@ -205,7 +207,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         } else if (in.hop && !k.drift && !m.hopping && fabsf(in.steer) > .3f && speed > 650 && !k.rough) {
             k.drift = in.steer > 0 ? 1 : -1;
             k.driftTime = 0;
-            k.arc = DRIFT_WIDE * .6f;
+            k.arc = 1 / 7500.f;
             k.tier = 0;
             ev.drifted |= 1 << i;
         }
@@ -228,7 +230,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     k.hover = !ground && k.air > .16f && wants && (fuel || charged);
     k.boosting = !stunned && ((ground && (meter || charged)) || k.hover || (!ground && (k.free > 0 || k.coil > 0)));
     if (k.virus > 0) k.boost = fmaxf(0, k.boost - 26 * DT);
-    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + .8f * DT);  // it recharges by itself, slowly
+    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + 1.6f * REAL_DT);  // it recharges by itself, slowly
     if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
     car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
 
@@ -239,14 +241,14 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         } else if (k.drift) {
             // The locked drift. The car travels on an arc that the stick tightens or widens, with its nose
             // turned in. The tyres are let go, as in a powerslide, and the arc is held here instead.
-            const float in01 = .5f + .5f * clampf(in.steer * k.drift, -1, 1);
+            const float into = clampf(in.steer * k.drift, -1, 1), in01 = .5f + .5f * into;
             // It leans into the arc over a moment, and carries its weight when the stick changes: a slide, not a rail
-            k.arc += (lerpf(DRIFT_WIDE, DRIFT_TIGHT, in01) * st.grip - k.arc) * fminf(1, DT * 5.5f);
+            k.arc += (driftArc(into) * st.grip - k.arc) * fminf(1, DT * 7);
             const float curve = k.arc * k.drift, cap = k.boosting ? top : want * .985f;
             speed += clampf(cap - speed, -500 * DT, (k.boosting ? 990.f : 620 * pull) * DT);
             const V3 way = turn(norm(along), up, curve * speed * DT);
             vel = way * speed + up * fminf(rise, 0);
-            const V3 nose = turn(way, up, k.drift * lerpf(.20f, .44f, in01) * fminf(1, .35f + k.driftTime * 2.6f)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
+            const V3 nose = turn(way, up, k.drift * lerpf(.14f, .50f, in01) * fminf(1, .35f + k.driftTime * 2.6f)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
             const float off = asinf(clampf(dot(cross(flatF, nose), up), -1, 1));
             btVector3 spin = body.m_angularVelocity;
             const V3 w = v(spin);
@@ -256,7 +258,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             c.throttle = .01f;
             k.driftTime += DT;
             // Slow at first, then quicker and quicker. Easing off the corner fills it more slowly
-            k.boost = fminf(MAX_BOOST, k.boost + (7 + 15 * fminf(k.driftTime, 3.2f)) * lerpf(.55f, 1, in01) * st.drift * DT);
+            k.boost = fminf(MAX_BOOST, k.boost + (7 + 15 * fminf(k.driftTime, 3.2f)) * lerpf(.5f, 1.05f, in01) * st.drift * DT);
             const int tier = k.driftTime > 2.9f ? 3 : k.driftTime > 1.7f ? 2 : k.driftTime > .85f ? 1 : 0;
             if (tier > k.tier) ev.tierUp |= 1 << i;
             k.tier = uint8_t(tier);
@@ -273,7 +275,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             // Nose against a wall: it swings round to follow the road, so that nobody has to reverse
             const bool middle = road.flags & TF_SPLIT && fabsf(k.at.lat) < SPINE_NEAR;
             const float out = (k.at.lat > 0) != middle ? 1.f : -1.f, facingOut = dot(k.rot.f, road.r) * out;
-            if (in.throttle > 0 && speed < 700 && (middle || fabsf(k.at.lat) > road.half + (out > 0 ? road.outR : road.outL) - 170) && facingOut > .12f) {
+            if (in.throttle > 0 && speed < 700 && !door && (middle || fabsf(k.at.lat) > road.half + (out > 0 ? road.outR : road.outL) - 170) && facingOut > .12f) {
                 const float way = dot(k.rot.f, road.f) > -.2f ? 1 : -1;
                 const V3 w = v(body.m_angularVelocity);
                 body.m_angularVelocity = b3(w + up * (-out * way * 3.2f - dot(w, up)));
@@ -315,6 +317,63 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             body.m_angularVelocity = b3(w + (err * 7 - w) * fminf(1, DT * 12));
         }
     }
+    // Where a wall starts again behind the way into a backdoor nobody runs into its end: they are led past it on the
+    // side they are heading for
+    if (!held && k.at.up < 250)
+        for (const Cut& q : track->cuts) {
+            const Cut::Mouth& o = q.mouth[0];
+            const V3 to = o.at(0, o.cols()) - k.pos;
+            if (dot(to, to) > 1500 * 1500 || speed < 100) continue;
+            const Sample& e = track->sample[track->wrap(o.last)];
+            const float d = dot(to, e.f), go = dot(vel, e.f), off = -dot(to, e.r);
+            if (d < -60 || d > 1400 || go < 100) continue;
+            const float t = fmaxf(d, 0) / go + .02f, then = off + dot(vel, e.r) * t, room = 110;
+            if (fabsf(then) >= room) continue;
+            // The whole car turns with it, or its tyres would hold it back
+            const float turned = clampf(((then < 0 ? -room : room) - then) / t / go * fminf(1, DT * 14), -4 * DT, 4 * DT);
+            vel = turn(vel, up, turned);
+            const V3 w = v(body.m_angularVelocity);
+            body.m_angularVelocity = b3(w + up * (turned / DT - dot(w, up) * .5f));
+        }
+    // Walls and rails turn a car along them before it touches: against so many flat pieces it would catch on a joint now
+    // and then and stop dead. n: away from the wall, near: how far away it is, keep: how much of the lost speed it gets back
+    auto glance = [&](V3 n, float near, float keep) {
+        const float room = 44 * fabsf(dot(k.rot.r, n)) + 60 * fabsf(dot(k.rot.f, n)) + 4 - near, into = -dot(vel, n);
+        if (room <= 0) return;
+        if (into > 0) {
+            const float was = len(vel);
+            vel += n * into;
+            const float now = len(vel);
+            if (now > was * .25f) vel = vel * (lerpf(now, was, keep) / now);
+            if (now > 300 && !stunned) {  // and the nose comes round
+                const float off = asinf(clampf(dot(cross(k.rot.f, norm(vel)), up), -1, 1));
+                const V3 w = v(body.m_angularVelocity);
+                body.m_angularVelocity = b3(w + up * (clampf(off * 9, -5, 5) - dot(w, up)));
+            }
+        }
+        vel += n * fminf(room * 6, 300);
+        if (into > 250) ev.scraped |= 1 << i;
+    };
+    if (!held && !back && !(road.flags & TF_GAP) && k.at.up > -80 && k.at.up < Track::CATCH) {
+        const float s = k.at.lat < 0 ? -1.f : 1.f;
+        if (!door && !(road.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R))) glance(road.r * -s, road.half + (s < 0 ? road.outL : road.outR) - fabsf(k.at.lat), .3f);
+    }
+    if (!held)
+        for (const Cut& q : track->cuts) {
+            const V3 a = q.mouth[0].at(0, 0) - k.pos, b = q.mouth[1].at(0, 0) - k.pos;
+            if (k.at.cut < 0 && dot(a, a) > 1800 * 1800 && dot(b, b) > 1800 * 1800) continue;
+            for (const auto& rail : q.rail)
+                for (size_t j = 0; j + 1 < rail.size(); j++) {
+                    const V3 p = k.pos - rail[j];
+                    if (dot(p, p) > 700 * 700) continue;
+                    const V3 way = rail[j + 1] - rail[j];
+                    V3 off = p - way * clampf(dot(p, way) / dot(way, way), 0, 1);
+                    const float high = dot(off, up);
+                    off = off - up * high;
+                    const float d = len(off);
+                    if (d < 120 && d > .1f && high > -80 && high < Track::CATCH) glance(off * (1 / d), d, .75f);
+                }
+        }
     if (stunned) k.spun += (k.tumble ? 9.f : 11.5f) * DT * clampf(k.spin * 2.2f, .15f, 1); else k.spun = 0;
     if (held) { vel = up * rise; body.m_angularVelocity.setZero(); }
 
@@ -476,9 +535,9 @@ Kart& physics::kart(int i) { return karts[i]; }
 void physics::hurt(int i, bool tumble, KartEvents& ev) {
     Kart& k = karts[i];
     if (k.spin > 0 || k.safe > 0 || k.charge > 0 || k.ride > 0 || k.gone > 0) return;
-    k.spin = tumble ? 1.5f : STUN;
+    k.spin = tumble ? 1.9f : STUN;
     k.tumble = tumble;
-    k.safe = k.spin + 1.4f;
+    k.safe = k.spin / TEMPO + 1.4f;
     k.free = 0;
     k.trick = 0;
     k.drift = 0;
@@ -522,7 +581,7 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
             const Track::Place was = k.at;
             if (k.at.cut >= 0) { const float s = k.at.s; k.at = Track::Place(); k.at.s = s; k.at.i = int(s / track->length * track->n()) % track->n(); }  // both go on on the road itself
             if (k.gone > 0) {
-                k.gone -= DT;
+                k.gone -= REAL_DT;
                 if (k.gone > 0) { k.vel = k.vel * .96f; continue; }
                 k.gone = 0;
                 const Sample s = track->at(returnPoint(k, mind[i]));

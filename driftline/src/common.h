@@ -6,9 +6,15 @@
 #include <cstring>
 
 constexpr float MAX_BOOST = 100;
+// The physics works in steps of 1/120 of its own second, and its second passes TEMPO times as fast as ours. That is
+// what makes the game fast: every speed goes up by the same factor, and a car still takes every bend, ramp and gap on
+// the same path. What moves the cars counts in TICK_DT. What a person sees on a clock or reacts to counts in REAL_DT.
 constexpr int   TICK_HZ = 120;
 constexpr float TICK_DT = 1.f / TICK_HZ;
-constexpr int   MAX_CARS = 8;
+constexpr float TEMPO = 1.6f;
+constexpr float TICK_RATE = TICK_HZ * TEMPO;  // ticks in a real second
+constexpr float REAL_DT = 1 / TICK_RATE;
+constexpr int   MAX_CARS = 16;
 constexpr int   NUM_BODIES = 10;     // Boostline's six cars, then four light cycles
 constexpr int   FIRST_CYCLE = 6;
 
