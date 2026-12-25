@@ -28,6 +28,8 @@ struct TickEvents {
     float ballBounce = 0;     // speed change of the ball from the arena
     uint8_t demoed = 0, jumped = 0, padBig = 0, padSmall = 0;  // bit per car
     uint8_t reset = 0;        // cars that got their flip back by landing on the ball or another car
+    uint8_t waved = 0;        // and those that landed a wave dash: wheels down just after a dodge
+    int pinch = -1;           // the car that shot the ball out from between itself and a wall, the floor or the ceiling
     uint8_t resetBall = 0;    // those of them that landed on the ball
     V3 resetAt[MAX_CARS], resetN[MAX_CARS];  // where the wheels met it and which way it faces there
     int8_t demoBy[MAX_CARS] = {-1, -1, -1, -1, -1, -1};

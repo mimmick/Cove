@@ -11,8 +11,8 @@ namespace RLConst {
 
 		GRAVITY_Z = -650.f,
 
-		ARENA_EXTENT_X = 4096,
-		ARENA_EXTENT_Y = 6144, // Boostline: 5120 in Rocket League. Does not include inner-goal
+		ARENA_EXTENT_X = 3590, // Boostline: 4096 in Rocket League
+		ARENA_EXTENT_Y = 7066, // Boostline: 5120 in Rocket League. Does not include inner-goal
 		ARENA_HEIGHT = 2724, // Boostline: 2048 in Rocket League
 
 		ARENA_EXTENT_X_HOOPS = (8900 / 3.f),

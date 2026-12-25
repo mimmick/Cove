@@ -109,6 +109,10 @@ private:
     int passer[2] = {-1, -1};    // the same, forgotten once the other team wins the ball
     int assist[2] = {-1, -1};    // who passed to them
     int64_t crowdTime = 0;
+    float crowdGain = 0;         // how strongly the stands reacted last
+    uint8_t offBall = 0, offRoof = 0;  // cars in the air since a flip reset, or since they let go of the ceiling
+    float hot = 0;               // 1 when the ball has just been pinched, and then it cools
+    uint8_t stunt = 0;           // cars whose last touch came out of one of those
     int64_t passTime[2] = {}, assistTime[2] = {}, saveTime[MAX_CARS] = {};
     uint8_t resets = 0;          // cars whose flip in hand came from the ball
     Pulse pulses[MAX_PULSES];

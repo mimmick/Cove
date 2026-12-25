@@ -13,7 +13,13 @@ void predictBall(const Snapshot& s, BallPath& o) {
         p += v * dt;
         if (p.z < 93) { p.z = 93; v.z = v.z < -90 ? -v.z * .6f : 0; v.x *= .97f; v.y *= .97f; }
         if (p.z > H - 93) { p.z = H - 93; v.z = -fabsf(v.z) * .6f; }
-        if (fabsf(p.x) > X - 93) { p.x = copysignf(X - 93, p.x); v.x *= -.6f; }
+        const float sx = p.x < 0 ? -1.f : 1.f, sy = p.y < 0 ? -1.f : 1.f;
+        for (const Wall& w : WALLS) {
+            const float over = p.x * sx * w.nx + p.y * sy * w.ny - (w.d - 93), in = v.x * sx * w.nx + v.y * sy * w.ny;
+            if (over <= 0 || fabsf(p.y) > Y - 93) continue;  // in the goal they no longer count
+            p.x -= over * w.nx * sx; p.y -= over * w.ny * sy;
+            if (in > 0) { v.x -= 1.6f * in * w.nx * sx; v.y -= 1.6f * in * w.ny * sy; }
+        }
         if (fabsf(p.y) > Y - 93) {
             if (fabsf(p.x) > GOAL_X - 60 || p.z > GOAL_Z - 60) {
                 p.y = copysignf(Y - 93, p.y);
@@ -127,14 +133,14 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
     const bool shadow = role == FIRST && !kickoff && !danger && skill > 0 && theirs + 2.3f < mine && ballY < 1500 && len(ball - own) > 1500;
     if (kickoff && role != FIRST) {
         // Second follows up for the loose ball, third collects a corner boost
-        target = role == SECOND ? V3(0, -side * 1500, 0) : V3(c.pos.x > 0 ? 3072 : -3072, -side * 4915, 0);
+        target = role == SECOND ? V3(0, -side * 1500, 0) : V3(c.pos.x > 0 ? 2250 : -2250, -side * .8f * Y, 0);
         wait = role == SECOND;
     } else if (role == FIRST && !shadow) {
         challenge = true;
         arrive = (step + 1) * BallPath::DT;
         // Shoot, or centre it from the corners
         V3 at = goal;
-        if (meet.y * side > 4000 && fabsf(meet.x) > 2000 && mates) at = V3(0, side * 4400, 0);
+        if (meet.y * side > Y - 2144 && fabsf(meet.x) > 1700 && mates) at = V3(0, side * (Y - 1744), 0);
         const V3 shot = norm(flat(at - meet));
         if ((rng >> 20) % 10 == 0) aim = rnd() * (skill == 0 ? 90 : skill == 1 ? 110 : skill == 2 ? 80 : 5);
         const V3 lateral(-shot.y, shot.x, 0), to = flat(meet - c.pos);
@@ -152,19 +158,19 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
         target = lerp(flat(meet), own, clampf(1500 / fmaxf(len(flat(meet) - own), 1), .25f, .7f));
         wait = true;
     } else if (role == SECOND) {
-        if (ballY > 2600) target = V3(-bx * 350, side * fminf(ballY - 2350, 2300), 0);     // edge of the box, for the pass
-        else if (ballY < -2600) target = V3(-bx * 750, -side * (Y - 450), 0);              // far post
+        if (ballY > Y - 3544) target = V3(-bx * 350, side * fminf(ballY - 2350, Y - 3844), 0);     // edge of the box, for the pass
+        else if (ballY < 3544 - Y) target = V3(-bx * 750, -side * (Y - 450), 0);              // far post
         else target = V3(ball.x * .4f, ball.y - side * 2350, 0);
         wait = true;
     } else {
-        if (ballY < -2500) target = V3(-bx * 200, -side * (Y - 100), 0);                    // in the goal
+        if (ballY < 3644 - Y) target = V3(-bx * 200, -side * (Y - 100), 0);                    // in the goal
         else target = V3(-ball.x * .15f, side * fmaxf(ballY - 4100, -(Y - 500)), 0);
         wait = true;
     }
     if (!challenge && !kickoff) {
         // Coming back past the ball: swing out on the far side, clear of team-mates and the play
-        if (ahead > -270 && ballY > -4000) {
-            const float lane = skill == 0 ? 0 : -bx * clampf(1500 + fabsf(ball.x) * .4f, 1500, 2900);
+        if (ahead > -270 && ballY > 2144 - Y) {
+            const float lane = skill == 0 ? 0 : -bx * clampf(1300 + fabsf(ball.x) * .35f, 1300, 2400);
             target = V3(lane, ball.y - side * 1100, 0);
             wait = false;
         }
@@ -181,8 +187,8 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
                 const bool big = physics::padBig(i);
                 if (!big && c.boost >= 80) continue;
                 // Never ahead of the play, except for the second car, which takes the boost the other side needs
-                const bool steal = team && big && role == SECOND && p.y * side > 100 && ballY > 300 && ballY < 4200 && !danger;
-                if ((p.y - ball.y) * side > (steal ? 1800 : ballY > 2600 ? -1200 : -300)) continue;
+                const bool steal = team && big && role == SECOND && p.y * side > 100 && ballY > 300 && ballY < Y - 1944 && !danger;
+                if ((p.y - ball.y) * side > (steal ? 1800 : ballY > Y - 3544 ? -1200 : -300)) continue;
                 float cost = len(flat(p - c.pos)) + len(flat(target - p)) - direct;
                 if (big) {
                     cost = cost * .5f - (steal ? 1200 : 200);

@@ -15,9 +15,18 @@ uint8_t bodyOf[MAX_CARS], demoMask = 0;
 int8_t demoBy[MAX_CARS];
 bool wasJumping[MAX_CARS], wasDemoed[MAX_CARS], wasGrounded[MAX_CARS], onWheels[MAX_CARS];
 uint64_t lastHitTick[MAX_CARS];
+int sinceDodge[MAX_CARS];          // ticks since a car dodged, for telling a wave dash from a flip
+bool wasFlipped[MAX_CARS];
+float slideTime[MAX_CARS];         // seconds of powersliding so far
 LightWall walls[MAX_CARS];
 int wallTick = 0, safe[MAX_CARS];  // safe: ticks left in which walls cannot hurt a car that has just come back
 bool wallsOff = false;             // while everyone floats after a goal
+
+// Flip resets, made a little easier. Belly to the ball in mid-air, the wheels are drawn to it very slightly, two of
+// them on it count as a touch, and afterwards the two drift apart by a share of what the pull added.
+struct Magnet { float pull = 0, turn = 0; int rest = 0; } magnet[MAX_CARS];
+bool magnetOn = true;
+constexpr float PULL_MOST = 50, TURN_MOST = .5f;  // uu/s and radians a second it may add in all
 
 V3 v(const rs::Vec& a) { return {a.x, a.y, a.z}; }
 const rs::CarConfig& config(int body) {
@@ -41,6 +50,133 @@ int wheelsOnBody(const rs::Car* c) {
         n += wi.m_raycastInfo.m_isInContact && !wi.m_isInContactWithWorld;
     }
     return n;
+}
+
+// How a car's belly meets the ball: how far below it the ball is, how far off centre, and how fast they close
+struct Meet { V3 to, off; float down, side, closing; };
+Meet meeting(const rs::Car* c) {
+    const auto &a = c->_rigidBody, &b = arena->ball->_rigidBody;
+    const btVector3 d = (b.getWorldTransform().getOrigin() - a.getWorldTransform().getOrigin()) * BT_TO_UU, u = a.getWorldTransform().getBasis().getColumn(2);
+    const btVector3 r = (b.getLinearVelocity() - a.getLinearVelocity()) * BT_TO_UU;
+    Meet m;
+    m.to = V3(d.x(), d.y(), d.z());
+    const V3 up(u.x(), u.y(), u.z());
+    m.down = -dot(m.to, up);
+    m.off = m.to + up * m.down;
+    m.side = len(m.off);
+    m.closing = dot(V3(r.x(), r.y(), r.z()), up);
+    return m;
+}
+void magnetPull(int i) {
+    Magnet& g = magnet[i];
+    if (g.rest > 0) { g.rest--; return; }
+    const auto& s = cars[i]->_internalState;
+    const Meet m = meeting(cars[i]);
+    const bool near = !s.isDemoed && !s.isOnGround && !s.isFlipping && !s.isJumping && arena->ball->_rigidBody.getWorldTransform().getOrigin().z() * BT_TO_UU > 150 &&
+                      m.down > 60 && m.down < 210 && m.side < 85 && m.side < m.down * .6f && m.closing > -60;
+    if (!near) { g = Magnet(); return; }
+    auto& body = cars[i]->_rigidBody;
+    const btVector3 u = body.getWorldTransform().getBasis().getColumn(2);
+    const V3 down(-u.x(), -u.y(), -u.z());
+    const float k = clampf((210 - m.down) / 80, .3f, 1), add = fminf(500 * k * TICK_DT, PULL_MOST - g.pull);
+    if (add > 0) {
+        const V3 p = norm(down * m.down + m.off * 1.8f) * (add * UU_TO_BT);
+        body.setLinearVelocity(body.getLinearVelocity() + btVector3(p.x, p.y, p.z));
+        g.pull += add;
+    }
+    const V3 axis = cross(down, norm(m.to));  // turns the wheels towards the ball
+    const float spin = fminf(len(axis) * 24 * k * TICK_DT, TURN_MOST - g.turn);
+    if (spin > 0 && len(axis) > .02f) {
+        const V3 w = norm(axis) * spin;
+        body.setAngularVelocity(body.getAngularVelocity() + btVector3(w.x, w.y, w.z));
+        g.turn += spin;
+    }
+}
+// Two wheels on the ball bring the flip back, where Rocket League asks for three
+bool magnetTouch(int i) {
+    auto& s = cars[i]->_internalState;
+    if (magnet[i].rest || s.isDemoed || s.isOnGround || s.isFlipping || s.isJumping || !(s.hasJumped || s.hasFlipped || s.hasDoubleJumped)) return false;
+    const Meet m = meeting(cars[i]);
+    int wheels = 0;
+    for (bool w : s.wheelsWithContact) wheels += w;
+    if (arena->ball->_rigidBody.getWorldTransform().getOrigin().z() * BT_TO_UU < 150 || wheels < 2 || m.side > 42 || m.down < 60 || m.down > 128) return false;
+    s.hasJumped = s.hasFlipped = s.hasDoubleJumped = false;
+    s.jumpTime = s.flipTime = s.airTimeSinceJump = 0;
+    return true;
+}
+void magnetRelease(int i) {
+    Magnet& g = magnet[i];
+    const float apart = g.pull * .45f;  // uu/s between them, shared by weight as in any collision
+    g = Magnet();
+    g.rest = TICK_HZ / 2;
+    if (apart <= 0) return;
+    auto &a = cars[i]->_rigidBody, &b = arena->ball->_rigidBody;
+    const V3 n = norm(meeting(cars[i]).to) * (apart * UU_TO_BT);
+    const btVector3 p(n.x, n.y, n.z);
+    const float share = b.getInvMass() / (a.getInvMass() + b.getInvMass());
+    b.setLinearVelocity(b.getLinearVelocity() + p * share);
+    a.setLinearVelocity(a.getLinearVelocity() - p * (1 - share));
+}
+
+// A pinch: the ball caught between a car and the arena, which shoots it out faster than the car came in. A little help:
+// a car just off the line is drawn to it by a hair, and a squeeze that nearly makes it does. Weaker than for a reset.
+struct Pinch { int car = -1, wait = 0, carAge = 99, wallAge = 99; float into = 0; V3 wall; float drawn[MAX_CARS] = {}; int rest = 0; } pinch;
+bool pinchHelp = true;
+constexpr float PINCH_DRAW = 20, PINCH_INTO = 700, PINCH_FAST = 1.25f, PINCH_NEARLY = 1.05f, PINCH_LEAST = 1700;
+void pinchDraw(int i) {
+    const auto& s = cars[i]->_internalState;
+    const V3 ball = v(arena->ball->_internalState.pos), n = ball - keepInside(ball, 160), to = ball - v(s.pos), vel = v(s.vel);
+    float& drawn = pinch.drawn[i];
+    if (len(n) < 20 || s.isOnGround || s.isDemoed || dot(to, to) > 350 * 350 || dot(vel, norm(n)) < PINCH_INTO) { drawn = 0; return; }
+    const V3 side = to - norm(n) * dot(to, norm(n));
+    if (len(side) < 50 || drawn >= PINCH_DRAW) return;
+    const float add = fminf(200 * TICK_DT, PINCH_DRAW - drawn);
+    const V3 p = norm(side) * (add * UU_TO_BT);
+    auto& body = cars[i]->_rigidBody;
+    body.setLinearVelocity(body.getLinearVelocity() + btVector3(p.x, p.y, p.z));
+    drawn += add;
+}
+// After a step. `was` holds how fast the cars went before it. Returns the car whose pinch has just come off.
+int pinchCheck(const V3* was) {
+    Pinch& p = pinch;
+    if (p.rest > 0) { p.rest--; return -1; }
+    p.carAge++; p.wallAge++;
+    auto* d = arena->_bulletWorld.getDispatcher();
+    const btCollisionObject* ball = &arena->ball->_rigidBody;
+    for (int k = 0; k < d->getNumManifolds(); k++) {
+        const btPersistentManifold* m = d->getManifoldByIndexInternal(k);
+        const bool first = m->getBody0() == ball;
+        if (!m->getNumContacts() || (!first && m->getBody1() != ball)) continue;
+        const btCollisionObject* other = first ? m->getBody1() : m->getBody0();
+        if (other->isStaticObject()) {
+            const btVector3 n = m->getContactPoint(0).m_normalWorldOnB * (first ? 1 : -1);  // away from the arena
+            p.wall = V3(n.x(), n.y(), n.z());
+            p.wallAge = 0;
+        } else for (int i = 0; i < numCars; i++) if (other == &cars[i]->_rigidBody) {
+            if (p.carAge > 12 || p.car != i) { p.car = i; p.into = 0; }
+            p.into = fmaxf(p.into, len(was[i]));
+            p.carAge = 0;
+        }
+    }
+    if (!p.wait && p.car >= 0 && p.carAge <= 2 && p.wallAge <= 2 && -dot(was[p.car], p.wall) > PINCH_INTO) p.wait = 7;
+    if (!p.wait || --p.wait) return -1;
+    auto& b = arena->ball->_rigidBody;
+    const float fast = b.getLinearVelocity().length() * BT_TO_UU, want = fmaxf(p.into * PINCH_FAST, PINCH_LEAST);
+    if (fast < want) {
+        if (!pinchHelp || fast < fmaxf(p.into * PINCH_NEARLY, PINCH_LEAST)) return -1;
+        b.setLinearVelocity(b.getLinearVelocity() * (want / fast));
+    }
+    p.rest = TICK_HZ / 2;
+    return p.car;
+}
+// Powersliding fills the tank as drifting does in Driftline: a share of a full one each second, slowly at first
+// and then faster. Only while the car really goes sideways, and not while it burns boost.
+void slideRefill(int i, bool held) {
+    auto& s = cars[i]->_internalState;
+    const float side = fabsf(s.vel.Dot(s.rotMat.right));
+    if (!held || !s.isOnGround || s.isDemoed || s.isBoosting || side < 150 || wheelsOnBody(cars[i])) { slideTime[i] = fmaxf(0, slideTime[i] - 4 * TICK_DT); return; }
+    slideTime[i] += TICK_DT;
+    s.boost = fminf(MAX_BOOST, s.boost + (.07f + .15f * fminf(slideTime[i], 3.2f)) * MAX_BOOST * clampf(side / 500, .5f, 1) * TICK_DT);
 }
 
 void build() {
@@ -75,14 +211,14 @@ void build() {
     cfg.maxObjects = 32;
     cfg.minPos = {-5600, -field::GOAL_Y - 200, 0};
     cfg.maxPos = {5600, field::GOAL_Y + 200, field::H + 200};
-    // The usual pads, moved out with the longer field, and one above each big one that fills the tank
+    // The usual pads, moved to fit the longer, narrower field, and one above each big one that fills the tank
     using namespace rs::RLConst::BoostPads;
     constexpr float LONGER = field::Y / 5120;
     cfg.useCustomBoostPads = true;
-    auto pad = [&](rs::Vec p, bool big) { p.y *= LONGER; cfg.customBoostPads.push_back({p, big}); };
+    auto pad = [&](rs::Vec p, bool big) { p.y *= LONGER; p.x *= field::halfWidth(p.y) / 4096; cfg.customBoostPads.push_back({p, big}); };
     for (rs::Vec p : LOCS_BIG_SOCCAR) pad(p, true);
     for (rs::Vec p : LOCS_SMALL_SOCCAR) pad(p, false);
-    for (rs::Vec p : LOCS_BIG_SOCCAR) cfg.customBoostPads.push_back({{p.x, p.y * LONGER, field::H - p.z}, true, MAX_BOOST});
+    for (rs::Vec p : LOCS_BIG_SOCCAR) cfg.customBoostPads.push_back({{p.x * field::halfWidth(p.y * LONGER) / 4096, p.y * LONGER, field::H - p.z}, true, MAX_BOOST});
     arena = rs::Arena::Create(rs::GameMode::SOCCAR, cfg, TICK_HZ);
     rs::MutatorConfig rules = arena->GetMutatorConfig();
     rules.goalBaseThresholdY = field::Y + 4.25f;
@@ -121,7 +257,11 @@ void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz, in
         wasJumping[i] = wasDemoed[i] = false;
         wasGrounded[i] = onWheels[i] = true;
         lastHitTick[i] = 0;
+        magnet[i] = Magnet();
+        sinceDodge[i] = TICK_HZ;
+        slideTime[i] = 0;
     }
+    pinch = Pinch();
     kickoff();
 }
 
@@ -276,6 +416,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     ev = TickEvents();
     V3 before = v(arena->ball->GetState().vel);
     float boostBefore[MAX_CARS];
+    V3 was[MAX_CARS];
     for (int i = 0; i < numCars; i++) {
         rs::CarControls& c = cars[i]->controls;
         c.throttle = in[i].throttle;
@@ -290,10 +431,14 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         c.steer *= steerTrim(fabsf(cars[i]->_internalState.vel.Dot(cars[i]->_internalState.rotMat.forward)));
         if (freeBoost && i == 0) cars[i]->_internalState.boost = MAX_BOOST;
         boostBefore[i] = cars[i]->_internalState.boost;
+        if (magnetOn) magnetPull(i);
+        if (pinchHelp) pinchDraw(i);
+        was[i] = v(cars[i]->_internalState.vel);
     }
     demoMask = 0;
     memset(demoBy, -1, sizeof demoBy);
     arena->Step(1);
+    ev.pinch = pinchCheck(was);
     read(o);
 
     float dv = len(o.ballVel - before - V3(0, 0, -650 * TICK_DT));
@@ -308,9 +453,19 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         if (s.isJumping && !wasJumping[i]) ev.jumped |= 1 << i;
         wasJumping[i] = s.isJumping;
         float gain = s.boost - boostBefore[i];
-        if (gain > 0.5f && !s.isDemoed && !wasDemoed[i]) (gain > 12.5f ? ev.padBig : ev.padSmall) |= 1 << i;
+        if (gain > 0.5f && !s.isDemoed && !wasDemoed[i]) (gain > 36.5f ? ev.padBig : ev.padSmall) |= 1 << i;
         wasDemoed[i] = s.isDemoed;
-        if (s.isOnGround && !wasGrounded[i] && !onWheels[i] && wheelsOnBody(cars[i]) >= 3) {
+        slideRefill(i, in[i].slide);
+        o.cars[i].boost = s.boost;
+        sinceDodge[i] = s.isFlipping && s.hasFlipped && !wasFlipped[i] ? 0 : sinceDodge[i] + 1;
+        wasFlipped[i] = s.hasFlipped;
+        if (s.isOnGround && !wasGrounded[i] && sinceDodge[i] < TICK_HZ / 4 && !s.isDemoed && !wheelsOnBody(cars[i]) && len(v(s.vel)) > 500) {
+            ev.waved |= 1 << i;
+            sinceDodge[i] = TICK_HZ;
+        }
+        const bool close = magnetOn && magnetTouch(i);
+        if (close || (s.isOnGround && !wasGrounded[i] && !onWheels[i] && wheelsOnBody(cars[i]) >= 3 && !magnet[i].rest)) {
+            magnetRelease(i);
             ev.reset |= 1 << i;
             V3 at;
             int n = 0;
@@ -320,7 +475,8 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
                 at += V3(ray.m_contactPointWS.x(), ray.m_contactPointWS.y(), ray.m_contactPointWS.z()) * BT_TO_UU;
                 n++;
             }
-            at = at * (1.f / n);
+            at = n ? at * (1.f / n) : o.ballPos + norm(o.cars[i].pos - o.ballPos) * 93;
+            if (close) o.cars[i].canFlip = true;
             const V3 d = at - o.ballPos;
             if (len(d) < 130) {
                 ev.resetBall |= 1 << i;
@@ -351,6 +507,10 @@ CarShape physics::shape(int body) {
 V3 physics::padPos(int i) { return v(arena->GetBoostPads()[i]->config.pos); }
 bool physics::padBig(int i) { return arena->GetBoostPads()[i]->config.isBig; }
 #ifdef BOOSTLINE_TEST
+void testMagnet(bool on) { magnetOn = on; }
+void testPinch(bool on) { pinchHelp = on; }
+float testPull() { return magnet[0].pull; }
+void testSpent() { auto& s = cars[0]->_internalState; s.hasJumped = s.hasFlipped = true; s.airTimeSinceJump = 5; }
 void testPlaceCar() {
     rs::CarState s;
     s.pos = {0, -3000, 17};

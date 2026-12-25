@@ -14,13 +14,14 @@ static TickEvents ev;
 static CarInput in[MAX_CARS];
 static const CarView& me = s.cars[0];
 static const float PI = float(M_PI);
-static uint8_t resets;
-static void run(int n) { for (int i = 0; i < n; i++) { physics::tick(in, s, ev); resets |= ev.reset; } }
+static uint8_t resets, waves;
+static int pinches;
+static void run(int n) { for (int i = 0; i < n; i++) { physics::tick(in, s, ev); resets |= ev.reset; waves |= ev.waved; pinches += ev.pinch == 0; } }
 static void put(V3 pos, V3 vel = {}, float yaw = 0, float pitch = 0, float roll = 0) {
     physics::placeBall({3000, 4200, 1800}, {});
     testSetCar(0, pos, vel, yaw, pitch, roll);
     in[0] = CarInput();
-    resets = 0;
+    resets = waves = 0;
 }
 static void onFloor(float speed, V3 at = {-2500, 0, 17}) {
     put(at);
@@ -127,6 +128,7 @@ static void mechanics() {
         V3 gain = me.vel - b;
         float along = gain.x * fx + gain.y * fy;
         CHECK(air && along > 300 && me.onGround && me.rot.u.z > .95f, "wave dash %-14s +%.0f uu/s, back on its wheels", WAY[k], along);
+        CHECK(waves & 1, "it is seen as a wave dash");
     }
     // Flip reset: flip already spent, then all four wheels meet the ball in mid-air
     onFloor(0, {0, 0, 17});
@@ -150,7 +152,7 @@ static void mechanics() {
     // Speed flip: a diagonal flip cancelled by pulling back, against boosting alone and an ordinary flip
     float dist[3];
     for (int k = 0; k < 3; k++) {
-        onFloor(0, {-3600, 0, 17});
+        onFloor(0, {-2900, 0, 17});
         in[0].throttle = 1; in[0].boost = true;
         run(66);
         int used = 66;
@@ -165,7 +167,7 @@ static void mechanics() {
             used += k == 2 ? 94 : 88;
         }
         run(200 - used);
-        dist[k] = me.pos.x + 3600;
+        dist[k] = me.pos.x + 2900;
     }
     CHECK(dist[2] > dist[0] + 200 && dist[2] > dist[1] + 200 && me.rot.f.x > .95f && len(me.vel) > 2290,
           "speed flip covers %.0f uu in 1.67 s (boost alone %.0f, plain flip %.0f)", dist[2], dist[0], dist[1]);
@@ -199,7 +201,7 @@ static void mechanics() {
     in[0].throttle = 0; in[0].jump = false; in[0].roll = 1; run(200);
    CHECK(stuck && !me.onGround && me.canFlip && me.flipLeft == 1, "ceiling drop keeps the flip after %.1f s", 200 / 120.f);
     // Wall jump and air dribble start
-    put({4096 - 17, 0, 700}, {0, 1000, 0}, PI / 2, 0, PI / 2); in[0].throttle = 1; run(20);
+    put({field::X - 17, 0, 700}, {0, 1000, 0}, PI / 2, 0, PI / 2); in[0].throttle = 1; run(20);
     bool wall = me.onGround;
     jump(10, 10);
    CHECK(wall && !me.onGround && me.vel.x < -200 && me.canFlip, "jumping off a wall, flip ready");
@@ -244,7 +246,7 @@ static void mechanics() {
     CHECK(early > 400 && gone < 60, "a flip still works 2.5 s after the jump (%+.0f uu/s) and not after 2.9 s (%+.0f)", early, gone);
     // Boost: 200 at most, 100 from a big pad, a full tank from the one on the ceiling above it
     physics::kickoff();
-    put({-3584, -600, 17}, {0, 1200, 0}, PI / 2); run(1);
+    put({physics::padPos(0).x, -600, 17}, {0, 1200, 0}, PI / 2); run(1);
     in[0].throttle = 1; run(100);
     const float low = me.boost;
     CHECK(low > 190, "a big pad on top of 100 gives %.0f", low);
@@ -252,7 +254,8 @@ static void mechanics() {
     CHECK(fabsf(me.boost - 33.33f) < 1, "a kickoff starts with %.0f", me.boost);
     testLift(1200, 300); in[0] = CarInput(); in[0].boost = true; run(140);  // away from every pad
     const float empty = me.boost;
-    testDrive({-3072, 4915 - 500, H - 17}, {0, 1200, 0}, PI / 2, 0, PI); in[0] = CarInput(); in[0].throttle = 1; run(80);
+    V3 roof; for (int i = 0; i < 40; i++) { roof = physics::padPos(i); if (roof.z > 2000 && roof.x < 0 && roof.y > 1000) break; }
+    testDrive({roof.x, roof.y - 500, H - 17}, {0, 1200, 0}, PI / 2, 0, PI); in[0] = CarInput(); in[0].throttle = 1; run(80);
     CHECK(empty == 0 && me.boost == MAX_BOOST, "a ceiling pad fills an empty tank to %.0f", me.boost);
     int small = 0;
     while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1) small++;
@@ -301,12 +304,74 @@ static void mechanics() {
     const int mate = cross(0);
     CHECK(!mate && !s.cars[1].demoed && s.cars[1].pos.y < -20, "a team-mate bounces off it (stopped at y %.0f)", s.cars[1].pos.y);
 }
+void testMagnet(bool on);
+void testPinch(bool on);
+void testSpent();
+static void assists() {
+    // How often a flip reset and a pinch come off with the help and without, in the same 400 tries
+    auto r = [] { return rand() / float(RAND_MAX) * 2 - 1; };
+    float resetRate[2], pinchRate[2];
+    for (int on = 0; on < 2; on++) {
+        testMagnet(on); testPinch(on);
+        int got = 0;
+        pinches = 0;
+        srand(7);
+        for (int k = 0; k < 400; k++) {
+            const float off = r() * 40, off2 = r() * 40, up = 260 + 300 * fabsf(r()), tilt = r() * .3f;
+            put({0, 0, 1200}, {0, 0, up}, 0, r() * .3f, PI + tilt); testSpent();
+            physics::placeBall({off, off2, 1440}, {0, 0, 200});
+            for (int i = 0; i < 100; i++) {
+                run(1);
+                if (resets & 1) { got++; break; }
+            }
+        }
+        resetRate[on] = got / 4.f;
+        pinches = 0;
+        srand(7);
+        const V3 n(-field::END_S, -field::END_C, 0), side(field::END_C, -field::END_S, 0);
+        for (int k = 0; k < 1200; k++) {
+            const float a = r() * PI, rad = 50 + 50 * r(), sp = 1650 + 450 * r();
+            const V3 ball = V3(1500, field::Y - field::END_TAN * (1500 - field::BEND), 900) + n * (113 + 20 * r());
+            put(ball + n * 260 + side * (cosf(a) * rad) + V3(0, 0, sinf(a) * rad), n * -sp, atan2f(field::END_C, field::END_S), r() * .3f, r());
+            physics::placeBall(ball, {});
+            run(70);
+        }
+        pinchRate[on] = pinches / 12.f;
+    }
+    testMagnet(true); testPinch(true);
+    CHECK(resetRate[1] > resetRate[0] && resetRate[1] < 90, "flip resets come off in %.0f%% of rough tries, %.0f%% without help", resetRate[1], resetRate[0]);
+    CHECK(pinchRate[1] > pinchRate[0] && pinchRate[1] - pinchRate[0] < 10, "pinches in %.1f%%, %.1f%% without help", pinchRate[1], pinchRate[0]);
+}
+static void extras() {
+    // A full flip and a jump are not wave dashes
+    onFloor(1000, {0, 0, 17}); jump(3, 8); in[0].jump = true; in[0].pitch = -1; run(3); in[0] = CarInput(); run(200);
+    CHECK(!waves && me.onGround, "a full front flip is not a wave dash");
+    onFloor(1000, {0, 0, 17}); jump(3, 200);
+    CHECK(!waves, "neither is landing from a jump");
+    // Powersliding fills the tank, slowly at first
+    auto slide = [](bool held, bool boost, float steer) {
+        onFloor(1400, {0, 600, 17}); testEmpty();
+        in[0].slide = held; in[0].boost = boost; in[0].steer = steer; in[0].throttle = 1;
+        run(60); const float half = me.boost; bool pad = false;
+        for (int i = 0; i < 60; i++) { run(1); pad |= (ev.padSmall | ev.padBig) & 1; }
+        printf("      after half a second %.1f, after one %.1f\n", half, me.boost);
+        CHECK(!pad, "and it does not sound like a boost pad");
+        return me.boost;
+    };
+    const float got = slide(true, false, 1);
+    CHECK(got > 5 && got < 45, "one second of powersliding brings %.1f boost", got);
+    CHECK(slide(true, false, 0) < .5f, "holding the button in a straight line brings none");
+    CHECK(slide(false, false, 1) < .5f, "nor does turning without it");
+    CHECK(slide(true, true, 1) < got, "nor does it pay for boosting");
+}
 int main() {
     physics::init();
     uint8_t b[1] = {0};
     physics::newMatch(1, 0, b, .5f);
     handling();
     mechanics();
+    extras();
+    assists();
     printf("%d failed\n", fails);
     return fails != 0;
 }

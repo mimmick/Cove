@@ -4,7 +4,7 @@
 // Every sound is synthesised while it plays. There are no audio files.
 enum Sfx : uint8_t { SFX_MOVE, SFX_SELECT, SFX_BACK, SFX_COUNT_LOW, SFX_COUNT_GO, SFX_JUMP, SFX_HIT, SFX_BOUNCE,
                      SFX_PAD, SFX_PAD_BIG, SFX_GOAL, SFX_DEMO, SFX_WHISTLE,
-                     SFX_SONIC, SFX_RESET, SFX_WARN, SFX_FLOAT, SFX_LAND,
+                     SFX_SONIC, SFX_RESET, SFX_WARN, SFX_FLOAT, SFX_LAND, SFX_SLICE, SFX_PINCH,
                      SFX_CHEER, SFX_OOH, SFX_GASP, SFX_CLAP,  // the crowd: these steer it instead of starting a sound
                      SFX_TOTAL };
 namespace audio {

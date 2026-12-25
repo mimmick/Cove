@@ -63,6 +63,18 @@ bool run(Voice& v, float dt, float& out) {
         break;
     }
     case SFX_LAND: len = .9f; f = 50 + 330 * t * t; s = low(saw(v.ph) + saw(v.ph * 1.5f), .05f + .2f * t) * .3f * end() * fminf(1, t * 20) + osc(t * 52) * .7f * fall(7) * end(); break;
+    case SFX_SLICE: {  // a blade leaving its sheath, heard through a cheap converter: few samples a second, few steps
+        len = .42f;
+        const float q = floorf(t * 11000) / 11000, n = noise(), air = n - low(n, .35f);
+        const float ring = osc(q * (2300 + 2100 * q) + osc(q * 1730) * .35f) + osc(q * (3650 + 2600 * q)) * .7f;
+        s = (air * .13f * fall(9) + ring * .055f * end()) * fminf(1, t * 45) * end();
+        s = floorf(s * 90 + .5f) / 90;
+        break;
+    }
+    case SFX_PINCH:  // squeezed, then let go: a whip crack that dives into a deep, buzzing boom
+        len = .75f; f = 46 + 900 * fall(26);
+        s = osc(v.ph) * .75f * fall(5) * end() + low(saw(v.ph * 1.5f) + noise() * .8f, .06f + .5f * fall(14)) * .5f * fall(7) * end() + osc(t * (1900 - 900 * t)) * .1f * fall(12) * end();
+        break;
     default: return false;
     }
     v.ph += f * dt;

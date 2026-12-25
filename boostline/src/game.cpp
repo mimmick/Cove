@@ -113,8 +113,8 @@ void Game::kickoff() {
     }
     for (int t = 0; t < 2; t++) touch[t] = passer[t] = assist[t] = -1;
     memset(saveTime, 0, sizeof saveTime);
-    resets = 0;
-    hueTo = 0;
+    resets = offBall = offRoof = stunt = 0;
+    hueTo = hot = 0;
     for (Sway& w : sway) w = Sway();
     for (Pulse& p : pulses) p.t = Pulse::LIFE;
     for (Trail& t : trails) memset(t.on, 0, sizeof t.on);
@@ -303,6 +303,7 @@ void Game::burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size
 void Game::crowd(Sfx what, float gain, float wait) {
     if (mode != M_MATCH || tickCount - crowdTime < wait * TICK_HZ) return;
     crowdTime = tickCount;
+    crowdGain = gain;
     audio::play(what, gain);
 }
 // The ball is out of sight after a goal, so it stays in the upper corner furthest from the floating cars
@@ -310,7 +311,7 @@ void Game::hideBall() {
     V3 best;
     float far = -1;
     for (int k = 0; k < 4; k++) {
-        const V3 at(k & 1 ? 2900 : -2900, k & 2 ? 4900 : -4900, 1700);
+        const V3 at((k & 1 ? 1 : -1) * (field::X - 1250), (k & 2 ? 1 : -1) * (field::Y - 1244), 1700);
         float near = 1e9f;
         for (int i = 0; i < cur.numCars; i++) if (!cur.cars[i].demoed) near = fminf(near, len(cur.cars[i].pos - at));
         if (near > far) { far = near; best = at; }
@@ -344,16 +345,16 @@ void Game::drill(int k) {
     const CarView& c = cur.cars[0];
     V3 f = flat(c.rot.f);
     f = len(f) > .1f ? norm(f) : V3(0, 1, 0);
-    if (k == 4) { physics::placeBall(V3(c.pos.x * .6f, clampf(c.pos.y + 1500, -5000, 5000), 400), {rnd() * 300, rnd() * 300, 500}); return; }
+    if (k == 4) { physics::placeBall(V3(c.pos.x * .6f, clampf(c.pos.y + 1500, 1144 - field::Y, field::Y - 1144), 400), {rnd() * 300, rnd() * 300, 500}); return; }
     const V3 run = flat(c.vel);
-    auto inside = [](V3 p) { return V3(clampf(p.x, -3600, 3600), clampf(p.y, -5600, 5600), p.z); };
+    auto inside = [](V3 p) { const V3 q = keepInside({p.x, clampf(p.y, 544 - field::Y, field::Y - 544), 1000}, 400); return V3(q.x, q.y, p.z); };
     if (k == 0) physics::placeBall(inside(c.pos + f * 700 + V3(0, 0, 260)), run + f * 250 + V3(0, 0, 1250));      // up for an aerial
     else if (k == 1) physics::placeBall(inside(c.pos + f * 10 + V3(0, 0, 175)), c.vel);                           // onto the roof
     else if (k == 2) {                                                                                             // a pass across the far goal
         const float side = c.pos.x > 0 ? -1 : 1;
-        physics::placeBall({side * 3000, 3200 + rnd() * 500, 200}, {-side * (1250 + rnd() * 250), 250 + rnd() * 200, 650 + rnd() * 150});
+        physics::placeBall({side * (field::X - 1000), field::Y - 2944 + rnd() * 500, 200}, {-side * (1000 + rnd() * 250), 250 + rnd() * 200, 650 + rnd() * 150});
     } else {                                                                                                       // a shot to save
-        const V3 from(rnd() * 2200, -600 + rnd() * 900, 200), to(rnd() * 620, -field::Y, 350 + rnd() * 250);
+        const V3 from(rnd() * 1900, 5544 - field::Y + rnd() * 900, 200), to(rnd() * 620, -field::Y, 350 + rnd() * 250);
         const float t = 2.1f + rnd() * .3f;
         physics::placeBall(from, V3((to.x - from.x) / t, (to.y - from.y) / t, (to.z - from.z) / t + 325 * t));
     }
@@ -369,7 +370,7 @@ void Game::touched(int by) {
     // A save turns away a ball that was on course for the car's own goal
     if (mode == M_MATCH && phase == P_LIVE && was.goal == team && was.goalTime < 2.5f && now.goal != team && tickCount - saveTime[by] > 3 * TICK_HZ) {
         feedAdd(by, -1, "SAVE");
-        crowd(SFX_CLAP, 1.2f, 0);
+        crowd(SFX_CLAP, .45f + .85f * clampf(len(prev.ballVel) / 3500, 0, 1), 0);  // the faster the shot it stopped, the louder
         saveTime[by] = tickCount;
     }
     if (passer[team] >= 0 && passer[team] != by) { assist[team] = passer[team]; assistTime[team] = passTime[team]; }
@@ -403,14 +404,31 @@ void Game::events(const TickEvents& e) {
             emit(cur.ballPos + norm(players[e.lastTouch >= 0 && driver(e.lastTouch) > 0 ? driver(e.lastTouch) : 0].cam.pos - cur.ballPos) * 80, V3(rnd(), rnd(), rnd()) * 700, 16, .3f, rgba(C_WHITE));
         if (e.lastTouch >= 0 && e.ballHit > 900) jolt(e.lastTouch, .5f);
     }
-    if (e.ballHit > 2300) crowd(SFX_OOH, .7f, 3);
+    if (e.ballHit > 1300) {  // hit hard, and roughly towards a goal: the harder and the straighter, the louder
+        const V3 b = cur.ballPos, w = cur.ballVel;
+        const float to = w.y > 0 ? field::Y : -field::Y, t = fabsf(w.y) > 1 ? (to - b.y) / w.y : 9;
+        const float wide = fabsf(b.x + w.x * t) - field::GOAL_X;
+        if (len(w) > 1700 && t < 5 && wide < 900) crowd(SFX_OOH, clampf(e.ballHit / 2600, .55f, 1) * (wide < 100 ? 1 : .75f), 1.2f);
+    }
     {  // off the woodwork, or just past it
         const V3 b = cur.ballPos;
         if (e.ballBounce > 350 && phase == P_LIVE && fabsf(b.y) > field::Y - 160 && fabsf(b.x) < field::GOAL_X + 480 && b.z < field::GOAL_Z + 420 && prev.ballVel.y * b.y > 0)
             crowd(SFX_OOH, 1, 1.5f);
     }
     if (e.ballHit > 0) clockRunning = true;
-    if (e.lastTouch >= 0) touched(e.lastTouch);
+    offBall |= e.reset;
+    for (int i = 0; i < cur.numCars; i++) {
+        const CarView& c = cur.cars[i];
+        if (c.demoed) { offBall &= ~(1 << i); offRoof &= ~(1 << i); continue; }
+        if (!c.onGround || len(c.pos - cur.ballPos) < 180) continue;  // on the ball itself is not a landing
+        offBall &= ~(1 << i);
+        if (c.pos.z > field::H - 100 && c.rot.u.z < -.8f) offRoof |= 1 << i; else offRoof &= ~(1 << i);
+    }
+    if (e.lastTouch >= 0) {
+        const int bit = 1 << e.lastTouch;
+        stunt = uint8_t((stunt & ~bit) | ((offBall | offRoof) & bit));
+        touched(e.lastTouch);
+    }
     if (e.lastTouch >= 0) hueTo = cur.cars[e.lastTouch].team ? 1 : -1;
     if (tickCount % 3 == 0 && phase == P_LIVE && len(cur.ballVel) > 700)  // wisps shaken off by a fast ball
         emit(cur.ballPos + V3(rnd(), rnd(), rnd()) * 60, cur.ballVel * .35f + V3(rnd(), rnd(), rnd()) * 90, 9, .55f, tickCount % 2 ? rgba(C_WHITE) : rgba(hueTo ? NEON[hueTo > 0] : 0xb9a8ff));
@@ -431,6 +449,14 @@ void Game::events(const TickEvents& e) {
             t.on[t.head] = c.demoed ? 0 : uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0));
             t.head = (t.head + 1) % Trail::N;
         }
+    if (e.pinch >= 0) {
+        hot = 1;
+        audio::play(SFX_PINCH, fmaxf(loud(cur.ballPos), isPlayer(e.pinch) ? .8f : .2f));
+        const V3 n = norm(cur.ballVel), a = norm(cross(n, fabsf(n.z) < .8f ? V3(0, 0, 1) : V3(1, 0, 0)));
+        burst(cur.ballPos, cur.ballVel * .25f, a, cross(n, a), 16, 700, 12, .4f, rgba(0xffd24a));
+        if (isPlayer(e.pinch)) jolt(e.pinch, .6f);
+        if (phase == P_LIVE) crowd(SFX_CHEER, isPlayer(e.pinch) ? .6f : .42f, 0);  // loud, though a flip reset beats it
+    }
     if (e.ballBounce > 0) audio::play(SFX_BOUNCE, clampf(e.ballBounce / 1500, .1f, 1) * loud(cur.ballPos) * 1.3f);
     for (int i = 0; i < cur.numCars; i++) {
         const CarView& c = cur.cars[i];
@@ -448,6 +474,13 @@ void Game::events(const TickEvents& e) {
             if (mode == M_MATCH) feedAdd(e.demoBy[i], i, e.walled >> i & 1 ? "DEREZ" : "DEMO");
             crowd(SFX_GASP, 1, 1);
         }
+        if (e.waved >> i & 1) {
+            audio::play(SFX_SLICE, g);
+            if (phase == P_LIVE) crowd(SFX_CLAP, isPlayer(i) ? .7f : .45f, 1.5f);
+            for (int k = 0; k < 7; k++)  // specks that hang in the air behind it, barely there
+                emit(c.pos - c.rot.f * (30 + 45 * fabsf(rnd())) + c.rot.r * (rnd() * 55) - c.rot.u * 8, c.vel * .82f + c.rot.u * (70 + 50 * fabsf(rnd())) + c.rot.r * (rnd() * 40), 2.2f, .9f, rgba(k & 1 ? NEON[c.team] : 0xffffff, 150));
+        }
+        if (e.reset >> i & 1 && phase == P_LIVE) crowd(SFX_CHEER, isPlayer(i) ? .8f : .55f, .3f);
         if (e.reset >> i & 1) {  // a wave from the very spot where the wheels met the ball
             const V3 n = e.resetN[i], a = norm(cross(n, fabsf(n.z) < .8f ? V3(0, 0, 1) : V3(1, 0, 0)));
             const bool ball = e.resetBall >> i & 1;
@@ -472,7 +505,12 @@ void Game::events(const TickEvents& e) {
         phaseTime = 0;
         clockRunning = false;
         audio::play(SFX_GOAL);
-        crowd(SFX_CHEER, numPlayers > 1 || e.goalFor == cur.cars[0].team ? 1 : .6f, 0);
+        {  // mostly how fast it went in, and more when it came straight off a flip reset or the ceiling
+            const int by = touch[e.goalFor];
+            const bool special = by >= 0 && tickCount - passTime[e.goalFor] < 4 * TICK_HZ && ((stunt | offBall) >> by & 1);
+            const float fast = clampf(fmaxf(len(prev.ballVel), len(cur.ballVel)) / 3500, 0, 1);
+            crowd(SFX_CHEER, (.5f + .6f * fast) * (special ? 1.4f : 1) * (numPlayers > 1 || e.goalFor == cur.cars[0].team ? 1 : .65f), 0);
+        }
         uint32_t t = e.goalFor ? C_ORANGE : C_BLUE;
         for (int k = 0; k < 110; k++)
             emit(cur.ballPos, V3(rnd() * 1700, rnd() * 1700, 300 + rnd() * 1300), 48, 1.3f, k % 3 ? rgba(t) : rgba(C_WHITE));
@@ -845,6 +883,7 @@ void Game::world() {
     if (!frozen) {
         const bool floating = phase == P_GOAL && mode == M_MATCH;
         waveT += frameDt;
+        hot = fmaxf(0, hot - frameDt * .7f);
         hue += (hueTo - hue) * fminf(1, frameDt * 9);
         mood += ((floating ? 1 : 0) - mood) * fminf(1, frameDt * (floating ? 5 : 3));
         if (floating && waveT < .8f) mood = sinf(waveT * 47) + sinf(waveT * 31) > -.2f + waveT ? .25f : 1;  // the lights flicker out
@@ -872,8 +911,10 @@ void Game::world() {
     sc.waveT = waveT;
     sc.waveAt = waveAt;
     {  // the ball takes the colour of the team that touched it last
-        auto part = [&](int s) { const uint32_t n = 0xb9a8ff, t = NEON[hue > 0]; return uint32_t(lerpf(float(n >> s & 255), float(t >> s & 255), fabsf(hue))) << s; };
-        sc.ballHue = part(0) | part(8) | part(16);
+        auto part = [&](int s) { const uint32_t n = 0xb9a8ff, t = NEON[hue > 0]; return uint32_t(lerpf(float(n >> s & 255), float(t >> s & 255), fabsf(hue))); };
+        // and glows gold for a moment after a pinch
+        auto warm = [&](int s) { return uint32_t(lerpf(float(part(s)), float(0xffd24a >> s & 255), fminf(1, hot * 1.3f) * .8f)) << s; };
+        sc.ballHue = warm(0) | warm(8) | warm(16);
     }
     sc.ballHidden = phase == P_GOAL;
     memcpy(sc.wheelSpin, wheelSpin, sizeof wheelSpin);

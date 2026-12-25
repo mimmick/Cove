@@ -1,5 +1,6 @@
 // Runs the whole game without a window: scripted input in, PNG-ready frames out.
 #include "../src/game.h"
+#include "../src/arena_mesh.h"
 #include "../src/audio.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -93,6 +94,49 @@ int main() {
         const float ball = g.now().ballVel.z, car = g.now().cars[0].vel.z;
         printf("%s celebration lasts %.1f s, cars float (%.0f uu/s after 2 s), gravity is back afterwards (ball %.0f, car %.0f)\n",
                fabsf(held - 5.7f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
+    }
+    // The crowd judges goals and saves by the speed of the ball, and likes a flip reset or a ceiling shot
+    {
+        auto live = [&] { g.screen = SC_NONE; g.start(M_MATCH); run(3.1f); };
+        auto goal = [&](float speed, uint8_t stunt) {
+            live();
+            g.touch[0] = 0; g.passTime[0] = g.tickCount; g.stunt = stunt;
+            g.prev.ballVel = g.cur.ballVel = V3(0, speed, 0);
+            TickEvents e; e.goalFor = 0; g.events(e);
+            return g.crowdGain;
+        };
+        const float slow = goal(500, 0), fast = goal(3500, 0), fancy = goal(3500, 1);
+        printf("%s goals: slow %.2f, fast %.2f, fast off a reset or the ceiling %.2f\n", slow < fast * .7f && fancy > fast * 1.3f ? "ok  " : "FAIL", slow, fast, fancy);
+        auto save = [&](float speed) {
+            live(); g.crowdGain = 0;
+            g.prev.ballPos = V3(0, -field::Y + 1200, 300); g.prev.ballVel = V3(0, -speed, 0);
+            g.cur.ballPos = g.prev.ballPos; g.cur.ballVel = V3(300, 900, 200);
+            g.touched(0);
+            return g.crowdGain;
+        };
+        const float a = save(900), b = save(3300);
+        printf("%s saves: slow %.2f, fast %.2f\n", a > 0 && b > a * 1.5f ? "ok  " : "FAIL", a, b);
+        auto hit = [&](V3 v, float hard) {
+            live(); run(1.5f); g.crowdGain = 0;
+            g.cur.ballPos = V3(0, 0, 300); g.cur.ballVel = v;
+            TickEvents e; e.ballHit = hard; g.events(e);
+            return g.crowdGain;
+        };
+        const float at = hit(V3(200, 3000, 300), 2500), soft = hit(V3(0, 900, 0), 700), side = hit(V3(3000, 200, 0), 2500);
+        printf("%s hits: hard at a goal %.2f, soft %.2f, hard but sideways %.2f\n", at > 0 && !soft && !side ? "ok  " : "FAIL", at, soft, side);
+        // A ceiling shot is noticed: off the roof, onto the ball
+        extern void testSetCar(int, V3, V3, float, float, float);
+        live(); physics::placeBall({0, 0, 1000}, {});
+        testSetCar(0, {0, 0, field::H - 17}, {600, 0, 150}, 0, 0, float(M_PI));
+        bool roof = false; for (int i = 0; i < 100 && !g.stunt; i++) { run(.01f); roof |= g.offRoof & 1; if (roof && i % 8 == 0) physics::placeBall(g.cur.cars[0].pos - V3(0, 0, 190), g.cur.cars[0].vel + V3(0, 0, 900)); }
+        const float roofGoal = [&] { g.touch[0] = 0; g.passTime[0] = g.tickCount; g.prev.ballVel = g.cur.ballVel = V3(0, 3500, 0); g.phase = P_LIVE; TickEvents e; e.goalFor = 0; g.events(e); return g.crowdGain; }();
+        printf("%s and a goal from it is cheered as much as one from a reset (%.2f)\n", fabsf(roofGoal - fancy) < .01f ? "ok  " : "FAIL", roofGoal);
+        printf("%s a touch after letting go of the ceiling counts as a ceiling shot\n", roof && g.stunt & 1 ? "ok  " : "FAIL");
+    }
+    {   // Everything that is placed on the field stands inside its slanting walls
+        int out = 0;
+        for (int i = 0; i < 34; i++) { const V3 p = physics::padPos(i); out += len(flat(keepInside(p, field::RAMP * .4f) - p)) > 1; }
+        printf("%s %d boost pads stand on the ramps or outside\n", out ? "FAIL" : "ok  ", out);
     }
     // Frame rate must not change the simulation: the same timed input at 24, 60 and 500 fps. Input that is known
     // beforehand gives the very same drive. Input that arrives while playing may land one tick apart, no more.

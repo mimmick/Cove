@@ -837,15 +837,15 @@ void buildModels(MeshBuilder& b) {
         b.begin(1);
         std::vector<V3> edge, top, wall;
         floorOutline(edge, top);
-        const float CELL[2] = {731.4f, 2 * Y / 14};
+        const float CELL[2] = {731.4f, GRID};
         // Each light is a wide dim band with a bright core, so it reads as a glow without any blending
         for (int pass = 0; pass < 2; pass++) {
             const float w = pass ? 5 : 15;
             const uint32_t dim[2] = {0x2a78ea, 0xd2479e}, wallDim[2] = {0x3f6fe0, 0xa8509e};
             for (int axis = 0; axis < 2; axis++)
-                for (int k = -6; k <= 6; k++) {
+                for (int k = -7; k <= 7; k++) {
                     if (axis && !k) continue;  // the halfway line is painted
-                    if (!axis && abs(k) > 5) continue;
+                    if (!axis && abs(k) > 4) continue;
                     for (int half = 0; half < 2; half++) {
                         auto poly = edge;
                         for (V3& p : poly) if (!axis) std::swap(p.x, p.y);
@@ -867,17 +867,17 @@ void buildModels(MeshBuilder& b) {
         const uint32_t w = rgba(C_WHITE, GLOW);
         for (float s : {-1.f, 1.f}) {
             for (int k = 0; k < 3; k++) {  // Chevrons pointing at each goal
-                float y = s * (1800 + 744 * k);
+                float y = s * (1900 + 1020 * k);
                 uint32_t c = s < 0 ? rgba(0x1b43ae) : rgba(0x8c2fa8);
                 for (float q : {-1.f, 1.f})
                     b.quad({0, y + s * 420, 0}, {q * 900, y - s * 80, 0}, {q * 900, y - s * 330, 0}, {0, y + s * 170, 0}, UP, c);
             }
-            line(-1500, s * 4584, 1500, s * 4624, w);
-            line(-1500, s * 4584, -1460, s * (Y - RAMP_BACK), w);
-            line(1460, s * 4584, 1500, s * (Y - RAMP_BACK), w);
+            line(-1500, s * (Y - 1560), 1500, s * (Y - 1520), w);
+            line(-1500, s * (Y - 1560), -1460, s * (Y - RAMP_BACK - 60), w);
+            line(1460, s * (Y - 1560), 1500, s * (Y - RAMP_BACK - 60), w);
             line(-GOAL_X, s * (Y - 30), GOAL_X, s * (Y + 10), w);
         }
-        line(-(X - RAMP), -20, X - RAMP, 20, w);
+        line(-(X - RAMP - 17), -20, X - RAMP - 17, 20, w);
         const int SEG = 48;
         for (int i = 0; i < SEG; i++) {
             float a = 2 * float(M_PI) * i / SEG, c = 2 * float(M_PI) * (i + 1) / SEG;

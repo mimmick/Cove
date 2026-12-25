@@ -2,40 +2,65 @@
 using namespace field;
 
 namespace {
-// A point on the wall outline. Moving inwards by d is c + n * (FILLET - d),
+// A point on the wall outline. Moving inwards by d is c + n * (round - d),
 // which keeps the rounded corners concentric all the way up the ramps.
-struct Edge { float cx, cy, nx, ny, ramp; bool mouthStart; };
+struct Edge { float cx, cy, nx, ny, ramp; bool mouthStart; float round = FILLET; };
+
+// A straight piece of wall through p that faces away from n
+Edge flatEdge(V3 p, V3 n, float ramp, bool mouth = false) { return {p.x - n.x * FILLET, p.y - n.y * FILLET, n.x, n.y, ramp, mouth}; }
+V3 facing(float degrees) { return V3(cosf(degrees * float(M_PI) / 180), sinf(degrees * float(M_PI) / 180), 0); }
+// Where the side wall and the end wall meet the corner wall
+V3 cornerSide() { const float y = (CORNER - X) / (1 - SIDE_TAN); return {CORNER - y, y, 0}; }
+V3 cornerEnd() { const float x = (CORNER - Y - END_TAN * BEND) / (1 - END_TAN); return {x, CORNER - x, 0}; }
+
+// Ramps of the back wall tighten towards the posts
+float backRamp(float x) {
+    static const float K[][2] = {{GOAL_X, RAMP_POST}, {960, RAMP_POST}, {1024, 101}, {1152, 128}, {1344, RAMP_BACK}};
+    for (int i = 1; i < 5; i++) if (x <= K[i][0]) return lerpf(K[i - 1][1], K[i][1], clampf((x - K[i - 1][0]) / (K[i][0] - K[i - 1][0]), 0, 1));
+    return RAMP_BACK;
+}
 
 void outline(std::vector<Edge>& o) {
-    const float k = CORNER;
-    const V3 v[8] = {{X, k - X, 0}, {k - Y, Y, 0}, {Y - k, Y, 0}, {-X, k - X, 0},
-                     {-X, X - k, 0}, {Y - k, -Y, 0}, {k - Y, -Y, 0}, {X, X - k, 0}};
-    const int SEG = 7;
-    for (int i = 0; i < 8; i++) {
-        float a0 = float(M_PI) / 4 * i, a1 = a0 + float(M_PI) / 4;
-        V3 n0(cosf(a0), sinf(a0), 0), n1(cosf(a1), sinf(a1), 0);
-        V3 c = v[i] - (n0 + n1) * (FILLET / (1 + dot(n0, n1)));
-        for (int s = 0; s <= SEG; s++) {
-            float a = lerpf(a0, a1, float(s) / SEG);
+    const V3 S = cornerSide(), C = cornerEnd();
+    // Each corner of the outline, counter-clockwise: where, the way the wall faces after it, how round, how many pieces
+    struct Corner { V3 p; float after, round; int seg; };
+    const Corner v[14] = {{S, 45, FILLET, 6}, {C, 82, FILLET, 6}, {{BEND, Y, 0}, 90, 1200, 3},
+                          {{-BEND, Y, 0}, 98, 1200, 3}, {{-C.x, C.y, 0}, 135, FILLET, 6}, {{-S.x, S.y, 0}, 174, FILLET, 6}, {{-X, 0, 0}, 186, 3000, 6},
+                          {{-S.x, -S.y, 0}, 225, FILLET, 6}, {{-C.x, -C.y, 0}, 262, FILLET, 6}, {{-BEND, -Y, 0}, 270, 1200, 3},
+                          {{BEND, -Y, 0}, 278, 1200, 3}, {{C.x, -C.y, 0}, 315, FILLET, 6}, {{S.x, -S.y, 0}, 354, FILLET, 6}, {{X, 0, 0}, 366, 3000, 6}};
+    float before = 6;
+    for (int i = 0; i < 14; i++) {
+        const V3 n0 = facing(before), n1 = facing(v[i].after), c = v[i].p - (n0 + n1) * (v[i].round / (1 + dot(n0, n1)));
+        for (int s = 0; s <= v[i].seg; s++) {
+            const V3 n = facing(lerpf(before, v[i].after, float(s) / v[i].seg));
+            const bool side = i == 5 || i == 6 || i == 7 || i == 12 || i == 13 || i == 0;
             // Ramps tighten from the side walls round to the back walls
-            float t = float(s) / SEG, back = i == 1 || i == 5 ? t : i == 2 || i == 6 ? 1 - t : 0;
-            o.push_back({c.x, c.y, cosf(a), sinf(a), lerpf(RAMP, RAMP_BACK, back), false});
+            const float t = float(s) / v[i].seg, x = fabsf(c.x + n.x * v[i].round);
+            const float ramp = i == 1 || i == 8 ? lerpf((RAMP + RAMP_BACK) / 2, RAMP_BACK, t) : i == 4 || i == 11 ? lerpf(RAMP_BACK, (RAMP + RAMP_BACK) / 2, t)
+                             : i == 0 || i == 7 ? lerpf(RAMP, (RAMP + RAMP_BACK) / 2, t) : i == 5 || i == 12 ? lerpf((RAMP + RAMP_BACK) / 2, RAMP, t) : side ? RAMP : backRamp(x);
+            o.push_back({c.x, c.y, n.x, n.y, ramp, false, v[i].round});
         }
-        // Split the side walls at halfway, where the team colours meet
-        if (i == 3) o.push_back({-(X - FILLET), 0, -1, 0, RAMP, false});
-        if (i == 7) o.push_back({X - FILLET, 0, 1, 0, RAMP, false});
-        if (i == 1 || i == 5) {  // Split the back walls at the goal posts
-            float s = i == 1 ? 1.f : -1.f;
-            const float px[4] = {1344, 1152, 1024, 960}, pr[4] = {RAMP_BACK, 128, 101, RAMP_POST};  // tighter still by the posts
-            for (int k = 0; k < 4; k++) o.push_back({s * px[k], s * (Y - FILLET), 0, s, pr[k], false});
-            o.push_back({s * GOAL_X, s * (Y - FILLET), 0, s, RAMP_POST, true});
-            o.push_back({-s * GOAL_X, s * (Y - FILLET), 0, s, RAMP_POST, false});
-            for (int k = 3; k >= 0; k--) o.push_back({-s * px[k], s * (Y - FILLET), 0, s, pr[k], false});
+        before = v[i].after >= 360 ? v[i].after - 360 : v[i].after;
+        if (i == 1 || i == 8) {  // where the ramp starts to tighten
+            const float q = i == 1 ? 1.f : -1.f;
+            o.push_back(flatEdge({q * 1344, q * (Y - END_TAN * (1344 - BEND)), 0}, n1, RAMP_BACK));
+        }
+        if (i == 3 || i == 10) {
+            const float q = i == 3 ? 1.f : -1.f;
+            o.push_back(flatEdge({-q * 1344, q * (Y - END_TAN * (1344 - BEND)), 0}, n1, RAMP_BACK));
+        }
+        if (i == 2 || i == 9) {  // Split the back walls at the goal posts
+            const float q = i == 2 ? 1.f : -1.f;
+            const V3 n(0, q, 0);
+            o.push_back(flatEdge({q * 960, q * Y, 0}, n, RAMP_POST));
+            o.push_back(flatEdge({q * GOAL_X, q * Y, 0}, n, RAMP_POST, true));
+            o.push_back(flatEdge({-q * GOAL_X, q * Y, 0}, n, RAMP_POST));
+            o.push_back(flatEdge({-q * 960, q * Y, 0}, n, RAMP_POST));
         }
     }
 }
 V3 at(const Edge& e, float d, float z) {
-    return {e.cx + e.nx * (FILLET - d), e.cy + e.ny * (FILLET - d), z};
+    return {e.cx + e.nx * (e.round - d), e.cy + e.ny * (e.round - d), z};
 }
 struct Builder {
     ArenaMesh& m;
@@ -153,14 +178,15 @@ void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling) {
 void wallLines(std::vector<V3>& q, float w) {
     std::vector<Edge> e, up;
     outline(e);
-    const float s2 = sqrtf(.5f);
+    const V3 S = cornerSide(), C = cornerEnd();
     for (float s : {-1.f, 1.f}) {
-        for (float y : {0.f, 877.7f, 1755.4f, 2633.1f, 3510.9f})
-            for (float t : {-1.f, 1.f}) if (y || t > 0) up.push_back({s * (X - FILLET), t * y, s, 0, RAMP, false});
-        for (float x : {-2194.3f, -1462.9f, -731.4f, 0.f, 731.4f, 1462.9f, 2194.3f}) up.push_back({x, s * (Y - FILLET), 0, s, RAMP_BACK, fabsf(x) < GOAL_X});
-        for (float t : {-1.f, 1.f}) {  // the middle of each corner wall
-            float mx = (X + CORNER - Y) / 2, my = (Y + CORNER - X) / 2;
-            up.push_back({s * (mx - s2 * FILLET), t * (my - s2 * FILLET), s * s2, t * s2, (RAMP + RAMP_BACK) / 2, false});
+        up.push_back(flatEdge({s * (X - 3000 * (1 / SIDE_C - 1)), 0, 0}, {s, 0, 0}, RAMP));
+        for (int i = 1; i <= 5; i++)
+            for (float t : {-1.f, 1.f}) up.push_back(flatEdge({s * halfWidth(i * GRID), t * i * GRID, 0}, {s * SIDE_C, t * SIDE_S, 0}, RAMP));
+        for (float x : {-731.4f, 0.f, 731.4f}) up.push_back(flatEdge({x, s * Y, 0}, {0, s, 0}, RAMP_BACK, true));
+        for (float t : {-1.f, 1.f}) {
+            up.push_back(flatEdge({t * 1462.9f, s * (Y - END_TAN * (1462.9f - BEND)), 0}, {t * END_S, s * END_C, 0}, RAMP_BACK));
+            up.push_back(flatEdge({s * (S.x + C.x) / 2, t * (S.y + C.y) / 2, 0}, {s * sqrtf(.5f), t * sqrtf(.5f), 0}, (RAMP + RAMP_BACK) / 2));  // the middle of each corner wall
         }
     }
     auto strip = [&](const Edge& d, float d0, float z0, float d1, float z1) {
@@ -180,8 +206,8 @@ void wallLines(std::vector<V3>& q, float w) {
             strip(d, RAMP_TOP * (1 - cosf(t0)), H - RAMP_TOP + RAMP_TOP * sinf(t0), RAMP_TOP * (1 - cosf(t1)), H - RAMP_TOP + RAMP_TOP * sinf(t1));
         }
     }
-    for (float y : {-3510.9f, -2633.1f, -1755.4f, -877.7f, 0.f, 877.7f, 1755.4f, 2633.1f, 3510.9f}) {  // across the open roof
-        const float x = X - RAMP_TOP;
+    for (int i = -6; i <= 6; i++) {  // across the open roof
+        const float y = i * GRID, x = fminf(halfWidth(y), CORNER - fabsf(y) - 200) - RAMP_TOP;
         for (V3 p : {V3(-x, y - w, H), V3(-x, y + w, H), V3(x, y + w, H), V3(x, y - w, H)}) q.push_back(p);
     }
     for (size_t i = 0; i < e.size(); i++) {
@@ -208,10 +234,13 @@ void goalLines(std::vector<V3>& q, int end, float w) {
 V3 keepInside(V3 p, float m) {
     p.z = clampf(p.z, m, H - m);
     float ax = fabsf(p.x), ay = fabsf(p.y);
-    bool goal = ay > Y - m && ax < GOAL_X - m && p.z < GOAL_Z - m;
-    ax = fminf(ax, X - m);
-    ay = fminf(ay, goal ? GOAL_Y - m : Y - m);
-    float over = ax + ay - (CORNER - 1.42f * m);
-    if (over > 0 && !goal) { ax -= over / 2; ay -= over / 2; }
+    if (ay > Y - m && ax < GOAL_X - m && p.z < GOAL_Z - m) return {p.x, copysignf(fminf(ay, GOAL_Y - m), p.y), p.z};
+    for (int i = 0; i < 2; i++) {  // twice, since leaving one wall can lead into the next
+        ay = fminf(ay, Y - m);
+        for (const Wall& w : WALLS) {
+            const float over = ax * w.nx + ay * w.ny - (w.d - m);
+            if (over > 0) { ax -= w.nx * over; ay -= w.ny * over; }
+        }
+    }
     return {copysignf(ax, p.x), copysignf(ay, p.y), p.z};
 }
