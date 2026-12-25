@@ -1,11 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="68" android:versionName="0.9.45">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" android:versionCode="69" android:versionName="0.9.46">
  <uses-feature android:name="android.software.leanback" android:required="false"/>
  <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
  <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
  <uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/>
  <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
- <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -29,13 +28,6 @@
   <receiver android:name="tv.cove.home.VisitReceiver" android:exported="true" android:permission="tv.cove.launcher.permission.VISIT"/>
   <service android:name="tv.cove.home.WatchSessions" android:label="Cove TV show detection" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="false">
     <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
-  </service>
-  <service android:name="tv.cove.home.HomeService" android:exported="true" android:label="Cove TV Home" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-   <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
-   <meta-data android:name="android.accessibilityservice" android:resource="@xml/home_service"/>
-  </service>
-  <service android:name="tv.cove.home.CoveDream" android:exported="true" android:label="Cove TV Gallery" android:permission="android.permission.BIND_DREAM_SERVICE">
-   <intent-filter><action android:name="android.service.dreams.DreamService"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
   </service>
   <provider android:name="tv.cove.home.UpdateFile" android:authorities="${applicationId}.update" android:exported="false" android:grantUriPermissions="true"/>
   <activity android:name="tv.cove.home.SourceActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" android:exported="true" android:screenOrientation="landscape"/>

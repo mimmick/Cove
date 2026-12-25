@@ -9,8 +9,8 @@ android {
         applicationId 'tv.cove.launcher'
         minSdk 23
         targetSdk 35
-        versionCode 68
-        versionName '0.9.45'
+        versionCode 69
+        versionName '0.9.46'
     }
     // R8 trims and optimizes the bytecode, which loads faster on 32-bit TVs.
     buildTypes { release {

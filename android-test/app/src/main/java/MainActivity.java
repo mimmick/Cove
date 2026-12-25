@@ -26,110 +26,11 @@ public class MainActivity extends Activity {
         ResolveInfo r=getPackageManager().resolveActivity(home,PackageManager.MATCH_DEFAULT_ONLY);
         return r!=null && r.activityInfo!=null && getPackageName().equals(r.activityInfo.packageName);
     }
-    private void openSystem(String action){
-        try{startActivity(new Intent(action));}
-        catch(RuntimeException e){
-            Toast.makeText(this,"This setting is unavailable. Try Settings → Accessibility → Cove TV Home.",Toast.LENGTH_LONG).show();
-        }
-    }
-    private void requestHome(){
-        if(android.os.Build.VERSION.SDK_INT>=29&&!defaultHome()){
-            try{
-                android.app.role.RoleManager rm=getSystemService(android.app.role.RoleManager.class);
-                String role=android.app.role.RoleManager.ROLE_HOME;
-                if(rm!=null && rm.isRoleAvailable(role)&&!rm.isRoleHeld(role)){
-                    startActivityForResult(rm.createRequestRoleIntent(role),45);return;
-                }
-            }catch(RuntimeException ignored){}
-        }
-        openSystem(android.provider.Settings.ACTION_HOME_SETTINGS);
-    }
-    private void downloadOptimizer(){
-        android.widget.EditText field=new android.widget.EditText(this);
-        field.setSingleLine(true);
-        field.setHint("https://troypoint.com/…apk");
-        field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
-        new android.app.AlertDialog.Builder(this).setTitle("Download TV Optimizer")
-            .setMessage("Paste the official direct HTTPS APK link from TROYPOINT. The Toolbox code opens a directory. Android will ask before installation.")
-            .setView(field).setNegativeButton("Cancel",null).setPositiveButton("Download",(d,i)->{
-                try{
-                    java.net.URI u=new java.net.URI(field.getText().toString().trim());
-                    String host=u.getHost()==null?"":u.getHost().toLowerCase(Locale.ROOT);
-                    if(!"https".equalsIgnoreCase(u.getScheme())||u.getUserInfo()!=null||
-                       !(host.equals("troypoint.com")||host.endsWith(".troypoint.com")||host.equals("troypointinsider.com")||host.endsWith(".troypointinsider.com"))||
-                       !u.getPath().toLowerCase(Locale.ROOT).endsWith(".apk")){
-                        Toast.makeText(this,"Use a direct TROYPOINT APK link.",Toast.LENGTH_LONG).show();return;
-                    }
-                    android.app.DownloadManager manager=(android.app.DownloadManager)getSystemService(DOWNLOAD_SERVICE);
-                    android.app.DownloadManager.Request request=new android.app.DownloadManager.Request(android.net.Uri.parse(u.toASCIIString()))
-                        .setTitle("TROYPOINT TV Optimizer").setMimeType("application/vnd.android.package-archive")
-                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                    if(android.os.Build.VERSION.SDK_INT>=29)request.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,"TV-Optimizer-"+System.currentTimeMillis()+".apk");
-                    manager.enqueue(request);
-                    Toast.makeText(this,"Download requested. Open Downloads when complete.",Toast.LENGTH_LONG).show();
-                }catch(Exception ex){Toast.makeText(this,"Download unavailable. Try Downloader.",Toast.LENGTH_LONG).show();}
-            }).show();
-    }
-    private void optimizer(){
-        PackageManager pm=getPackageManager();
-        Set<String> seen=new HashSet<>();
-        List<String> labels=new ArrayList<>();
-        List<Intent> choices=new ArrayList<>();
-        Intent downloader=null;
-        for(String category:new String[]{Intent.CATEGORY_LEANBACK_LAUNCHER,Intent.CATEGORY_LAUNCHER}){
-            Intent query=new Intent(Intent.ACTION_MAIN).addCategory(category);
-            for(ResolveInfo r:pm.queryIntentActivities(query,0)){
-                ActivityInfo a=r.activityInfo;
-                if(a==null||!a.exported||!seen.add(a.packageName))continue;
-                String label=r.loadLabel(pm).toString();
-                String key=(label+" "+a.applicationInfo.loadLabel(pm)+" "+a.packageName)
-                    .toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
-                Intent launch=new Intent(query).setComponent(new ComponentName(a.packageName,a.name)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                if("com.esaba.downloader".equals(a.packageName))downloader=launch;
-                if(key.contains("tvoptimizer")||key.contains("troypoint")&&key.contains("optim")){
-                    labels.add(label+" · "+a.packageName);choices.add(launch);
-                }
-            }
-        }
-        if(choices.size()==1&&labels.get(0).toLowerCase(Locale.ROOT).replaceAll("[^a-z]","").contains("troypoint")){
-            openHelper(choices.get(0));return;
-        }
-        if(!choices.isEmpty()){
-            new android.app.AlertDialog.Builder(this).setTitle("Select TROYPOINT TV Optimizer")
-                .setItems(labels.toArray(new String[0]),(d,i)->openHelper(choices.get(i)))
-                .setNegativeButton("Cancel",null).show();return;
-        }
-        final Intent dl=downloader;
-        android.app.AlertDialog.Builder dialog=new android.app.AlertDialog.Builder(this)
-            .setTitle("Install TROYPOINT TV Optimizer")
-            .setMessage("Use an official APK link or try code 250931 in Downloader for the Toolbox. Optimizer may require early access. After installation, return here and choose Cove TV in the optimizer’s launcher settings.")
-            .setNegativeButton("Close",null).setNeutralButton("Download from APK link",(d,i)->downloadOptimizer());
-        if(dl!=null)dialog.setPositiveButton("Open Downloader",(d,i)->openHelper(dl));
-        dialog.show();
-    }
-    private void openHelper(Intent i){
-        try{startActivity(i);}
-        catch(RuntimeException ex){Toast.makeText(this,"Unable to open app. Try opening it from Apps.",Toast.LENGTH_LONG).show();}
-    }
-    private void homeOptions(){
-        SharedPreferences p=getSharedPreferences("home",0);
-        String[] options={"Set Home button with TROYPOINT TV Optimizer",
-            HomeService.active?"Cove TV Home redirect · Enabled":"Set up Home redirect",
-            "Open on wake: "+(p.getBoolean("wake",true)?"On":"Off")+" (includes screensaver)","Ambient Mode settings","Android default Home settings","Cancel"};
-        new android.app.AlertDialog.Builder(this).setTitle("Home button and startup")
-            .setItems(options,(dialog,index)->{
-                if(index==0)optimizer();
-                if(index==4)requestHome();
-                if(index==1)new android.app.AlertDialog.Builder(this).setTitle("Cove TV Home accessibility service")
-                    .setMessage("If Google TV keeps opening, enable Cove TV Home in Accessibility. It detects the stock launcher and opens Cove. It cannot read screen contents or capture remote keys. Disable the service to stop. Google TV stays installed.")
-                    .setNegativeButton("Cancel",null).setPositiveButton("Accessibility",(d,i)->openSystem(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)).show();
-                if(index==3)ambientSettings();
-                if(index==2){
-                    boolean enable=!p.getBoolean("wake",true);
-                    p.edit().putBoolean("wake",enable).apply();
-                    Toast.makeText(this,enable?(HomeService.active?"Cove will open on wake.":"Enable Cove TV Home in Accessibility to open on wake."):"Open on wake disabled.",Toast.LENGTH_LONG).show();
-                }
-            }).show();
+    /** Words only. Cove never opens, downloads or changes anything for this. */
+    private void homeGuide(){
+        new android.app.AlertDialog.Builder(this).setTitle("Make Cove your home screen")
+            .setMessage("1.  Install TROYPOINT's Launcher Manager or TV Optimizer on this TV.\n\n2.  Open it. If it asks, allow USB debugging.\n\n3.  In its launcher options, choose Cove TV.")
+            .setPositiveButton("Close",null).show();
     }
     private WebView web;
     private HoverBridge hoverBridge;
@@ -381,10 +282,6 @@ public class MainActivity extends Activity {
         }
         appCache.write(tiles.values());
         return true;
-    }
-    private void ambientSettings(){
-        try{startActivity(new Intent(android.provider.Settings.ACTION_DREAM_SETTINGS));}
-        catch(RuntimeException unavailable){openSystem(android.provider.Settings.ACTION_SETTINGS);}
     }
     private Gallery gallery;
     private volatile boolean resumed;
@@ -814,7 +711,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void gallerySettings(){runOnUiThread(()->new GallerySettings(MainActivity.this).show());}
         @JavascriptInterface public void ambient(){runOnUiThread(MainActivity.this::startSaver);}
         @JavascriptInterface public String version(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception e){return "";}}
-        @JavascriptInterface public void homeSettings(){runOnUiThread(MainActivity.this::homeOptions);}
+        @JavascriptInterface public void homeSettings(){runOnUiThread(MainActivity.this::homeGuide);}
         @JavascriptInterface public boolean compactArt(){return !android.os.Process.is64Bit()||((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice();}
         @JavascriptInterface public String repository(){return updater.repo();}
         @JavascriptInterface public boolean muted(){return updater.hidden();}
@@ -854,7 +751,7 @@ public class MainActivity extends Activity {
                 Toast.makeText(MainActivity.this,"Unable to open. Check for a compatible app.",Toast.LENGTH_SHORT).show();
             });
         }
-        @JavascriptInterface public void exit(){runOnUiThread(()->{if(!defaultHome()&&!HomeService.active)finish();});}
+        @JavascriptInterface public void exit(){runOnUiThread(()->{if(!defaultHome())finish();});}
     }
     private int padDirection,padDevice=-1,padTicks;
     private String padPrefix="inputDevice('pad');";

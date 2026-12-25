@@ -250,7 +250,7 @@ function openItem(){
  if(['@check','@auto','@mute','@repo'].includes(a.id)){if(native)Cove.updates(a.id.slice(1));else toast('Update settings are available on TV');return}
  if(a.id==='@gallery'){if(native)Cove.gallerySettings();else toast('Gallery settings are available on TV');return}
  if(a.id==='@ambient'){if(native){returnHome();Cove.ambient()}else toast('Ambient Mode is available on TV');return}
- if(a.id==='@home'){if(native)Cove.homeSettings();else toast('Home settings are available on TV');return}
+ if(a.id==='@home'){if(native)Cove.homeSettings();else toast('The home screen guide is available on TV');return}
  if(a.id==='@clear'){recent=[];save();toast('Recents cleared');return}
  if(a.id==='@files'){if(native)Cove.connect();toast(native?'Scanning media accessible to Cove':'Local media is available on TV');return}
  if(!a.type&&!a.glyph&&!a.get){recent=[a.id,...recent.filter(id=>id!==a.id)].slice(0,30);save()}

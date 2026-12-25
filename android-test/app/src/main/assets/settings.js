@@ -16,7 +16,7 @@ function settingsItems(){
    {id:'@gallery',name:'Gallery settings',glyph:'▧'},
    {id:'@ambient',name:'Start screensaver',glyph:'☾'}]],
   ['Device',[
-   {id:'@home',name:'Home & startup',glyph:'⌂'},
+   {id:'@home',name:'Change home screen',glyph:'⌂'},
    {id:'@settings',name:'Google TV settings',glyph:'⚙'}]],
   ['Updates',[
    {id:'@check',name:'Check for updates',glyph:'↓'},

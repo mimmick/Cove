@@ -8,10 +8,10 @@ Cove is an ad-free Android TV launcher for apps, games, and local media. It was 
 
 Download the APK from the release assets and install it on your TV. Open Cove from your apps list. Use the remote arrows to browse and hold OK on a tile to move it, add it to Favorites, or change its category.
 
-Under **Settings → Home & startup**, you can request Cove as the default launcher. If your device keeps opening Google TV, the optional Cove Home accessibility service can redirect the stock launcher to Cove. Leave the stock launcher installed. To stop redirection, disable Cove Home in Accessibility.
+To make Cove your home screen, use a launcher tool such as TROYPOINT TV Optimizer and choose Cove TV there. **Settings → Change home screen** shows the same steps. Cove does not change the launcher itself.
 
-**Settings → Screensaver** opens the system settings for Google TV's own screensaver. Menu availability and Home behavior vary by firmware.
+**Settings → Start screensaver** opens Cove's own gallery. It also starts when Cove is left idle. The TV's own ambient mode is not changed.
 
 ## Updates
 
-Cove checks this repository for published stable releases. In Settings you can check manually, disable automatic checks, or hide startup prompts. Installation requires your approval.
+Cove checks this repository for published stable releases. In Settings you can check manually, disable automatic checks, or hide startup prompts. Nothing downloads until you choose it, and Android asks you to approve every install.
