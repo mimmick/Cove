@@ -13,6 +13,7 @@ struct World {
     V3 origin;                      // what every point is relative to
     std::vector<Chunk> road, city;
     std::vector<Mesh> hazards;      // one for each hazard of the track, at its own centre
+    Mesh traffic[NUM_LOOKS][2];     // the city's machines: what goes in front, and what it pulls
     Mesh sky, ground;
 };
 void buildWorld(const Track& t, World& w);

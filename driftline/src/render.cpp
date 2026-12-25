@@ -15,7 +15,7 @@
 namespace {
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
 struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
-constexpr int MAX_DV = 20000, MAX_UQ = 2400;
+constexpr int MAX_DV = 24000, MAX_UQ = 2400;
 DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
@@ -24,7 +24,7 @@ GLuint p3, p2, pBox, vbDyn, vbUi, ibQuad, font;
 GLint uMvp, uL, uK, uTint, uOver, uScale, uBoxMvp, uBoxL, uBoxHue, uBoxPh;
 struct Buffers { GLuint v = 0, i = 0; } models, place;  // cars and items, and the track that is loaded
 Garage garage;
-Mesh mBox, mBoxFar, mModule, mDisc, mSeeker, mGlitch, mPurge;
+Mesh mBox, mBoxFar, mBoxDot, mModule, mModuleFar, mDisc, mSeeker, mGlitch, mPurge;
 World world, made;          // `made` belongs to the loading thread until useTrack() takes it
 bool ready = false;
 Pack modelPack;
@@ -103,9 +103,9 @@ void ngon(MeshBuilder& b, V3 c, V3 x, V3 y, float r0, float r1, int n, V3 out, u
 void buildItems(MeshBuilder& b) {
     const uint32_t core = rgba(0x120f33), pink = rgba(0xff4fa8, GLOW), cyan = rgba(0x55e6ff, GLOW), white = rgba(0xf2fcff, GLOW), gold = rgba(0xffd21f, GLOW);
     // Mystery Box: a ball of voxels round a bright core. Its shader does the rest
-    for (Mesh* m : {&mBox, &mBoxFar}) {
+    for (Mesh* m : {&mBox, &mBoxFar, &mBoxDot}) {
         b.begin(1 / CAR_SCALE);
-        const int N = m == &mBox ? 3 : 2;  // voxels from the middle to the edge
+        const int N = m == &mBox ? 3 : m == &mBoxFar ? 2 : 1;  // voxels from the middle to the edge
         const float R = 54, E = R / (N + .5f);
         uint32_t seed = 77;
         for (int x = -N; x <= N; x++)
@@ -166,34 +166,50 @@ void buildItems(MeshBuilder& b) {
         b.box({-T, -40, -39}, {T, 42, -26}, dark);
         b.box({-T - 1, -49, 32}, {T + 1, 49, 36}, copper);
         mModule = b.end();
+        // From far away: the same colours in the same places
+        b.begin(1 / CAR_SCALE);
+        b.box({-T, -46, -26}, {T, 46, 32}, board);
+        b.box({-T - 1, -49, 32}, {T + 1, 49, 38}, copper);
+        b.box({-T - 1, -40, -39}, {T + 1, 42, -26}, copper);
+        b.box({-T - 4, -18, -10}, {T + 4, 18, 22}, white);
+        mModuleFar = b.end();
     }
     const V3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
-    {  // Disc
+    {  // Disc: a thick wheel with eight teeth, like something out of a toy box
         b.begin(1 / CAR_SCALE);
+        const uint32_t blue = rgba(0x2fb4ff, GLOW), orange = rgba(0xff7a1a, GLOW);
+        const float T = 9;
         for (float s : {-1.f, 1.f}) {
-            ngon(b, Z * (5 * s), X, Y, 0, 26, 14, Z * s, core);
-            ngon(b, Z * (5.4f * s), X, Y, 26, 40, 14, Z * s, cyan);
-            ngon(b, Z * (5.8f * s), X, Y, 31, 35, 14, Z * s, white);
-            ngon(b, Z * (5.8f * s), X, Y, 0, 9, 8, Z * s, white);
+            ngon(b, Z * (T * s), X, Y, 13, 24, 8, Z * s, core);
+            ngon(b, Z * (T * s), X, Y, 24, 37, 16, Z * s, blue);
+            ngon(b, Z * ((T + 4) * s), X, Y, 0, 13, 8, Z * s, orange);
+            b.layer = 1; ngon(b, Z * (T * s), X, Y, 28, 32, 16, Z * s, white); b.layer = 0;
         }
-        for (int i = 0; i < 14; i++) {
-            const float a = 2 * float(M_PI) * i / 14, e = 2 * float(M_PI) * (i + 1) / 14;
+        for (int i = 0; i < 16; i++) {
+            const float a = 2 * float(M_PI) * i / 16, e = 2 * float(M_PI) * (i + 1) / 16;
             const V3 p = X * cosf(a) + Y * sinf(a), q = X * cosf(e) + Y * sinf(e);
-            b.quad(p * 40 - Z * 5, q * 40 - Z * 5, q * 40 + Z * 5, p * 40 + Z * 5, p + q, white);
+            b.quad(p * 37 - Z * T, q * 37 - Z * T, q * 37 + Z * T, p * 37 + Z * T, p + q, i & 1 ? blue : core);
+            if (i & 1) continue;
+            const V3 t = q * 52;  // a tooth, hooked the way it turns
+            for (float s : {-1.f, 1.f}) b.tri(p * 37 + Z * (T * s), q * 37 + Z * (T * s), t + Z * (T * .6f * s), Z * s, orange);
+            b.quad(p * 37 - Z * T, t - Z * (T * .6f), t + Z * (T * .6f), p * 37 + Z * T, p, white);
+            b.quad(q * 37 - Z * T, t - Z * (T * .6f), t + Z * (T * .6f), q * 37 + Z * T, q - p, orange);
         }
         mDisc = b.end();
     }
-    {  // Seeker: a dart with three fins
+    {  // Seeker: a fat toy rocket with three fins
         b.begin(1 / CAR_SCALE);
-        const uint32_t red = rgba(0xff4f5e, GLOW);
-        const int N = 6;
+        const uint32_t red = rgba(0xff5a1f, GLOW), lime = rgba(0x9dff2e, GLOW);
+        const int N = 8;
         for (int i = 0; i < N; i++) {
             const float a = 2 * float(M_PI) * i / N, e = 2 * float(M_PI) * (i + 1) / N;
             auto P = [&](float t, float r, float x) { return V3(x, cosf(t) * r, sinf(t) * r); };
             const V3 o = P((a + e) / 2, 1, 0);
-            b.tri(P(a, 17, 8), P(e, 17, 8), {62, 0, 0}, o + X * .3f, i & 1 ? red : white);
-            b.quad(P(a, 17, 8), P(e, 17, 8), P(e, 11, -34), P(a, 11, -34), o, i & 1 ? core : rgba(0x2f2868));
-            b.tri({-34, 0, 0}, P(a, 11, -34), P(e, 11, -34), -X, white);
+            b.tri(P(a, 19, 26), P(e, 19, 26), {62, 0, 0}, o + X * .3f, red);
+            b.quad(P(a, 19, 26), P(e, 19, 26), P(e, 24, 4), P(a, 24, 4), o, white);
+            b.quad(P(a, 24, 4), P(e, 24, 4), P(e, 22, -16), P(a, 22, -16), o, i & 1 ? lime : core);
+            b.quad(P(a, 22, -16), P(e, 22, -16), P(e, 14, -36), P(a, 14, -36), o, i & 1 ? core : lime);
+            b.tri({-36, 0, 0}, P(a, 14, -36), P(e, 14, -36), -X, red);
         }
         for (int i = 0; i < 3; i++) {
             const float a = 2 * float(M_PI) * i / 3;
@@ -381,6 +397,36 @@ void dtri(V3 a, V3 b, V3 c, uint32_t col) {
     if (ndv + 3 > MAX_DV) return;
     for (V3 p : {a, b, c}) dv[ndv++] = {p.x, p.y, p.z, col};
 }
+// Things at the end of sight grow into view over the last part of the way, so that nothing pops up
+float arrive(float far, float reach) { return smooth(clampf((reach - far) / (reach * .35f), 0, 1)); }
+// A line of light, as wide from every side
+void beam(V3 a, V3 b, float w, const Camera& cam, uint32_t c) {
+    const V3 n = norm(cross(b - a, a - cam.pos)) * w;
+    dtri(a - n, a + n, b + n, c); dtri(a - n, b + n, b - n, c);
+}
+// The edges of a cube
+void wire(V3 o, const Basis& b, float r, float w, const Camera& cam, uint32_t c) {
+    const V3 X = b.f * r, Y = b.r * r, Z = b.u * r;
+    for (int i = 0; i < 4; i++) {
+        const float p = i & 1 ? 1.f : -1.f, q = i & 2 ? 1.f : -1.f;
+        beam(o + Y * p + Z * q - X, o + Y * p + Z * q + X, w, cam, c);
+        beam(o + X * p + Z * q - Y, o + X * p + Z * q + Y, w, cam, c);
+        beam(o + X * p + Y * q - Z, o + X * p + Y * q + Z, w, cam, c);
+    }
+}
+// A ball of twenty flat panes in a frame of light
+void ball(V3 o, V3 f, V3 u, float r, float w, const Camera& cam, uint32_t frame, uint32_t pane) {
+    static constexpr float G = .8507f, H = .5257f;
+    static constexpr float P[12][3] = {{-H, G, 0}, {H, G, 0}, {-H, -G, 0}, {H, -G, 0}, {0, -H, G}, {0, H, G}, {0, -H, -G}, {0, H, -G}, {G, 0, -H}, {G, 0, H}, {-G, 0, -H}, {-G, 0, H}};
+    static constexpr uint8_t F[20][3] = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2}, {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5}, {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
+    const V3 s = cross(u, f);
+    V3 p[12];
+    for (int i = 0; i < 12; i++) p[i] = o + (f * P[i][0] + s * P[i][1] + u * P[i][2]) * r;
+    for (const auto& t : F) {
+        dtri(p[t[0]], p[t[1]], p[t[2]], pane);
+        for (int e = 0; e < 3; e++) if (t[e] < t[(e + 1) % 3]) beam(p[t[e]], p[t[(e + 1) % 3]], w, cam, frame);
+    }
+}
 // A pool of light that fades out to its edge
 void glow(V3 c, V3 ax, V3 ay, int n, uint32_t col, int alpha) {
     if (ndv + 3 * n > MAX_DV) return;
@@ -450,22 +496,22 @@ void band(V3 o, V3 ax, V3 ay, float in, float out, int n, uint32_t c) {
 void lightWall(const LightWall& w, const Kart& c, const Camera& cam, uint32_t rgb, float clock, bool own, bool laying) {
     constexpr int N = LightWall::N;
     const float high = LightWall::high(c.body), row = LightWall::row(c.body);
-    const int dim = int((own ? 105 : 160) * (row > 0 ? .8f : 1));
+    const int dim = int((own ? 135 : 205) * (row > 0 ? .8f : 1));
     for (float s : {-1.f, 1.f}) {
         V3 a = c.pos - c.rot.f * 66 - c.rot.u * 17 + c.rot.r * (s * row), ua = c.rot.u;
         float ka = laying ? 1 : 0;
         for (int k = 1; k < N; k++) {
             const LightWall::Post& q = w.post[(w.head - k + N) % N];
             const V3 b = q.p + q.r * (s * row);
-            const float kb = q.kind ? clampf((q.until - clock) / .45f, 0, 1) : 0;
+            const float kb = q.kind ? clampf((q.until - clock) / .3f, 0, 1) : 0;
             const float gap = len(b - a);
             if (ka > 0 && kb > 0 && gap < 700 && seen((a + b) * .5f, gap)) {
                 const float va = ka * seenBy(cam, a), vb = kb * seenBy(cam, b);
-                lightPane(a, ua, b, q.up, LightWall::LOW, high, q.kind == 2 ? mix(rgb, 0xffa83d, .3f) : rgb, va, vb, dim / 2, dim + 50);
+                lightPane(a, ua, b, q.up, LightWall::LOW, high, q.kind == 2 ? mix(rgb, 0xffa83d, .3f) : rgb, va, vb, dim * 3 / 5, std::min(dim + 60, 255));
                 // A bright edge that faces the camera, white near by
                 const V3 ra = a + ua * high, rb = b + q.up * high, eye = cam.pos - rb;
                 const float far = len(eye);
-                const V3 e = norm(cross(rb - ra, eye)) * fmaxf(row > 0 ? 2.1f : 2.6f, far * .0017f);
+                const V3 e = norm(cross(rb - ra, eye)) * fmaxf(row > 0 ? 2.8f : 3.4f, far * .0021f);
                 const uint32_t ca = rgba(far < 3000 ? 0xe9fbff : rgb, int(255 * fminf(va, vb)));
                 if (ndv + 6 <= MAX_DV) { dtri(ra - e, ra + e, rb + e, ca); dtri(ra - e, rb + e, rb - e, ca); }
             }
@@ -553,11 +599,8 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
     }
     if (r.shield > 0) {
         const float k0 = r.shield < 2 && int(time * 10) & 1 ? .35f : 1, R = 105;
-        glow(k.pos, cam.rot.r * (R * 1.25f), cam.rot.u * (R * 1.25f), 16, 0x7dffb2, int(90 * k0));
-        for (int i = 0; i < 3; i++) {
-            const V3 a = turn(k.rot.f, k.rot.u, time * 2 + i * 1.05f), b = turn(k.rot.u, a, time * 1.4f + i * 1.05f);
-            band(k.pos, a * R, b * R, .95f, 1, 20, rgba(i ? 0x7dffb2 : C_WHITE, int(210 * k0)));
-        }
+        glow(k.pos, cam.rot.r * (R * 1.25f), cam.rot.u * (R * 1.25f), 16, 0x7dffb2, int(60 * k0));
+        ball(k.pos, turn(k.rot.f, k.rot.u, time * 1.6f), k.rot.u, R, 3, cam, rgba(0x9dff2e, int(235 * k0)), rgba(0x9dff2e, int(34 * k0)));
     }
     if (k.charge > 0) {
         const uint32_t c = rainbow(time * 14);
@@ -583,7 +626,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
     if (k.ride > 0) {  // an uplink: a tube of light that runs along with it
         for (int i = 0; i < 6; i++) {
             const float q = fmodf(time * 3 + i / 6.f, 1);
-            band(k.pos + k.rot.f * (460 - 1100 * q), k.rot.r * 135, k.rot.u * 115, .9f, 1, 18, rgba(i & 1 ? C_WHITE : 0x4fd0e0, int(220 * sinf(q * float(M_PI)))));
+            band(k.pos + k.rot.f * (460 - 1100 * q), k.rot.r * 135, k.rot.u * 115, .9f, 1, 6, rgba(i & 1 ? C_WHITE : 0x22e6c8, int(220 * sinf(q * float(M_PI)))));
         }
         glow(k.pos, cam.rot.r * 260, cam.rot.u * 260, 16, 0x4fd0e0, 150);
     }
@@ -626,7 +669,7 @@ void gfx::prepare() {
         buildItems(b);
         buildGarage(b, garage);
         modelPack = Pack();
-        for (Mesh* m : {&mBox, &mBoxFar, &mModule, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.hoop, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
+        for (Mesh* m : {&mBox, &mBoxFar, &mBoxDot, &mModule, &mModuleFar, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.hoop, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
         for (Mesh& m : garage.body) m = modelPack.add(b, m);
     });
 }
@@ -750,30 +793,35 @@ void gfx::scene(const Scene& sc) {
             if (s.kart[i].gone <= 0) drawKart(s.kart[i], sc.sway[i], sc.colour[i], len(s.kart[i].pos - cam.pos), sc.time);
     for (size_t c = 0; c < t.data.size(); c++) {
         const Cube& q = t.data[c];
-        const float back = 1 - clampf(race.dataWait[c] / .3f, 0, 1), far = len(q.pos - cam.pos);
-        if (back <= 0 || far > (sc.views > 1 ? 3800 : 7000) || !seen(q.pos, 50)) continue;
+        float there = 1;
+        const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
+        const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000);
+        if (back <= 0 || !seen(at, 100)) continue;
         const Sample& k = t.sample[int(q.s / t.length * t.n()) % t.n()];
-        draw(mModule, q.pos, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
+        draw(far < 3600 ? mModule : mModuleFar, at, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
     }
     for (const Race::Drop& d : race.drops) {
-        if (d.age >= Race::DROP_LIFE || (d.age > Race::DROP_LIFE - 2.5f && fmodf(d.age * 6, 1) < .4f) || !seen(d.to, 330) || len(d.to - cam.pos) > 5000) continue;
-        const float q = clampf(d.age / Race::DROP_HOP, 0, 1);
+        if (d.age >= Race::DROP_LIFE || (d.age > Race::DROP_LIFE - 2.5f && fmodf(d.age * 6, 1) < .4f) || !seen(d.to, 330)) continue;
+        const float far = len(d.to - cam.pos), back = arrive(far, sc.views > 1 ? 7000 : 14000), q = clampf(d.age / Race::DROP_HOP, 0, 1);
+        if (back <= 0) continue;
         const V3 f = norm(cross(d.n, fabsf(d.n.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
-        draw(mModule, lerp(d.from, d.to, q) + d.n * (q * (1 - q) * 620), facing(turn(f, d.n, d.age * 5), d.n), CAR_SCALE * .92f, 0, 0, 1, 0);
+        draw(far < 2600 ? mModule : mModuleFar, lerp(d.from, d.to, q) + d.n * (q * (1 - q) * 620), facing(turn(f, d.n, d.age * 5), d.n), CAR_SCALE * .92f * back, 0, 0, 1, 0);
     }
     if (!race.trial) {
         glUseProgram(pBox);
         const float turn1 = 2 * float(M_PI);
         const int jump = int(sc.time * 9);
         auto box = [&](size_t c, const Cube& q, float wait, bool fake) {
-            const float back = 1 - clampf(wait / .35f, 0, 1), far = len(q.pos - cam.pos);
-            if (back <= 0 || far > (sc.views > 1 ? 5500 : 9000) || !seen(q.pos, 110)) return;
+            float there = 1;
+            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
+            const float far = len(at - cam.pos), back = (1 - clampf(wait / .35f, 0, 1)) * arrive(far, sc.views > 1 ? 12000 : 24000);
+            if (back <= 0 || !seen(at, 150)) return;
             const V3 f = norm(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
             Basis b = facing(turn(f, q.up, sc.time * 1.1f + c * .7f), q.up);
             b.u = norm(b.u + b.f * .35f); b.f = cross(b.r, b.u);
-            const Mesh& m = far < 2600 ? mBox : mBoxFar;
+            const Mesh& m = far < 2600 ? mBox : far < 7000 ? mBoxFar : mBoxDot;
             from(m.base);
-            const M4 mvp = mul(viewProj, model(q.pos + q.up * (9 * sinf(sc.time * 2.6f + c)), b, CAR_SCALE * (1 + (1 - back) * .8f) * back));
+            const M4 mvp = mul(viewProj, model(at + q.up * (9 * sinf(sc.time * 2.6f + c)), b, CAR_SCALE * (1 + (1 - back) * .8f) * back));
             glUniformMatrix4fv(uBoxMvp, 1, GL_FALSE, mvp.m);
             glUniform3f(uBoxL, dot(SUN, b.f), dot(SUN, b.r), dot(SUN, b.u));
             const uint32_t h = fake && (jump + int(c)) % 7 < 2 ? 0xff2030 : boxHue(sc.time, int(c));  // a trojan gives itself away for an instant
@@ -812,9 +860,21 @@ void gfx::scene(const Scene& sc) {
     bind(place);
     for (size_t i = 0; i < world.hazards.size() && i < t.hazards.size(); i++) {
         const Hazard& z = t.hazards[i];
+        if (z.kind == HZ_TANKER) {
+            for (int j = 0; j < z.parts(); j++) {
+                const Race::Danger d = race.danger(z, s.clock, j);
+                if (d.h <= 0 || !seen(d.pos, z.len + 260) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
+                const V3 in = cam.pos - d.pos;  // never from the inside, which a crash can bring the camera to
+                if (fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30 && z.look != LK_RAMP) continue;
+                Basis b = d.rot;
+                b.f = b.f * d.h;  // it grows out of the frame of light it comes through
+                draw(world.traffic[z.look][j > 0], d.pos, b, 1, 0, 0, .8f, .3f);
+            }
+            continue;
+        }
         for (int j = 0; j < z.parts(); j++) {
             const Race::Danger d = race.danger(z, s.clock, z.kind == HZ_FIREWALL ? 0 : j);
-            if (!seen(d.pos + d.rot.u * 300, z.kind == HZ_FIREWALL ? 1500 : 900) || len(d.pos - cam.pos) > reach) continue;
+            if (!seen(d.pos + d.rot.u * 300, z.kind == HZ_FIREWALL ? 1500 : z.kind == HZ_ROTOR ? 1100 : 900) || len(d.pos - cam.pos) > reach) continue;
             Basis b = d.rot;
             V3 at = d.pos;
             float size = 1;
@@ -944,7 +1004,26 @@ void gfx::scene(const Scene& sc) {
     }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
-        if (z.kind == HZ_TANKER || (z.kind == HZ_TROJAN && race.lure[n % 64] > 0)) continue;
+        if (z.kind == HZ_TANKER) {  // its lamps on the road, and the frame it appears in
+            for (int j = 0; j < z.parts(); j++) {
+                const Race::Danger d = race.danger(z, s.clock, j);
+                const float away = len(d.pos - cam.pos);
+                if (d.h <= 0 || away > (sc.views > 1 ? 4500 : 9000) || !seen(d.pos, 700)) continue;
+                const V3 low = d.pos + d.rot.u * 7;
+                if (d.h < 1) {
+                    const V3 w = d.rot.r * (z.w + 50), hi = d.rot.u * (z.h + 60), x = d.rot.r * 9;
+                    const uint32_t c = rgba(0x9dff2e, int(255 * fminf(1, (1 - d.h) * 3)));
+                    for (float e : {-1.f, 1.f}) { const V3 p = low + w * e; dtri(p - x, p + x, p + x + hi, c); dtri(p - x, p + x + hi, p - x + hi, c); }
+                    dtri(low - w + hi, low + w + hi, low + w + hi + d.rot.u * 16, c); dtri(low - w + hi, low + w + hi + d.rot.u * 16, low - w + hi + d.rot.u * 16, c);
+                    glow(low + hi * .5f, w * 1.6f, hi, 10, 0x9dff2e, int(150 * (1 - d.h)));
+                }
+                if (j == 0) glow(low + d.rot.f * (z.len + 190), d.rot.f * 300, d.rot.r * (z.w * 1.5f), 10, 0xe9f4ff, int(130 * d.h));
+                if (j == z.parts() - 1 && z.look != LK_RAMP) glow(low - d.rot.f * (z.len + 70), d.rot.f * 150, d.rot.r * (z.w * 1.4f), 8, 0xff2a3c, int(150 * d.h));
+                glow(low, d.rot.f * (z.len * 1.25f), d.rot.r * (z.w * 1.7f), 10, 0x2fb4ff, int(110 * d.h));
+            }
+            continue;
+        }
+        if (z.kind == HZ_TROJAN && race.lure[n % 64] > 0) continue;
         const Sample k = t.at(z.kind == HZ_CORRUPT ? z.s + z.len / 2 : z.s);
         const float away = len(k.pos - cam.pos);
         if (away > (sc.views > 1 ? 4500 : 7000) || !seen(k.pos, 1300)) continue;
@@ -956,6 +1035,22 @@ void gfx::scene(const Scene& sc) {
             switch (z.kind) {
             case HZ_PRESS: glow(low, d.rot.f * (z.len * 1.1f), d.rot.r * (z.w * 1.5f), 12, 0xff6a2a, int(200 * (1 - d.h * .8f))); break;
             case HZ_SWEEPER: glow(low, d.rot.f * 330, d.rot.r * 330, 14, 0xff3a4a, 190); glow(d.pos + d.rot.u * 125, cam.rot.r * 250, cam.rot.u * 250, 14, 0xff4fa8, 120); break;
+            case HZ_ROTOR:
+                glow(low, d.rot.f * 330, d.rot.r * 330, 14, 0xff7a1a, 170);
+                for (int a = 0; a < 3; a++) {  // light under each arm, and a tail of it behind the tip
+                    const float at = a * 2 * float(M_PI) / 3, back = z.period < 0 ? 1.f : -1.f;
+                    const V3 x = d.rot.f * cosf(at) + d.rot.r * sinf(at), y = (d.rot.r * cosf(at) - d.rot.f * sinf(at)) * back;
+                    glow(low + x * (z.w * .55f), x * (z.w * .5f), y * 120, 10, 0xff4fa8, 170);
+                    V3 p0 = low + x * z.w, p1 = low + x * (z.w - 100);
+                    for (int i = 1; i <= 5; i++) {
+                        const float w = back * i * .09f, f = 1 - i / 5.f;
+                        const V3 v = turn(x, d.rot.u, w), q0 = low + v * z.w, q1 = low + v * (z.w - 100 * f);
+                        const uint32_t c = rgba(i & 1 ? 0xffd21f : 0xff7a1a, int(60 + 170 * f));
+                        dtri(p0, p1, q1, c); dtri(p0, q1, q0, c);
+                        p0 = q0; p1 = q1;
+                    }
+                }
+                break;
             case HZ_WORM: glow(low, d.rot.f * 170, d.rot.r * 170, 10, 0x5dff6a, 150); break;
             case HZ_TROJAN: glow(low, d.rot.f * 95, d.rot.r * 95, 8, beat % 7 ? boxHue(sc.time, int(n)) : 0xff3a4a, 150); break;
             case HZ_POPUP:  // its slot lights up before it comes
@@ -1009,9 +1104,17 @@ void gfx::scene(const Scene& sc) {
     if (!race.trial)
         for (size_t c = 0; c < t.cubes.size() && c < 160; c++) {
             const Cube& q = t.cubes[c];
-            const float far = len(q.pos - cam.pos), k = 1 - clampf(race.cubeWait[c] / .35f, 0, 1);
-            if (k > 0 && far < 4500 && seen(q.pos, 120)) glow(q.pos - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, boxHue(sc.time, int(c)), 150);
-            if (k > 0 && far < 4500 && seen(q.pos, 160)) glow(q.pos, cam.rot.r * (135 * k), cam.rot.u * (135 * k), 12, boxHue(sc.time, int(c)), 105 + int(35 * sinf(sc.time * 7 + c)));
+            float there = 1;
+            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
+            const float far = len(at - cam.pos), near = arrive(far, sc.views > 1 ? 5000 : 9000), k = (1 - clampf(race.cubeWait[c] / .35f, 0, 1)) * near;
+            if (k <= 0 || !seen(at, 200)) continue;
+            if (const float a = arrive(far, 4200); a > 0) {  // a frame of light turns round it
+                Basis b = facing(turn(V3(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0))), q.up, -sc.time * 1.4f - c), q.up);
+                b.u = norm(b.u + b.r * .45f * sinf(sc.time * .9f + c)); b.r = cross(b.u, b.f);
+                wire(at, b, 74 * k, 3.2f, cam, rgba(mix(boxHue(sc.time, int(c) + 1), C_WHITE, .25f), int(230 * a)));
+            }
+            if (q.on < 0) glow(at - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, boxHue(sc.time, int(c)), int(150 * near));
+            glow(at, cam.rot.r * (135 * k), cam.rot.u * (135 * k), 12, boxHue(sc.time, int(c)), int((105 + 35 * sinf(sc.time * 7 + c)) * near));
         }
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot& q = race.shots[i];
@@ -1044,17 +1147,45 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < MAX_SHOCKS; i++) {
         const Shock& q = sc.shocks[i];
         if (q.t >= Shock::LIFE) continue;
+        if (q.clash) {
+            if (q.t >= Shock::FLASH) continue;
+            const float a = 1 - q.t / Shock::FLASH, flick = .75f + .25f * sinf(q.t * 190), z = q.size * flick * (.5f + .5f * a);
+            glow(q.at, cam.rot.r * (120 * z), cam.rot.u * (120 * z), 16, q.color, int(190 * a));
+            glow(q.at, cam.rot.r * (40 * z), cam.rot.u * (40 * z), 12, C_WHITE, int(255 * a));
+            for (int j = 0; j < 6; j++) {  // rays, longer and shorter by turns
+                const float w = j * 1.047f + q.at.x * .37f + int(q.t * 30) * .5f, l = z * (70 + 60 * sinf(j * 2.4f + q.t * 90));
+                const V3 d = cam.rot.r * cosf(w) + cam.rot.u * sinf(w), n = (cam.rot.u * cosf(w) - cam.rot.r * sinf(w)) * (3.2f * z);
+                dtri(q.at + n, q.at - n, q.at + d * l, rgba(j & 1 ? C_WHITE : q.color, int(230 * a)));
+            }
+            continue;
+        }
         const float k = q.t / Shock::LIFE, go = 1 - (1 - k) * (1 - k), r = q.size * go + 30, a = 1 - k;
         const V3 x = norm(cross(q.n, fabsf(q.n.x) < .8f ? V3(1, 0, 0) : V3(0, 1, 0))), y = cross(q.n, x);
         glow(q.at, cam.rot.r * (r * .9f), cam.rot.u * (r * .9f), 16, q.color, int(150 * a));
-        band(q.at, x * r, y * r, 1 - .22f * a, 1, 26, rgba(q.color, int(240 * a)));
-        band(q.at, x * (r * .7f), y * (r * .7f), 1 - .14f * a, 1, 22, rgba(C_WHITE, int(220 * a)));
-        band(q.at, cam.rot.r * (r * .8f), cam.rot.u * (r * .8f), 1 - .1f * a, 1, 22, rgba(q.color, int(200 * a)));
+        // Hard-edged, like the blasts of an old arcade game: hexagons that turn as they grow, and a square facing the eye
+        const V3 x1 = turn(x, q.n, k * 1.2f), y1 = cross(q.n, x1), x2 = turn(x, q.n, -k * 1.6f), y2 = cross(q.n, x2);
+        band(q.at, x1 * r, y1 * r, 1 - .24f * a, 1, 6, rgba(q.color, int(240 * a)));
+        band(q.at, x2 * (r * .72f), y2 * (r * .72f), 1 - .16f * a, 1, 6, rgba(C_WHITE, int(220 * a)));
+        const float w = k * 1.5f;
+        band(q.at, (cam.rot.r * cosf(w) + cam.rot.u * sinf(w)) * (r * .85f), (cam.rot.u * cosf(w) - cam.rot.r * sinf(w)) * (r * .85f), 1 - .13f * a, 1, 4, rgba(mix(q.color, 0xffa81f, .35f), int(210 * a)));
     }
     for (int i = 0; i < sc.numParts; i++) {
         const Particle& p = sc.parts[i];
         if (p.life <= 0) continue;
         const float z = fminf(p.size * clampf(p.life / p.span, 0, 1), len(p.p - cam.pos) * .035f);
+        if (p.dash.x != 0) {
+            const V3 l = p.dash * clampf(p.life / p.span + .2f, 0, 1), n = norm(cross(l, p.p - cam.pos)) * z;
+            dtri(p.p + l, p.p + n, p.p - l, p.color); dtri(p.p + l, p.p - l, p.p - n, p.color);
+            continue;
+        }
+        if (z > 5) {  // near enough to be a little cube: three of its sides, in three shades
+            const V3 x = cam.rot.r * (z * 1.05f), y = cam.rot.u * (z * .6f), h = cam.rot.u * (z * 1.2f), o = p.p;
+            const uint32_t al = p.color & 0xff000000u, lo = al | (p.color >> 1 & 0x7f7f7f), mid = al | ((p.color >> 1 & 0x7f7f7f) + (p.color >> 2 & 0x3f3f3f)), hi = al | ((p.color >> 1 & 0x7f7f7f) + 0x7f7f7f);
+            dtri(o, o + x + y, o + h, hi); dtri(o, o + h, o - x + y, hi);
+            dtri(o, o - x + y, o - x - y, mid); dtri(o, o - x - y, o - h, mid);
+            dtri(o, o - h, o + x - y, lo); dtri(o, o + x - y, o + x + y, lo);
+            continue;
+        }
         const V3 a = (cam.rot.r + cam.rot.u) * z, b = (cam.rot.u - cam.rot.r) * z;
         dtri(p.p + a, p.p + b, p.p - a, p.color);
         dtri(p.p + a, p.p - a, p.p - b, p.color);

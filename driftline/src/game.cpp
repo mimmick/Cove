@@ -145,7 +145,7 @@ void Game::line() {
         k.pad = numPlayers > 1 ? &input.player[p] : &input.solo;
         k.fresh = true;
         k.blocked = true;
-        k.steer = k.heldFor = k.driftFor = k.latch = k.shake = k.rear = k.orbit = k.noteTime = k.flash = k.warned = 0;
+        k.steer = k.build = k.heldFor = k.driftFor = k.latch = k.shake = k.rear = k.orbit = k.noteTime = k.flash = k.warned = 0;
         k.way = 0;
         k.auto_ = false;
         k.tip = TIP_NONE;
@@ -210,6 +210,8 @@ int Game::update(int64_t now) {
     return n;
 }
 
+constexpr float STEER_BUILDS = .55f;  // seconds until a direction that is held steers as sharply as it can
+
 // Turns what is held down into driving. A TV remote has only keys, and many send one at a time, so
 // with one the car accelerates by itself, holds its lane when nothing is pressed, and starts a drift when
 // a direction stays down through a bend. Boost keeps going for a moment, to leave the thumb free to steer.
@@ -225,7 +227,7 @@ void Game::control(int p, KartInput& c) {
     }
     if (me.blocked) { if (pad.held(A_ITEM) || pad.held(A_GAS) || pad.held(A_BOOST)) return; me.blocked = false; }
     auto wants = [&](Setting s) { return cfg.i(s) == 2 || (cfg.i(s) == 1 && pad.onRemote); };
-    const bool help = wants(S_HELP), keys = pad.onRemote || !pad.onPad;
+    const bool help = wants(S_HELP);
     const float gas = pad.action(A_GAS);
     float brake = pad.action(A_BRAKE);
     bool drift = pad.held(A_DRIFT);
@@ -235,15 +237,21 @@ void Game::control(int p, KartInput& c) {
         if (gas > .1f || !k.onGround || (by_itself && len(k.vel) > 500)) brake = 0; else drift = false;
     }
     c.throttle = gas - brake;
-    if (by_itself && brake < .1f) c.throttle = 1;
+    if (by_itself && brake < .1f) c.throttle = race.running || pad.held(A_BOOST) || pad.held(A_ITEM) ? 1 : gas;  // on the grid the thumb gives gas
     const float stick = clampf((pad.action(A_STEER_R) - pad.action(A_STEER_L)) * cfg.v[S_STEER_SENS], -1, 1);
     c.pitch = clampf(pad.action(A_UP) - pad.action(A_DOWN), -1, 1);
     c.hop = drift;
     c.boost = pad.held(A_BOOST);
     c.item = pad.held(A_ITEM);
     c.back = c.pitch > .6f || pad.held(A_REAR);
-    // Keys: the wheel turns quickly rather than at once
-    if (keys && !k.drift) me.steer += clampf(stick - me.steer, -TICK_DT * 9, TICK_DT * 9); else me.steer = stick;
+    // The wheel answers at once with half of what is asked for, and gives the rest the longer it is held. Let go or
+    // turned the other way, it starts over. A drift builds up in its own way, and gets the stick as it is
+    if (k.drift || c.hop) { me.steer = stick; me.build = .5f; }
+    else {
+        const bool same = stick * me.steer > 0 && fabsf(stick) > .1f;
+        me.build = clampf(me.build + (same ? REAL_DT / STEER_BUILDS : -REAL_DT / .1f), 0, 1);
+        me.steer += clampf(stick * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 9, TICK_DT * 9);
+    }
     c.steer = me.steer;
 
     const int way = stick > .5f ? 1 : stick < -.5f ? -1 : 0;
@@ -408,7 +416,7 @@ void Game::springs() {
 }
 
 void Game::emit(V3 p, V3 v, float size, float life, uint32_t c) {
-    parts[partNext] = {p, v, size, life, life, c};
+    parts[partNext] = {p, v, size, life, life, c, {}};
     partNext = (partNext + 1) % MAX_PARTICLES;
 }
 void Game::burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c) {
@@ -419,7 +427,7 @@ void Game::burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size
     }
 }
 void Game::shock(V3 at, V3 n, float size, uint32_t color) {
-    shocks[shockNext] = {at, n, 0, size, color};
+    shocks[shockNext] = {at, n, 0, size, color, false, {}};
     shockNext = (shockNext + 1) % MAX_SHOCKS;
 }
 float Game::loud(V3 p) const {  // for whoever is nearest
@@ -537,8 +545,8 @@ void Game::events(const RaceEvents& e) {
             shock(f.at, up, 300, f.item ? color : 0xff4f5e);
             lit(f.car, 0xff3a4a, .6f);
             if (mine && f.by <= -2) {  // a hazard: say which
-                static const char* const N[] = {"INFECTED FREIGHT", "PROCESS KILLED", "LOGIC BOMB", "BLOCKED BY FIREWALL", "WORM INFECTION", "CORRUPTED", "FATAL ERROR", "IT WAS A TROJAN"};
-                tell(f.car, 0xff6a78, "%s", N[(-2 - f.by) % 8]);
+                static const char* const N[] = {"CITY TRAFFIC", "PROCESS KILLED", "LOGIC BOMB", "BLOCKED BY FIREWALL", "WORM INFECTION", "CORRUPTED", "FATAL ERROR", "IT WAS A TROJAN", "SWEPT ASIDE"};
+                tell(f.car, 0xff6a78, "%s", N[(-2 - f.by) % 9]);
             }
             if (mine && f.by >= 0 && f.by != f.car) tell(f.car, 0xff6a78, "%s HIT YOU", names[f.by]);
             if (his && f.by != f.car) { tell(f.by, C_YELLOW, "YOU HIT %s", names[f.car]); audio::play(SFX_TIER, .7f); }
@@ -567,6 +575,29 @@ void Game::events(const RaceEvents& e) {
             for (int k = 0; k < 7; k++) emit(f.at, c->vel * .8f + V3(rnd(), rnd(), rnd()) * 300 + up * 120, 8, .35f, rgba(k & 1 ? C_WHITE : C_YELLOW));
             if (c->data == FULL_DATA && prev.kart[f.car].data < FULL_DATA) tell(f.car, C_YELLOW, "MODULES FULL");
             break;
+        case FX_CLASH: {  // blade on blade: a flash where they meet, and a spray of sparks
+            audio::play(SFX_CLASH, g);
+            if (g <= 0) break;
+            const bool hard = f.item == IT_WALL;
+            const uint32_t glow = COLOURS[colours[f.by]].neon;
+            shock(f.at, up, hard ? 1.5f : 1, glow);
+            Shock& flash = shocks[(shockNext + MAX_SHOCKS - 1) % MAX_SHOCKS];
+            flash.clash = true;
+            flash.v = c->vel * .93f;  // it is seen from a car that moves as fast
+            const V3 away = norm(c->pos - f.at), back = norm(c->vel) * -1;
+            for (int k = 0; k < (hard ? 34 : 20); k++) {
+                const V3 d = away * (120 + 260 * fabsf(rnd())) + back * (260 * rnd() + 60) + up * (170 + 300 * rnd()) + V3(rnd(), rnd(), rnd()) * 240;
+                emit(f.at, c->vel * .93f + d, 3.2f, .28f + .2f * fabsf(rnd()), rgba(k % 3 == 0 ? C_WHITE : k % 3 == 1 ? 0xffd890 : glow));
+                parts[(partNext + MAX_PARTICLES - 1) % MAX_PARTICLES].dash = d * .055f;
+            }
+            jolt(f.car, hard ? .5f : .16f);
+            break;
+        }
+        case FX_SCRAPE:  // along the side of a machine
+            audio::play(SFX_HIT, g * .35f);
+            for (int k = 0; k < 9; k++) emit(f.at, c->vel * .8f + V3(rnd(), rnd(), rnd()) * 300 + up * 120, 6, .3f, rgba(k & 1 ? C_WHITE : 0xffa83d));
+            jolt(f.car, .15f);
+            break;
         case FX_POPUP: audio::play(SFX_SELECT, loud(f.at) * .9f); break;
         case FX_VIRUS:
             audio::play(SFX_GLITCH, g);
@@ -582,7 +613,12 @@ void Game::events(const RaceEvents& e) {
             if (mine) { audio::play(race.racer[f.car].place < 3 || race.trial ? SFX_WIN : SFX_LOSE); lit(f.car, C_WHITE, .5f); shock(f.at, up, 700, C_YELLOW); }
             break;
         case FX_DRAFT: if (mine) { audio::play(SFX_DRAFT); tell(f.car, 0x9fe8ff, "SLIPSTREAM"); } break;
-        case FX_START: audio::play(SFX_START, g); if (mine) tell(f.car, C_YELLOW, "PERFECT START"); break;
+        case FX_START: audio::play(SFX_START, g); if (mine) tell(f.car, f.item ? C_YELLOW : 0x9fe8ff, f.item ? "PERFECT START" : "GOOD START"); break;
+        case FX_STALL:
+            audio::play(SFX_SPIN, g);
+            if (mine) tell(f.car, 0xff6a78, "TOO EARLY");
+            for (int k = 0; k < 24; k++) emit(f.at - c->rot.f * 40 + c->rot.r * (rnd() * 34), c->rot.f * (-160 - 160 * fabsf(rnd())) + up * (60 + 90 * rnd()) + c->rot.r * (90 * rnd()), 15, .9f, rgba(k & 1 ? 0x8a86b8 : 0xc8c4e8));
+            break;
         case FX_SLAM: audio::play(SFX_SLAM, loud(f.at) * 1.2f); for (int p = 0; p < numPlayers; p++) if (len(players[p].cam.pos - f.at) < 1500) players[p].shake = fmaxf(players[p].shake, .35f); break;
         }
     }
@@ -603,7 +639,7 @@ void Game::sound() {
             if (c.gone > 0) continue;
             e.active = race.clock > -3.6f;
             e.speed = fmaxf(e.speed, clampf(len(c.vel) / 2300, 0, 1));
-            e.throttle = fmaxf(e.throttle, race.running ? fabsf(in[players[p].car].throttle) : in[players[p].car].boost ? 1 : .3f);
+            e.throttle = fmaxf(e.throttle, race.running ? fabsf(in[players[p].car].throttle) : in[players[p].car].throttle > .3f ? 1 : .3f);
             e.boost = fmaxf(e.boost, c.boosting ? 1 : 0);
             e.hover = fmaxf(e.hover, sway[players[p].car].hover);
             if (c.drift && c.onGround) { e.drift = 1; e.tier = std::max(e.tier, int(c.tier)); }
@@ -781,12 +817,13 @@ void Game::world() {
     sc.race = &race;
     sc.s = blend(prev, cur, frozen ? 1 : alpha, race.cars);
     if (!frozen) {
-        for (Shock& s : shocks) s.t += frameDt;
+        for (Shock& s : shocks) { s.t += frameDt; s.at += s.v * (frameDt * TEMPO); }
         for (Particle& p : parts)
             if (p.life > 0) {
                 p.life -= frameDt;
                 p.p += p.v * (frameDt * TEMPO);
                 p.v = p.v * (1 - 1.5f * frameDt);
+                if (p.dash.x != 0) p.v.z -= 900 * frameDt;  // sparks fall
             }
     }
     sc.colour = colours;

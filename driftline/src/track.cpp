@@ -58,7 +58,7 @@ struct Plan {
     void corrupt(float at, float lat, float w, float len, float period, float phase) { z.push_back({HZ_CORRUPT, at, lat, w, len, 0, period, phase}); }
     void popup(float at, float period, float phase) { z.push_back({HZ_POPUP, at, 0, 2.3f, .5f, 2.6f, period, phase}); }
     void trojan(float at, float lat) { z.push_back({HZ_TROJAN, at, lat, .5f, .5f, .8f, 4, 0}); }
-    void tanker(float at, float lat, float speed) { z.push_back({HZ_TANKER, at, lat, 1.15f, 4.2f, 2.4f, speed, 0}); }
+    void rotor(float at, float r, float period, float lat = 0) { z.push_back({HZ_ROTOR, at, lat, r, 1.25f, 1.2f, period, 0}); }  // period below 0: the other way round
 };
 
 Plan plan(int id) {
@@ -71,12 +71,14 @@ Plan plan(int id) {
              K(38, 74, 15, 10), K(40, 32, 15, 12).lift(0), K(40, -12, 15, 12).lift(3), K(34, -54, 14, 10), K(2, -84, 12, 10).roll(-12).rough(10, 0), K(-60, -88, 9, 10), K(-124, -72, 5, 11), K(-190, -90, 2, 10), K(-240, -74, 0, 10).roll(-12), K(-250, -28, 0, 10).roll(-12).rough(8, 0), K(-206, 0, 0, 12)};
         p.cubes(.8f, 0, 6); p.dash(1.3f, 0, 3); p.corrupt(3.55f, -3, 3.5f, 6, 5, 0); p.backdoor(4.6f, 7.15f, 1); p.cubes(5.4f); p.charge(7.55f, -3); p.ramp(9.4f, -6, 3, 9, 2.2f); p.dash(9.55f, 6, 2.5f);
         p.cubes(11.5f); p.trojan(11.5f, 7); p.dash(12.75f); p.sludge(13.9f, 5); p.ramp(14.45f, 0, 4); p.cubes(15.6f); p.chamber(17.75f, -4); p.dash(18.45f, 4, 3);
+        p.rotor(8.2f, 7.4f, 8.5f); p.press(13.25f, 4.5f, 3.6f, 3.6f, 0);
         break;
     case 1:  // Prism Harbor
         k = {K(0, 0, 0, 10), K(56, 0, 0, 10), K(102, 6, 1, 10).roll(8), K(124, 40, 0, 9), K(116, 78, 1, 9).roll(8), K(86, 98, 4, 9).roll(12), K(56, 82, 8, 9).roll(12), K(56, 48, 12, 9).roll(12), K(88, 34, 15, 9), K(128, 36, 16, 9), K(168, 44, 13, 9).roll(10), K(188, 84, 8, 9).roll(12), K(170, 126, 3, 9).roll(12), K(128, 142, 0, 11),
              K(96, 142, 0, 12).lift(0), K(56, 142, 2, 12).lift(5), K(14, 142, 2, 12).lift(4), K(-24, 142, 0, 12), K(-90, 142, 0, 12), K(-164, 142, 0, 11), K(-208, 128, 2, 9).roll(30).is(TF_MAG), K(-232, 88, 4, 9).roll(75).is(TF_MAG), K(-228, 42, 4, 9).roll(70).is(TF_MAG), K(-198, 8, 2, 9).roll(25).is(TF_MAG), K(-152, 0, 2, 10), K(-104, -28, 5, 10).roll(6), K(-52, -2, 1, 10)};
         p.cubes(.8f); p.ramp(2.4f, 0, 4); p.backdoor(4.05f, 7.2f, 1); p.cubes(8.3f); p.dash(9.5f); p.worm(12.45f, 6, 4.4f, 0); p.ramp(14.4f, 6, 3, 9, 2.2f); p.charge(14.45f, -6, 2.5f);
         p.dash(17.25f, 0, 3); p.cubes(17.8f, 0, 6); p.dash(18.6f, 0, 3); p.chamber(19.4f); p.cubes(24.05f); p.sludge(25.0f, 4); p.dash(26.5f, -4);
+        p.rotor(12.97f, 8.4f, -8); p.press(18.04f, -5.4f, 4, 3.2f, 0); p.press(18.33f, 5.4f, 4, 3.2f, 1.6f);
         break;
     case 2:  // Relay Canyon
         p.size = .96f;
@@ -85,25 +87,28 @@ Plan plan(int id) {
              K(-206, -4, 10, 9), K(-178, -2, 12, 10).is(TF_GAP), K(-151, 0, 5, 12), K(-116, 0, 0, 12), K(-60, 0, 0, 12)};
         p.cubes(.75f, 0, 6); p.dash(2.3f, 0, 6.5f); p.cubes(5.5f); p.backdoor(6.1f, 8.5f, 1); p.popup(7.95f, 4, 0); p.charge(9.45f, 3); p.cubes(12.4f); p.ramp(14.4f, -6, 3, 9, 2.2f); p.dash(14.6f, 6, 2.5f); p.dash(17.35f, 0, 6.5f);
         p.cubes(20.1f, 0, 6); p.firewall(20.85f, 4.5f, 4.4f, 0); p.dash(21.45f, 0, 3); p.dash(26.45f, 0, 6.5f); p.chamber(29.2f, 0, 3.4f);
+        p.rotor(20.48f, 8.8f, 7.5f); p.press(21.1f, -4.8f, 3.8f, 3.2f, .4f);
         break;
     case 3:  // Skyline Exchange: crosses over itself
         k = {K(0, 0, 0, 12), K(60, 0, 0, 12), K(108, -6, 0, 11), K(142, 14, 2, 10).roll(12).rough(0, 12), K(136, 54, 5, 10), K(164, 84, 8, 10).roll(-8), K(140, 120, 11, 10).roll(14), K(100, 110, 13, 10).roll(10), K(82, 74, 15, 10).rough(0, 5), K(50, 74, 16, 10), K(28, 52, 16, 10).roll(-8), K(44, 22, 16, 12).lift(0), K(40, -14, 16, 12).lift(3), K(26, -48, 16, 10).roll(6),
              K(-10, -78, 15, 10).roll(8), K(-60, -84, 13, 12), K(-120, -84, 10, 12), K(-180, -86, 9, 10).roll(-25).is(TF_MAG), K(-224, -72, 9, 9).roll(-85).is(TF_MAG), K(-250, -34, 7, 9).roll(-90).is(TF_MAG), K(-250, 14, 4, 9).roll(-50).is(TF_MAG), K(-222, 40, 1, 10).roll(-16), K(-186, 28, 0, 10), K(-150, 4, 0, 11), K(-104, 0, 0, 12)};
         p.cubes(.85f, 0, 6); p.dash(1.5f, 0, 3); p.ramp(3.05f, 0, 4); p.backdoor(3.6f, 7.2f, 1); p.cubes(5.4f); p.charge(8.5f, -3); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.5f, -6, 2.5f);
         p.cubes(14.5f); p.dash(15.3f, 0, 3); p.dash(16.4f, 0, 3); p.cubes(20.6f); p.sludge(21.45f, 5); p.chamber(23.5f, 0, 3.4f);
-        for (int i = 0; i < 4; i++) p.tanker(1.5f + i * 6.f, i % 3 * 6.f - 6, 9.5f);
+        p.press(13.85f, -4.6f, 3.6f, 3.4f, 0); p.rotor(15.92f, 9, 8);
         break;
     case 4:  // Voltage Foundry
         k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(86, 14, 0, 9).roll(10), K(86, 50, 0, 9).rough(0, 6), K(112, 74, 0, 9).roll(-8), K(100, 108, 0, 9).roll(12), K(64, 114, 0, 11), K(34, 110, 0, 12).lift(0), K(0, 110, 0, 12).lift(3), K(-34, 110, 0, 12).lift(0), K(-90, 110, 0, 12), K(-160, 110, 0, 11), K(-196, 92, 2, 9).roll(12).rough(0, 11), K(-196, 52, 6, 9).roll(14).rough(0, 11), K(-158, 38, 10, 9).roll(14).rough(0, 11), K(-134, 66, 14, 9).roll(10),
              K(-138, 108, 15, 9), K(-134, 148, 12, 9), K(-164, 172, 8, 9).roll(8), K(-206, 172, 6, 9).roll(40).is(TF_MAG), K(-246, 152, 6, 9).roll(80).is(TF_MAG), K(-256, 110, 4, 9).roll(50).is(TF_MAG), K(-252, 64, 1, 9).roll(10), K(-230, 18, 0, 9).roll(14), K(-180, 0, 0, 11), K(-110, 0, 0, 12), K(-50, 0, 0, 12)};
         p.cubes(.85f); p.backdoor(3.2f, 5.95f, 1); p.cubes(4.5f); p.press(6.3f, -5, 4, 3, 0); p.press(6.62f, 5, 4, 3, 1.5f); p.charge(8.3f, -6, 2.5f); p.ramp(8.3f, 6, 3, 9, 2.2f);
         p.dash(9.6f, 0, 3); p.cubes(10.2f, 0, 6); p.dash(10.8f, 0, 3); p.sweeper(14.65f, 6, 3.6f, 0); p.ramp(16.4f, 0, 4); p.cubes(17.5f); p.dash(22.4f); p.chamber(24.45f, 0, 3.4f); p.dash(25.5f, 0, 3);
+        p.rotor(10.47f, 8.8f, 7);
         break;
     case 5:  // Ghost Sector: half-pipes
         k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(90, 10, -4, 11).bowl(3), K(108, 48, -8, 11).bowl(5).is(TF_MAG), K(86, 82, -8, 11).bowl(5).is(TF_MAG), K(46, 98, -7, 10).bowl(3), K(12, 118, -5, 9), K(4, 156, -1, 9).roll(-12), K(38, 180, 3, 9).roll(-12).rough(0, 6), K(70, 156, 7, 9).roll(-12), K(56, 118, 9, 9), K(20, 88, 10, 9), K(-22, 84, 9, 9).rough(14, 0), K(-52, 110, 7, 9).roll(-8).rough(7, 0),
              K(-56, 148, 5, 9), K(-90, 172, 3, 10).roll(10), K(-140, 172, 1, 12).is(TF_OPEN_L), K(-210, 172, -1, 12).is(TF_OPEN_L), K(-256, 156, -3, 11).bowl(4), K(-280, 112, -6, 11).bowl(5).is(TF_MAG), K(-278, 62, -6, 11).bowl(5).is(TF_MAG), K(-250, 18, -4, 11).bowl(3), K(-206, 0, -1, 12), K(-164, 0, 0, 12).lift(0), K(-116, 0, 0, 12).lift(3), K(-66, 0, 0, 12)};
         p.cubes(.85f); p.dash(2.6f, 8, 2); p.dash(4.5f, -8, 2); p.cubes(5.4f); p.trojan(5.4f, 7); p.backdoor(6.9f, 9.7f, -1); p.ramp(10.4f, 0, 4); p.cubes(12.5f); p.trojan(12.5f, -7); p.sludge(13.95f, -4);
         p.dash(15.5f, 0, 3); p.corrupt(16.3f, 0, 4, 6, 4.4f, 0); p.dash(17.4f, 0, 3); p.cubes(18.5f); p.dash(20.5f, -8, 2); p.chamber(22.2f); p.charge(23.55f, -6, 2.5f); p.ramp(23.55f, 6, 3, 9, 2.2f);
+        p.rotor(10.83f, 6.6f, 7);
         break;
     case 6:  // Helix Tower: up the helix, along the ceiling, and a long way down
         p.size = .92f;
@@ -112,6 +117,7 @@ Plan plan(int id) {
              K(-263, 76, 34, 10).roll(12).is(TF_MAG), K(-265, 44, 33, 11).is(TF_GAP), K(-266, 13, 26, 13), K(-268, -36, 20, 11), K(-246, -68, 16, 9).roll(12), K(-206, -62, 10, 9).roll(8), K(-184, -26, 5, 9).roll(-8), K(-146, 0, 1, 11), K(-104, 0, 0, 12).lift(0), K(-60, 0, 0, 12).lift(3)};
         p.cubes(.85f); p.charge(3.4f, 3); p.cubes(5.5f); p.ramp(8.4f, 0, 4); p.firewall(9.55f, 4.5f, 4, 0); p.cubes(10.4f); p.chamber(13.35f, 0, 3.4f); p.dash(14.3f, 0, 3); p.cubes(14.8f); p.dash(15.4f, 0, 3);
         p.dash(19.45f, 0, 7); p.cubes(21.6f); p.backdoor(22.15f, 24.5f, 1); p.dash(26.4f, 0, 3); p.ramp(27.45f, 6, 3, 9, 2.2f); p.dash(27.6f, -6, 2.5f);  // the chamber hangs upside down from the roof
+        p.press(8.93f, -4.2f, 3.4f, 3, 0); p.press(9.22f, 4.2f, 3.4f, 3, 1.5f); p.rotor(25.53f, 7.4f, -7);
         break;
     default:  // Eclipse Core
         p.size = .92f;
@@ -120,6 +126,7 @@ Plan plan(int id) {
              K(-142, 44, 30, 9).roll(360).is(TF_GAP), K(-135, 70, 22, 12).roll(360), K(-140, 114, 19, 10).roll(360), K(-118, 144, 14, 9).roll(348).rough(11, 0), K(-88, 132, 10, 9).roll(352).rough(9, 0), K(-76, 96, 7, 9).roll(360).rough(5, 0), K(-88, 60, 4, 12).roll(360).lift(0), K(-68, 26, 2, 12).roll(364).lift(3), K(-34, 4, 0, 10).roll(360)};
         p.cubes(.85f); p.dash(1.6f, 0, 3); p.dash(2.45f, 0, 4); p.backdoor(5.5f, 7.6f, 1); p.cubes(6.5f); p.sweeper(8.3f, 6, 3.6f, 0); p.dash(9.2f, 0, 3); p.dash(10.2f, 0, 3); p.cubes(10.7f, 0, 4);
         p.chamber(14.35f, 0, 3.2f); p.cubes(16.5f, 0, 4); p.dash(19.45f, 0, 6.5f); p.corrupt(21.55f, 0, 4, 6, 4.4f, 0); p.cubes(22.5f); p.trojan(22.5f, -7); p.ramp(26.4f, 6, 3, 9, 2.2f); p.charge(26.4f, -6, 2.5f);
+        p.rotor(1.22f, 7.8f, 6.5f); p.press(1.95f, 4.2f, 3.4f, 3, 0);
         break;
     }
     return p;
@@ -287,7 +294,7 @@ void Track::build(int which, bool flip) {
             cubes.push_back({o.s, lat, surface(k, lat) + normal(k, lat) * 85, normal(k, lat)});
         }
     }
-    for (const Risk& z : pl.z) hazards.push_back({z.kind, place(z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.kind == HZ_TANKER ? z.period * M : z.period, z.phase});
+    for (const Risk& z : pl.z) hazards.push_back({z.kind, place(z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.period, z.phase});
 
     for (const Back& c : pl.c)  // no slow ground in front of a way in or out
         for (float s : {place(c.from), place(c.to)})
@@ -317,6 +324,7 @@ void Track::build(int which, bool flip) {
         sample[i].bend = dot(cross(d0, d1), k.u) / (len(pb - pa) * .5f);
     }
     scatter();
+    traffic();
 }
 
 void Track::open(Cut& c) {
@@ -368,6 +376,16 @@ void Track::open(Cut& c) {
         const V3 d0 = norm(c.sample[i].pos - c.sample[i - 3].pos), d1 = norm(c.sample[i + 3].pos - c.sample[i].pos);
         c.sample[i].bend = dot(cross(d0, d1), c.sample[i].u) / (c.length / (N - 1) * 3);
     }
+    // Both ends flare out like a funnel, over the first stretch that is clear of the road
+    {
+        int ends[2] = {0, N - 1};
+        for (bool start : {true, false}) {
+            float s;
+            for (int i = 0; i < N / 2; i++) if (edge(start ? i : N - 1 - i, 0, start, s) > 0) { ends[!start] = start ? i : N - 1 - i; break; }
+        }
+        const float step = c.length / (N - 1);
+        for (int i = 0; i < N; i++) c.sample[i].half += Cut::FLARE * (1 - smooth(clampf(std::min(i - ends[0], ends[1] - i) * step / Cut::FUNNEL, 0, 1)));
+    }
     // The doors reach as far as either rim crosses the edge
     for (bool start : {true, false}) {
         float lo = 1e9f, hi = -1e9f, mid = 0;
@@ -395,7 +413,7 @@ void Track::open(Cut& c) {
         // Going in, the rail on the side it leaves to begins first. Coming out, it is the last to end
         const int near = (c.side > 0) == (e == 1) ? 0 : 1;
         for (int r = 0; r < Cut::Mouth::ROWS; r++) c.rail[e].push_back(c.mouth[0].at(r, near ? c.mouth[0].cols() : 0));
-        for (int i = c.mouth[0].join; i <= c.mouth[1].join; i++) c.rail[e].push_back(c.sample[i].pos + c.sample[i].r * (e ? c.half : -c.half));
+        for (int i = c.mouth[0].join; i <= c.mouth[1].join; i++) c.rail[e].push_back(c.sample[i].pos + c.sample[i].r * (e ? c.sample[i].half : -c.sample[i].half));
         for (int r = Cut::Mouth::ROWS - 1; r >= 0; r--) c.rail[e].push_back(c.mouth[1].at(r, near ? 0 : c.mouth[1].cols()));
     }
 }
@@ -410,7 +428,7 @@ void Track::mouth(Cut& c, bool in) {
     // Along the backdoor, counted from this end of it. Its rim on the near side leaves the road first
     auto cut = [&](int i) -> const Sample& { return c.sample[in ? i : N - 1 - i]; };
     const V3 end[2] = {foot(m.first), foot(m.last)};
-    auto rim = [&](int e, int i) { const Sample& k = cut(i); return k.pos + k.r * (c.half * c.side * ((e == 0) == in ? 1.f : -1.f)); };
+    auto rim = [&](int e, int i) { const Sample& k = cut(i); return k.pos + k.r * (k.half * c.side * ((e == 0) == in ? 1.f : -1.f)); };
     int start[2] = {0, 0};
     for (int e = 0; e < 2; e++)
         for (int& i = start[e]; i < N / 2; i++) {  // the first place on the rim that is well away from the road and from the wall's end
@@ -473,6 +491,7 @@ Sample Track::road(const Place& p, float ahead, int door) const {
     o.u = norm(lerp(a.u, b.u, t));
     o.r = cross(o.u, o.f);
     o.bend = lerpf(a.bend, b.bend, t);
+    o.half = lerpf(a.half, b.half, t);
     return o;
 }
 
@@ -510,6 +529,52 @@ Track::Place Track::locate(V3 p, const Place& was) const {
     return o;
 }
 
+// Wherever the road is open for long enough and nothing else moves on it, the city's machines use it too: in the
+// direction of the race on the right of the dotted line, and against it on the left. Some of them carry something.
+void Track::traffic() {
+    std::vector<uint8_t> free(n());
+    for (int i = 0; i < n(); i++) {
+        const Sample& k = sample[i];
+        free[i] = !(k.flags & (TF_GAP | TF_MAG | TF_SPLIT)) && k.u.z > .75f && k.bowl < 30 && fabsf(k.bend) < 1 / 2300.f && fabsf(k.f.z) < .45f;
+    }
+    auto close = [&](float from, float to) { for (int i = 0; i < n(); i++) { float d = sample[i].s - from; d -= length * floorf(d / length); if (d < to - from) free[i] = 0; } };
+    close(-2600, 2600);  // the grid
+    for (const Feature& f : features) {
+        if (f.kind == FT_RAMP) close(f.s - 300, f.s + 2200);
+        if (f.kind == FT_CHAMBER) close(f.s - 300, f.s + f.len + 300);
+    }
+    for (int i = 0; i < n(); i++) if (sample[i].flags & TF_GAP) close(sample[i].s - 200, sample[i].s + 2600);  // where cars come down
+    for (const Cut& c : cuts) close(c.to - 900, c.to + 900);                                                  // and where they come out
+    for (const Hazard& z : hazards) close(z.s - 1300, z.s + 1300 + (z.kind == HZ_CORRUPT ? z.len : 0));
+    // Which one comes next, on the right and on the left
+    static constexpr Look WITH[6] = {LK_RAMP, LK_COURIER, LK_TRAIN, LK_RAMP, LK_SERVER, LK_RIG}, AGAINST[5] = {LK_TRAIN, LK_COURIER, LK_RIG, LK_COURIER, LK_SERVER};
+    int with = id, against = id, carriers = 0, load = id;
+    for (int i = 0, run = 0; i < n(); i++) {
+        if (free[i]) run++;
+        if (run && (!free[i] || i == n() - 1)) {
+            const float from = sample[wrap(i - run)].s + 200, len = run * length / n() - 400;
+            run = 0;
+            if (len < 6500) continue;
+            const int each = clampf(floorf(len / 5600), 1, 3);
+            for (int j = 0; j < each * 2; j++) {
+                Look look = j & 1 ? AGAINST[against++ % 5] : WITH[with++ % 6];
+                if (look == LK_RAMP && carriers == CARRIERS) look = LK_RIG;
+                carriers += look == LK_RAMP;
+                const Build& b = BUILDS[look];
+                const float phase = len * (j / 2 + (j & 1 ? .5f : .1f)) / each;
+                hazards.push_back({HZ_TANKER, from, j & 1 ? -.5f : .5f, b.w, b.len, b.h, j & 1 ? -620.f : 760.f, phase, look, len});
+                const int8_t on = int8_t(hazards.size() - 1);
+                auto carry = [&](std::vector<Cube>& to, V3 off) { Cube c{from, 0, {}, {0, 0, 1}}; c.on = on; c.off = off; to.push_back(c); };
+                if (look == LK_RAMP) {
+                    if (load++ & 1) for (float x : {-20.f, 190.f}) carry(data, {x, 0, Hazard::DECK + 55});
+                    else carry(cubes, {110, 0, Hazard::DECK + 85});
+                }
+                if (look == LK_COURIER) carry(cubes, {-430, 0, 85});  // behind it, whichever way it goes
+            }
+        }
+    }
+}
+
 // Modules stand side by side in short strips across the road, far apart. A strip hangs over every other ramp and
 // every gap, and one waits in every backdoor.
 void Track::scatter() {
@@ -540,7 +605,7 @@ void Track::scatter() {
         for (float s = from; s < to; s += STEP) if (at(s).flags & TF_GAP) return false;
         auto hits = [&](float s, float l) { float d = s - from; d -= length * floorf(d / length + .5f); return d < to - from && d + l > 0; };
         for (const Feature& f : features) if (hits(f.s - 200, f.len + (f.kind == FT_RAMP ? 1100 : 400))) return false;
-        for (const Hazard& z : hazards) if (z.kind != HZ_TANKER && hits(z.s - 500, 1000 + (z.kind == HZ_CORRUPT ? z.len : 0))) return false;
+        for (const Hazard& z : hazards) if (z.kind != HZ_TANKER && hits(z.s - 500 - (z.kind == HZ_ROTOR ? z.w : 0), 1000 + (z.kind == HZ_CORRUPT ? z.len : z.kind == HZ_ROTOR ? 2 * z.w : 0))) return false;
         for (const Cube& c : cubes) if (hits(c.s - 350, 700)) return false;
         return true;
     };
@@ -624,6 +689,8 @@ void Track::collision(TrackMesh& m) const {
     m.verts.clear();
     m.tris.clear();
     m.walls.clear();
+    m.beside.clear();
+    std::vector<Tri> solid;  // what is not ground
     auto vert = [&](V3 p) { m.verts.push_back(p); return uint16_t(m.verts.size() - 1); };
     auto quad = [&](uint16_t a, uint16_t b, uint16_t c, uint16_t d) { m.tris.push_back({a, b, c}); m.tris.push_back({a, c, d}); };
     constexpr int V = COLS + 4;  // the road, two wall tops and the barrier's
@@ -652,19 +719,23 @@ void Track::collision(TrackMesh& m) const {
         auto wall = [&](int x, int y) {
             m.walls.push_back({uint16_t(a + x), uint16_t(a + y), uint16_t(b + y)});
             m.walls.push_back({uint16_t(a + x), uint16_t(b + y), uint16_t(b + x)});
+            m.beside.insert(m.beside.end(), 2, int16_t(i));
         };
         if (!(k.flags & (TF_OPEN_L | TF_DOOR_L))) wall(COLS, 0);
         if (!(k.flags & (TF_OPEN_R | TF_DOOR_R))) wall(COLS - 1, COLS + 1);
         if (split) {
+            const size_t from = m.tris.size();
             strip(5, COLS + 2); strip(COLS + 2, COLS + 3); strip(COLS + 3, 8);
+            solid.insert(solid.end(), m.tris.begin() + from, m.tris.end());
+            m.tris.resize(from);
             auto cap = [&](int at) {  // the ends slope, so that a car glances off
                 const Sample& e = sample[wrap(at)];
                 const int o = wrap(at) * V;
                 const V3 tip = e.pos + e.f * (at == i ? -420.f : 420.f);
                 const uint16_t t = vert(tip);
-                m.tris.push_back({uint16_t(o + 5), t, uint16_t(o + COLS + 2)});
-                m.tris.push_back({uint16_t(o + COLS + 2), t, uint16_t(o + COLS + 3)});
-                m.tris.push_back({uint16_t(o + COLS + 3), t, uint16_t(o + 8)});
+                solid.push_back({uint16_t(o + 5), t, uint16_t(o + COLS + 2)});
+                solid.push_back({uint16_t(o + COLS + 2), t, uint16_t(o + COLS + 3)});
+                solid.push_back({uint16_t(o + COLS + 3), t, uint16_t(o + 8)});
             };
             if (!(sample[wrap(i - 1)].flags & TF_SPLIT)) cap(i);
             if (!(q.flags & TF_SPLIT)) cap(i + 1);
@@ -678,9 +749,16 @@ void Track::collision(TrackMesh& m) const {
         for (const Cut::Mouth& o : c.mouth) {
             const int g = int(m.verts.size()), C = o.cols(), W = C + 1;
             for (V3 p : o.p) vert(p);
-            for (int r = 0; r < Cut::Mouth::ROWS; r++) for (int j = 0; j < C; j++) quad(uint16_t(g + r * W + j), uint16_t(g + r * W + j + 1), uint16_t(g + r * W + W + j + 1), uint16_t(g + r * W + W + j));
+            const bool over = c.side > 0;  // the same way up on both sides of the road
+            for (int r = 0; r < Cut::Mouth::ROWS; r++)
+                for (int j = 0; j < C; j++) {
+                    const uint16_t p = uint16_t(g + r * W + j), q = uint16_t(p + 1), s = uint16_t(p + W), t = uint16_t(p + W + 1);
+                    if (over) quad(p, s, t, q); else quad(p, q, t, s);
+                }
         }
     }
+    m.floor = int(m.tris.size());
+    m.tris.insert(m.tris.end(), solid.begin(), solid.end());
     // Ramps stand on the road
     for (const Feature& f : features)
         if (f.kind == FT_RAMP) {

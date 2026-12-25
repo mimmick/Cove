@@ -23,8 +23,8 @@ struct Player {
     V3 dir{1, 0, 0}, up{0, 0, 1};     // where the camera looks along the road, and its idea of up
     float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0, aside = 0, aloft = 0;
     bool fresh = true;                // the camera jumps to its place instead of gliding there
-    // Steering for a remote or a keyboard, whose keys are either down or up
-    float steer = 0, heldFor = 0, driftFor = 0, latch = 0;
+    // Steering that builds up while a direction is held, and the help for a remote or a keyboard
+    float steer = 0, build = 0, heldFor = 0, driftFor = 0, latch = 0;
     int way = 0;
     bool auto_ = false;               // a drift the game started by itself
     bool blocked = false;             // OK that closed a menu does not also use an item

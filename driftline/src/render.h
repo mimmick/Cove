@@ -2,7 +2,7 @@
 #include "race.h"
 
 struct Camera { V3 pos; Basis rot; float fov = 90, aspect = 16 / 9.f; };  // fov is across, in degrees
-struct Particle { V3 p, v; float size, life, span; uint32_t color; };
+struct Particle { V3 p, v; float size, life, span; uint32_t color; V3 dash; };  // dash: a spark, drawn as a streak this long
 constexpr int MAX_PARTICLES = 320;
 // Where a car has just been, for the light trails behind it
 struct Trail {
@@ -20,8 +20,8 @@ struct Sway {
     float turn = 0, flip = 0, yaw = 0;  // a trick, in radians round its length, across and upright
     int8_t kind = -1;             // which version of it
 };
-struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; static constexpr float LIFE = .7f; };
-constexpr int MAX_SHOCKS = 10;
+struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; bool clash = false; V3 v; static constexpr float LIFE = .7f, FLASH = .3f; };  // clash: a flash of light instead of rings
+constexpr int MAX_SHOCKS = 14;
 
 struct Colour { const char* name; uint32_t paint, neon; };
 constexpr int NUM_COLOURS = 10;

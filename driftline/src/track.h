@@ -35,7 +35,7 @@ struct Feature {
     float s, lat, w, len, h;  // w is half the width
 };
 enum HazardKind : uint8_t {
-    HZ_TANKER,   // a freight carrier that drives round the track with everyone else
+    HZ_TANKER,   // the city's own traffic: machines that drive along a stretch of road, on the right with the race and on the left against it
     HZ_PRESS,    // a block that slams down on the road
     HZ_SWEEPER,  // a spinning core that crosses from side to side
     HZ_FIREWALL, // a wall of light over the whole road, with a gap that slides across
@@ -43,19 +43,44 @@ enum HazardKind : uint8_t {
     HZ_CORRUPT,  // a sector that breaks up and heals: while it is broken it infects whoever drives over it
     HZ_POPUP,    // three windows that spring up out of the road, one after another
     HZ_TROJAN,   // looks like a Mystery Box. It is not
+    HZ_ROTOR,    // a hub with three long arms that sweep round just above the road
 };
+// What the traffic looks like. It appears out of a frame of light at one end of its stretch and goes into another at the other end
+enum Look : uint8_t {
+    LK_TRAIN,    // an engine and two wagons
+    LK_RIG,      // a tractor and its trailer
+    LK_RAMP,     // a car carrier with a ramp at the back: there is something on top for whoever drives up
+    LK_SERVER,   // a server on the move
+    LK_COURIER,  // a small one with something in tow
+    NUM_LOOKS
+};
+struct Build { int parts; float len, w, h, apart; };  // half the length and width of one part, its height, and from one part to the next
+constexpr Build BUILDS[NUM_LOOKS] = {{3, 150, 105, 190, 345}, {2, 170, 115, 215, 385}, {1, 520, 190, 115, 0}, {1, 215, 135, 300, 0}, {1, 105, 85, 125, 0}};
 struct Hazard {
     HazardKind kind;
     float s, lat, w, len, h;
-    float period, phase;      // seconds. For a tanker, period is its speed
+    float period, phase;      // seconds. For traffic, period is its speed, below 0 if it comes towards the race, and phase how far along it starts
+    Look look = LK_TRAIN;     // and for traffic only: this, and the length of its stretch
+    float run = 0;
     static constexpr int CELLS = 8, WINDOWS = 3;  // of a worm, and of a set of pop-ups
     static constexpr float GATE = 300;            // half the width of the gap in a firewall
-    int parts() const { return kind == HZ_WORM ? CELLS : kind == HZ_POPUP ? WINDOWS : 1; }
+    int parts() const { return kind == HZ_WORM ? CELLS : kind == HZ_POPUP ? WINDOWS : kind == HZ_TANKER ? BUILDS[look].parts : 1; }
+    // The top of a car carrier: a ramp, a deck, and a lip that throws cars off over its front. How high it is x in front of its middle
+    static constexpr float DECK = 115, LIP = 165, UP = -520, FLAT = -70, KICK = 330, END = 520;
+    static float deck(float x) { return x < UP || x > END ? 0 : x < FLAT ? DECK * (x - UP) / (FLAT - UP) : x < KICK ? DECK : lerpf(DECK, LIP, (x - KICK) / (END - KICK)); }
+    float apart() const { return BUILDS[look].apart; }
+    static constexpr float ARM = 34;              // half the width of a rotor's arm
+    static float arm(float along, float across) { // how far a place is from the nearest arm of a rotor, measured from its hub
+        const float r = sqrtf(along * along + across * across), a = atan2f(across, along) * 3 / (2 * float(M_PI));
+        const float off = fabsf(a - floorf(a + .5f)) * 2 * float(M_PI) / 3;
+        return off < 1.5f ? r * sinf(off) : r;
+    }
 };
-struct Cube { float s, lat; V3 pos, up; };
+struct Cube { float s, lat; V3 pos, up; int8_t on = -1; V3 off; };  // on: the traffic that carries it, off: where on it, along, across and up
 
 // A backdoor: a narrow way of its own between two places of the road, through a green gate in the wall.
 struct Cut {
+    static constexpr float FLARE = 130, FUNNEL = 1300;  // how much wider each side of it is at its ends, and how far the funnel reaches
     float from, to;               // where it leaves the road and comes back
     int8_t side;
     float length = 0, half = 0;
@@ -92,7 +117,13 @@ extern const Theme THEMES[NUM_TRACKS];
 
 struct Tri { uint16_t a, b, c; };
 // What is solid. The walls along the edges are apart: they stop a car, but its wheels do not feel them
-struct TrackMesh { std::vector<V3> verts; std::vector<Tri> tris, walls; };
+// The road and the backdoors come first in `tris`, wound so that their normals point down, then what stands on them.
+struct TrackMesh {
+    std::vector<V3> verts;
+    std::vector<Tri> tris, walls;
+    int floor = 0;                   // how many of the first ones are ground
+    std::vector<int16_t> beside;     // for every wall, the sample it stands at
+};
 
 struct Track {
     static constexpr float STEP = 160;   // about this far between samples
@@ -107,7 +138,7 @@ struct Track {
     std::vector<Hazard> hazards;
     std::vector<Cube> cubes;             // Mystery Boxes
     std::vector<Cube> data;              // Data Acceleration Modules
-    static constexpr int MAX_DATA = 64;
+    static constexpr int MAX_DATA = 64, CARRIERS = 6;
     std::vector<Cut> cuts;
     V3 lo, hi;                           // the space it takes up
 
@@ -139,5 +170,6 @@ struct Track {
 private:
     void open(Cut& c);                   // lays a backdoor and opens the walls for it
     void mouth(Cut& c, bool in);
+    void traffic();                      // sends the city's machines onto every open stretch of road
     void scatter();                      // lays out the modules, once everything else has its place
 };

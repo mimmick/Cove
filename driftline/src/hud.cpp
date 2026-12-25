@@ -187,11 +187,11 @@ void Game::tips(const Player& p) {
         if (k.n) n++;
     };
     const Racer& r = race.racer[p.car];
-    if (r.item && r.roll <= 0 && !r.done) {  // beside the item. Those that are thrown can go backwards
+    if (r.item && !r.done) {  // beside the item. Those that are thrown can go backwards
         const float LEFT = (one ? 48 : 30) + (p.x > 0 && !one && p.h < 700 && p.w < 700 ? MAP_ROOM : 0), y = (one ? 48 : 30) + (one ? 58 : 42);
         add({A_ITEM}, r.item == IT_GLITCH ? "Drop" : r.item == IT_DISC || r.item == IT_SEEKER || r.item == IT_PURGE ? "Throw" : "Use");
         if (r.item == IT_DISC) add({A_UP, A_ITEM}, "Behind");
-        float at = LEFT + 116;
+        float at = LEFT + 184;
         for (int i = 0; i < n; i++) { at += keyCaps(at, y, h, q[i].c, q[i].n, pad.make, 255) + 7; at += gfx::text(at, y + 2, h * .8f, rgba(C_WHITE), q[i].label) + 18; }
         n = 0;
         for (Prompt& k : q) k = Prompt();
@@ -309,7 +309,7 @@ void Game::hud(const Snapshot& s, Player& p) {
     }
     if (cfg.on(S_NAMEPLATES) && !r.done) nameplates(s, p);
     // Holding something that hunts: a bracket round the car that it would go for
-    if (r.roll <= 0 && !r.done && r.place > 0 && (r.item == IT_SEEKER || r.item == IT_PURGE)) {
+    if (!r.done && r.place > 0 && (r.item == IT_SEEKER || r.item == IT_PURGE)) {
         const int at = race.order[r.item == IT_PURGE ? 0 : r.place - 1];
         const float away = len(s.kart[at].pos - me.pos);
         float x, y;
@@ -349,18 +349,26 @@ void Game::hud(const Snapshot& s, Player& p) {
     {
         const float x = LEFT + 50, y = EDGE + 50, pop = 1 + .35f * p.slot;
         rect(x - 52, y - 50, 104, 100, rgba(C_INK, 190), -8);
-        const ItemKind shown = r.roll > 0 ? ItemKind(1 + int(r.roll * 13) % (IT_COUNT - 1)) : r.item;
-        const uint32_t edge = shown ? rgba(ITEMS[shown].color, r.roll > 0 ? 120 : 255) : rgba(0x5a54a0);
+        // The big slot holds the one that goes next, the small one beside it the one after
+        const ItemKind reel = r.roll > 0 ? ItemKind(1 + int(r.roll * 13) % (IT_COUNT - 1)) : IT_NONE;
+        const bool rolling = r.item == IT_NONE && reel;
+        const ItemKind shown = rolling ? reel : r.item, next = rolling ? IT_NONE : reel ? reel : r.spare;
+        const uint32_t edge = shown ? rgba(ITEMS[shown].color, rolling ? 120 : 255) : rgba(0x5a54a0), edge2 = next ? rgba(ITEMS[next].color, reel ? 120 : 230) : rgba(0x5a54a0, 170);
+        const float u = x + 88, w = y + 16;
+        rect(u - 34, w - 32, 68, 64, rgba(C_INK, 170), -5);
+        rect(u - 34, w - 35, 68, 3, edge2); rect(u - 39, w + 32, 68, 3, edge2);
+        if (next) itemIcon(next, u - 2, w, 52, reel ? 130 : 220, time);
+        if (r.spares > 1 && !reel) { snprintf(t, sizeof t, "x%d", r.spares); text(u + 28, w + 6, 22, white, t, 2); }
         rect(x - 52, y - 54, 104, 4, edge); rect(x - 60, y + 50, 104, 4, edge);
-        if (shown) itemIcon(shown, x - 4, y, 84 * pop, r.roll > 0 ? 150 : 255, time);
+        if (shown) itemIcon(shown, x - 4, y, 84 * (r.spare || reel ? 1 : pop), rolling ? 150 : 255, time);
         if (r.count > 1) { snprintf(t, sizeof t, "x%d", r.count); text(x + 40, y + 14, 32, white, t, 2); }
-        if (shown && r.roll <= 0 && numPlayers == 1) {
-            text(x + 66, y - 48, 28, rgba(ITEMS[shown].color), ITEMS[shown].name);
-            if (race.clock < 60 || p.slot > .02f) text(x + 66, y - 18, 20, rgba(DIM), ITEMS[shown].about);
+        if (shown && !rolling && numPlayers == 1) {
+            text(x + 134, y - 48, 28, rgba(ITEMS[shown].color), ITEMS[shown].name);
+            if (race.clock < 60 || p.slot > .02f) text(x + 134, y - 18, 20, rgba(DIM), ITEMS[shown].about);
         }
         float left = 0, full = 1;  // how long what is running still lasts
         if (me.charge > 0) left = me.charge, full = 7.5f; else if (me.ride > 0) left = me.ride, full = 5; else if (r.walling > 0) left = r.walling, full = 3.2f; else if (r.shield > 0) left = r.shield, full = 12;
-        if (left > 0) { rect(x - 56, y + 62, 104, 8, rgba(C_INK, 190), 0); rect(x - 56, y + 62, 104 * clampf(left / full, 0, 1), 8, rgba(r.shield > 0 && me.charge <= 0 && me.ride <= 0 ? 0x7dffb2 : C_YELLOW), 0); }
+        if (left > 0) { rect(x - 56, y + 62, 104, 8, rgba(C_INK, 190), 0); rect(x - 56, y + 62, 104 * clampf(left / full, 0, 1), 8, rgba(r.shield > 0 && me.charge <= 0 && me.ride <= 0 ? 0x9dff2e : C_YELLOW), 0); }
     }
     // Lap and time, top right
     {
@@ -410,6 +418,11 @@ void Game::hud(const Snapshot& s, Player& p) {
         arc(cx, cy, 86, 89, a0, a1, rgba(neon));
         const uint32_t fill = me.free > 0 || me.charge > 0 ? C_WHITE : b > .15f ? C_YELLOW : 0xff5a3c;
         if (b > .005f) arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), rgba(fill));
+        if (!race.running && race.revs[p.car] > 0) {  // on the grid: how the engine revs. Green is right, red is too much
+            const float v = race.revs[p.car];
+            arc(cx, cy, 48, 56, a0, a1, rgba(C_WHITE, 60));
+            arc(cx, cy, 48, 56, a0, lerpf(a0, a1, clampf(v / Race::REV_MOST, .01f, 1)), rgba(v > Race::REV_MOST ? 0xff4f5e : v >= Race::REV_BEST ? 0x5dff6a : C_YELLOW));
+        }
         if (me.drift) {
             static const float AT[4] = {0, DRIFT_PAYS * TEMPO, DRIFT_MORE * TEMPO, DRIFT_FULL * TEMPO};
             const int k = me.tier;
@@ -437,7 +450,7 @@ void Game::hud(const Snapshot& s, Player& p) {
                 snprintf(t, sizeof t, "%d", n + 1);
                 text(EDGE + 24, y + 4, 24, own ? ink : rgba(DIM), t, 1);
                 text(EDGE + 42, y + 4, 24, own ? ink : white, names[i]);
-                if (race.racer[i].item && !own && race.racer[i].roll <= 0) itemIcon(race.racer[i].item, EDGE + 188, y + 16, 28, 230, time);
+                if (race.racer[i].item && !own) itemIcon(race.racer[i].item, EDGE + 188, y + 16, 28, 230, time);
             }
     }
     // Something is on its way
@@ -464,7 +477,7 @@ void Game::hud(const Snapshot& s, Player& p) {
         rect(midX - w / 2 * in, y, w * in, 82, last ? rgba(C_YELLOW, int(240 * out)) : rgba(C_INK, int(210 * out)), -18);
         if (in > .8f) text(midX - 6, y + 2, 74, rgba(last ? C_INK : C_WHITE, int(255 * out)), t, 1);
     } else if (p.noteTime > 0) {
-        const float in = clampf((2 - p.noteTime) * 8, 0, 1), y = midY - 134;
+        const float in = clampf((2 - p.noteTime) * 8, 0, 1), y = midY - (race.clock < 1.6f ? 70 : 134);  // below the word at the start
         const int a = int(255 * clampf(p.noteTime * 3, 0, 1));
         const float w = textWidth(34, p.note) + 50;
         rect(midX - w / 2 * in, y, w * in, 46, rgba(C_INK, a * 205 / 255), -12);
@@ -508,10 +521,12 @@ void Game::board(const Snapshot& s) {
         }
         if (numPlayers == 1 && c > -.4f) {
             uint16_t k[6];
-            const int n = input.solo.binds(A_BOOST, k);
-            const float w = keyCaps(0, 0, 28, k, n, input.solo.make, 0) + 8, all = w + gfx::textWidth(26, "just before GO");
+            const bool auto_ = cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && input.solo.onRemote);
+            const int n = input.solo.binds(auto_ ? A_BOOST : A_GAS, k);
+            static const char* const HOW = "Hold from the second light";
+            const float w = keyCaps(0, 0, 28, k, n, input.solo.make, 0) + 8, all = w + gfx::textWidth(26, HOW);
             keyCaps(640 - all / 2, mid - 14, 28, k, n, input.solo.make);
-            text(640 - all / 2 + w, mid - 14, 26, rgba(C_WHITE), "just before GO");
+            text(640 - all / 2 + w, mid - 14, 26, rgba(C_WHITE), HOW);
         }
     } else if (race.clock < .9f) {
         const float k = 1 + .5f * fmaxf(0, 1 - race.clock * 6);

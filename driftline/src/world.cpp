@@ -575,10 +575,10 @@ struct Builder {
         };
         for (int i = c.mouth[0].join; i < c.mouth[1].join; i++) {
             const Sample &k = c.sample[i], &q = c.sample[i + 1];
-            const float W = k.half;
-            b.quad(P(k, -W, 0), P(k, W, 0), P(q, W, 0), P(q, -W, 0), k.u, rgba(i & 1 ? dark : mix(dark, green, .07f)));
-            b.quad(P(k, -W, -D), P(k, W, -D), P(q, W, -D), P(q, -W, -D), -k.u, rgba(mix(dark, 0, .3f)));
-            for (float s : {-1.f, 1.f}) rail(P(k, s * W, 0), P(q, s * W, 0), k.u, k.r * -s);
+            const float W = k.half, V = q.half;
+            b.quad(P(k, -W, 0), P(k, W, 0), P(q, V, 0), P(q, -V, 0), k.u, rgba(i & 1 ? dark : mix(dark, green, .07f)));
+            b.quad(P(k, -W, -D), P(k, W, -D), P(q, V, -D), P(q, -V, -D), -k.u, rgba(mix(dark, 0, .3f)));
+            for (float s : {-1.f, 1.f}) rail(P(k, s * W, 0), P(q, s * V, 0), k.u, k.r * -s);
             b.layer = 1;
             for (int j = 0; j < 3; j++) if ((i * 5 + j * 3) % 7 < 3) { const float y = -130.f + j * 110; b.quad(P(k, y, 1), P(k, y + 34, 1), lerp(P(k, y + 34, 1), P(q, y + 34, 1), .5f), lerp(P(k, y, 1), P(q, y, 1), .5f), k.u, lit(mix(green, dark, .45f))); }  // lines of code
             b.layer = 0;
@@ -619,26 +619,172 @@ struct Builder {
             paint({{z.s + x0, z.lat + y0}, {z.s + x0, z.lat + y1}, {z.s + x1, z.lat + y1 + 40}, {z.s + x1, z.lat + y0 + 40}}, lit(mix(0xff6a2a, th.road, .45f)), 2);
         }
     }
+    // The ring that the arms of a rotor reach to, painted on the road
+    void dial(const Hazard& z) {
+        const int N = 32;
+        for (int j = 0; j < N; j++) {
+            const float a = 2 * float(M_PI) * j / N, e = 2 * float(M_PI) * (j + .62f) / N, r0 = z.w + 18, r1 = z.w + 52;
+            paint({{z.s + cosf(a) * r0, z.lat + sinf(a) * r0}, {z.s + cosf(a) * r1, z.lat + sinf(a) * r1}, {z.s + cosf(e) * r1, z.lat + sinf(e) * r1}, {z.s + cosf(e) * r0, z.lat + sinf(e) * r0}},
+                  lit(mix(j & 1 ? 0xffd21f : 0xff7a1a, th.road, .3f)), 2);
+        }
+    }
+    // The city's machines. Nobody sits in them: they are part of the grid, and run on two rails of light.
+    // tow: what an engine or a tractor pulls. All of them look along x
+    Mesh machine(Look look, bool tow) {
+        const Build& z = BUILDS[look];
+        const float L = z.len, W = z.w, H = z.h;
+        const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        const uint32_t hull = rgba(0x2a245c), pale = rgba(0x3a3278), dark = rgba(0x1a1640), steel = rgba(0x4a4488);
+        const uint32_t amber = lit(0xffa81f), lime = lit(0x9dff2e), white = lit(0xf2fcff), red = lit(0xff2a3c), blue = lit(0x2fb4ff);
+        b.out.clear();
+        b.begin(1);
+        auto side = [&](float e, float x0, float z0, float x1, float z1, uint32_t c, float y) { b.quad({x0, e * y, z0}, {x1, e * y, z0}, {x1, e * y, z1}, {x0, e * y, z1}, {0, e, 0}, c); };
+        auto face = [&](float x, float y0, float z0, float y1, float z1, uint32_t c) { b.quad({x, y0, z0}, {x, y1, z0}, {x, y1, z1}, {x, y0, z1}, {x < 0 ? -1.f : 1.f, 0, 0}, c); };
+        auto rails = [&](float l) { for (float e : {-1.f, 1.f}) obox(b, f, {-l, e * W * .62f - 9, 6}, {l, e * W * .62f + 9, 20}, blue, 0, false); };
+        auto tail = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(-x - 1.5f, fminf(e * W * .3f, e * W * .92f), z0, fmaxf(e * W * .3f, e * W * .92f), z1, red); b.layer = 0; };
+        auto lamps = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(x + 1.5f, fminf(e * W * .35f, e * W * .92f), z0, fmaxf(e * W * .35f, e * W * .92f), z1, white); b.layer = 0; };
+        auto hitch = [&] { obox(b, f, {L - 4, -12, 44}, {z.apart - L + 4, 12, 62}, steel); };
+        if (look != LK_RAMP) rails(L * .95f);
+        if (look == LK_TRAIN && !tow) {
+            obox(b, f, {-L, -W, 26}, {L * .55f, W, H}, hull, pale);
+            // The nose slopes back
+            b.quad({L, -W, 26}, {L, W, 26}, {L, W, 80}, {L, -W, 80}, {1, 0, 0}, dark);
+            b.quad({L, -W, 80}, {L, W, 80}, {L * .55f, W, H}, {L * .55f, -W, H}, {1, 0, 1}, pale);
+            for (float e : {-1.f, 1.f}) { b.quad({L * .55f, e * W, 26}, {L, e * W, 26}, {L, e * W, 80}, {L * .55f, e * W, H}, {0, e, 0}, hull); }
+            obox(b, f, {-L * .75f, -W * .45f, H}, {-L * .1f, W * .45f, H + 22}, dark, amber, false);
+            b.layer = 1;
+            for (float e : {-1.f, 1.f}) { side(e, -L, 66, L * .9f, 78, lime, W + 1); for (int j = 0; j < 4; j++) side(e, -L * .85f + j * 44, 100, -L * .85f + j * 44 + 24, H - 26, amber, W + 1); }
+            b.layer = 0;
+            lamps(L, 40, 66); tail(L, 40, 70);
+        } else if (look == LK_TRAIN) {  // a flat wagon with cells of data on it
+            obox(b, f, {-L, -W, 26}, {L, W, 58}, hull, dark);
+            for (int j = 0; j < 3; j++)
+                for (float e : {-1.f, 1.f}) {
+                    const float x = -L + 12 + j * (2 * L - 12) / 3, y = e * W * .5f, q = (2 * L - 12) / 3 - 14, high = 58 + (j == 1 ? H - 58 : (H - 58) * .8f);
+                    obox(b, f, {x, y - W * .42f, 58}, {x + q, y + W * .42f, high}, j == 1 ? lit(0xff7a1a) : lit(0x2fb4ff), white, false);
+                    b.layer = 1;
+                    side(e, x + 10, 74, x + q - 10, high - 16, rgba(0x1a1640), W * .92f + 1);
+                    b.layer = 0;
+                }
+            b.layer = 1;
+            for (float e : {-1.f, 1.f}) side(e, -L, 34, L, 48, lime, W + 1);
+            b.layer = 0;
+            tail(L, 32, 54); hitch();
+        } else if (look == LK_RIG && !tow) {
+            obox(b, f, {-L, -W * .8f, 26}, {L, W * .8f, 70}, dark);
+            obox(b, f, {-L * .1f, -W, 60}, {L * .92f, W, H}, hull, pale);
+            for (float e : {-1.f, 1.f}) {
+                obox(b, f, {-L * .7f, e * W * .72f - 14, 70}, {-L * .5f, e * W * .72f + 14, H + 40}, steel, lit(0xff7a1a), false);  // exhausts
+                b.layer = 1;
+                side(e, 0, 76, L * .86f, 88, amber, W + 1); side(e, 0, H - 24, L * .86f, H - 12, amber, W + 1);
+                b.layer = 0;
+            }
+            b.layer = 1;
+            for (int j = 0; j < 5; j++) face(L * .92f + 1.5f, -W * .8f, 84 + j * 24.f, W * .8f, 96 + j * 24.f, j & 1 ? amber : white);
+            b.layer = 0;
+            lamps(L, 36, 62);
+        } else if (look == LK_RIG) {  // a tank with something bright in it
+            obox(b, f, {-L, -W * .8f, 26}, {L, W * .8f, 56}, dark);
+            const int N = 10;
+            const float R = (H - 56) * .5f, c = 56 + R;
+            for (int j = 0; j < N; j++) {
+                const float a0 = 2 * float(M_PI) * j / N, a1 = 2 * float(M_PI) * (j + 1) / N, k = W / R;
+                auto Q = [&](float x, float a, float r) { return V3(x, cosf(a) * R * r * k, c + sinf(a) * R * r); };
+                const V3 o(0, cosf(a0) + cosf(a1), sinf(a0) + sinf(a1));
+                static constexpr float X[6] = {-1, -.62f, -.5f, .5f, .62f, 1};
+                for (int i = 0; i < 5; i++) b.quad(Q(X[i] * L, a0, 1), Q(X[i + 1] * L, a0, 1), Q(X[i + 1] * L, a1, 1), Q(X[i] * L, a1, 1), o, i == 2 ? lit(j & 1 ? 0x7be01e : 0x9dff2e) : i & 1 ? steel : hull);
+                for (float e : {-1.f, 1.f}) b.tri({e * L, 0, c}, Q(e * L, a0, 1), Q(e * L, a1, 1), {e, 0, 0}, j & 1 ? pale : hull);
+            }
+            tail(L, 30, 52); hitch();
+            b.layer = 1;
+            b.quad({-L - 1.5f, 0, c - 44}, {-L - 1.5f, 44, c}, {-L - 1.5f, 0, c + 44}, {-L - 1.5f, -44, c}, {-1, 0, 0}, amber);
+            b.layer = 0;
+        } else if (look == LK_RAMP) {
+            constexpr float X[4] = {Hazard::UP, Hazard::FLAT, Hazard::KICK, Hazard::END};
+            for (int j = 0; j < 3; j++) {
+                const float x0 = X[j], x1 = X[j + 1], z0 = j ? Hazard::deck(x0) : 2, z1 = Hazard::deck(x1 - .1f);
+                b.quad({x0, -W, z0}, {x1, -W, z1}, {x1, W, z1}, {x0, W, z0}, {0, 0, 1}, j == 1 ? pale : hull);
+                for (float e : {-1.f, 1.f}) b.quad({x0, e * W, j ? 22.f : 1.f}, {x1, e * W, 22}, {x1, e * W, z1}, {x0, e * W, z0}, {0, e, 0}, dark);
+                b.layer = 1;
+                for (float e : {-1.f, 1.f}) {
+                    b.quad({x0, e * (W - 16), z0}, {x1, e * (W - 16), z1}, {x1, e * W, z1}, {x0, e * W, z0}, {0, 0, 1}, j ? blue : lime);
+                    b.quad({x0, e * (W + 1), fmaxf(z0 - 12, 1)}, {x1, e * (W + 1), z1 - 12}, {x1, e * (W + 1), z1}, {x0, e * (W + 1), z0}, {0, e, 0}, j ? blue : lime);
+                }
+                b.layer = 0;
+            }
+            b.layer = 2;
+            for (int j = 0; j < 4; j++) {  // up here
+                const float x = X[0] + 50 + j * 100.f;
+                auto on = [&](float x, float y) { return V3(x, y, Hazard::deck(x)); };
+                for (float e : {-1.f, 1.f}) b.quad(on(x + 46, 0), on(x + 78, 0), on(x + 26, e * 105), on(x - 6, e * 105), {0, 0, 1}, j & 1 ? white : amber);
+            }
+            b.layer = 1;
+            for (float e : {-1.f, 1.f}) for (int j = 0; j < 5; j++) side(e, -40 + j * 78.f, 36, 4 + j * 78.f, 84, j & 1 ? amber : lit(0xff7a1a), W + 1);
+            b.layer = 0;
+            face(L, -W, 22, W, Hazard::LIP, hull);
+            for (float e : {-1.f, 1.f}) obox(b, f, {-L * .3f, e * W * .7f - 12, 6}, {L * .96f, e * W * .7f + 12, 22}, blue, 0, false);
+            lamps(L, 40, 74);
+            b.layer = 1;
+            for (int j = 0; j < 7; j++) b.quad({L + 1.5f, -W + 14 + j * 52.f, 100}, {L + 1.5f, -W + 40 + j * 52.f, 100}, {L + 1.5f, -W + 58 + j * 52.f, 136}, {L + 1.5f, -W + 32 + j * 52.f, 136}, {1, 0, 0}, amber);
+            b.layer = 0;
+        } else if (look == LK_SERVER) {  // a rack as high as a house
+            obox(b, f, {-L, -W, 26}, {L, W, 64}, dark);
+            for (int j = 0; j < 4; j++) {
+                const float z0 = 64 + j * (H - 64) / 4, z1 = z0 + (H - 64) / 4 - 10, in = j == 3 ? 24 : 0;
+                obox(b, f, {-L + in, -W + in, z0}, {L - in, W - in, z1}, j & 1 ? hull : pale, j == 3 ? pale : dark, false);
+                b.layer = 1;
+                for (float e : {-1.f, 1.f}) for (int i = 0; i < 6; i++) if ((i * 5 + j * 3) % 7) side(e, -L + 34 + i * 64, z0 + 14, -L + 74 + i * 64, z0 + 30, (i + j) % 3 == 0 ? amber : (i + j) % 3 == 1 ? lime : blue, W - in + 1);
+                for (float e : {-1.f, 1.f}) for (int i = 0; i < 3; i++) face(e * (L - in + 1.5f), -W + 34 + i * 72.f, z0 + 14, -W + 84 + i * 72.f, z0 + 30, (i + j) & 1 ? amber : e < 0 ? red : white);
+                b.layer = 0;
+                obox(b, f, {-L + 30, -W + 30, z1}, {L - 30, W - 30, z1 + 10}, lime, 0, false);
+            }
+            obox(b, f, {-L * .5f, -8, H}, {-L * .5f + 16, 8, H + 110}, steel, red, false);
+            lamps(L, 32, 58); tail(L, 32, 58);
+        } else {  // a small one, with a beam that holds what it brings
+            obox(b, f, {-L, -W, 26}, {L * .6f, W, H}, hull, pale);
+            b.quad({L * .6f, -W, H}, {L * .6f, W, H}, {L, W * .8f, 60}, {L, -W * .8f, 60}, {1, 0, 1}, pale);
+            b.quad({L, -W * .8f, 26}, {L, W * .8f, 26}, {L, W * .8f, 60}, {L, -W * .8f, 60}, {1, 0, 0}, dark);
+            for (float e : {-1.f, 1.f}) { b.quad({L * .6f, e * W, 26}, {L, e * W * .8f, 26}, {L, e * W * .8f, 60}, {L * .6f, e * W, H}, {0, e, 0}, hull); b.layer = 1; side(e, -L, 56, L * .55f, 68, amber, W + 1); side(e, -L * .7f, 82, L * .2f, H - 14, lit(0xff4fa8), W + 1); b.layer = 0; }
+            lamps(L, 34, 54); tail(L, 34, 60);
+            for (float e : {-1.f, 1.f}) b.quad({-L, e * 26 - 4, 84}, {-L, e * 26 + 4, 84}, {-350, e * 8 + 3, 84}, {-350, e * 8 - 3, 84}, {0, 0, 1}, white);
+            obox(b, f, {-L - 16, -36, 70}, {-L, 36, 98}, amber);
+        }
+        return w.pack.add(b, b.end());
+    }
     void hazard(const Hazard& z) {
+        if (z.kind == HZ_TANKER) { w.hazards.push_back({}); return; }
         const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         b.begin(1);
-        if (z.kind == HZ_TANKER) {  // a freight carrier on rails of light
-            const float L = z.len, W = z.w, H = z.h;
-            obox(b, f, {-L, -W, 26}, {L, W, 70}, rgba(BODY3 & 0xffffff));
+        if (z.kind == HZ_ROTOR) {  // a hub, and three arms with a weight at the end of each
+            const int N = 10;
+            auto Q = [&](int j, float r, float h) { const float a = 2 * float(M_PI) * j / N; return V3(cosf(a) * r, sinf(a) * r, h); };
+            const float R = z.len, H = z.h;
+            for (int j = 0; j < N; j++) {
+                const V3 o = Q(j, 1, 0) + Q(j + 1, 1, 0);
+                b.quad(Q(j, R, 0), Q(j + 1, R, 0), Q(j + 1, R, 22), Q(j, R, 22), o, lit(0xff7a1a));
+                b.quad(Q(j, R, 22), Q(j + 1, R, 22), Q(j + 1, R * .8f, H + 60), Q(j, R * .8f, H + 60), o, rgba(j & 1 ? 0x2a245c : 0x3a2a6a));
+                b.quad(Q(j, R * .8f, H + 60), Q(j + 1, R * .8f, H + 60), Q(j + 1, R * .62f, H + 74), Q(j, R * .62f, H + 74), o + V3(0, 0, 2), lit(0x9dff2e));
+                b.tri({0, 0, H + 96}, Q(j, R * .62f, H + 74), Q(j + 1, R * .62f, H + 74), {0, 0, 1}, j & 1 ? lit(0xff4fa8) : rgba(0x241e54));
+            }
             for (int j = 0; j < 3; j++) {
-                const float x = -L + 20 + j * (L * 1.32f) / 2;
-                obox(b, f, {x, -W + 10, 70}, {x + L * .56f, W - 10, H - (j == 1 ? 0 : 26)}, rgba(j & 1 ? 0x1c4a2c : 0x2a245c), rgba(j & 1 ? 0x2a6a3a : 0x3a3278), false);  // infected freight in the middle
-                for (float s : {-1.f, 1.f}) obox(b, f, {x + 14, s * (W - 9) - 2, H * .55f}, {x + L * .56f - 14, s * (W - 9) + 2, H * .55f + 12}, lit(j & 1 ? 0x5dff6a : 0xffa83d));
+                const float a = 2 * float(M_PI) * j / 3, A = Hazard::ARM;
+                const V3 x(cosf(a), sinf(a), 0), y(-sinf(a), cosf(a), 0);
+                const Frame g{{0, 0, 0}, x, y, {0, 0, 1}};
+                obox(b, g, {R * .7f, -A * .8f, 26}, {z.w - 60, A * .8f, H - 14}, rgba(0x241e54), rgba(0x3a3278));
+                obox(b, g, {z.w - 110, -A * 1.5f, 14}, {z.w, A * 1.5f, H + 14}, rgba(0x3a2a6a), rgba(0x4a3a8a));
+                b.layer = 1;
+                b.quad(g.at(R * .7f, -9, H - 12), g.at(z.w - 112, -9, H - 12), g.at(z.w - 112, 9, H - 12), g.at(R * .7f, 9, H - 12), {0, 0, 1}, lit(0xff4fa8));
+                for (float e : {-1.f, 1.f}) {
+                    const float q = e * (A * .8f + 1.5f);
+                    for (int i = 0; i < 5; i++) {  // warning stripes along it
+                        const float x0 = R + 20 + (z.w - R - 160) * i / 5, x1 = x0 + (z.w - R - 160) * .11f;
+                        b.quad(g.at(x0, q, 34), g.at(x1, q, 34), g.at(x1 + 24, q, H - 22), g.at(x0 + 24, q, H - 22), y * e, lit(i & 1 ? 0xffd21f : 0xff7a1a));
+                    }
+                    b.quad(g.at(z.w - 100, e * (A * 1.5f + 1.5f), 40), g.at(z.w - 10, e * (A * 1.5f + 1.5f), 40), g.at(z.w - 10, e * (A * 1.5f + 1.5f), H - 12), g.at(z.w - 100, e * (A * 1.5f + 1.5f), H - 12), y * e, lit(0xff3a4a));
+                }
+                b.quad(g.at(z.w + 1.5f, -A, 34), g.at(z.w + 1.5f, A, 34), g.at(z.w + 1.5f, A, H - 6), g.at(z.w + 1.5f, -A, H - 6), x, lit(0xffd21f));
+                b.layer = 0;
             }
-            obox(b, f, {L - 110, -W + 4, 70}, {L, W - 4, H - 60}, rgba(0x241e54), 0, false);
-            b.layer = 1;
-            b.quad({L + 2, -W + 20, H - 110}, {L + 2, W - 20, H - 110}, {L + 2, W - 20, H - 88}, {L + 2, -W + 20, H - 88}, {1, 0, 0}, lit(0xf2fcff));
-            for (float s : {-1.f, 1.f}) {
-                b.quad({-L - 2, s * 30, 80}, {-L - 2, s * (W - 14), 80}, {-L - 2, s * (W - 14), 190}, {-L - 2, s * 30, 190}, {-1, 0, 0}, lit(0xff3a4a));
-                b.quad({-L, s * W * 1.01f, 40}, {L, s * W * 1.01f, 40}, {L, s * W * 1.01f, 56}, {-L, s * W * 1.01f, 56}, {0, s, 0}, lit(0xff6a2a));
-            }
-            for (int j = 0; j < 4; j++) b.quad({-L - 3, -W + 34 + j * 46.f, 206}, {-L - 3, -W + 60 + j * 46.f, 206}, {-L - 3, -W + 80 + j * 46.f, 232}, {-L - 3, -W + 54 + j * 46.f, 232}, {-1, 0, 0}, lit(0xffd21f));
-            b.layer = 0;
         } else if (z.kind == HZ_PRESS) {
             const float L = z.len * .5f, W = z.w;
             obox(b, f, {-L, -W, 14}, {L, W, 300}, rgba(0x2a245c), rgba(0x3a3278));
@@ -930,7 +1076,7 @@ void buildWorld(const Track& t, World& w) {
         V3 c;
         for (int i = from; i < to; i++) { k.segment(i); c += t.sample[i].pos * (1.f / (to - from)); }
         for (const Feature& f : t.features) { const int i = int(f.s / t.length * t.n()); if (i >= from && i < to) k.furniture(f); }
-        for (const Hazard& z : t.hazards) { const int i = int(z.s / t.length * t.n()); if (i >= from && i < to && z.kind == HZ_PRESS) k.gantry(z); }
+        for (const Hazard& z : t.hazards) { const int i = int(z.s / t.length * t.n()); if (i >= from && i < to) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); } }
         if (from == 0) k.startLine();
         const Mesh m = b.end();
         if (!m.count) continue;
@@ -946,6 +1092,7 @@ void buildWorld(const Track& t, World& w) {
         w.road.push_back({mid, c.length * .6f + 400, w.pack.add(b, b.end())});
     }
     for (const Hazard& z : t.hazards) { b.out.clear(); k.hazard(z); }
+    for (int look = 0; look < NUM_LOOKS; look++) for (int tow = 0; tow < 2; tow++) if (!tow || BUILDS[look].parts > 1) w.traffic[look][tow] = k.machine(Look(look), tow);
     k.surroundings();
     b.begin(4);
     buildSky(b, THEMES[t.id]);

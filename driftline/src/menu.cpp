@@ -602,10 +602,10 @@ void Game::menuDraw() {
         }
         text(200, 456, 21, DIM, "One button can drift and brake: it drifts while you accelerate, and brakes or reverses when you don't.");
         static const char* const tips[] = {"In a drift, steer into the bend to tighten it, or away to run wide. The longer it lasts, the faster your boost fills.",
-            "A trick gives back half your missing boost. Boost in the air to hover. Data modules add speed. A hit knocks out half.",
-            "At top speed your car leaves a light wall. Glance along one for boost. Hit it head on and you spin.",
-            "Data sludge slows you down, unless you boost across it. Viruses drain your boost for a few seconds.",
-            "A green gate in the wall is a backdoor. Drive through it and follow the narrow way behind."};
+            "Accelerate from the second light for a rocket start. A trick gives back half your missing boost. Boost in the air to hover.",
+            "At top speed your car leaves a light wall. Glance off one for boost. Hit it head on and you spin.",
+            "Boost across data sludge, or it slows you down. A green gate in the wall is a backdoor to a narrow way behind.",
+            "City traffic comes at you on the left. Some haulers have a ramp to drive up. You can hold two items at once."};
         for (int i = 0; i < 5; i++) text(200, 482 + i * 24.f, 21, W, tips[i]);
         rect(200, 614, 200, 56, Y, -14);
         text(292, 619, 42, INK, "BACK", 1);

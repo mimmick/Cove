@@ -22,8 +22,8 @@ static void step(int64_t ns, bool draw) {
     if (draw) g.render(320, 180);  // small, since only the camera needs it
 }
 static void run(float sec, bool draw = false) { for (int64_t end = now + int64_t(sec * 1e9); now < end;) step(16666667, draw); }
-static void shot(const std::string& name) {
-    run(.3f, true);  // let the menu settle
+static void shot(const std::string& name, float settle = .3f) {
+    run(settle, true);  // of a menu, or of the camera
     g.render(W, H);
     static unsigned char px[1920 * 1080 * 4];
     if (GLenum e = glGetError()) printf("FAIL gl error %x\n", e);
@@ -63,7 +63,8 @@ int main(int argc, char** argv) {
         const Axis LX = AX_LX, RT = AX_RT;
         auto axis = [&](int a, float v, int dev) { key1(AXIS_FLAG | a, v, dev); };
         auto forget = [&] { for (Device& d : input.devices) d = Device(); for (int p = 0; p < 4; p++) input.assign(p, Input::NOBODY); input.driver = input.last = Input::NOBODY; input.releaseAll(); g.players[0].blocked = false; };
-        auto in = [&](int p = 0) { run(.05f); return g.in[p]; };
+        auto in = [&](int p = 0) { run(.6f);  // long enough for the steering to build up
+            return g.in[p]; };
         auto split = [&](int n, int from) {
             forget();
             for (int p = 0; p < n; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t(p); g.players[p].colour = uint8_t(p); input.assign(p, from + p); }
@@ -100,7 +101,7 @@ int main(int argc, char** argv) {
 
         // Four together, of every kind
         split(4, 21);
-        axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(.3f);
+        axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(.7f);  // steering builds up to all it has
         check(g.in[0].steer > .9f && g.in[1].steer < -.9f && fabsf(g.in[2].steer) < .5f && g.in[2].throttle > .9f && g.in[3].steer < 0 && g.in[3].throttle > .9f, "two gamepads, a keyboard and a remote each drive their own car");
         input.remove(22); run(.05f);
         check(g.screen == SC_PAUSE && input.gone[1] && g.numPlayers == 4, "one is switched off: the race waits for player 2"); shot("12-lost");
@@ -199,8 +200,8 @@ int main(int argc, char** argv) {
         until(0, first(0, FT_CHARGE) - 700, "41-charge"); until(0, first(0, FT_CHAMBER) - 900, "42-chamber");
         until(6, first(6, FT_CHAMBER) - 700, "43-roof"); until(1, first(1, FT_CHAMBER) + 700, "44-inside");
         auto danger = [&](int track, HazardKind k) { static Track t; t.build(track, false); for (const Hazard& z : t.hazards) if (z.kind == k) return z.s; return 0.f; };
-        const struct { int track; HazardKind k; const char* name; } Z[] = {{2, HZ_FIREWALL, "50-firewall"}, {1, HZ_WORM, "51-worm"}, {0, HZ_CORRUPT, "52-corrupt"}, {2, HZ_POPUP, "53-popup"}, {0, HZ_TROJAN, "54-trojan"}, {4, HZ_PRESS, "55-press"}, {4, HZ_SWEEPER, "56-bomb"}};
-        for (const auto& z : Z) until(z.track, danger(z.track, z.k) - 650, z.name);
+        const struct { int track; HazardKind k; const char* name; } Z[] = {{2, HZ_FIREWALL, "50-firewall"}, {1, HZ_WORM, "51-worm"}, {0, HZ_CORRUPT, "52-corrupt"}, {2, HZ_POPUP, "53-popup"}, {0, HZ_TROJAN, "54-trojan"}, {4, HZ_PRESS, "55-press"}, {4, HZ_SWEEPER, "56-bomb"}, {1, HZ_ROTOR, "5a-rotor1"}, {3, HZ_ROTOR, "5b-rotor3"}, {7, HZ_ROTOR, "5c-rotor7"}, {6, HZ_PRESS, "5d-press6"}};
+        for (const auto& z : Z) until(z.track, danger(z.track, z.k) - (z.k == HZ_ROTOR ? 1700 : 650), z.name);
         until(0, first(0, FT_SLUDGE) - 600, "57-sludge");
         for (int t = 0; t < NUM_TRACKS; t++) {  // the beginning of the longest straight of every track
             static Track k; k.build(t, false);
@@ -249,6 +250,182 @@ int main(int argc, char** argv) {
         while (!g.now().kart[0].supersonic) step(16666667, false);
         run(.06f, true); shot("88-sonic1"); run(.12f, true); shot("88-sonic2");
         return 0;
+    }
+    if (what.empty() || what == "clash") {  // into a light wall across a straight, at every angle
+        g.autopilot = false;
+        const Kart& k = g.now().kart[0];
+        const float help = cfg.v[S_HELP], gas = cfg.v[S_AUTO_GAS];
+        cfg.v[S_HELP] = 0; cfg.v[S_AUTO_GAS] = 2;
+        for (int body : {0, 6}) for (float deg : {8.f, 20.f, 32.f, 50.f, 80.f}) {
+            cfg.v[S_BODY] = 6;
+            race(0, 4); input.releaseAll();
+            for (auto* all : {&g.race.track.cubes, &g.race.track.data}) for (Cube& c : *all) c.on = -1;
+            g.race.track.hazards.clear();  // only the wall counts here
+            for (Shot& q : g.race.shots) q = Shot();
+            for (LightWall& w : g.race.walls) w = LightWall();
+            static Track t; t.build(0, false);
+            int at = 0, best = 0;
+            for (int i = 0, n = 0; i < t.n() * 2; i++) { n = fabsf(t.sample[t.wrap(i)].bend) < 1 / 9000.f ? n + 1 : 0; if (n > best) best = n, at = i - n; }
+            const Sample s = t.sample[t.wrap(at + 12)];
+            for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 9;  // nobody else in the way
+            // The wall runs along the middle of the road, laid by car 1
+            const int by = 1;
+            physics::kart(by).body = uint8_t(body);
+            LightWall& w = g.race.walls[by];
+            auto lay = [&] { for (int i = 0; i < 40; i++) w.post[(w.head + 40 + i) % LightWall::N] = {t.surface(t.sample[t.wrap(at + 4 + i)], 0) + s.u * 17, s.u, s.r, g.race.clock + 9, 1}; w.lit = g.race.clock + 9; };
+            const float a = deg * float(M_PI) / 180;
+            const V3 go = s.f * cosf(a) - s.r * sinf(a);
+            Kart& mine = physics::kart(0);
+            const V3 from = t.surface(s, 260) + s.u * 18 ;
+            physics::put(0, from, Basis{go, norm(cross(s.u, go)), s.u}, go * 1900);
+            mine.at = g.race.track.locate(from, t.wrap(at + 12));
+            mine.data = 8; mine.spin = mine.safe = 0; mine.boost = 30;
+            float slow = 1e9f, lat = 1e9f; bool spun = false; int sparks = 0; float turned = 0;
+            for (int f = 0; f < 50; f++) {
+                lay(); step(16666667, true);
+                spun |= k.spin > 0; lat = fminf(lat, k.at.lat);
+                if (g.race.racer[0].clash > .185f) { if (!sparks++) for (int q = 0; q < 3; q++) { step(16666667, true); shot("96-clash" + std::to_string(body) + "-" + std::to_string(int(deg)) + "-" + std::to_string(q), 0); } }
+                if (sparks) slow = fminf(slow, len(k.vel));
+            }
+            turned = atan2f(-dot(k.vel, s.r), dot(k.vel, s.f)) * 180 / float(M_PI);
+            const bool head = deg > 38;
+            check(sparks && spun == head && (mine.data == 8) != head && (head || (slow > 1350 && lat > 15)), "%s's light wall at %.0f degrees: %s, %d sparks, no slower than %.0f of 1900, goes on at %.0f degrees and %.0f from it, %d of 8 modules left", body ? "a cycle" : "a car", deg, spun ? "spins" : "bounces", sparks, slow, turned, lat, mine.data);
+        }
+        cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
+        if (what == "clash") return 0;
+    }
+    if (what.empty() || what == "feel") {  // the start, how steering builds up, and what is solid
+        g.autopilot = false;
+        const float help = cfg.v[S_HELP], gas = cfg.v[S_AUTO_GAS];
+        cfg.v[S_HELP] = 0; cfg.v[S_AUTO_GAS] = 0;
+        const Kart& k = g.now().kart[0];
+        const char* const as[4] = {"at GO", "a little early", "at the right moment", "far too early"};
+        const float early[4] = {0, .6f, 1.6f, 2.6f};
+        float got[4];
+        for (int i = 0; i < 4; i++) {
+            race(0, -3); input.releaseAll();
+            for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
+            while (g.race.clock < -early[i]) step(16666667, false);
+            key1(AXIS_FLAG | AX_RT, 1);
+            if (i >= 2) { while (g.race.clock < -.2f) step(16666667, g.race.clock > -.25f); shot("9b-revs" + std::to_string(i)); }
+            while (g.race.clock < .25f) step(16666667, false);
+            shot("9b-start" + std::to_string(i));
+            while (g.race.clock < 2.5f) step(16666667, false);
+            got[i] = k.progress;
+            key1(AXIS_FLAG | AX_RT, 0);
+        }
+        for (int i = 0; i < 4; i++) printf("     accelerating %s: %.0f from the line after 2.5 s\n", as[i], got[i]);
+        check(got[2] > got[1] + 60 && got[1] > got[0] + 60 && got[3] < got[0] - 100, "the start pays for good timing, and not for haste");
+        for (bool pad : {true, false}) {
+            race(0, 4); input.releaseAll();
+            g.race.track.hazards.clear(); for (auto* all : {&g.race.track.cubes, &g.race.track.data}) for (Cube& c : *all) c.on = -1;
+            for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
+            const Sample s = g.race.track.at(98000);
+            physics::put(0, s.pos + s.u * 18, Basis{s.f, s.r, s.u}, s.f * 1500);
+            Kart& mine = physics::kart(0); mine.at = g.race.track.locate(s.pos, -1); mine.gone = mine.spin = 0;
+            if (pad) { key1(AXIS_FLAG | AX_RT, 1); key1(AXIS_FLAG | AX_LX, 0); } else key1(DPAD_UP, 1, 0, false);
+            run(.1f);
+            if (pad) key1(AXIS_FLAG | AX_LX, 1); else key1(DPAD_RIGHT, 1, 0, false);
+            float rate[3]; const float at[3] = {.1f, .25f, .7f}; float t0 = 0;
+            for (int i = 0; i < 3; i++) { while (t0 < at[i]) { step(16666667, false); t0 += .016666667f; } const V3 f = k.rot.f; for (int j = 0; j < 4; j++) step(16666667, false); t0 += 4 * .016666667f; rate[i] = asinf(len(cross(f, k.rot.f))) / (4 * .016666667f); if (!pad && k.drift) break; }
+            if (pad) check(rate[0] > .15f && rate[1] > rate[0] * 1.2f && rate[2] > rate[1] * 1.15f, "steering builds up: %.2f, %.2f, then %.2f rad/s", rate[0], rate[1], rate[2]);
+            else printf("     with a remote: %.2f, %.2f rad/s\n", rate[0], rate[1]);
+            input.releaseAll();
+        }
+        for (int from = 0; from < 3; from++) {  // through the underside of the road, and through a wall from behind. And not through it from above
+            race(0, 4); input.releaseAll();
+            for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
+            const Sample s = g.race.track.at(98000);
+            const V3 p = from == 0 ? s.pos - s.u * 190 : from == 1 ? s.pos + s.r * (s.half + 130) + s.u * 200 : s.pos + s.u * 300, v = from == 0 ? s.u * 900 : from == 1 ? s.r * -900 + s.u * 150 : s.u * -900;
+            physics::put(0, p, Basis{s.f, s.r, s.u}, v);
+            Kart& mine = physics::kart(0); mine.at = g.race.track.locate(p, -1); mine.gone = 0; mine.spin = 0; mine.safe = 9;
+            float up = -1e9f, down = 1e9f, in = 1e9f;
+            for (int i = 0; i < 40; i++) { step(16666667, false); up = fmaxf(up, dot(k.pos - s.pos, s.u)); down = fminf(down, dot(k.pos - s.pos, s.u)); in = fminf(in, dot(k.pos - s.pos, s.r)); }
+            if (from == 0) check(up > 60, "a car comes up through the road from below (%.0f)", up);
+            if (from == 1) check(in < s.half - 60, "and through a wall from behind it (%.0f, the wall is at %.0f)", in, s.half);
+            if (from == 2) check(down > 0, "but never down through it (%.0f)", down);
+        }
+        cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
+        if (what == "feel") return 0;
+    }
+    if (what.empty() || what == "traffic") {  // up the ramp of a car carrier, over it and off its front; past the others
+        g.autopilot = false;
+        const Kart& k = g.now().kart[0];
+        const float help = cfg.v[S_HELP], gas = cfg.v[S_AUTO_GAS];
+        cfg.v[S_HELP] = 0; cfg.v[S_AUTO_GAS] = 2;
+        int shown[NUM_LOOKS][2] = {}, boxes = 0, mods = 0, tried = 0, crashed = 0;
+        for (int t = 0; t < NUM_TRACKS; t++) for (int m = 0; m < 2; m++) {
+            g.mirror = m;
+            race(t, 1); input.releaseAll();
+            for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f;
+            const Track& tr = g.race.track;
+            for (size_t n = 0; n < tr.hazards.size(); n++) {
+                const Hazard& z = tr.hazards[n];
+                if (z.kind != HZ_TANKER) continue;
+                const bool shoot = m == 0 && !shown[z.look][z.period < 0]++;
+                // Not where it is about to go into its frame
+                for (int i = 0; i < 60 * 40; i++) { const Race::Danger d = g.race.danger(z, g.race.clock); const float on = Race::distance(tr, z.s, d.s); if (d.h >= 1 && (z.period > 0 ? on < z.run * .45f : on > z.run * .6f)) break; for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f; step(16666667, false); }
+                Kart& mine = physics::kart(0);
+                const Race::Danger d = g.race.danger(z, g.race.clock);
+                auto from = [&](float back, float lat) {
+                    const Sample s = tr.at(d.s - back);
+                    const V3 p = tr.surface(s, lat) + s.u * 18;
+                    mine.gone = 0; mine.spin = mine.safe = mine.free = 0; mine.boost = 30; mine.data = 4; mine.trick = 0;
+                    physics::put(0, p, Basis{s.f, s.r, s.u}, s.f * 1600);
+                    mine.at = tr.locate(p, -1);
+                    g.race.racer[0].item = g.race.racer[0].spare = IT_NONE; g.race.racer[0].roll = 0;
+                };
+                auto follow = [&](float lat, bool on) {  // the stick towards a lane
+                    const V3 to = tr.surface(tr.at(k.at.s + 420), lat) - k.pos;
+                    key1(AXIS_FLAG | AX_LX, on ? clampf(atan2f(dot(to, k.rot.r), dot(to, k.rot.f)) * 3, -1, 1) : 0);
+                };
+                if (shoot) {
+                    from(z.len + 700 + (z.period < 0 ? 700 : 0), d.lat + (z.period < 0 ? 330 : -330)); mine.vel = {}; shot("9a-look" + std::to_string(int(z.look)) + (z.period < 0 ? "-oncoming" : ""), .05f);
+                }
+                if (z.look == LK_RAMP) {
+                    from(z.len + 700, d.lat);
+                    float high = 0, slow = 1e9f; bool spun = false; int got = 0, on = 0; float air = 0;
+                    for (int f = 0; f < 150; f++) {
+                        follow(d.lat, air < .1f);
+                        step(16666667, false);
+                        const Race::Danger e = g.race.danger(z, g.race.clock);
+                        const V3 q = k.pos - e.pos;
+                        if (fabsf(dot(q, e.rot.f)) < z.len) { on++; high = fmaxf(high, dot(q, e.rot.u)); }
+                        air = fmaxf(air, k.air); slow = fminf(slow, len(k.vel)); spun |= k.spin > 0;
+                        if (shoot && (f == 24 || f == 48 || f == 70)) { step(16666667, true); shot("97-carrier-" + std::to_string(f), 0); }
+                    }
+                    got = k.data > 4 ? 2 : g.race.racer[0].roll > 0 || g.race.racer[0].item ? 1 : 0;
+                    boxes += got == 1; mods += got == 2;
+                    if (!(high > 125 && slow > 1000)) printf("     at %.3f, d.h %.2f, run %.0f, lat %.0f, up %.0f, spun %d\n", d.s / tr.length, d.h, z.run, k.at.lat, k.at.up, spun);
+                    check(high > 125 && high < 330 && !spun && slow > 1000 && got && air > .1f, "%s%s, carrier %d: %.0f high on it, no slower than %.0f, %.2f s in the air, brings %s", TRACKS[t].name, m ? " mirrored" : "", int(n), high, slow, air, got == 2 ? "modules" : got ? "a box" : "nothing");
+                } else {
+                    // Straight at it, then along its side
+                    from(z.len + 500 + (z.period < 0 ? 900 : 0), d.lat);
+                    bool spun = false;
+                    for (int f = 0; f < 80; f++) { follow(d.lat, true); step(16666667, false); if (shoot && f == (z.period < 0 ? 5 : 8)) { step(16666667, true); shot("98-traffic-" + std::to_string(int(z.look)) + (z.period < 0 ? "-oncoming" : ""), 0); } spun |= k.spin > 0; }
+                    tried++; crashed += spun;
+                }
+            }
+        }
+        g.mirror = false;
+        check(crashed > tried * 8 / 10, "%d of %d times running into other machines is a crash, else a scrape", crashed, tried);
+        check(boxes && mods, "%d carriers brought a box, %d modules", boxes, mods);
+        // Two items: the older one goes first
+        race(0, 2);
+        Racer& r = g.race.racer[0];
+        r.item = r.spare = IT_NONE; r.roll = .01f; run(.05f);
+        const ItemKind first = r.item;
+        r.roll = .01f; run(.05f);
+        const ItemKind second = r.spare;
+        shot("99-two-items");
+        for (int a = 0; a < 3; a++) { r.roll = 0; r.item = a ? IT_DISC : IT_SHIELD; r.count = 1; r.spare = a == 1 ? IT_NONE : IT_SURGE3; r.spares = 3; if (a == 1) r.roll = 1; if (a == 2) r.shield = 9; run(.05f); shot("99-slots" + std::to_string(a)); } r.roll = 0; r.shield = 0;
+        r.item = first; r.count = 1; r.spare = second; r.spares = 1;
+        check(first && second && r.item == first, "holds %s, then %s", ITEMS[first].name, ITEMS[second].name);
+        r.item = IT_SHIELD; r.count = 1; r.spare = IT_SURGE3; r.spares = 3;
+        input.push({now, uint16_t(cfg.bind[A_ITEM][0]), true, 1, 0, 0}); run(.05f); input.push({now, uint16_t(cfg.bind[A_ITEM][0]), true, 0, 0, 0}); run(.05f);
+        check(r.shield > 0 && r.item == IT_SURGE3 && r.count == 3 && !r.spare, "the older one is used, and the newer takes its place (%s x%d)", ITEMS[r.item].name, r.count);
+        cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
+        if (what == "traffic") return 0;
     }
     if (what.empty() || what == "walls") {  // light walls behind a cycle and a car, from behind and from another car
         g.autopilot = true;

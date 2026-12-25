@@ -12,25 +12,32 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 
 ![Data sludge on the road](docs/sludge.png)
 
+![A hauler with a ramp and a Mystery Box on its roof](docs/traffic.png)
+
+![Sparks where a car glances off a light wall](docs/sparks.png)
+
 ![Four players on one screen](docs/split.png)
 
 - Two cups of four tracks: Bitstream Speedway, Prism Harbor, Relay Canyon and Skyline Exchange, then Voltage Foundry, Ghost Sector, Helix Tower and Eclipse Core. Each can also be driven mirrored
 - Sixteen racers, one to four of them people on a split screen. Three speed classes, single races and time trials with saved records
-- Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for two and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted
+- At the start, hold the accelerator from the second light on for a rocket start. Later gives a smaller one, and too early spins the wheels. With automatic throttle, hold boost or OK instead
+- Steering builds up: a direction starts gently and reaches all it has after about half a second. Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for two and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted
 - Drifting fills the boost meter, and it fills quicker the longer you hold the drift. Spend it when you like. In the air it lifts you into a hover, with a little steering
-- Go supersonic and your car leaves a low wall of light behind it: one from a light cycle, two from a car, one behind each row of wheels. Glance along one for boost. Hit it head on and you spin
+- Go supersonic and your car leaves a low wall of light behind it: one from a light cycle, two from a car, one behind each row of wheels. Touch one and sparks fly. At an angle you bounce off, a little boost richer and hardly slower. Hit it head on and you spin out and lose modules
 - Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. The faster you hit the ramp and the more modules you carry, the wilder the trick
 - Data Acceleration Modules, little circuit boards, stand along every track. Each one on board adds pull and a little speed, up to 16: 40% more pull and 5.6% more top speed. A hit knocks half of them out in a ring around the car, for anyone to pick up
 - Green pads fill the boost meter while you drive over them. Magnetic chambers pull you through their coils to top speed and spend no boost
 - Every track is paced like a kart circuit: a few sharp bends, one danger zone, then a very long straight of 220 to 410 metres with a few boosters and room to race
-- Every track crosses over itself, splits in two somewhere, and has a backdoor: a green gate where the wall opens, with arrows that lead in and a narrow way behind it. The way in and out is open and level. It is on the map too. Few of the bots dare to take it
+- Every track crosses over itself, splits in two somewhere, and has a backdoor: a green gate where the wall opens, with arrows that lead in and a narrow way behind it. The way in and out is open and level. It is on the map too. Bots take it on about a quarter of their laps
 - Data sludge slows a car down, but boost carries it across. Some long bends are filled with it on the inside, for those with enough boost to cut the corner
-- Hazards: firewalls, worms, corrupted sectors, pop-ups, trojans that pass for Mystery Boxes, process killers, logic bombs and infected freight. A virus slows the car and drains its boost
-- Mystery Boxes, balls of voxels that will not quite hold together, contain eleven items: Data Disc, Tracer, Malware, Light Wall, Cipher Shield, Packet Surge, Triple Surge, DDoS, Zero Day, Overclock and Uplink
+- Hazards: firewalls, worms, corrupted sectors, pop-ups, trojans that pass for Mystery Boxes, process killers, logic bombs, infected freight, and rotors whose arms sweep a whole stretch of road. A virus slows the car and drains its boost
+- City traffic keeps to its side of the dotted line: haulers, tank trains, server stacks and couriers go your way on the right and come towards you on the left. Some have a ramp at the back, with a Mystery Box or modules on the roof for whoever drives up. Couriers tow a box behind them
+- Only the road, its side walls and what stands on it are solid. The underside and edges of a road, the city and the decoration are not
+- Mystery Boxes, balls of voxels that will not quite hold together, contain eleven items: Data Disc, Tracer, Malware, Light Wall, Cipher Shield, Packet Surge, Triple Surge, DDoS, Zero Day, Overclock and Uplink. You can hold two, and the one you have had for longer goes first
 - Button tips show what to press, drawn as it looks on whatever each player holds: an Xbox or PlayStation controller, a keyboard or a TV remote. They follow the buttons you set
 - Two of the bots are beginners and two are aces. The rest are half and half: rivals who race you for every place, and drivers who are not quite as quick. Who is who changes with every race or cup, and each also has a temperament of its own: the line it takes, how it spends boost and items, and what it risks. They race around the players: a bot that falls behind is slightly quicker, now and then gets a short push and draws slightly better items, and one that gets ahead eases off and draws slightly worse ones
 - Ten vehicles: Boostline's six, and the light cycles Lance, Ronin, Arcade and Wraith
-- 1.6 MB download for 32-bit ARM. Android 8 or newer
+- 1.7 MB download for 32-bit ARM. Android 8 or newer
 
 Driftline is a free, unofficial fan project. It contains no files from any other game or film. RocketSim's author asks people not to sell games made with it, so please don't.
 

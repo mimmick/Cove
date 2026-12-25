@@ -47,7 +47,8 @@ extern const Stats STATS[NUM_BODIES];
 
 constexpr int FULL_DATA = 16;  // modules a car can carry. A hit knocks out half of them, a fall costs three
 // The arcs a drift can hold, as 1 / radius: with the stick pulled against it, let go, and pushed into it
-constexpr float DRIFT_WIDE = 1 / 7500.f, DRIFT_MID = 1 / 2000.f, DRIFT_TIGHT = 1 / 900.f;
+constexpr float DRIFT_WIDE = 1 / 7500.f, DRIFT_MID = 1 / 2250.f, DRIFT_TIGHT = 1 / 1020.f;
+constexpr float STEER = .88f;  // how much of the front wheels' lock a full stick uses
 inline float driftArc(float stick) { return stick < 0 ? lerpf(DRIFT_MID, DRIFT_WIDE, -stick) : lerpf(DRIFT_MID, DRIFT_TIGHT, stick); }
 // The tyres let go as a drift begins and bite again while it is held: it starts loose and wide, and tightens
 // over about two seconds, though never all the way. t: how long it has been held
@@ -70,8 +71,12 @@ void grid(const Track& t, int cars, const uint8_t* bodies, const uint8_t* slots,
 void hold(bool on);                              // cars stand still during the countdown
 void tick(const KartInput* in, KartEvents& ev);
 Kart& kart(int i);
+// A car carrier among the traffic: solid, and it moves. Where it is before the next tick, and how fast it goes
+void carrier(int n, V3 pos, const Basis& b, V3 vel, bool there);
 void hurt(int i, bool tumble, KartEvents& ev);   // spins a car out, unless something protects it
 void push(int i, V3 v);                          // adds to its speed
+void deflect(int i, V3 vel);                     // sends it another way at once, and its nose follows
+void put(int i, V3 pos, const Basis& b, V3 vel);  // somewhere else at once: for tests
 void lose(int i, KartEvents& ev);                // takes it off the track, to come back a moment later
 CarShape shape(int body);
 }

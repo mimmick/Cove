@@ -7,6 +7,8 @@
 #include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionDispatch/btInternalEdgeUtility.h"
 #include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btTriangleInfoMap.h"
 #include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btTriangleIndexVertexArray.h"
+#include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btConvexHullShape.h"
+#include "../../boostline/third_party/RocketSim/libsrc/bullet3-3.24/BulletCollision/CollisionShapes/btCompoundShape.h"
 #include <memory>
 
 namespace rs = RocketSim;
@@ -37,16 +39,30 @@ struct World {
         std::unique_ptr<btTriangleInfoMap> edges;
         std::unique_ptr<btRigidBody> body;
     } part[2];  // the ground, and the walls beside it
+    int floor = 0;
+    std::vector<int16_t> beside;
 };
 constexpr int WALL_GROUP = 1 << 14;  // only the bodies of cars are in it. The rays that carry the wheels are not
 std::unique_ptr<World> world;
+// The car carriers. For Bullet they stand still: a car on one is moved into its frame for the length of a step and
+// back out again, so that wheels and springs feel a ramp that does not move
+struct Carriers {
+    btConvexHullShape ramp, deck, lip;
+    btCompoundShape shape{false};  // three parts need no tree
+    std::unique_ptr<btRigidBody> body[Track::CARRIERS];
+    V3 pos[Track::CARRIERS], vel[Track::CARRIERS];
+    Basis rot[Track::CARRIERS];
+    bool there[Track::CARRIERS] = {};
+};
+Carriers* carriers = nullptr;
 rs::Arena* arena = nullptr;
 rs::Car* cars[MAX_CARS];
 Kart karts[MAX_CARS];
 struct Mind {  // what only this file needs to know about a car
     bool hopHeld = false, hopping = false, wasGround = true;
-    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0, launch = 0, kick = 0;
+    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0, launch = 0, kick = 0, swing = 0, keep = 0, kept = 0;
     V3 before;
+    int8_t on = -1;  // the carrier it is on, or about to drive up
 } mind[MAX_CARS];
 const Track* track = nullptr;
 int numCars = 0, speedClass = 1;
@@ -130,7 +146,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     c = rs::CarControls();
 
     if (k.coil > 0 && k.coil <= DT) k.free = fmaxf(k.free, .6f);  // thrown out of a chamber
-    for (float* t : {&k.coil, &k.free, &k.charge, &k.slow, &k.virus, &k.spin, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
+    for (float* t : {&k.coil, &k.free, &k.charge, &k.slow, &k.virus, &k.spin, &m.keep, &m.align, &m.dashWait, &m.ramp, &m.chain}) *t = fmaxf(0, *t - DT);
     for (float* t : {&k.safe, &m.launch}) *t = fmaxf(0, *t - REAL_DT);
     const Sample road = track->road(k.at);
     const bool back = k.at.cut >= 0;  // in a backdoor: nothing on the road next to it applies
@@ -158,8 +174,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const float ahead = dot(vel, k.rot.f);
 
     const bool door = road.flags & (k.at.lat < 0 ? TF_DOOR_L : TF_DOOR_R);  // beside the way into a backdoor, or out of it
-    k.rough = ground && !door && (k.at.lat < -road.half - 20 || k.at.lat > road.half + 20);
-    if (ground && !back)
+    k.rough = ground && !door && m.on < 0 && (k.at.lat < -road.half - 20 || k.at.lat > road.half + 20);
+    if (ground && !back && m.on < 0)
         for (const Feature& f : track->features)
             if (f.kind == FT_SLUDGE && k.at.s > f.s && k.at.s < f.s + f.len) {
                 // Its shape is rounded at both ends
@@ -185,6 +201,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     m.hopHeld = in.hop;
     // The window is wide on both sides of the edge. On a ramp, or just before a ramp or a gap, a press waits for the
     // edge instead of hopping, so that pressing early is as good as pressing late
+    if (m.on >= 0 && k.at.up > 60) m.ramp = .35f;
     bool edge = m.ramp > 0;
     if (pressed && ground && !edge && !back) {
         const float ahead = fmaxf(200, speed * .28f);
@@ -280,8 +297,20 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             if (tier > k.tier) ev.tierUp |= 1 << i;
             k.tier = uint8_t(tier);
             c.steer = -.5f * k.drift + in.steer * .5f;
+            m.swing = 0;
         } else {
-            c.steer = clampf(in.steer * st.grip, -1, 1);
+            c.steer = clampf(in.steer * st.grip, -1, 1) * STEER;
+            if (fabsf(m.swing) > .01f) {  // knocked off a light wall: the nose comes round within a moment
+                const V3 w = v(body.m_angularVelocity);
+                const float rate = clampf(m.swing * 12, -5, 5);
+                body.m_angularVelocity = b3(w + up * (rate - dot(w, up)));
+                m.swing -= rate * DT;
+            }
+            if (m.keep > 0 && in.throttle >= 0 && speed > 300 && speed < m.kept) {  // until it has, sliding tyres cost it nothing
+                vel += along * (m.kept / speed - 1);
+                along = along * (m.kept / speed);
+                speed = m.kept;
+            }
             if (in.throttle > 0) {
                 if (ahead > want) c.throttle = .01f;
                 const float reach = k.boosting ? top : want;
@@ -436,7 +465,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
                 if (!k.drift) vel += road.r * clampf((f.lat - k.at.lat) * 2.5f - dot(vel, road.r), -700 * DT, 700 * DT);  // and towards the middle
             }
         }
-    if (ground && !held && !back)
+    if (ground && !held && !back && m.on < 0)
         for (const Feature& f : track->features) {
             float d = k.at.s - f.s;
             if (d < -track->length / 2) d += track->length;
@@ -497,6 +526,33 @@ void after(int i, KartEvents& ev) {
     m.stuck = !held && fabsf(cars[i]->controls.throttle) > .3f && speed < 160 && k.spin <= 0 ? m.stuck + DT : 0;
     if (under || m.tipped > .8f || m.stuck > 2) physics::lose(i, ev);
 }
+// Only the upper side of the road is solid, and only the inner side of the walls of the stretch a car is on. Without
+// this it would hit the underside of a road that passes over it, or the tall unseen part of a wall from another level.
+ContactAddedCallback usual = nullptr;
+bool touches(const btCollisionObjectWrapper* a, const btCollisionObjectWrapper* b, int index) {
+    if (!world) return true;
+    const btCollisionObject* o = b->getCollisionObject();
+    const int part = o == world->part[0].body.get() ? 0 : o == world->part[1].body.get() ? 1 : -1;
+    if (part < 0 || index < 0 || size_t(index) * 3 + 2 >= world->part[part].index.size() || (part == 0 && index >= world->floor)) return true;
+    for (int i = 0; i < numCars; i++) {
+        if (&cars[i]->_rigidBody != a->getCollisionObject()) continue;
+        if (part == 1) {
+            const int n = track->n(), d = abs(world->beside[index] - karts[i].at.i) % n;
+            if (karts[i].at.cut < 0 && std::min(d, n - d) > 14) return false;
+        }
+        const int* t = &world->part[part].index[index * 3];
+        const V3 p = v(world->points[t[0]]), in = -norm(cross(v(world->points[t[1]]) - p, v(world->points[t[2]]) - p));
+        return dot(v(a->getWorldTransform().getOrigin()) - p, in) > 0;
+    }
+    return true;
+}
+bool contact(btManifoldPoint& p, const btCollisionObjectWrapper* a, int partA, int indexA, const btCollisionObjectWrapper* b, int partB, int indexB) {
+    if (touches(a, b, indexB) && touches(b, a, indexA)) return usual(p, a, partA, indexA, b, partB, indexB);
+    p.m_distance1 = 100;  // too far apart to matter, and so far off that Bullet drops it when it looks again
+    p.m_localPointB = btVector3(1e4f, 1e4f, 1e4f);
+    p.m_combinedFriction = p.m_combinedRestitution = 0;
+    return true;
+}
 }  // namespace
 
 void physics::prepare() {
@@ -507,6 +563,8 @@ void physics::prepare() {
     cfg.useCustomBroadphase = false;
     arena = rs::Arena::Create(rs::GameMode::THE_VOID, cfg, TICK_HZ);
     arena->_bulletWorld.removeCollisionObject(&arena->ball->_rigidBody);  // no ball in a race
+    usual = gContactAddedCallback;
+    gContactAddedCallback = contact;
     rs::MutatorConfig rules = arena->GetMutatorConfig();
     rules.demoMode = rs::DemoMode::DISABLED;
     rules.bumpForceScale = .3f;
@@ -516,11 +574,48 @@ void physics::prepare() {
     arena->SetCarBumpCallback([](rs::Arena*, rs::Car* by, rs::Car* victim, bool, void*) {
         for (int i = 0; i < numCars; i++) if (cars[i] == by || cars[i] == victim) bumps |= 1 << i;
     }, nullptr);
+    carriers = new Carriers;  // for good, like the arena
+    Carriers& c = *carriers;
+    const float W = BUILDS[LK_RAMP].w;
+    auto hull = [&](btConvexHullShape& h, float x0, float z0, float x1, float z1) {
+        for (float y : {-W, W}) for (V3 p : {V3(x0, y, -20), V3(x1, y, -20), V3(x0, y, z0), V3(x1, y, z1)}) h.addPoint(b3(p * UU_TO_BT), false);
+        h.recalcLocalAabb();
+        h.setMargin(.02f);
+        c.shape.addChildShape(btTransform::getIdentity(), &h);
+    };
+    hull(c.ramp, Hazard::UP, -8, Hazard::FLAT, Hazard::DECK);
+    hull(c.deck, Hazard::FLAT, Hazard::DECK, Hazard::KICK, Hazard::DECK);
+    hull(c.lip, Hazard::KICK, Hazard::DECK, Hazard::END, Hazard::LIP);
+    for (auto& b : c.body) {
+        b = std::make_unique<btRigidBody>(0.f, nullptr, &c.shape);
+        b->setRestitution(rs::RLConst::ARENA_COLLISION_BASE_RESTITUTION);
+        b->setFriction(rs::RLConst::ARENA_COLLISION_BASE_FRICTION);
+        b->setRollingFriction(0);
+        b->setUserPointer(arena);
+    }
+}
+
+void physics::carrier(int n, V3 pos, const Basis& r, V3 vel, bool there) {
+    if (n >= Track::CARRIERS) return;
+    Carriers& c = *carriers;
+    c.pos[n] = pos; c.rot[n] = r; c.vel[n] = vel;
+    btRigidBody* b = c.body[n].get();
+    if (there != c.there[n]) {
+        if (there) arena->_bulletWorld.addRigidBody(b); else arena->_bulletWorld.removeCollisionObject(b);
+        c.there[n] = there;
+    }
+    if (!there) return;
+    btTransform t;
+    t.setOrigin(b3(pos * UU_TO_BT));
+    t.setBasis(btMatrix3x3(r.f.x, r.r.x, r.u.x, r.f.y, r.r.y, r.u.y, r.f.z, r.r.z, r.u.z));
+    b->setWorldTransform(t);
+    arena->_bulletWorld.updateSingleAabb(b);
 }
 
 void physics::load(const Track& t) {
     prepare();
     while (numCars) arena->RemoveCar(cars[--numCars]->id);
+    for (int n = 0; n < Track::CARRIERS; n++) carrier(n, {}, {}, {}, false);
     if (world) { for (auto& p : world->part) if (p.body) arena->_bulletWorld.removeCollisionObject(p.body.get()); world.reset(); }
     world = std::make_unique<World>();
     World& w = *world;
@@ -546,6 +641,8 @@ void physics::load(const Track& t) {
         if (k) arena->_bulletWorld.addRigidBody(p.body.get(), btBroadphaseProxy::StaticFilter, WALL_GROUP);
         else arena->_bulletWorld.addRigidBody(p.body.get());
     }
+    w.floor = w.mesh.floor;
+    w.beside = std::move(w.mesh.beside);
     w.mesh = TrackMesh();
     track = &t;
 }
@@ -602,6 +699,14 @@ void physics::push(int i, V3 p) {
     cars[i]->_rigidBody.m_linearVelocity += b3(p * UU_TO_BT);
     karts[i].vel += p;
 }
+void physics::deflect(int i, V3 to) {
+    Kart& k = karts[i];
+    const V3 up = k.rot.u, was = norm(k.vel - up * dot(k.vel, up)), now = norm(to - up * dot(to, up));
+    mind[i].swing = asinf(clampf(dot(cross(was, now), up), -1, 1));
+    push(i, to - k.vel);
+    mind[i].keep = .35f; mind[i].kept = len(to);
+}
+void physics::put(int i, V3 pos, const Basis& b, V3 vel) { place(i, pos, b, vel); read(i); }
 void physics::lose(int i, KartEvents& ev) {
     Kart& k = karts[i];
     if (k.gone > 0) return;
@@ -669,7 +774,25 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
         }
         drive(i, in[i], ev);
     }
+    auto carry = [&](int i, float way) {  // into its carrier's frame, and out of it a step later
+        const V3 go = carriers->vel[mind[i].on];
+        btRigidBody& b = cars[i]->_rigidBody;
+        b.m_linearVelocity += b3(go * (way * UU_TO_BT));
+        if (way > 0) { b.getWorldTransform().m_origin += b3(go * (DT * UU_TO_BT)); b.m_interpolationWorldTransform = b.getWorldTransform(); }
+    };
+    for (int i = 0; i < numCars; i++) {
+        Mind& m = mind[i];
+        m.on = -1;
+        if (karts[i].gone > 0 || karts[i].ride > 0) continue;
+        for (int n = 0; n < Track::CARRIERS; n++) {
+            if (!carriers->there[n]) continue;
+            const V3 d = karts[i].pos - carriers->pos[n];
+            const float x = dot(d, carriers->rot[n].f), y = dot(d, carriers->rot[n].r), z = dot(d, carriers->rot[n].u);
+            if (x > Hazard::UP - 70 && x < Hazard::END + 60 && fabsf(y) < BUILDS[LK_RAMP].w + 60 && z > Hazard::deck(x) * .5f - 20 && z < Hazard::deck(x) + 120) { m.on = int8_t(n); carry(i, -1); break; }
+        }
+    }
     arena->Step(1);
+    for (int i = 0; i < numCars; i++) if (mind[i].on >= 0) carry(i, 1);
     for (int i = 0; i < numCars; i++) if (karts[i].gone <= 0 && karts[i].ride <= 0) after(i, ev);
     ev.bumped = bumps;
 }

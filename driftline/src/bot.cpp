@@ -4,13 +4,13 @@ void Bot::deal(int temper, int difficulty) {
     static const Nature T[TEMPERS] = {
         //greed thrift spite draft nerve slide early  hug  dare
         {.70f, 1.0f, .8f, .2f, 1.05f, 1.0f, 0, 1.0f, 0},       // the purist: the line, the whole line
-        {1.0f, .55f, .9f, .1f, 1.10f, 1.45f, 180, .85f, .10f},    // the drifter: early in, long slides, and burns what they earn
-        {1.8f, 1.3f, .7f, .1f, .95f, 1.0f, 0, .75f, 0},        // the collector: every module, box and pad
-        {1.0f, 1.0f, 1.8f, .4f, 1.05f, .9f, -120, .90f, .05f},    // the hunter: goes for other cars
-        {.80f, .40f, 1.0f, .1f, 1.25f, 1.1f, -200, .95f, .65f},   // the daredevil: late in, all tricks, never saves boost
-        {1.1f, 1.9f, .6f, .5f, .90f, .8f, 100, .70f, 0},       // the strategist: keeps boost and shields for when they count
-        {.90f, 1.1f, 1.0f, 1.0f, 1.0f, 1.0f, 0, .90f, 0},      // the shadow: lives in slipstreams
-        {1.3f, .9f, 1.2f, .3f, 1.10f, 1.2f, 260, .60f, .55f}};    // the wildcard: takes the road nobody else takes
+        {1.0f, .55f, .9f, .1f, 1.10f, 1.45f, 180, .85f, .28f},    // the drifter: early in, long slides, and burns what they earn
+        {1.8f, 1.3f, .7f, .1f, .95f, 1.0f, 0, .75f, .12f},        // the collector: every module, box and pad
+        {1.0f, 1.0f, 1.8f, .4f, 1.05f, .9f, -120, .90f, .18f},    // the hunter: goes for other cars
+        {.80f, .40f, 1.0f, .1f, 1.25f, 1.1f, -200, .95f, .75f},   // the daredevil: late in, all tricks, never saves boost
+        {1.1f, 1.9f, .6f, .5f, .90f, .8f, 100, .70f, .15f},       // the strategist: keeps boost and shields for when they count
+        {.90f, 1.1f, 1.0f, 1.0f, 1.0f, 1.0f, 0, .90f, .15f},      // the shadow: lives in slipstreams
+        {1.3f, .9f, 1.2f, .3f, 1.10f, 1.2f, 260, .60f, .70f}};    // the wildcard: takes the road nobody else takes
     nature = T[temper % TEMPERS];
     for (float* f : {&nature.greed, &nature.thrift, &nature.spite, &nature.draft, &nature.slide}) *f *= around(1, .18f);
     nature.nerve *= around(1, .06f);
@@ -21,7 +21,7 @@ void Bot::deal(int temper, int difficulty) {
     if (grade == G_BEGINNER) {  // wide of the line, short timid slides, boost forgotten in the tank, late to see trouble
         nature.hug *= .45f; nature.slide *= .45f; nature.thrift = fmaxf(nature.thrift, 1) * 1.5f; nature.dare = 0; nature.nerve = 1.25f; nature.greed *= .7f; nature.spite *= .6f;
     } else if (grade == G_FAIR) {
-        nature.hug *= .85f; nature.slide *= .8f; nature.thrift *= 1.25f; nature.dare *= .5f;
+        nature.hug *= .85f; nature.slide *= .8f; nature.thrift *= 1.25f; nature.dare *= .7f;
     } else if (grade == G_ACE) {  // knows every corner, spends what it earns and sees things coming
         nature.hug = fmaxf(nature.hug, .95f); nature.slide = fmaxf(nature.slide, 1.2f); nature.thrift = fminf(nature.thrift, .7f); nature.nerve = clampf(nature.nerve, 1, 1.05f); nature.greed = fmaxf(nature.greed, 1.1f);
     }
@@ -69,7 +69,7 @@ void Bot::think(const Race& r, int me) {
             nearest = d;
             aim = clampf(aim, f.lat - f.w * .7f, f.lat + f.w * .7f);
         }
-        if (self.item == IT_NONE && self.roll <= 0) {
+        if (self.spare == IT_NONE && self.roll <= 0) {
             float best = 1e9f;
             for (size_t c = 0; c < t.cubes.size(); c++) {
                 const float d = Race::distance(t, k.at.s, t.cubes[c].s);
@@ -125,15 +125,55 @@ void Bot::think(const Race& r, int me) {
     };
     if (!carried && !back) for (const Feature& f : t.features) if (f.kind == FT_SLUDGE) avoid(f.s + f.len * .5f, f.lat, f.w + 90, 1700 + f.len * .5f);
     for (const Shot& q : r.shots) if (q.kind == IT_GLITCH) avoid(q.s, q.lat, 210, 1100);
+    auto dodge = [&] {
+        if (!back) for (size_t n = 0; n < t.hazards.size(); n++) {
+            const Hazard& z = t.hazards[n];
+            if (z.kind != HZ_TANKER && z.kind != HZ_ROTOR) continue;
+            const float d = Race::distance(t, k.at.s, z.s);
+            if (z.kind == HZ_TANKER) {  // the traffic: pass it on the side with more room, or up the ramp if that is straight ahead
+                if (d > 3600 || d < -z.run - 600) continue;
+                const float go = dot(k.vel, t.sample[k.at.i].f) - z.period;
+                for (int part = 0; part < z.parts(); part++) {
+                    const Race::Danger o = r.danger(z, r.clock, part);
+                    const float far = Race::distance(t, k.at.s, o.s);
+                    if (o.h <= 0 || far < -z.len - 60 || far > z.len + clampf(go * 1.5f * (.6f + .4f * care), 500, 3600) || fabsf(aim - o.lat) > z.w + 165) continue;
+                    if (z.look == LK_RAMP && (k.at.up > 40 || fabsf(k.at.lat - o.lat) < (far < z.len + 250 ? 150.f : 110.f)) && speed > z.period + 150) { aim = clampf(aim, o.lat - 90, o.lat + 90); continue; }
+                    const bool right = fabsf(k.at.lat - o.lat) > 60 ? k.at.lat > o.lat : o.lat < 0;
+                    aim = o.lat + (right ? 1.f : -1.f) * (z.w + 175);
+                    if (fabsf(aim) > road.half - 90) aim = o.lat - (right ? 1.f : -1.f) * (z.w + 175);
+                }
+                continue;
+            }
+            if (z.kind == HZ_ROTOR) {  // the way through that needs the least steering, by where the arms will be
+                if (d < -z.w * .6f || d > (900 + z.w) * (care + .4f) || skill == 0 && (me + self.lap + int(n)) % 3 == 0) continue;
+                const float rate = 2 * float(M_PI) / z.period, on = fmaxf(speed, 700) * TEMPO;
+                auto clear = [&](float lat) {
+                    for (float x = fmaxf(-z.w, -d); x <= z.w; x += 80) {
+                        const float y = lat - z.lat, far = sqrtf(x * x + y * y);
+                        if (far > z.w + 60) continue;
+                        if (far < z.len + 90) return false;
+                        const float a = rate * (r.clock + (d + x) / on), c = cosf(a), s = sinf(a);  // measured from an arm
+                        if (Hazard::arm(x * c + y * s, y * c - x * s) < Hazard::ARM + 85) return false;
+                    }
+                    return true;
+                };
+                float best = 1e9f, to = aim;
+                for (float l = -road.half + 130; l <= road.half - 130; l += 110) if (fabsf(l - k.at.lat) < fmaxf(d + z.w, 200) * .8f && fabsf(l - aim) * .5f + fabsf(l - k.at.lat) < best && clear(l)) { best = fabsf(l - aim) * .5f + fabsf(l - k.at.lat); to = l; }
+                aim = to;
+                continue;
+            }
+        }
+    };
+    dodge();
     for (size_t n = 0; n < t.hazards.size() && !back; n++) {
         const Hazard& z = t.hazards[n];
         const float d = Race::distance(t, k.at.s, z.s);
-        if (z.kind != HZ_TANKER && (d < (z.kind == HZ_CORRUPT ? -z.len : 0) || d > 1700)) continue;
-        const float eta = z.kind == HZ_TANKER ? 0 : fmaxf(d, 0) / fmaxf(speed, 500) / TEMPO;  // on the race clock
+        if (z.kind == HZ_TANKER || z.kind == HZ_ROTOR) continue;  // see dodge
+        if (d < (z.kind == HZ_CORRUPT ? -z.len : 0) || d > 1700) continue;
+        const float eta = fmaxf(d, 0) / fmaxf(speed, 500) / TEMPO;  // on the race clock
         const Race::Danger o = r.danger(z, r.clock + eta);
         switch (z.kind) {
-        case HZ_PRESS: if (o.h > .75f && r.danger(z, r.clock + eta + .25f).h > .75f) break; [[fallthrough]];
-        case HZ_TANKER: avoid(o.s, o.lat, z.w + 170, 1700); break;
+        case HZ_PRESS: if (o.h > .75f && r.danger(z, r.clock + eta + .25f).h > .75f) break;             avoid(o.s, o.lat, z.w + 170, 1700); break;
         case HZ_SWEEPER: avoid(o.s, o.lat, z.len + 190, 1700); break;
         case HZ_FIREWALL: if (d < 1700 * care) aim = clampf(aim, o.lat - Hazard::GATE + 130, o.lat + Hazard::GATE - 130); break;
         case HZ_CORRUPT: if (o.h > 0) avoid(z.s + z.len / 2, z.lat, z.w + 90, 1700); break;
@@ -155,6 +195,7 @@ void Bot::think(const Race& r, int me) {
             if (d < 1700 * care) aim = to;
             break;
         }
+        default: break;
         }
     }
     for (int i = 0; i < r.cars; i++) {   // and other cars, when closing in on them
@@ -176,6 +217,7 @@ void Bot::think(const Race& r, int me) {
             if (right ? aim < at.lat + 110 : aim > at.lat - 110) aim = at.lat + (right ? 110 : -110);
         }
     }
+    dodge();  // whoever made room for others has another look
     if (back || door >= 0) {  // to the door in the wall, and then down the middle
         const Cut& c = t.cuts[back ? k.at.cut : door];
         if (back || road.half <= c.half + 1) aim = 0;
@@ -237,7 +279,7 @@ void Bot::act(const Race& r, int me, KartInput& out) {
     out.boost = boosting && k.free <= 0;
     if (!r.running) return;
 
-    if (self.item == IT_NONE || self.roll > 0 || itemWait > 0 || !k.onGround) return;
+    if (self.item == IT_NONE || itemWait > 0 || !k.onGround) return;
     float ahead = 1e9f, behind = 1e9f;
     for (int i = 0; i < r.cars; i++) {
         if (i == me) continue;

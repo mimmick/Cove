@@ -40,11 +40,13 @@ struct LightWall {
     float lit = 0;                           // when the last of it goes out
 };
 struct Racer {
-    ItemKind item = IT_NONE;
+    ItemKind item = IT_NONE, spare = IT_NONE;  // the one it has had for longer, which goes first, and the next
+    uint8_t spares = 0;
     uint8_t count = 0, place = 0, lap = 0;   // lap: 0 before the line, then 1 to LAPS
     bool human = false, done = false, wrongWay = false;
     float roll = 0;               // seconds until the box shows what is inside
     float shield = 0, walling = 0;  // seconds left
+    float clash = 0;              // seconds until touching a light wall throws sparks again
     float draft = 0;              // how long it has been in somebody's slipstream
     float time = 0, lapStart = 0, best = 0, last = 0;  // seconds
     float back = 0;               // seconds spent going the wrong way
@@ -52,7 +54,7 @@ struct Racer {
     int points = 0;
 };
 enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM, FX_DATA,
-                        FX_POPUP, FX_VIRUS, FX_TROJAN };
+                        FX_POPUP, FX_VIRUS, FX_TROJAN, FX_CLASH, FX_STALL, FX_SCRAPE };
 struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };  // by: a car, or -2 and below for a hazard, -2 - its kind
 struct RaceEvents : KartEvents {
     Fx fx[32];
@@ -74,6 +76,9 @@ public:
     int cars = 0, speedClass = 1, skill = 1;
     bool fudge = true;            // off only in tests
     bool trial = false;           // alone against the clock
+    // The start: how long the accelerator has been held when the lights go out. Just right is from the second light on
+    static constexpr float REV_SOME = .2f, REV_BEST = 1.25f, REV_MOST = 2.05f;
+    float revs[MAX_CARS] = {};
     bool running = false;         // the countdown is over
     float clock = 0;              // seconds since GO. Negative before it
     Racer racer[MAX_CARS];
@@ -99,6 +104,7 @@ public:
     // Where hazards are at a moment. h: how high a press hangs, 0 to 1
     struct Danger { V3 pos; Basis rot; float s, lat, h; };
     Danger danger(const Hazard& z, float t, int part = 0) const;  // h: how high, or how much of it there is, 0 to 1
+    V3 riding(const Cube& c, float t, float& there) const;        // where a box on the city's traffic is, and how much of it there is
     static float distance(const Track& t, float from, float to);  // along the track, the short way round
 private:
     void use(int i, bool back, RaceEvents& ev);
@@ -107,6 +113,7 @@ private:
     void moveShots(RaceEvents& ev);
     void moveWalls(RaceEvents& ev);
     void dangers(RaceEvents& ev);
+    void haul();                  // moves the car carriers, and whatever rides on the traffic
     void modules(RaceEvents& ev);
     void places();
     void field();                 // who drives how well
@@ -115,8 +122,8 @@ private:
     // to -1 for how far ahead. Within sight of each other everybody drives as they are
     float slack(int i) const;
     float nudge[MAX_CARS] = {};   // seconds until a bot that has dropped back may get another push
-    bool itemHeld[MAX_CARS] = {}, boostHeld[MAX_CARS] = {};
-    float early[MAX_CARS] = {};
+    bool itemHeld[MAX_CARS] = {};
+    float stall[MAX_CARS] = {};   // wheels that spin on the spot after revving too long
     int ticks = 0, nextDrop = 0;
     uint32_t rng = 1;
     uint32_t rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return rng; }
