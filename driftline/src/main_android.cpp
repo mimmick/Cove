@@ -135,47 +135,110 @@ static void audioStart() {
 }
 
 // ---- Input ----------------------------------------------------------------
-struct Device {  // what each controller last reported, since sticks and D-pads repeat themselves
-    int32_t id;
-    float last[AX_COUNT];
-    int hatX, hatY;
+struct Known {  // what each controller is, and last reported, since sticks and D-pads repeat themselves
+    int32_t id = INT32_MIN;
+    uint8_t make = MAKE_XBOX;
+    bool pad = false;      // it has sent something only a gamepad does. Some remotes call themselves gamepads
+    bool raw = false;      // a PlayStation controller without its driver, whose buttons come in Sony's own order
+    float last[AX_COUNT] = {};
+    int hatX = 0, hatY = 0;
 };
-static Device& device(int32_t id) {
-    static Device all[8];
-    static int next = 0;
-    for (Device& d : all) if (d.id == id) return d;
-    Device& d = all[next++ & 7];
-    d = {id, {}, 0, 0};
-    return d;
-}
-// PlayStation controllers have shapes on their buttons. Only Java knows who made a controller
 static JNIEnv* env = nullptr;
-static uint8_t makeOf(int32_t id) {
-    static struct { int32_t id = INT32_MIN; uint8_t make = MAKE_XBOX; } all[8];
-    static int next = 0;
-    for (auto& d : all) if (d.id == id) return d.make;
-    auto& d = all[next++ & 7];
-    d.id = id; d.make = MAKE_XBOX;
-    if (!env || env->PushLocalFrame(8)) return d.make;
-    if (jclass c = env->FindClass("android/view/InputDevice")) {
-        const jmethodID get = env->GetStaticMethodID(c, "getDevice", "(I)Landroid/view/InputDevice;"), vendor = env->GetMethodID(c, "getVendorId", "()I");
-        jobject o = get && vendor ? env->CallStaticObjectMethod(c, get, jint(id)) : nullptr;
-        if (o && !env->ExceptionCheck() && env->CallIntMethod(o, vendor) == 0x054c) d.make = MAKE_PLAYSTATION;
+// Asks Java, which alone knows, for the name and the maker of a device
+static void describe(Known& k) {
+    if (!env || env->PushLocalFrame(24)) { if (env) env->ExceptionClear(); return; }
+    jclass c = env->FindClass("android/view/InputDevice");
+    jobject o = c ? env->CallStaticObjectMethod(c, env->GetStaticMethodID(c, "getDevice", "(I)Landroid/view/InputDevice;"), jint(k.id)) : nullptr;
+    if (o && !env->ExceptionCheck()) {
+        const int sources = env->CallIntMethod(o, env->GetMethodID(c, "getSources", "()I"));
+        const bool sony = env->CallIntMethod(o, env->GetMethodID(c, "getVendorId", "()I")) == 0x054c;
+        if (sony) k.make = MAKE_PLAYSTATION;
+        if ((sources & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK || k.pad) {
+            Device& d = input.device(k.id);
+            d.gamepad = k.pad = true;
+            if (jstring n = (jstring)env->CallObjectMethod(o, env->GetMethodID(c, "getName", "()Ljava/lang/String;"))) {
+                if (const char* s = env->GetStringUTFChars(n, nullptr)) {
+                    int j = 0;
+                    for (const char* q = s; *q && j < int(sizeof d.name) - 1; q++) if (*q >= 32 && *q < 127) d.name[j++] = *q;
+                    d.name[j] = 0;
+                    env->ReleaseStringUTFChars(n, s);
+                }
+            }
+            // Android folds controllers that look the same to it into one device. Each still brings a stick of its own
+            jobject list = env->CallObjectMethod(o, env->GetMethodID(c, "getMotionRanges", "()Ljava/util/List;"));
+            jclass lc = env->FindClass("java/util/List"), rc = env->FindClass("android/view/InputDevice$MotionRange");
+            if (list && lc && rc && !env->ExceptionCheck()) {
+                const jmethodID at = env->GetMethodID(lc, "get", "(I)Ljava/lang/Object;"), axis = env->GetMethodID(rc, "getAxis", "()I"), source = env->GetMethodID(rc, "getSource", "()I");
+                const int n = env->CallIntMethod(list, env->GetMethodID(lc, "size", "()I"));
+                int sticks = 0;
+                for (int i = 0; i < n; i++) {
+                    jobject r = env->CallObjectMethod(list, at, i);
+                    if (r && env->CallIntMethod(r, axis) == AMOTION_EVENT_AXIS_X && (env->CallIntMethod(r, source) & AINPUT_SOURCE_JOYSTICK) == AINPUT_SOURCE_JOYSTICK) sticks++;
+                    env->DeleteLocalRef(r);
+                }
+                d.copies = uint8_t(sticks < 1 ? 1 : sticks > 4 ? 4 : sticks);
+            }
+            if (sony && !env->ExceptionCheck()) {  // BUTTON_C is no part of Android's layouts for them
+                const jint want = 98;
+                jintArray q = env->NewIntArray(1);
+                env->SetIntArrayRegion(q, 0, 1, &want);
+                if (jbooleanArray r = (jbooleanArray)env->CallObjectMethod(o, env->GetMethodID(c, "hasKeys", "([I)[Z"), q)) { jboolean b = 0; env->GetBooleanArrayRegion(r, 0, 1, &b); k.raw = b; }
+            }
+            LOGI("controller %d: %s, %d in one%s", k.id, d.name, d.copies, k.raw ? ", raw buttons" : "");
+        }
     }
     env->ExceptionClear();
     env->PopLocalFrame(nullptr);
-    return d.make;
 }
-static void setAxis(int64_t t, Device& d, int a, float v) {
+static Known known[MAX_DEVICES];
+static Known& device(int32_t id) {
+    static int next = 0;
+    for (Known& d : known) if (d.id == id) return d;
+    Known& d = known[next++ % MAX_DEVICES];
+    d = Known();
+    d.id = id;
+    describe(d);
+    return d;
+}
+// Once a second: what has come and gone. A controller that is switched off never says that it let go of its stick
+static void lookAround() {
+    if (!env || env->PushLocalFrame(8)) { if (env) env->ExceptionClear(); return; }
+    jclass c = env->FindClass("android/view/InputDevice");
+    jintArray a = c ? (jintArray)env->CallStaticObjectMethod(c, env->GetStaticMethodID(c, "getDeviceIds", "()[I")) : nullptr;
+    if (a && !env->ExceptionCheck()) {
+        jint ids[64];
+        const int n = env->GetArrayLength(a);
+        if (n > 0 && n <= 64) {
+            env->GetIntArrayRegion(a, 0, n, ids);
+            static jint seen[64];
+            static int seenN = 0;
+            if (n != seenN || memcmp(ids, seen, n * sizeof *ids)) {
+                auto in = [](const jint* l, int m, int32_t id) { for (int i = 0; i < m; i++) if (l[i] == id) return true; return false; };
+                for (Known& d : known) if (d.id > 0 && !in(ids, n, d.id)) { input.remove(d.id); d = Known(); }
+                for (int i = 0; i < n; i++) if (ids[i] > 0 && !in(seen, seenN, ids[i])) {
+                    Known d;
+                    d.id = ids[i];
+                    describe(d);
+                    if (d.pad) device(d.id);  // only gamepads take a place before they are used
+                }
+                memcpy(seen, ids, n * sizeof *ids);
+                seenN = n;
+            }
+        }
+    }
+    env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+}
+static void setAxis(int64_t t, Known& d, int a, float v) {
     if (v == d.last[a]) return;
     d.last[a] = v;
-    input.push({t, uint16_t(AXIS_FLAG | a), true, v, d.id, makeOf(d.id)});
+    input.push({t, uint16_t(AXIS_FLAG | a), true, v, d.id, d.make});
 }
-static void setHat(int64_t t, const Device& d, int neg, int pos, float v, int& state) {
+static void setHat(int64_t t, const Known& d, int neg, int pos, float v, int& state) {
     int s = v > .5f ? 1 : v < -.5f ? -1 : 0;
     if (s == state) return;
-    if (state) input.push({t, uint16_t(state > 0 ? pos : neg), true, 0, d.id, makeOf(d.id)});
-    if (s) input.push({t, uint16_t(s > 0 ? pos : neg), true, 1, d.id, makeOf(d.id)});
+    if (state) input.push({t, uint16_t(state > 0 ? pos : neg), true, 0, d.id, d.make});
+    if (s) input.push({t, uint16_t(s > 0 ? pos : neg), true, 1, d.id, d.make});
     state = s;
 }
 static int32_t onInput(android_app*, AInputEvent* e) {
@@ -186,15 +249,22 @@ static int32_t onInput(android_app*, AInputEvent* e) {
         case AKEYCODE_SLEEP: case AKEYCODE_WAKEUP: case AKEYCODE_ASSIST: case AKEYCODE_TV_INPUT: return 0;
         }
         if (code <= 0 || code >= key::COUNT) return 0;
-        bool pad = AInputEvent_getSource(e) & (AINPUT_SOURCE_GAMEPAD & ~AINPUT_SOURCE_CLASS_BUTTON);
+        Known& d = device(AInputEvent_getDeviceId(e));
+        if (d.raw && code >= AKEYCODE_BUTTON_A && code <= AKEYCODE_BUTTON_SELECT) {
+            static constexpr uint8_t SONY[] = {99, 96, 97, 100, 102, 103, 104, 105, 109, 108, 0, 0, 107, 106};  // square, cross, circle, triangle, L1, R1, L2, R2, share, options
+            if (SONY[code - AKEYCODE_BUTTON_A]) code = SONY[code - AKEYCODE_BUTTON_A];
+        }
+        if (code >= AKEYCODE_BUTTON_A && code <= AKEYCODE_BUTTON_SELECT) d.pad = true;
+        const bool pad = d.pad && AInputEvent_getSource(e) & (AINPUT_SOURCE_GAMEPAD & ~AINPUT_SOURCE_CLASS_BUTTON);
         if (act == AKEY_EVENT_ACTION_MULTIPLE || (act == AKEY_EVENT_ACTION_DOWN && AKeyEvent_getRepeatCount(e))) return 1;
-        input.push({AKeyEvent_getEventTime(e), uint16_t(code), pad, act == AKEY_EVENT_ACTION_DOWN ? 1.f : 0.f, AInputEvent_getDeviceId(e), makeOf(AInputEvent_getDeviceId(e))});
+        input.push({AKeyEvent_getEventTime(e), uint16_t(code), pad, act == AKEY_EVENT_ACTION_DOWN ? 1.f : 0.f, d.id, d.make});
         return 1;
     }
     if ((AInputEvent_getSource(e) & AINPUT_SOURCE_JOYSTICK) != AINPUT_SOURCE_JOYSTICK) return 0;
     // Batched events carry older samples too. Each keeps its own timestamp.
     size_t hist = AMotionEvent_getHistorySize(e);
-    Device& d = device(AInputEvent_getDeviceId(e));
+    Known& d = device(AInputEvent_getDeviceId(e));
+    d.pad = true;
     for (size_t i = 0; i <= hist; i++) {
         bool cur = i == hist;
         int64_t t = cur ? AMotionEvent_getEventTime(e) : AMotionEvent_getHistoricalEventTime(e, i);
@@ -349,6 +419,9 @@ void android_main(android_app* app) {
         }
         if (app->destroyRequested) break;
         if (!active) continue;
+
+        static int64_t looked = 0;
+        if (nowNs() - looked > 1000000000) { looked = nowNs(); lookAround(); }
 
         // 3. Physics and controls: every tick that is due
         int64_t a = nowNs();

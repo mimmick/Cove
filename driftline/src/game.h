@@ -7,7 +7,7 @@
 
 enum Mode : uint8_t { M_MENU, M_CUP, M_SINGLE, M_TRIAL };
 enum Phase : uint8_t { P_LOADING, P_INTRO, P_RACE, P_OVER };
-enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_COUNT };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_PADS, SC_COUNT };
 
 enum Tip : uint8_t { TIP_NONE, TIP_TRICK, TIP_HOVER, TIP_DRIFT, TIP_BOOST, TIP_REVERSE, TIP_COUNT };
 
@@ -18,7 +18,7 @@ struct Player {
     int navX = 0, navY = 0;
     float navTime = 0;
     int car = 0;
-    const Pad* pad = &input;
+    const Pad* pad = &input.solo;
     Camera cam;
     V3 dir{1, 0, 0}, up{0, 0, 1};     // where the camera looks along the road, and its idea of up
     float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0, aside = 0;
@@ -106,6 +106,8 @@ private:
     void joinMove(Player& p, int dx, int dy);
     void joinTick();
     void joinDraw();
+    void padsTick();
+    void padsDraw();
     void close();
     int joined() const { int n = 0; for (const Player& p : players) n += p.in; return n; }
     bool allReady() const { for (const Player& p : players) if (p.in && !p.ready) return false; return joined() > 1; }

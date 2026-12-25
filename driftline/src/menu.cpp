@@ -7,7 +7,7 @@
 namespace {
 enum Kind : uint8_t { ACT, SLIDER, CHOICE };
 enum Act { AC_NONE, AC_CUP, AC_SINGLE, AC_TRIAL, AC_JOIN, AC_START, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
-           AC_BINDS, AC_RESUME, AC_AGAIN, AC_LEAVE, AC_BACK, AC_NEXT, AC_CHANGE, AC_RESET_CAM, AC_RESET_CTL };
+           AC_BINDS, AC_RESUME, AC_AGAIN, AC_LEAVE, AC_BACK, AC_NEXT, AC_CHANGE, AC_PADS, AC_RESET_CAM, AC_RESET_CTL };
 struct Item {
     const char* label;
     Kind kind;
@@ -60,14 +60,14 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 200, 500, 10, "%.0f"),
                         SLIDE("Height", S_CAM_HEIGHT, 60, 260, 10, "%.0f"), PICK("Camera shake", S_CAM_SHAKE, OFF_ON), DO("Reset camera", AC_RESET_CAM)};
-const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), PICK("Automatic throttle", S_AUTO_GAS, WHO, "Drives forward by itself. Hold brake to slow down."),
+const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), DO("CONTROLLERS", AC_PADS, "Everything that is connected, and who plays with it"), PICK("Automatic throttle", S_AUTO_GAS, WHO, "Drives forward by itself. Hold brake to slow down."),
                           PICK("Steering help", S_HELP, WHO, "Holds your lane, and starts a drift when you hold a direction through a bend."),
                           SLIDE("Steering sensitivity", S_STEER_SENS, .3f, 3, .05f, "%.2f"),
                           SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."), PICK("Button tips", S_HINTS, HINTS, "Shows the buttons of whatever each player holds, as they are set."), DO("Reset controls", AC_RESET_CTL)};
 const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f"),
                        SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f", "0 turns it off.")};
-const Item PAUSE_[] = {DO("RESUME", AC_RESUME), DO("RESTART", AC_AGAIN), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE RACE", AC_LEAVE)};
-const Item PAUSE_CUP_[] = {DO("RESUME", AC_RESUME), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE CUP", AC_LEAVE)};
+const Item PAUSE_[] = {DO("RESUME", AC_RESUME), DO("RESTART", AC_AGAIN), DO("CONTROLLERS", AC_PADS), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE RACE", AC_LEAVE)};
+const Item PAUSE_CUP_[] = {DO("RESUME", AC_RESUME), DO("CONTROLLERS", AC_PADS), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE CUP", AC_LEAVE)};
 const Item RESULT_[] = {DO("RACE AGAIN", AC_AGAIN), DO("CHANGE RACE", AC_CHANGE), DO("MAIN MENU", AC_LEAVE)};
 const Item RESULT_CUP_[] = {DO("NEXT", AC_NEXT)};
 const Item PODIUM_[] = {DO("RACE AGAIN", AC_AGAIN), DO("MAIN MENU", AC_LEAVE)};
@@ -94,6 +94,18 @@ Page pageOf(Screen s, Mode setup, bool split, Mode mode) {
 }
 #define PAGE pageOf(screen, setup, setupSplit, mode)
 constexpr int BIND_ROWS = 9;
+// The buttons that mean yes and no on whatever was used last
+uint16_t yesKey(const Pad& p) { return p.onRemote ? key::DPAD_CENTER : p.onPad ? key::BTN_A : key::ENTER; }
+uint16_t noKey(const Pad& p) { return p.onRemote ? key::BACK : p.onPad ? key::BTN_B : key::ESCAPE; }
+struct Bit { uint16_t key; const char* text; };  // a button to draw, or else words
+// A line of words with buttons among them, centred on x
+void prompt(float x, float y, float h, uint32_t colour, uint8_t make, std::initializer_list<Bit> bits) {
+    float w = 0;
+    for (const Bit& b : bits) w += (b.key ? keyCap(0, 0, h, b.key, make, 0) : gfx::textWidth(h * .92f, b.text)) + 8;
+    x -= (w - 8) / 2;
+    for (const Bit& b : bits) x += (b.key ? keyCap(x, y, h, b.key, make) : gfx::text(x, y, h * .92f, colour, b.text)) + 8;
+}
+const char MERGED[] = "This TV reports %d controllers as one, so it can't tell them apart. Use one with a cable, or of another kind.";
 constexpr uint32_t DIM_ = 0xa9a5cc, ROW_ = 0x2b2566, NEON[2] = {0x55e6ff, 0xffa83d};
 }  // namespace
 
@@ -169,6 +181,7 @@ void Game::activate(int act) {
     case AC_CONTROLS: open(SC_CONTROLS); break;
     case AC_AUDIO: open(SC_AUDIO); break;
     case AC_BINDS: open(SC_BINDS); break;
+    case AC_PADS: open(SC_PADS); break;
     case AC_RESUME: case AC_BACK: back(); break;
     case AC_CHANGE: case AC_LEAVE: {
         const bool split = numPlayers > 1;
@@ -187,8 +200,11 @@ void Game::activate(int act) {
     }
 }
 
-void Game::menuKey(const InputEvent& e) {
+void Game::menuKey(const InputEvent& ev) {
     using namespace key;
+    InputEvent e = ev;
+    if (screen != SC_NONE && waitBind <= 0 && !e.gamepad)  // letters steer in menus too
+        e.code = e.code == W ? DPAD_UP : e.code == S ? DPAD_DOWN : e.code == A ? DPAD_LEFT : e.code == D ? DPAD_RIGHT : e.code;
     if (screen == SC_NONE) {
         if (e.code == BTN_START || e.code == BACK || e.code == ESCAPE) {
             if (phase == P_LOADING) return;
@@ -199,13 +215,14 @@ void Game::menuKey(const InputEvent& e) {
     }
     if (waitBind > 0) {
         if (e.code == BTN_START) return;  // always pause
-        cfg.bind[sel][bindSlot] = e.code == BACK || e.code == ESCAPE ? 0 : e.code;
+        cfg.bind[sel][bindSlot] = e.code == BACK || e.code == ESCAPE ? 0 : e.code == BTN_L2 ? axisCode(AX_LT, 1) : e.code == BTN_R2 ? axisCode(AX_RT, 1) : e.code;
         waitBind = 0;
         settingsDirty = true;
         audio::play(SFX_SELECT);
         return;
     }
     if (screen == SC_JOIN && joinKey(e)) return;
+    if (screen == SC_PADS && e.code >= DPAD_UP && e.code <= DPAD_RIGHT) return;  // see padsTick
     if (e.code >= DPAD_UP && e.code <= DPAD_RIGHT) {  // move on the press itself, so a quick tap is never missed
         navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
         navY = (e.code == DPAD_DOWN) - (e.code == DPAD_UP);
@@ -218,6 +235,7 @@ void Game::menuKey(const InputEvent& e) {
         audio::play(SFX_BACK); back(); return; }
     if (e.code == BTN_START && screen == SC_PAUSE) { back(); return; }
     if (e.code != DPAD_CENTER && e.code != ENTER && e.code != NUM_ENTER && e.code != BTN_A && e.code != SPACE) return;
+    if (screen == SC_PADS) { audio::play(SFX_BACK); back(); return; }
     if (screen == SC_BINDS) { waitBind = 5; audio::play(SFX_SELECT); return; }
     if (screen == SC_RESULT && overTime < 4.2f) return;  // a button still held from the race
     const Item& it = PAGE.items[sel];
@@ -317,9 +335,9 @@ void Game::joinTick() {
         Player& p = players[i];
         const Pad& k = input.player[i];
         if (!p.in) continue;
-        int x = (k.keyDown(DPAD_RIGHT) || k.axis(AX_LX) > .55f) - (k.keyDown(DPAD_LEFT) || k.axis(AX_LX) < -.55f);
-        const int y = (k.keyDown(DPAD_DOWN) || k.axis(AX_LY) > .55f) - (k.keyDown(DPAD_UP) || k.axis(AX_LY) < -.55f);
-        if (y) x = 0;
+        if (input.gone[i]) { p = Player(); input.assign(i, Input::NOBODY); audio::play(SFX_BACK); continue; }  // its controller was switched off
+        int x, y;
+        k.nav(x, y, true);
         if (x != p.navX || y != p.navY) {
             p.navX = x; p.navY = y;
             p.navTime = .3f;
@@ -352,8 +370,8 @@ void Game::joinDraw() {
             rect(cx - 48, cy - 24, 96, 46, c);
             rect(cx - 58, cy - 10, 26, 8, rgba(0x1f1a4e)); rect(cx - 49, cy - 19, 8, 26, rgba(0x1f1a4e));
             arc(cx + 52, cy - 2, 0, 6, 0, 6.2832f, rgba(0x1f1a4e)); arc(cx + 38, cy - 12, 0, 6, 0, 6.2832f, rgba(0x1f1a4e));
-            text(mid, y + 306, 40, W, "PRESS  A", 1);
-            text(mid, y + 354, 22, DIM, "on your controller to join", 1);
+            prompt(mid, y + 306, 40, W, input.make, {{0, "PRESS"}, {key::BTN_A, ""}, {key::DPAD_CENTER, ""}});
+            prompt(mid, y + 356, 24, DIM, input.make, {{0, "or"}, {key::ENTER, ""}, {0, "to join"}});
             continue;
         }
         if (p.ready) rect(x - 5, y - 5, w + 10, h + 10, rgba(own));
@@ -366,23 +384,78 @@ void Game::joinDraw() {
         rect(x + 40, y + 324, w - 80, 40, rgba(COLOURS[p.colour].paint), 0);
         text(mid, y + 327, 30, W, COLOURS[p.colour].name, 1);
         rect(x, y + h - 62, w, 62, p.ready ? rgba(own) : rgba(0x1f1a4e));
-        text(mid, y + h - 55, 42, p.ready ? INK : DIM, p.ready ? "READY!" : "A when ready", 1);
+        const Pad& k = input.player[i];
+        if (p.ready) text(mid, y + h - 55, 42, INK, "READY!", 1);
+        else prompt(mid, y + h - 50, 38, W, k.make, {{yesKey(k), ""}, {0, "when ready"}});
     }
     if (allReady()) {
         const float k = 6 * sinf(time * 5);
         rect(340 - k, 612, 600 + 2 * k, 62, Y, -16);
-        text(636, 618, 44, INK, "PRESS  A  TO GO ON", 1);
-    } else text(640, 628, 26, DIM, joined() ? "Left / right  changes vehicle     Up / down  changes colour     B  leaves" : "Up to four can play. Each needs a controller, a keyboard or a remote.", 1);
+        prompt(640, 622, 42, INK, input.make, {{0, "PRESS"}, {yesKey(input), ""}, {0, "TO GO ON"}});
+    } else if (joined()) prompt(640, 624, 28, DIM, input.make, {{0, "Left / right  changes vehicle     Up / down  changes colour    "}, {noKey(input), ""}, {0, "leaves"}});
+    else text(640, 624, 26, DIM, "Up to four can play. Each needs a controller, a keyboard or a remote.", 1);
+    const int pads = input.gamepads();
+    int copies = 1;
+    for (const Device& d : input.devices) if (d.id != Input::NOBODY && d.copies > copies) copies = d.copies;
+    char m[160];
+    if (copies > 1) snprintf(m, sizeof m, MERGED, copies);
+    else if (pads) snprintf(m, sizeof m, pads == 1 ? "1 gamepad connected" : "%d gamepads connected", pads);
+    else return;
+    text(640, 682, 22, copies > 1 ? Y : DIM, m, 1);
+}
+
+// What is connected, and who plays with it. In split screen each device moves itself to another player
+void Game::padsTick() {
+    for (Device& d : input.devices) {
+        if (d.id == Input::NOBODY) continue;
+        int x, y;
+        d.pad.nav(x, y, true);
+        if (x != d.navX && x && input.playing) {
+            const int p = input.owner(d.id), n = input.playing;
+            input.swap(d.id, p < 0 ? (x > 0 ? 0 : n - 1) : (p + x + n) % n);
+            audio::play(SFX_MOVE);
+        }
+        d.navX = x;
+    }
+}
+void Game::padsDraw() {
+    using namespace gfx;
+    const uint32_t W = rgba(C_WHITE), INK = rgba(C_INK), Y = rgba(C_YELLOW), DIM = rgba(DIM_), ROW = rgba(ROW_);
+    const float in = enter * 40;
+    char t[160];
+    text(200 - in, 40, 72, W, "CONTROLLERS");
+    rect(200 - in, 126, 90, 7, Y, -2);
+    int n = 0, copies = 1;
+    for (const Device& d : input.devices) {
+        if (d.id == Input::NOBODY || (!d.name[0] && !d.heard)) continue;
+        if (d.copies > copies) copies = d.copies;
+        if (n == 8) continue;
+        const float y = 158 + n++ * 54.f;
+        const int p = input.playing ? input.owner(d.id) : -1;
+        const bool lit = !d.pad.idle();
+        rect(190 - in, y, 900, 48, lit ? Y : ROW, -12);
+        rect(190 - in, y, 5, 48, p >= 0 ? rgba(PLAYER_COLOR[p]) : rgba(NEON[0]), -12);
+        const char* kind = d.gamepad ? "Gamepad" : d.pad.onRemote ? "TV remote" : "Keyboard";
+        text(212 - in, y + 5, 32, lit ? INK : W, d.name[0] ? d.name : kind);
+        text(790 - in, y + 11, 24, lit ? INK : DIM, d.heard ? kind : "Press a button", 1);
+        if (!input.playing) continue;
+        if (p >= 0) snprintf(t, sizeof t, "<  P%d  >", p + 1); else snprintf(t, sizeof t, "<  -  >");
+        text(1000 - in, y + 5, 32, lit ? INK : p >= 0 ? rgba(PLAYER_COLOR[p]) : DIM, t, 1);
+    }
+    if (!n) text(200, 170, 30, DIM, "Press a button on each one");
+    if (copies > 1) { snprintf(t, sizeof t, MERGED, copies); text(200, 598, 22, Y, t); }
+    text(200, 628, 24, DIM, input.playing ? "Left / right on a controller gives it to another player. Two swap places."
+                          : "Alone, use any of these at any time. To race each other, pick Split Screen in the main menu.");
+    prompt(200 + 60, 664, 30, W, input.make, {{noKey(input), ""}, {0, "Back"}});
 }
 
 void Game::menuTick() {
     using namespace key;
     int x = 0, y = 0;
     if (screen == SC_JOIN) { joinTick(); return; }
+    if (screen == SC_PADS) { padsTick(); return; }
     if (screen != SC_NONE) {
-        x = (input.keyDown(DPAD_RIGHT) || input.axis(AX_LX) > .55f) - (input.keyDown(DPAD_LEFT) || input.axis(AX_LX) < -.55f);
-        y = (input.keyDown(DPAD_DOWN) || input.axis(AX_LY) > .55f) - (input.keyDown(DPAD_UP) || input.axis(AX_LY) < -.55f);
-        if (y) x = 0;
+        input.nav(x, y);
     }
     if (waitBind > 0) {
         waitBind -= REAL_DT;
@@ -439,6 +512,7 @@ void Game::menuDraw() {
         rect(1264, 0, 5, 720, rgba(NEON[1]), 190);
     } else rect(0, 0, 1280, 720, rgba(C_INK, screen == SC_RESULT ? 90 : 150));
     if (screen == SC_JOIN) { joinDraw(); return; }
+    if (screen == SC_PADS) { padsDraw(); return; }
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = PAGE;
@@ -455,6 +529,19 @@ void Game::menuDraw() {
         }
         rect(46 - in * (1 + sel * .3f), glide(308 + sel * 54.f), 330, 52, Y, -14);
         for (int i = 0; i < p.n; i++) text(72 - in * (1 + i * .3f), 308 + i * 54.f + 5, 38, i == sel ? INK : W, p.items[i].label);
+        if (screen == SC_MAIN && input.gamepads() > 1) {  // beside Split Screen, for whoever wonders why both drive one car
+            snprintf(t, sizeof t, "%d GAMEPADS: RACE EACH OTHER", input.gamepads());
+            const float y = 308 + 3 * 54.f + 11, w = textWidth(24, t) + 36;
+            rect(384, y, w, 32, rgba(NEON[0]), -9);
+            text(384 + w / 2 - 3, y + 2, 24, INK, t, 1);
+        }
+        if (screen == SC_PAUSE)
+            for (int i = 0, row = 0; i < input.playing; i++) if (input.gone[i]) {
+                const float y = 150 + row++ * 74.f;
+                rect(560, y, 660, 62, rgba(PLAYER_COLOR[i]), -14);
+                snprintf(t, sizeof t, "P%d has no controller. Press a button on any free one.", i + 1);
+                text(885, y + 16, 27, INK, t, 1);
+            }
         return;
     }
     if (screen == SC_RESULT) { resultDraw(); return; }
@@ -482,9 +569,9 @@ void Game::menuDraw() {
         if (waitBind > 0) {
             rect(330, 290, 620, 120, Y, -20);
             text(640, 300, 46, INK, "PRESS A BUTTON OR MOVE A STICK", 1);
-            snprintf(t, sizeof t, "Back clears it.  Keeps the old one in %d", int(waitBind) + 1);
+            snprintf(t, sizeof t, "%s clears it.  Keeps the old one in %d", input.onRemote || input.onPad ? "Back on a remote" : "Esc", int(waitBind) + 1);
             text(640, 356, 28, INK, t, 1);
-        } else text(640, 646, 24, DIM, "OK to change     Left / right picks the column     Back when done", 1);
+        } else prompt(640, 644, 28, DIM, input.make, {{yesKey(input), ""}, {0, "changes it    Left / right picks the column   "}, {noKey(input), ""}, {0, "when done"}});
         return;
     }
 

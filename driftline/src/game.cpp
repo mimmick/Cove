@@ -142,7 +142,7 @@ void Game::line() {
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
         k.car = p;
-        k.pad = numPlayers > 1 ? &input.player[p] : &input;
+        k.pad = numPlayers > 1 ? &input.player[p] : &input.solo;
         k.fresh = true;
         k.blocked = true;
         k.steer = k.heldFor = k.driftFor = k.latch = k.shake = k.rear = k.orbit = k.noteTime = k.flash = k.warned = 0;
@@ -192,9 +192,14 @@ int Game::update(int64_t now) {
         tickTime += TICK_NS;
         InputEvent e;
         while (input.popBefore(tickTime, e)) {
-            const bool fresh = (e.code & AXIS_FLAG) || !input.keyDown(e.code) || screen == SC_JOIN || numPlayers > 1;
-            input.apply(e);
-            if (!(e.code & AXIS_FLAG) && e.value > 0 && fresh) menuKey(e);
+            const bool fresh = !(e.code & AXIS_FLAG) && e.value > 0 && !input.down(e);
+            input.menu = screen != SC_NONE;
+            const bool taken = input.apply(e);
+            if (taken) audio::play(SFX_JOIN); else if (fresh) menuKey(e);
+        }
+        if (input.lost) {  // a controller went away in the middle of a race
+            input.lost = false;
+            if (mode != M_MENU && screen == SC_NONE && phase != P_LOADING && phase != P_OVER) open(SC_PAUSE);
         }
         tick();
         if (++n == MAX_CATCH_UP) { tickTime = now; break; }

@@ -33,13 +33,17 @@ struct InputEvent {
     uint8_t make = MAKE_XBOX;
 };
 
-constexpr int MAX_PLAYERS = 4;
+constexpr int MAX_PLAYERS = 4, MAX_DEVICES = 16;
 
-// What is held down, on one controller or on all of them together
+// What is held down, on one controller or on several together
 class Pad {
 public:
-    void apply(const InputEvent& e);
+    bool apply(const InputEvent& e);  // true if it was a deliberate press, which tells what kind of device this is
     void clear();
+    void add(const Pad& p);           // holds whatever either of them holds
+    void looksLike(const Pad& p) { onRemote = p.onRemote; onPad = p.onPad; make = p.make; }
+    bool idle() const;
+    void nav(int& x, int& y, bool letters = false) const;  // the way it points in a menu
     float action(Action a) const;
     bool held(Action a) const { return action(a) > 0.5f; }
     bool keyDown(uint16_t k) const { return k < key::COUNT && (keys[k >> 5] >> (k & 31) & 1); }
@@ -53,26 +57,52 @@ private:
     uint32_t keys[key::COUNT / 32] = {};
     float axes[AX_COUNT] = {};
     bool analogTriggers = false;
+    bool typed = false;      // it has letters, so its arrow keys are not a remote's
 };
 
-// Timestamped events wait here until the physics tick they belong to. Input itself holds every
-// device together, for the menus and for one player. In split screen each player has a Pad too.
+// Everything that has been plugged in or pressed
+struct Device {
+    int32_t id = INT32_MIN;
+    Pad pad;
+    char name[40] = "";
+    int64_t heard = 0, busy = 0;  // when it last said anything, and when something on it was last held
+    bool gamepad = false;
+    uint8_t copies = 1;      // how many controllers the system passes off as this one
+    int navX = 0;            // on the controllers screen
+};
+
+// Timestamped events wait here until the physics tick they belong to. Input itself holds every device
+// together, for the menus. One player drives with `solo`: every remote and keyboard, and one gamepad at a
+// time, so that a second one lying around or in other hands does not steer the same car. In split screen
+// each player has a device, and a Pad that holds only that.
 class Input : public Pad {
 public:
     void push(const InputEvent& e);
     bool popBefore(int64_t t, InputEvent& e);
-    void apply(const InputEvent& e);
+    bool apply(const InputEvent& e);  // true if the press only gave a player this device, and means nothing more
     void releaseAll();
-    void assign(int p, int32_t device) { player[p].clear(); dev[p] = device; }
+    void assign(int p, int32_t device);
+    void swap(int32_t device, int p); // gives it to player p. Whoever had that one gets the player this device had
+    Device& device(int32_t id);
+    Device* find(int32_t id) { for (Device& d : devices) if (d.id == id && id != NOBODY) return &d; return nullptr; }
+    void remove(int32_t id);          // it was switched off or unplugged
+    int gamepads() const { int n = 0; for (const Device& d : devices) n += d.id != NOBODY && d.gamepad ? d.copies : 0; return n; }
+    bool merged() const { for (const Device& d : devices) if (d.id != NOBODY && d.copies > 1) return true; return false; }
+    bool down(const InputEvent& e) { const Device* d = find(e.dev); return d && d->pad.keyDown(e.code); }
     int owner(int32_t device) const { for (int p = 0; p < MAX_PLAYERS; p++) if (dev[p] == device) return p; return -1; }
     static constexpr int32_t NOBODY = INT32_MIN;
-    Pad player[MAX_PLAYERS];
+    Pad player[MAX_PLAYERS], solo;
+    Device devices[MAX_DEVICES];
+    int32_t driver = NOBODY; // the gamepad that drives when one person plays
+    int32_t last = NOBODY;   // the device used last
+    bool menu = true;        // a menu is open, where any gamepad may become the driver
+    bool gone[MAX_PLAYERS] = {}, lost = false;  // a player's device went away, and that just happened
     int32_t dev[MAX_PLAYERS] = {NOBODY, NOBODY, NOBODY, NOBODY};
     int playing = 0;         // during a split screen match, how many there are
 private:
+    void combine();
     InputEvent q[256];
     unsigned head = 0, tail = 0;
-    int64_t heard[MAX_PLAYERS] = {};
 };
 extern Input input;
 void bindName(uint16_t code, char* out, int n);

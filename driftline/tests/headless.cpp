@@ -33,7 +33,11 @@ static void shot(const std::string& name) {
     for (int y = H - 1; y >= 0; y--) for (int x = 0; x < W; x++) fwrite(px + (y * W + x) * 4, 1, 3, f);
     fclose(f);
 }
-static void key1(int k, float v, int dev = 0, bool pad = true) { input.push({now, uint16_t(k), pad, v, dev}); }
+// Device 0 is a gamepad, 90 a keyboard and 91 a remote, unless said otherwise
+static void key1(int k, float v, int dev = 0, bool pad = true) {
+    if (!dev && !pad) dev = (k >= key::DPAD_UP && k <= key::DPAD_CENTER) || k == key::BACK ? 91 : 90;
+    input.push({now, uint16_t(k), pad, v, dev});
+}
 static void press(int k, bool pad = true, int dev = 0) { key1(k, 1, dev, pad); run(.05f); key1(k, 0, dev, pad); run(.05f); }
 static void check(bool ok, const char* fmt, ...) { va_list a; va_start(a, fmt); printf(ok ? "ok   " : "FAIL "); vprintf(fmt, a); puts(""); va_end(a); }
 static void race(int track, float until) { g.numPlayers = 1; g.screen = SC_NONE; input.releaseAll(); g.mode = M_MENU; g.start(M_SINGLE, track); run(.1f); while (g.race.clock < until) step(16666667, false); }
@@ -55,6 +59,98 @@ int main(int argc, char** argv) {
     run(.2f);
     using namespace key;
 
+    if (what.empty() || what == "input" || what == "checks") {
+        const Axis LX = AX_LX, RT = AX_RT;
+        auto axis = [&](int a, float v, int dev) { key1(AXIS_FLAG | a, v, dev); };
+        auto forget = [&] { for (Device& d : input.devices) d = Device(); for (int p = 0; p < 4; p++) input.assign(p, Input::NOBODY); input.driver = input.last = Input::NOBODY; input.releaseAll(); g.players[0].blocked = false; };
+        auto in = [&](int p = 0) { run(.05f); return g.in[p]; };
+        auto split = [&](int n, int from) {
+            forget();
+            for (int p = 0; p < n; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t(p); g.players[p].colour = uint8_t(p); input.assign(p, from + p); }
+            g.numPlayers = n; g.screen = SC_NONE; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.1f);
+            g.race.clock = -.5f; run(1);
+        };
+        // Alone, with two gamepads
+        race(0, 1); forget();
+        axis(RT, 1, 11); axis(LX, .8f, 11); in();
+        for (int i = 0; i < 20; i++) axis(LX, i & 1 ? .02f : -.03f, 12);
+        check(in().steer > .6f && g.in[0].throttle > .9f, "a gamepad lying around does not disturb the one that drives");
+        axis(LX, -1, 12); key1(BTN_A, 1, 12);
+        check(in().steer > .6f && !g.in[0].boost, "a second gamepad does not steer the same car");
+        axis(LX, 0, 12); key1(BTN_A, 0, 12); axis(RT, 0, 11); axis(LX, 0, 11); run(.7f);
+        axis(RT, 1, 12); axis(LX, -1, 12);
+        check(in().steer < -.6f && g.in[0].throttle > .9f && input.driver == 12, "it takes over once the first is put down");
+        key1(DPAD_RIGHT, 1, 13, false);
+        axis(RT, 0, 12); axis(LX, 0, 12); run(.2f);
+        check(in().steer > .1f && g.in[0].throttle > .9f && input.solo.onRemote, "then a TV remote, with its own help");
+        key1(DPAD_RIGHT, 0, 13, false); key1(key::W, 1, 14, false); key1(DPAD_LEFT, 1, 14, false); run(.2f);
+        check(!input.solo.onRemote && !input.solo.onPad && g.in[0].steer < 0, "then a keyboard, whose arrows do not make it a remote");
+        key1(DPAD_LEFT, 0, 14, false); key1(key::W, 0, 14, false); in();
+        key1(BTN_L2, 1, 15); axis(RT, .02f, 11); in();
+        check(input.action(A_BRAKE) > .9f, "triggers that are buttons work beside triggers that are not");
+        key1(BTN_L2, 0, 15);
+        key1(BTN_A, 1, 11); key1(BTN_A, 1, 12); in(); key1(BTN_A, 0, 12); run(.05f);
+        check(input.keyDown(BTN_A), "one letting go of a button does not let go of the other's"); key1(BTN_A, 0, 11);
+        press(ENTER, false, 16); key1(ENTER, 1, 16, false); in(); check(input.solo.held(A_ITEM) && input.solo.onRemote, "a remote whose OK is Enter uses items"); key1(ENTER, 0, 16, false);
+        // It goes away with the stick held over
+        run(.7f); axis(LX, 1, 11); axis(RT, 1, 11); in();
+        input.remove(11); run(.05f);
+        check(g.screen == SC_PAUSE && input.solo.idle(), "a gamepad that is switched off lets go, and the race waits");
+        press(DPAD_CENTER, false, 13); check(g.screen == SC_NONE, "the remote carries on");
+
+        // Four together, of every kind
+        split(4, 21);
+        axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(.3f);
+        check(g.in[0].steer > .9f && g.in[1].steer < -.9f && fabsf(g.in[2].steer) < .5f && g.in[2].throttle > .9f && g.in[3].steer < 0 && g.in[3].throttle > .9f, "two gamepads, a keyboard and a remote each drive their own car");
+        input.remove(22); run(.05f);
+        check(g.screen == SC_PAUSE && input.gone[1] && g.numPlayers == 4, "one is switched off: the race waits for player 2"); shot("12-lost");
+        press(BTN_A, true, 29);
+        check(input.dev[1] == 29 && !input.gone[1] && g.screen == SC_PAUSE, "the next free controller becomes player 2, and presses nothing else");
+        press(BTN_B, true, 29); axis(RT, 1, 29); axis(LX, 1, 29);
+        check(g.screen == SC_NONE && in(1).steer > .9f, "and drives");
+        press(BTN_START, true, 21); press(DPAD_DOWN, true, 21); press(DPAD_DOWN, true, 21); press(BTN_A, true, 21);
+        const bool there = g.screen == SC_PADS;
+        input.device(21).copies = 2; snprintf(input.device(21).name, 28, "Xbox Wireless Controller"); snprintf(input.device(29).name, 28, "DualSense");
+        axis(LX, 0, 21); axis(LX, 0, 29); key1(DPAD_LEFT, 0, 24, false); run(.1f); shot("13-pads"); input.device(21).copies = 1;
+        press(DPAD_RIGHT, true, 21);
+        check(there && input.dev[1] == 21 && input.dev[0] == 29, "on the controllers screen two players swap");
+        axis(LX, 1, 24 + 6); run(.1f); axis(LX, 0, 30); run(.1f);
+        check(input.dev[0] == 30 && input.owner(29) < 0, "and a new controller's stick picks a player");
+        press(BTN_B, true, 21); check(g.screen == SC_PAUSE, "back to the pause menu");
+        g.close(); g.numPlayers = 1; input.playing = 0; g.mode = M_MENU; g.phase = P_LOADING; g.race.cars = 0; g.open(SC_MAIN); forget();
+
+        // Every screen can be reached and left again with every kind of device
+        struct Kind { const char* name; int yes, no, down; bool pad; } kinds[] = {{"gamepad", BTN_A, BTN_B, DPAD_DOWN, true}, {"keyboard", ENTER, ESCAPE, key::S, false}, {"remote", DPAD_CENTER, BACK, DPAD_DOWN, false}};
+        for (const Kind& k : kinds) {
+            forget();
+            int bad = 0, seen = 0;
+            auto visit = [&](int downs, Screen want) { g.sel = 0; for (int i = 0; i < downs; i++) press(k.down, k.pad, 40); press(k.yes, k.pad, 40); bad += g.screen != want; seen++; };
+            auto leave = [&](Screen want) { press(k.no, k.pad, 40); bad += g.screen != want; };
+            visit(0, SC_SETUP); leave(SC_MAIN); visit(1, SC_SETUP); leave(SC_MAIN); visit(2, SC_SETUP); leave(SC_MAIN); visit(3, SC_JOIN); leave(SC_MAIN); visit(5, SC_HELP); leave(SC_MAIN);
+            visit(4, SC_SETTINGS); visit(0, SC_CONTROLS); visit(0, SC_BINDS); leave(SC_CONTROLS); visit(1, SC_PADS); leave(SC_CONTROLS); leave(SC_SETTINGS);
+            visit(1, SC_CAMERA); leave(SC_SETTINGS); visit(2, SC_VIDEO); leave(SC_SETTINGS); visit(3, SC_AUDIO); leave(SC_SETTINGS); leave(SC_MAIN);
+            check(!bad, "a %s reaches and leaves all %d menus", k.name, seen);
+        }
+        for (int r = 0; r < 3; r++) {  // binding, on each
+            const Kind& k = kinds[r]; const int slot = r ? r + 2 : 1, code = r == 0 ? int(BTN_L2) : r == 1 ? 46 : 183;
+            forget(); g.open(SC_BINDS); g.bindSlot = slot; press(k.yes, k.pad, 40); press(code, k.pad, 40);
+            const uint16_t got = cfg.bind[0][slot]; key1(code, 1, 40, k.pad); run(.05f); const bool works = input.action(A_GAS) > .9f; key1(code, 0, 40, k.pad); run(.05f);
+            press(k.no, k.pad, 40);
+            check(got && works && g.screen == SC_MAIN, "a %s changes a button, and it works", k.name);
+        }
+        cfg.defaultBinds(); forget();
+        press(BTN_L3, true, 50); press(BTN_L3, true, 51); g.sel = 3; shot("14-two-pads");
+        forget(); g.screen = SC_MAIN; g.sel = 3; press(BTN_A, true, 50); press(BTN_A, true, 50); press(DPAD_CENTER, false, 52); press(ENTER, false, 53); press(key::D, false, 53); shot("15-join");
+        check(g.joined() == 3 && input.dev[0] == 50 && input.dev[1] == 52 && input.dev[2] == 53, "a gamepad, a remote and a keyboard join");
+        input.remove(50); run(.05f); check(g.joined() == 2, "one that is switched off leaves the join screen");
+        g.players[1] = g.players[2] = Player(); g.screen = SC_NONE; g.open(SC_MAIN); forget();
+        input.menu = false;
+        for (int i = 0; i < 400; i++) for (int k = 0; k < 4; k++) input.push({now + i, uint16_t(AXIS_FLAG | AX_LX), true, sinf(i + k), 60 + k});
+        input.push({now + 400, uint16_t(BTN_A), true, 1, 60}); InputEvent e; int got = 0; bool last = false;
+        while (input.popBefore(now + 1000, e)) { got++; last = e.code == BTN_A; }
+        check(last && got < 200, "four restless sticks leave room for a button press");
+        forget();
+    }
     if (what.empty() || what == "shots") {
         run(1, true); shot("01-main");
         press(BTN_A); shot("02-cup"); press(BTN_B);
@@ -224,7 +320,7 @@ int main(int argc, char** argv) {
         for (int r = 0; r < 4; r++) {
             now = 1000000000000; g.resync(now); g.rng = 9; g.numPlayers = 1; g.screen = SC_NONE; input.releaseAll(); g.mode = M_MENU; g.tickCount = 0;
             g.start(M_TRIAL, 0);  // alone: the engine takes the cars of a full grid in no fixed order
-            input.onRemote = false; g.race.clock = -.1f; g.phase = P_INTRO; g.players[0].blocked = false;
+            input.solo.onRemote = false; g.race.clock = -.1f; g.phase = P_INTRO; g.players[0].blocked = false;
             const int64_t t0 = now; int k = 0;
             const struct { int ms; uint16_t c; float v; } ev[] = {{33, BTN_R1, 1}, {2471, uint16_t(AXIS_FLAG | AX_LX), .8f}, {2503, BTN_L1, 1}, {3277, BTN_L1, 0}, {3301, uint16_t(AXIS_FLAG | AX_LX), 0}, {3707, BTN_X, 1}, {4511, uint16_t(AXIS_FLAG | AX_LX), -1}};
             while (now < t0 + 6000000000ll) {

@@ -507,9 +507,9 @@ void Game::board(const Snapshot& s) {
         }
         if (numPlayers == 1 && c > -.4f) {
             uint16_t k[6];
-            const int n = input.binds(A_BOOST, k);
-            const float w = keyCaps(0, 0, 28, k, n, input.make, 0) + 8, all = w + gfx::textWidth(26, "just before GO");
-            keyCaps(640 - all / 2, mid - 14, 28, k, n, input.make);
+            const int n = input.solo.binds(A_BOOST, k);
+            const float w = keyCaps(0, 0, 28, k, n, input.solo.make, 0) + 8, all = w + gfx::textWidth(26, "just before GO");
+            keyCaps(640 - all / 2, mid - 14, 28, k, n, input.solo.make);
             text(640 - all / 2 + w, mid - 14, 26, rgba(C_WHITE), "just before GO");
         }
     } else if (race.clock < .9f) {

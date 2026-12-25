@@ -50,6 +50,8 @@ Driftline is a free, unofficial fan project. It contains no files from any other
 
 Every button can be changed in Settings. The remote also gets steering help, which holds the lane. One player can race with a remote while others use gamepads.
 
+**Several controllers.** Alone, use whatever is at hand: remotes and keyboards always work, and one gamepad drives at a time. Another takes over with a button press once the first is put down. In split screen each player has a device. If one is switched off, the race pauses, and the next free one to press a button takes its place. *Controllers*, in the pause menu and under Settings, Controls, lists everything that is connected, lights up what is pressed, and lets players swap.
+
 ## How it works
 
 - The game advances at a fixed 192 ticks a second, apart from drawing. Each tick is 1/120 s of the physics, which therefore runs 1.6 times as fast as real time: cars go 60% faster and still take every bend, ramp and gap on the path it was made for. The picture is a moment between the two newest ticks. The same timed input gives exactly the same drive at 24, 60 and 500 frames a second
