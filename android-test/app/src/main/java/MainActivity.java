@@ -440,10 +440,15 @@ public class MainActivity extends Activity {
                 android.app.AlertDialog.Builder d=new android.app.AlertDialog.Builder(MainActivity.this)
                     .setTitle("Detect shows  ·  "+(enabled?"On":"Off"))
                     .setMessage((enabled?(WatchSessions.connected?"Listener connected":"No listener connection. Check notification access.")+lastSession(p)+"\n\n":"")+
-                        "Crunchyroll, Disney+, Paramount+, Hulu, Netflix and Prime Video. Android grants broad notification access. Cove reads playback metadata only, keeps recent titles locally and checks saved episode names. Unrecognized playback prompts you on return. Show details and manual searches use Cinemeta. Episode details depend on the app. No account history or other devices.")
-                    .setNegativeButton("Cancel",null)
-                    .setPositiveButton(enabled?"Turn off":"Enable and open settings",(v,i)->{
-                        if(enabled){p.edit().putBoolean("enabled",false).remove("recent").remove("stamp").apply();return;}
+                        "Cove can keep Continue Watching up to date when you watch in Netflix, Prime Video, Disney+, Hulu, Paramount+ or Crunchyroll.\n\n"+
+                        "What it reads: the show title, episode and playback position those apps share.\n"+
+                        "What it never reads: your notifications, messages or accounts.\n"+
+                        "Where it goes: recent titles stay on this TV. Cove looks up show details on Cinemeta by title.\n\n"+
+                        "Android calls this Notification access, and you choose it on the next screen. You can turn it off here at any time.")
+                    .setNegativeButton(enabled?"Close":"No thanks",null)
+                    .setPositiveButton(enabled?"Turn off":"Agree and open settings",(v,i)->{
+                        if(enabled){p.edit().putBoolean("enabled",false).remove("recent").remove("stamp").apply();
+                            Toast.makeText(MainActivity.this,"Detection is off and its history is cleared. You can also remove Notification access in Google TV settings.",Toast.LENGTH_LONG).show();return;}
                         p.edit().putBoolean("enabled",true).apply();watchSettings();
                     });
                 if(enabled)d.setNeutralButton("Access settings",(v,i)->watchSettings());

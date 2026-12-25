@@ -28,6 +28,8 @@
   <receiver android:name="tv.cove.home.VisitReceiver" android:exported="true" android:permission="tv.cove.launcher.permission.VISIT"/>
   <service android:name="tv.cove.home.WatchSessions" android:label="Cove TV show detection" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="false">
     <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+    <!-- Cove needs only the media sessions this access opens, so it asks Android to send it no notifications at all. -->
+    <meta-data android:name="android.service.notification.disabled_filter_types" android:value="conversations|alerting|ongoing|silent"/>
   </service>
   <provider android:name="tv.cove.home.UpdateFile" android:authorities="${applicationId}.update" android:exported="false" android:grantUriPermissions="true"/>
   <activity android:name="tv.cove.home.SourceActivity" android:theme="@android:style/Theme.Translucent.NoTitleBar.Fullscreen" android:exported="true" android:screenOrientation="landscape"/>
