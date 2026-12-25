@@ -89,7 +89,7 @@ Plan plan(int id) {
     case 3:  // Skyline Exchange: crosses over itself
         k = {K(0, 0, 0, 12), K(60, 0, 0, 12), K(108, -6, 0, 11), K(142, 14, 2, 10).roll(12).rough(0, 12), K(136, 54, 5, 10), K(164, 84, 8, 10).roll(-8), K(140, 120, 11, 10).roll(14), K(100, 110, 13, 10).roll(10), K(82, 74, 15, 10).rough(0, 5), K(50, 74, 16, 10), K(28, 52, 16, 10).roll(-8), K(44, 22, 16, 12).lift(0), K(40, -14, 16, 12).lift(3), K(26, -48, 16, 10).roll(6),
              K(-10, -78, 15, 10).roll(8), K(-60, -84, 13, 12), K(-120, -84, 10, 12), K(-180, -86, 9, 10).roll(-25).is(TF_MAG), K(-224, -72, 9, 9).roll(-85).is(TF_MAG), K(-250, -34, 7, 9).roll(-90).is(TF_MAG), K(-250, 14, 4, 9).roll(-50).is(TF_MAG), K(-222, 40, 1, 10).roll(-16), K(-186, 28, 0, 10), K(-150, 4, 0, 11), K(-104, 0, 0, 12)};
-        p.cubes(.85f, 0, 6); p.dash(1.5f, 0, 3); p.ramp(3.4f, 0, 4); p.backdoor(3.6f, 7.2f, 1); p.cubes(5.4f); p.charge(8.5f, -3); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.5f, -6, 2.5f);
+        p.cubes(.85f, 0, 6); p.dash(1.5f, 0, 3); p.ramp(3.05f, 0, 4); p.backdoor(3.6f, 7.2f, 1); p.cubes(5.4f); p.charge(8.5f, -3); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.5f, -6, 2.5f);
         p.cubes(14.5f); p.dash(15.3f, 0, 3); p.dash(16.4f, 0, 3); p.cubes(20.6f); p.sludge(21.45f, 5); p.chamber(23.5f, 0, 3.4f);
         for (int i = 0; i < 4; i++) p.tanker(1.5f + i * 6.f, i % 3 * 6.f - 6, 9.5f);
         break;
@@ -623,6 +623,7 @@ int Track::columns(const Sample& k, float* lat, float* h) {
 void Track::collision(TrackMesh& m) const {
     m.verts.clear();
     m.tris.clear();
+    m.walls.clear();
     auto vert = [&](V3 p) { m.verts.push_back(p); return uint16_t(m.verts.size() - 1); };
     auto quad = [&](uint16_t a, uint16_t b, uint16_t c, uint16_t d) { m.tris.push_back({a, b, c}); m.tris.push_back({a, c, d}); };
     constexpr int V = COLS + 4;  // the road, two wall tops and the barrier's
@@ -648,8 +649,12 @@ void Track::collision(TrackMesh& m) const {
             if (c == COLS - 2 && k.outR + q.outR < 1) continue;
             strip(c, c + 1);
         }
-        if (!(k.flags & (TF_OPEN_L | TF_DOOR_L))) strip(COLS, 0);
-        if (!(k.flags & (TF_OPEN_R | TF_DOOR_R))) strip(COLS - 1, COLS + 1);
+        auto wall = [&](int x, int y) {
+            m.walls.push_back({uint16_t(a + x), uint16_t(a + y), uint16_t(b + y)});
+            m.walls.push_back({uint16_t(a + x), uint16_t(b + y), uint16_t(b + x)});
+        };
+        if (!(k.flags & (TF_OPEN_L | TF_DOOR_L))) wall(COLS, 0);
+        if (!(k.flags & (TF_OPEN_R | TF_DOOR_R))) wall(COLS - 1, COLS + 1);
         if (split) {
             strip(5, COLS + 2); strip(COLS + 2, COLS + 3); strip(COLS + 3, 8);
             auto cap = [&](int at) {  // the ends slope, so that a car glances off

@@ -28,7 +28,7 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Hazards: firewalls, worms, corrupted sectors, pop-ups, trojans that pass for Mystery Boxes, process killers, logic bombs and infected freight. A virus slows the car and drains its boost
 - Mystery Boxes, balls of voxels that will not quite hold together, contain eleven items: Data Disc, Tracer, Malware, Light Wall, Cipher Shield, Packet Surge, Triple Surge, DDoS, Zero Day, Overclock and Uplink
 - Button tips show what to press, drawn as it looks on whatever each player holds: an Xbox or PlayStation controller, a keyboard or a TV remote. They follow the buttons you set
-- Two of the bots are beginners and two are aces. The rest are half and half: rivals who race you for every place, and drivers who are not quite as quick. Who is who changes with every race or cup, and each also has a temperament of its own: the line it takes, how it spends boost and items, and what it risks
+- Two of the bots are beginners and two are aces. The rest are half and half: rivals who race you for every place, and drivers who are not quite as quick. Who is who changes with every race or cup, and each also has a temperament of its own: the line it takes, how it spends boost and items, and what it risks. They race around the players by a little: a bot that falls behind is slightly quicker, now and then gets a short push and draws slightly better items, and one that is far ahead eases off a little and draws slightly worse ones
 - Ten vehicles: Boostline's six, and the light cycles Lance, Ronin, Arcade and Wraith
 - 1.6 MB download for 32-bit ARM. Android 8 or newer
 
@@ -63,6 +63,6 @@ Every button can be changed in Settings. The remote also gets steering help, whi
 
 ```
 NDK=... BUILD_TOOLS=... PLATFORM=... ./build.sh    # APKs for armeabi-v7a and arm64-v8a
-./tests/run.sh                                     # driving, backdoor, bot race and whole-game checks on Linux
+./tests/run.sh                                     # driving, wall, backdoor, bot race and whole-game checks on Linux
 ./tools/art.sh                                     # draws the launcher art, then see tools/make_art.py
 ```

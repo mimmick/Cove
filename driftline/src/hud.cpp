@@ -321,12 +321,13 @@ void Game::hud(const Snapshot& s, Player& p) {
             text(x, y + z + 6, 20, c, t, 1);
         }
     }
-    if (me.supersonic && screen == SC_NONE) {  // streaks at the edges of the view
-        for (int i = 0; i < 16; i++) {
-            const float a = 2 * PI * (i + .5f * sinf(i * 7.3f)) / 16, k = fmodf(time * 2.6f + i * .37f, 1), r0 = 470 + 260 * k, r1 = r0 + 110 + 90 * k;
+    const float rush = (p.wide - .6f) / .4f * (1 - p.aloft);
+    if (me.supersonic && rush > .02f && screen == SC_NONE) {  // faint streaks at the very edges of the view, none in the air
+        for (int i = 0; i < 12; i++) {
+            const float a = 2 * PI * (i + .5f * sinf(i * 7.3f)) / 12, k = fmodf(time * 2.6f + i * .37f, 1), r0 = 590 + 200 * k, r1 = r0 + 80 + 70 * k;
             const V3 d(cosf(a) * W / 1280, sinf(a) * .72f * H / 720, 0), n(-sinf(a) * .72f, cosf(a), 0), o(midX, midY * .97f, 0);
-            const V3 q[4] = {o + d * r0, o + d * r0, o + d * r1 + n * 2.6f, o + d * r1 - n * 2.6f};
-            quad(q, rgba(neon, int(150 * k * (1 - k) * 4 * .8f)));
+            const V3 q[4] = {o + d * r0, o + d * r0, o + d * r1 + n * 1.8f, o + d * r1 - n * 1.8f};
+            quad(q, rgba(neon, int(60 * k * (1 - k) * 4 * rush)));
         }
     }
     if (me.gone > 0) {  // off the track: the picture closes and opens again

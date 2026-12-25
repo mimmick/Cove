@@ -499,14 +499,14 @@ void Game::events(const RaceEvents& e) {
         if (mine && e.tricked & bit) {
             static const char* const N[4] = {"NICE TRICK  +BOOST", "CORKSCREW  +BOOST", "DOUBLE CORK  +BOOST", "SYSTEM OVERRIDE  +BOOST"};
             tell(i, TIER[c.stunt] , "%s", N[c.stunt]);
-            shock(c.pos, c.rot.u, 260.f + 90 * c.stunt, TIER[c.stunt]);
+            shock(c.pos, c.rot.u, 130.f + 40 * c.stunt, TIER[c.stunt]);
         }
-        if (e.sonic & bit) {  // breaking through: a ring round the tail
-            burst(c.pos - c.rot.f * 60, c.vel * .6f, c.rot.r, c.rot.u, 18, 650, 13, .35f, rgba(neon));
-            shock(c.pos - c.rot.f * 60, c.rot.f, 330, neon);
+        if (e.sonic & bit) {  // breaking through: a ring round the tail, a small one right in front of the eyes and none in a jump
+            burst(c.pos - c.rot.f * 60, c.vel * (mine ? .9f : .6f), c.rot.r, c.rot.u, mine ? 8 : 18, mine ? 380 : 650, mine ? 7 : 13, .35f, rgba(neon));
+            if (!mine || c.onGround) shock(c.pos - c.rot.f * 60, c.rot.f, mine ? 110 : 190, neon);
             audio::play(SFX_SONIC, g * .8f);
         }
-        if (c.hover && !prev.kart[i].hover && c.air > .16f) { audio::play(SFX_HOVER, g * .8f); shock(c.pos - c.rot.u * 20, c.rot.u, 260, neon); }
+        if (c.hover && !prev.kart[i].hover && c.air > .16f) { audio::play(SFX_HOVER, g * .8f); shock(c.pos - c.rot.u * 20, c.rot.u, mine ? 110 : 180, neon); }
         if (e.spun & bit) { audio::play(SFX_SPIN, g); jolt(i, .8f); }
         if (e.fell & bit) { audio::play(SFX_FALL, g); burst(c.pos, {}, {1, 0, 0}, {0, 1, 0}, 14, 520, 14, .6f, rgba(neon)); }
         if (e.back & bit) { audio::play(SFX_RETURN, g); shock(c.pos, c.rot.u, 380, neon); if (mine) players[driver(i)].fresh = true; }
@@ -667,7 +667,8 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     p.up = norm(p.up + (up - p.up) * ease(c.mag ? 11 : 6));
     p.dir = norm(p.dir + (dir - p.dir) * ease(c.drift ? 6 : 9));
     p.far += (clampf(speed / 2300, 0, 1.1f) + (c.boosting ? .35f : 0) - p.far) * ease(4);
-    p.wide += ((c.supersonic ? 1 : c.boosting ? .6f : 0) - p.wide) * ease(5);
+    p.aloft += ((c.air > .1f || c.hover ? 1 : 0) - p.aloft) * ease(c.onGround ? 3 : 8);
+    p.wide += ((c.supersonic ? 1 - .4f * p.aloft : c.boosting ? .6f : 0) - p.wide) * ease(5);
     const bool done = race.racer[p.car].done && phase != P_INTRO;
     p.orbit = done ? p.orbit + dt * .55f : 0;
     p.rear = pad.held(A_REAR) && screen == SC_NONE && !done ? 1 : 0;
@@ -747,6 +748,7 @@ void Game::render(int w, int h) {
         sc.s.clock = time;
         sc.cam = cam;
         sc.car = -1;
+        sc.aloft = 0;
         sc.colour = colours;
         sc.trails = trails; sc.parts = parts; sc.numParts = 0; sc.shocks = shocks; sc.sway = sway;
         sc.time = time;
@@ -804,6 +806,7 @@ void Game::world() {
         if (intro) gfx::area(0, 0, 1280, 720, 1280, 720); else gfx::area(p.x, p.y, p.w, p.h, p.W, p.H);
         sc.cam = p.cam;
         sc.car = p.car;
+        sc.aloft = p.aloft;
         gfx::scene(sc);
         p.cam.aspect = aspect;
         if (!frozen) {

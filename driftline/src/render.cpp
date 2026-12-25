@@ -405,6 +405,10 @@ void disc(V3 c, V3 ax, V3 ay, int n, uint32_t col) {
     }
 }
 // A strip of light through past positions. It turns to face the camera and fades towards its tail
+// How much of the light behind a car shows at p: nothing of what passes right by the camera, and little of your own in a jump
+float veil = 1;
+float seenBy(const Camera& cam, V3 p) { return veil * smooth(clampf((len(p - cam.pos) - 150) / 220, 0, 1)); }
+
 void ribbon(const V3* p, const uint8_t* on, int n, uint8_t bit, const Camera& cam, float width, uint32_t rgb, int alpha) {
     V3 l0, r0;
     uint32_t c0 = 0;
@@ -414,7 +418,7 @@ void ribbon(const V3* p, const uint8_t* on, int n, uint8_t bit, const Camera& ca
         if (!(on[i] & bit) || len(along) > 400) { open = false; continue; }
         const float left = 1 - float(i) / (n - 1), w = fmaxf(width * (.35f + .65f * left), len(face) * .0016f);
         V3 side = norm(cross(along, face)) * w, l = p[i] + side, r = p[i] - side;
-        uint32_t c = rgba(rgb, int(alpha * left));
+        uint32_t c = rgba(rgb, int(alpha * left * seenBy(cam, p[i])));
         if (open && ndv + 6 <= MAX_DV) {
             const DV q[6] = {{l0.x, l0.y, l0.z, c0}, {r0.x, r0.y, r0.z, c0}, {r.x, r.y, r.z, c}, {l0.x, l0.y, l0.z, c0}, {r.x, r.y, r.z, c}, {l.x, l.y, l.z, c}};
             memcpy(dv + ndv, q, sizeof q);
@@ -456,12 +460,13 @@ void lightWall(const LightWall& w, const Kart& c, const Camera& cam, uint32_t rg
             const float kb = q.kind ? clampf((q.until - clock) / .45f, 0, 1) : 0;
             const float gap = len(b - a);
             if (ka > 0 && kb > 0 && gap < 700 && seen((a + b) * .5f, gap)) {
-                lightPane(a, ua, b, q.up, LightWall::LOW, high, q.kind == 2 ? mix(rgb, 0xffa83d, .3f) : rgb, ka, kb, dim / 2, dim + 50);
+                const float va = ka * seenBy(cam, a), vb = kb * seenBy(cam, b);
+                lightPane(a, ua, b, q.up, LightWall::LOW, high, q.kind == 2 ? mix(rgb, 0xffa83d, .3f) : rgb, va, vb, dim / 2, dim + 50);
                 // A bright edge that faces the camera, white near by
                 const V3 ra = a + ua * high, rb = b + q.up * high, eye = cam.pos - rb;
                 const float far = len(eye);
                 const V3 e = norm(cross(rb - ra, eye)) * fmaxf(row > 0 ? 2.1f : 2.6f, far * .0017f);
-                const uint32_t ca = rgba(far < 3000 ? 0xe9fbff : rgb, int(255 * ka));
+                const uint32_t ca = rgba(far < 3000 ? 0xe9fbff : rgb, int(255 * fminf(va, vb)));
                 if (ndv + 6 <= MAX_DV) { dtri(ra - e, ra + e, rb + e, ca); dtri(ra - e, rb + e, rb - e, ca); }
             }
             a = b; ua = q.up; ka = kb;
@@ -486,7 +491,7 @@ void trail(const Trail& t, const Kart& c, const Camera& cam, uint32_t neon) {
         if (any & 2) ribbon(p, on, N, 2, cam, 8, neon, 130);
         if (any & 1) {
             ribbon(p, on, N, 1, cam, 12, neon, 150);
-            if (near) ribbon(p, on, N, 1, cam, 3.4f, C_WHITE, 230);
+            if (near) ribbon(p, on, N, 1, cam, 3.4f, C_WHITE, 160);
         }
     }
 }
@@ -1030,6 +1035,7 @@ void gfx::scene(const Scene& sc) {
             const Kart& k = s.kart[i];
             const uint32_t neon = COLOURS[sc.colour[i]].neon;
             const bool laying = k.gone <= 0 && k.spin <= 0 && (k.supersonic || k.charge > 0 || race.racer[i].walling > 0);
+            veil = i == sc.car ? 1 - .7f * sc.aloft : 1;
             lightWall(race.walls[i], k, cam, neon, s.clock, i == sc.car, laying);
             if (k.gone > 0) continue;
             aura(k, sc.sway[i], race.racer[i], t, cam, neon, sc.time);

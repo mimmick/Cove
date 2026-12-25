@@ -62,6 +62,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
         bots[i].deal((i * 3 + seed / 7) % Bot::TEMPERS, botSkill);  // 3 and 8 share no factor: neighbours differ
         itemHeld[i] = boostHeld[i] = false;
         early[i] = 0;
+        nudge[i] = 5;
         order[racer[i].place] = i;
         if (trial && i < n) { racer[i].item = IT_SURGE3; racer[i].count = 3; }
     }
@@ -89,12 +90,25 @@ void Race::field() {
 
 ItemKind Race::draw(int i) {
     const int p = racer[i].place;
-    const int bin = p == 0 ? 0 : p >= cars - std::max(1, cars / 8) && cars > 2 ? 4 : cars < 4 ? 2 : p * 4 <= cars ? 1 : p * 8 / cars <= 4 ? 2 : 3;
+    int bin = p == 0 ? 0 : p >= cars - std::max(1, cars / 8) && cars > 2 ? 4 : cars < 4 ? 2 : p * 4 <= cars ? 1 : p * 8 / cars <= 4 ? 2 : 3;
+    // Whoever has dropped far back draws a little better than their place says, and a bot far ahead of the players a little worse
+    if (fudge && cars > 4 && !trial) {
+        const float off = racer[i].human ? clampf((physics::kart(order[0]).progress - physics::kart(i).progress) / 9000, 0, 1) : slack(i);
+        if (off > .5f && bin < 4 && bin > 0) bin++; else if (off < -.5f && bin > 0) bin--;
+    }
     int total = 0;
     for (auto& o : ODDS) total += o[bin];
     int x = int(rnd() % uint32_t(total));
     for (int k = 1; k < IT_COUNT; k++) if ((x -= ODDS[k][bin]) < 0) return ItemKind(k);
     return IT_SURGE;
+}
+
+float Race::slack(int i) const {
+    float best = -1e9f;
+    for (int j = 0; j < cars; j++) if (racer[j].human && !racer[j].done) best = fmaxf(best, physics::kart(j).progress);
+    if (!fudge || best < -1e8f) return 0;
+    const float d = best - physics::kart(i).progress, far = fabsf(d) - 1500;
+    return far < 0 ? 0 : (d > 0 ? 1 : -1) * fminf(far / 7000, 1);
 }
 
 bool Race::hit(int i, int by, bool tumble, ItemKind with, RaceEvents& ev) {
@@ -441,13 +455,18 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             if ((ticks + i) % 8 == 0) bots[i].think(*this, i);
             in[i] = KartInput();
             bots[i].act(*this, i, in[i]);
-            // They keep up with the players, up to a point
-            float best = -1e9f;
-            for (int j = 0; j < cars; j++) if (racer[j].human && !racer[j].done) best = fmaxf(best, physics::kart(j).progress);
-            // The better one is the harder it hangs on, and nobody gives up their place in the field for it
+            // They hang on to a player who gets away, the better ones harder, and ease off a little far ahead of one. Never
+            // by enough to give the race away: least of all the aces, on Hard, or in the last lap
+            static constexpr float EASE[3] = {1.2f, 1, .6f};
             const Bot& b = bots[i];
-            const float band = best > -1e8f ? clampf((best - k.progress) / 9000, -1, 1) : 0;
-            k.pace = EVEN[skill] * b.pace() + band * (band > 0 ? .012f + .009f * b.grade : .03f);
+            const float off = slack(i);
+            k.pace = EVEN[skill] * b.pace() + off * (off > 0 ? .014f + .008f * b.grade : (.045f - .006f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .5f : 1));
+            // And now and then a push down a straight
+            nudge[i] -= REAL_DT;
+            if (off > .5f && nudge[i] <= 0 && running && k.onGround && !k.drift && k.free <= 0 && k.slow <= 0 && k.spin <= 0 && k.at.cut < 0 && fabsf(track.road(k.at, 600).bend) < 1 / 5000.f) {
+                k.free = .7f;
+                nudge[i] = 9 + float(rnd() % 400) * .01f;
+            }
         }
         if (!running) {
             if (in[i].boost && !boostHeld[i]) early[i] = REAL_DT; else if (in[i].boost && early[i] > 0) early[i] += REAL_DT; else early[i] = 0;

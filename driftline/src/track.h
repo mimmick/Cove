@@ -91,7 +91,8 @@ extern const char* const CUPS[NUM_CUPS];
 extern const Theme THEMES[NUM_TRACKS];
 
 struct Tri { uint16_t a, b, c; };
-struct TrackMesh { std::vector<V3> verts; std::vector<Tri> tris; };
+// What is solid. The walls along the edges are apart: they stop a car, but its wheels do not feel them
+struct TrackMesh { std::vector<V3> verts; std::vector<Tri> tris, walls; };
 
 struct Track {
     static constexpr float STEP = 160;   // about this far between samples

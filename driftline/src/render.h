@@ -40,6 +40,7 @@ struct Scene {
     const Shock* shocks;
     const Sway* sway;
     float time;
+    float aloft = 0;     // from 0 to 1 while that one flies: the light around it steps back
     int views = 1;       // how many share the screen: less is drawn far away when it is split
     bool showCars = true;
 };

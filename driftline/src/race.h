@@ -72,6 +72,7 @@ class Race {
 public:
     Track track;
     int cars = 0, speedClass = 1, skill = 1;
+    bool fudge = true;            // off only in tests
     bool trial = false;           // alone against the clock
     bool running = false;         // the countdown is over
     float clock = 0;              // seconds since GO. Negative before it
@@ -110,6 +111,10 @@ private:
     void places();
     void field();                 // who drives how well
     ItemKind draw(int i);
+    // Bots race round the players, by a little: from 0 to 1 for how far one is behind the best of them, and down
+    // to -1 for how far ahead. Within sight of each other everybody drives as they are
+    float slack(int i) const;
+    float nudge[MAX_CARS] = {};   // seconds until a bot that has dropped back may get another push
     bool itemHeld[MAX_CARS] = {}, boostHeld[MAX_CARS] = {};
     float early[MAX_CARS] = {};
     int ticks = 0, nextDrop = 0;

@@ -22,7 +22,7 @@ int main(int argc, char** argv) {
         std::vector<Face> all[2];  // solid, drawn
         TrackMesh m;
         t.collision(m);
-        for (const Tri& q : m.tris) all[0].push_back({m.verts[q.a], m.verts[q.b], m.verts[q.c]});
+        for (const auto* l : {&m.tris, &m.walls}) for (const Tri& q : *l) all[0].push_back({m.verts[q.a], m.verts[q.b], m.verts[q.c]});
         World w;
         buildWorld(t, w);
         for (const auto* list : {&w.road, &w.city})

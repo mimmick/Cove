@@ -29,13 +29,16 @@ constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.5f, BACK = 1.5f, SPIN
 // The road as Bullet wants it. One track is in memory at a time.
 struct World {
     TrackMesh mesh;
-    std::vector<int> index;
     std::vector<btVector3> points;
-    std::unique_ptr<btTriangleIndexVertexArray> tris;
-    std::unique_ptr<btBvhTriangleMeshShape> shape;
-    std::unique_ptr<btTriangleInfoMap> edges;
-    std::unique_ptr<btRigidBody> body;
+    struct Part {
+        std::vector<int> index;
+        std::unique_ptr<btTriangleIndexVertexArray> tris;
+        std::unique_ptr<btBvhTriangleMeshShape> shape;
+        std::unique_ptr<btTriangleInfoMap> edges;
+        std::unique_ptr<btRigidBody> body;
+    } part[2];  // the ground, and the walls beside it
 };
+constexpr int WALL_GROUP = 1 << 14;  // only the bodies of cars are in it. The rays that carry the wheels are not
 std::unique_ptr<World> world;
 rs::Arena* arena = nullptr;
 rs::Car* cars[MAX_CARS];
@@ -215,6 +218,10 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (m.hopping) { m.off += DT; if (m.off > .7f) m.hopping = false; }
     if (k.drift && (!in.hop || stunned || speed < 520 || (!ground && k.air > .45f) || (k.rough && !charged))) release(i, ev);
 
+    // The engine rolls a car over onto whatever it touches. Onto the road that helps, but not onto a wall
+    auto& touch = car._internalState.worldContact;
+    if (touch.hasContact && above && dot(V3(touch.contactNormal.x, touch.contactNormal.y, touch.contactNormal.z), track->normal(road, clampf(k.at.lat, -road.half, road.half))) < .5f) touch.hasContact = false;
+
     c.throttle = held || climbing ? 0 : stunned ? .01f : in.throttle;
     if (k.slow > 0) c.throttle = clampf(c.throttle, -1, 1);
 
@@ -317,8 +324,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             body.m_angularVelocity = b3(w + (err * 7 - w) * fminf(1, DT * 12));
         }
     }
-    // Where a wall starts again behind the way into a backdoor nobody runs into its end: they are led past it on the
-    // side they are heading for
+    // Where a wall starts again behind the way into a backdoor nobody runs into its end: they are led past it. On which
+    // side is up to them: whoever steers for the opening is helped into it, and never turned away from it
     if (!held && k.at.up < 250)
         for (const Cut& q : track->cuts) {
             const Cut::Mouth& o = q.mouth[0];
@@ -328,9 +335,11 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             const float d = dot(to, e.f), go = dot(vel, e.f), off = -dot(to, e.r);
             if (d < -60 || d > 1400 || go < 100) continue;
             const float t = fmaxf(d, 0) / go + .02f, then = off + dot(vel, e.r) * t, room = 110;
-            if (fabsf(then) >= room) continue;
+            const float stick = in.steer * q.side, heading = dot(vel, e.r) * q.side / go, in0 = then * q.side;  // in0: how far inside the opening it would pass the wall's end
+            const bool enters = stick > .2f || (heading > .1f && stick > -.2f);
+            if (enters ? in0 >= room || in0 < (stick > .6f && heading > .03f ? -420 : -room) || d < 120 && in0 < 0 : fabsf(then) >= room) continue;
             // The whole car turns with it, or its tyres would hold it back
-            const float turned = clampf(((then < 0 ? -room : room) - then) / t / go * fminf(1, DT * 14), -4 * DT, 4 * DT);
+            const float turned = clampf(((enters ? q.side : then < 0 ? -1 : 1) * room - then) / t / go * fminf(1, DT * 14), -4 * DT, 4 * DT);
             vel = turn(vel, up, turned);
             const V3 w = v(body.m_angularVelocity);
             body.m_angularVelocity = b3(w + up * (turned / DT - dot(w, up) * .5f));
@@ -342,7 +351,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         if (room <= 0) return;
         if (into > 0) {
             const float was = len(vel);
-            vel += n * into;
+            vel += n * (into + fminf(into * .3f, 240));  // and a little back
             const float now = len(vel);
             if (now > was * .25f) vel = vel * (lerpf(now, was, keep) / now);
             if (now > 300 && !stunned) {  // and the nose comes round
@@ -354,9 +363,26 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         vel += n * fminf(room * 6, 300);
         if (into > 250) ev.scraped |= 1 << i;
     };
-    if (!held && !back && !(road.flags & TF_GAP) && k.at.up > -80 && k.at.up < Track::CATCH) {
+    if (!held && !back && !(road.flags & TF_GAP) && k.at.up > -80 && k.at.up < 2 * Track::CATCH) {
         const float s = k.at.lat < 0 ? -1.f : 1.f;
-        if (!door && !(road.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R))) glance(road.r * -s, road.half + (s < 0 ? road.outL : road.outR) - fabsf(k.at.lat), .3f);
+        if (!door && !(road.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R))) {
+            const float near = road.half + (s < 0 ? road.outL : road.outR) - fabsf(k.at.lat);
+            // Whoever is already through the opening of a backdoor has the wall behind them, and it does not pull them back
+            bool through = false;
+            if (near < 0)
+                for (const Cut& q : track->cuts) for (const Cut::Mouth& o : q.mouth) {
+                    const V3 to = o.at(Cut::Mouth::ROWS / 2, o.cols() / 2) - k.pos;
+                    through |= s * q.side > 0 && dot(to, to) < 1500 * 1500;
+                }
+            if (!through) glance(road.r * -s, near, .3f);
+            // Above what can be seen of it nobody slides along: it hands them back to the road, down and inwards
+            const float over = k.at.up - Track::height(road, s * road.half) - Track::WALL;
+            if (!ground && !through && near < 260 && over > 0) {
+                const float k1 = fminf(over / 80, 1) * (1 - fmaxf(near, 0) / 260), climb = -dot(vel, k.down);
+                vel += (k.down * 1500 - road.r * (s * 700)) * (k1 * DT);
+                if (climb > 0) vel += k.down * (climb * k1 * fminf(1, 9 * DT));
+            }
+        }
     }
     if (!held)
         for (const Cut& q : track->cuts) {
@@ -485,26 +511,32 @@ void physics::prepare() {
 void physics::load(const Track& t) {
     prepare();
     while (numCars) arena->RemoveCar(cars[--numCars]->id);
-    if (world) { arena->_bulletWorld.removeCollisionObject(world->body.get()); world.reset(); }
+    if (world) { for (auto& p : world->part) if (p.body) arena->_bulletWorld.removeCollisionObject(p.body.get()); world.reset(); }
     world = std::make_unique<World>();
     World& w = *world;
     t.collision(w.mesh);
     w.points.reserve(w.mesh.verts.size());
     for (V3 p : w.mesh.verts) w.points.push_back(b3(p * UU_TO_BT));
-    w.index.reserve(w.mesh.tris.size() * 3);
-    for (const Tri& q : w.mesh.tris) { w.index.push_back(q.a); w.index.push_back(q.b); w.index.push_back(q.c); }
-    w.tris = std::make_unique<btTriangleIndexVertexArray>(int(w.mesh.tris.size()), w.index.data(), int(3 * sizeof(int)), int(w.points.size()), (btScalar*)w.points.data(), int(sizeof(btVector3)));
+    for (int k = 0; k < 2; k++) {
+        World::Part& p = w.part[k];
+        const std::vector<Tri>& tris = k ? w.mesh.walls : w.mesh.tris;
+        if (tris.empty()) continue;
+        p.index.reserve(tris.size() * 3);
+        for (const Tri& q : tris) { p.index.push_back(q.a); p.index.push_back(q.b); p.index.push_back(q.c); }
+        p.tris = std::make_unique<btTriangleIndexVertexArray>(int(tris.size()), p.index.data(), int(3 * sizeof(int)), int(w.points.size()), (btScalar*)w.points.data(), int(sizeof(btVector3)));
+        p.shape = std::make_unique<btBvhTriangleMeshShape>(p.tris.get(), true);
+        p.edges = std::make_unique<btTriangleInfoMap>();
+        btGenerateInternalEdgeInfo(p.shape.get(), p.edges.get());
+        p.shape->setTriangleInfoMap(p.edges.get());
+        p.body = std::make_unique<btRigidBody>(0.f, nullptr, p.shape.get());
+        p.body->setRestitution(rs::RLConst::ARENA_COLLISION_BASE_RESTITUTION);
+        p.body->setFriction(rs::RLConst::ARENA_COLLISION_BASE_FRICTION);
+        p.body->setRollingFriction(0);
+        p.body->setUserPointer(arena);
+        if (k) arena->_bulletWorld.addRigidBody(p.body.get(), btBroadphaseProxy::StaticFilter, WALL_GROUP);
+        else arena->_bulletWorld.addRigidBody(p.body.get());
+    }
     w.mesh = TrackMesh();
-    w.shape = std::make_unique<btBvhTriangleMeshShape>(w.tris.get(), true);
-    w.edges = std::make_unique<btTriangleInfoMap>();
-    btGenerateInternalEdgeInfo(w.shape.get(), w.edges.get());
-    w.shape->setTriangleInfoMap(w.edges.get());
-    w.body = std::make_unique<btRigidBody>(0.f, nullptr, w.shape.get());
-    w.body->setRestitution(rs::RLConst::ARENA_COLLISION_BASE_RESTITUTION);
-    w.body->setFriction(rs::RLConst::ARENA_COLLISION_BASE_FRICTION);
-    w.body->setRollingFriction(0);
-    w.body->setUserPointer(arena);
-    arena->_bulletWorld.addRigidBody(w.body.get());
     track = &t;
 }
 
@@ -515,6 +547,7 @@ void physics::grid(const Track& t, int n, const uint8_t* bodies, const uint8_t* 
     for (numCars = 0; numCars < n; numCars++) {
         const int i = numCars;
         cars[i] = arena->AddCar(i & 1 ? rs::Team::ORANGE : rs::Team::BLUE, config(bodies[i]));
+        cars[i]->_rigidBody.getBroadphaseHandle()->m_collisionFilterGroup |= WALL_GROUP;
         karts[i] = Kart();
         mind[i] = Mind();
         Kart& k = karts[i];

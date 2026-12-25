@@ -230,6 +230,26 @@ int main(int argc, char** argv) {
         g.autopilot = false;
         if (what == "near") return 0;
     }
+    if (what == "fast") {  // at top speed: on the road, then off a ramp and through a trick
+        g.autopilot = true;
+        const Kart& k = g.now().kart[0];
+        for (int t : {1, 3, 4}) {
+            race(t, 6);
+            int held = 0;
+            const std::string name = "8" + std::to_string(t);
+            for (int i = 0; i < 60 * 60 && held < 30; i++) { held = k.supersonic && k.onGround ? held + 1 : 0; step(16666667, false); }
+            shot(name + "-road");
+            for (int i = 0; i < 60 * 90 && !(k.supersonic && k.air > .12f); i++) step(16666667, false);
+            shot(name + "-air0"); run(.12f, true); shot(name + "-air1"); run(.2f, true); shot(name + "-air2"); run(.35f, true); shot(name + "-air3");
+            printf("     %s: held %d, supersonic %d, air %.2f\n", TRACKS[t].name, held, k.supersonic, k.air);
+        }
+        // Breaking through, half a second long
+        race(0, 6);
+        while (g.now().kart[0].supersonic) step(16666667, false);
+        while (!g.now().kart[0].supersonic) step(16666667, false);
+        run(.06f, true); shot("88-sonic1"); run(.12f, true); shot("88-sonic2");
+        return 0;
+    }
     if (what.empty() || what == "walls") {  // light walls behind a cycle and a car, from behind and from another car
         g.autopilot = true;
         for (int body : {6, 0, 3}) {

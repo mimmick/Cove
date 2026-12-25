@@ -21,7 +21,7 @@ struct Player {
     const Pad* pad = &input.solo;
     Camera cam;
     V3 dir{1, 0, 0}, up{0, 0, 1};     // where the camera looks along the road, and its idea of up
-    float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0, aside = 0;
+    float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0, aside = 0, aloft = 0;
     bool fresh = true;                // the camera jumps to its place instead of gliding there
     // Steering for a remote or a keyboard, whose keys are either down or up
     float steer = 0, heldFor = 0, driftFor = 0, latch = 0;
