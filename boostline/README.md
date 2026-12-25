@@ -14,7 +14,9 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 - Free play with four ball drills: a lob, a ball on the roof, a pass and a shot to save
 - [RocketSim](https://github.com/ZealanL/RocketSim) physics at a fixed 120 ticks a second
 - 1.3 MB download for 32-bit ARM. Android 8 or newer
-- Works with a gamepad, a keyboard or a TV remote. A gamepad is best
+- Works with a gamepad, a keyboard or a TV remote. A gamepad is best. Every menu works with each of them, and you can switch from one to another at any moment
+- With several gamepads connected, a match for one listens to one of them at a time. In split screen each has a car of its own. If one switches off, the game pauses until it is back or another device takes its place
+- Settings > Controls > Connected controllers lists what the TV reports, and lights up whichever one you press
 - Wave dashes, flip resets, speed flips, half flips, stalls, ceiling shots and squishy saves all work. A flip reset sends a shock wave out from the point where the wheels met the ball
 - The ball is a shell of drifting light, in the colour of the team that touched it last
 - Synthwave sound: a drone with arpeggios and airy leads that change section by section, lightly crushed effects in a big hall, and a crowd that reacts to goals, saves, near misses and demolitions. Each has its own volume. Music plays in the menus and in free play, and in matches too if you switch it on

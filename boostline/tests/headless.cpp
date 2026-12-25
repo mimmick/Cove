@@ -216,6 +216,79 @@ int main() {
         printf("%s a controller that reconnects gets its car back\n", input.owner(99) == 3 ? "ok  " : "FAIL");
         input.releaseAll(); tap(2, key::BTN_START); shot("33-pause");
     }
+    {  // Several devices at once. A made-up system says what is connected
+        static struct Fake { int32_t id; int pads; uint32_t hash; const char* name; bool here; } fake[] = {
+            {21, 1, 101, "Xbox Wireless Controller", true}, {22, 1, 102, "DualSense Wireless Controller", true}, {23, 0, 103, "Google TV Remote", true},
+            {24, 0, 104, "USB Keyboard", true}, {25, 1, 101, "Xbox Wireless Controller", false}, {26, 0, 105, "HDMI", true}};
+        deviceInfo = [](int32_t id, DeviceInfo& d) { for (Fake& f : fake) if (f.id == id && f.here) { d = {f.pads, f.hash, ""}; snprintf(d.name, sizeof d.name, "%s", f.name); return true; } return false; };
+        deviceList = [](int32_t* ids, int most) { int n = 0; for (Fake& f : fake) if (f.here && n < most) ids[n++] = f.id; return n; };
+        enum { XB = 21, PS, TV, KB, XB2 };
+        auto key = [&](int d, int k, bool on) { input.push({now, uint16_t(k), d == XB || d == PS || d == XB2, on ? 1.f : 0.f, d}); run(.03f); };
+        auto tap = [&](int d, int k) { key(d, k, true); key(d, k, false); };
+        auto axis = [&](int d, Axis a, float v) { input.push({now, uint16_t(AXIS_FLAG | a), true, v, d}); run(.03f); };
+        auto check = [&](bool ok, const char* what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); };
+        auto fresh = [&](Mode m) { input.releaseAll(); cfg.defaults(); g.numPlayers = 1; g.start(m); g.screen = SC_NONE; run(.6f); };
+        input = Input();
+
+        fresh(M_FREE);
+        tap(XB, key::BTN_X); axis(XB, AX_RT, 1); axis(XB, AX_LX, .8f);
+        axis(PS, AX_LX, .02f); axis(PS, AX_RT, 1); key(PS, key::BTN_B, true);
+        check(input.action(A_STEER_R) > .7f && !input.held(A_BOOST), "one car: a second gamepad neither disturbs nor drives");
+        axis(XB, AX_LX, 0); axis(XB, AX_RT, 0); key(PS, key::BTN_B, false); axis(PS, AX_RT, 0); run(.7f); tap(PS, key::BTN_X); axis(PS, AX_LX, -.9f);
+        check(input.action(A_STEER_L) > .8f, "it takes over once the first is at rest");
+        axis(PS, AX_LX, 0); key(KB, key::W, true); key(KB, key::DPAD_LEFT, true);
+        check(input.held(A_THROTTLE) && input.held(A_STEER_L) && input.kind == KEYBOARD, "the keyboard takes over, and its arrows are not a remote's");
+        key(KB, key::W, false); key(KB, key::DPAD_LEFT, false); key(TV, key::DPAD_LEFT, true); run(.1f);
+        check(input.kind == REMOTE && g.in[0].throttle == 1 && g.in[0].steer < -.9f, "the remote takes over, and the car drives itself");
+        key(TV, key::DPAD_LEFT, false); key(TV, key::ENTER, true); check(input.held(A_JUMP), "a remote whose OK sends Enter can jump"); key(TV, key::ENTER, false);
+        run(.7f); key(XB2, key::BTN_R2, true); check(input.action(A_THROTTLE) == 1, "a trigger that is only a button works too"); key(XB2, key::BTN_R2, false);
+
+        fresh(M_FREE); tap(XB, key::BTN_X); axis(XB, AX_RT, 1); fake[0].here = false; run(.7f);
+        check(g.screen == SC_PAUSE && input.action(A_THROTTLE) == 0, "a gamepad that switches off pauses and lets go"); shot("37-lost");
+        tap(TV, key::DPAD_CENTER); check(g.screen == SC_NONE, "and the remote can carry on");
+        fake[0].here = true;
+
+        // Two of them in split screen, each with a car of its own
+        input = Input(); input.releaseAll(); g.numPlayers = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN); run(.6f); shot("38-main-pads");
+        g.activate(19 /* AC_JOIN */); check(g.screen == SC_JOIN, "join screen");
+        for (int d : {XB, PS}) tap(d, key::BTN_A);
+        tap(KB, key::SPACE); tap(TV, key::DPAD_CENTER); check(g.joined() == 4, "two gamepads, a keyboard and a remote join"); run(.6f, true); shot("39-join-mixed");
+        tap(KB, key::D); check(g.players[2].body == 3 && g.players[0].body == 0 && g.players[1].body == 1, "each changes only its own car, WASD included");
+        tap(KB, key::ESCAPE); tap(TV, key::BACK); check(g.joined() == 2, "and leaves alone"); run(.3f, true); shot("43-join-two");
+        fake[1].here = false; run(.6f); check(g.joined() == 1, "a gamepad that switches off leaves the join screen"); fake[1].here = true;
+        tap(PS, key::BTN_A); for (int d : {XB, PS, XB}) tap(d, key::BTN_A); tap(XB, key::BTN_A); run(.7f);
+        axis(XB, AX_LX, 1); axis(PS, AX_LX, -1);
+        check(g.numPlayers == 2 && input.player[0].action(A_STEER_R) == 1 && input.player[0].action(A_STEER_L) == 0 && input.player[1].action(A_STEER_L) == 1, "two gamepads steer two cars");
+        axis(XB, AX_LX, 0); axis(PS, AX_LX, 0);
+        fake[0].here = false; run(.7f); check(g.screen == SC_PAUSE && input.lost[0], "split screen pauses when one is lost"); run(.3f, true); shot("40-lost-split");
+        fake[4].here = true; run(.7f); check(input.owner(XB2) == 0 && !input.anyLost(), "the same gamepad gets its place back by itself");
+        fake[4].here = false; run(.7f); tap(TV, key::DPAD_CENTER); check(input.owner(TV) == 0 && g.screen == SC_PAUSE, "or any other device takes it");
+        fake[0].here = true;
+        tap(PS, key::DPAD_DOWN); tap(PS, key::DPAD_DOWN); tap(PS, key::BTN_A); check(input.lost[0] && input.lost[1], "swap controllers"); tap(PS, key::BTN_A); tap(XB, key::BTN_A);
+        check(input.owner(PS) == 0 && input.owner(XB) == 1, "and they swap");
+
+        // Every page, with each kind of device alone
+        for (int d : {XB, KB, TV}) {
+            const int up = d == KB ? key::W : key::DPAD_UP, dn = d == KB ? key::S : key::DPAD_DOWN, rt = d == KB ? key::D : key::DPAD_RIGHT;
+            const int ok = d == XB ? key::BTN_A : d == KB ? key::ENTER : key::DPAD_CENTER, no = d == XB ? key::BTN_B : d == KB ? key::ESCAPE : key::BACK;
+            input = Input(); cfg.defaults(); g.numPlayers = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN);
+            int pages = 0;
+            auto enter = [&](int row, Screen s) { for (int i = 0; i < row; i++) tap(d, dn); tap(d, ok); pages += g.screen == s; };
+            enter(0, SC_PLAY); tap(d, dn); tap(d, rt); const bool changed = cfg.i(S_TEAM_SIZE) == 1; tap(d, no);
+            enter(1, SC_JOIN); tap(d, no); enter(1, SC_FREE); tap(d, no); enter(1, SC_SETTINGS);
+            enter(0, SC_CONTROLS); enter(0, SC_BINDS); tap(d, rt); tap(d, ok); const bool asks = g.waitBind > 0; tap(d, d == XB ? key::BTN_START : no); const bool cleared = !g.waitBind && !cfg.bind[0][1]; tap(d, no);
+            enter(1, SC_DEVICES); if (d == TV) { key(TV, key::DPAD_LEFT, true); run(.1f, true); shot("41-devices"); key(TV, key::DPAD_LEFT, false); } tap(d, no); tap(d, no);
+            enter(1, SC_CAMERA); tap(d, no); enter(1, SC_VIDEO); tap(d, no); enter(1, SC_AUDIO); tap(d, no); tap(d, no); enter(1, SC_HELP); tap(d, no);
+            tap(d, up); tap(d, up); tap(d, ok); tap(d, ok); run(.5f); const bool playing = g.mode == M_FREE && g.screen == SC_NONE;
+            tap(d, d == XB ? key::BTN_START : no); pages += g.screen == SC_PAUSE; if (d == TV) { run(.4f, true); shot("42-pause-free"); }
+            enter(1, SC_DRILLS); tap(d, dn); tap(d, ok); run(.2f); const bool drilled = g.screen == SC_NONE && g.cur.ballPos.z > 300;
+            tap(d, d == XB ? key::BTN_START : no); tap(d, dn); tap(d, dn); tap(d, ok); const bool cam = !g.players[0].ballCam; tap(d, no);
+            printf("%s %s reaches every page (%d of 13), changes a setting, clears a button, drills and switches the camera %d%d%d%d%d%d\n", pages == 13 && changed && asks && cleared && playing && drilled && cam ? "ok  " : "FAIL",
+                   d == XB ? "gamepad" : d == KB ? "keyboard" : "remote", pages, changed, asks, cleared, playing, drilled, cam);
+        }
+        check(unshift(97) == key::BTN_A && unshift(105) == key::BTN_START && unshift(103) == key::BTN_R2, "a PlayStation pad without its driver");
+        deviceInfo = nullptr; deviceList = nullptr; input = Input(); cfg.defaults(); g.numPlayers = 1;
+    }
     float buf[4800], peak = 0;
     {  // Music: in the menu, not in a match, unless it is switched on
         auto loud = [&](Mode m, bool on) {

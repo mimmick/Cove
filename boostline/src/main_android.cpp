@@ -1,5 +1,6 @@
 // Android shell: window, input, audio device and frame pacing. No Java.
 #include "audio.h"
+#include "devices.h"
 #include "game.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -135,17 +136,22 @@ static void audioStart() {
 }
 
 // ---- Input ----------------------------------------------------------------
+static bool forget = false;  // after losing the focus, since releases may have been missed
 struct Device {  // what each controller last reported, since sticks and D-pads repeat themselves
     int32_t id;
     float last[AX_COUNT];
     int hatX, hatY;
+    bool known, sticks, shifted;
 };
 static Device& device(int32_t id) {
-    static Device all[8];
+    static Device all[16];
     static int next = 0;
+    if (forget) { forget = false; for (Device& d : all) { memset(d.last, 0, sizeof d.last); d.hatX = d.hatY = 0; } }
     for (Device& d : all) if (d.id == id) return d;
-    Device& d = all[next++ & 7];
-    d = {id, {}, 0, 0};
+    Device& d = all[next++ & 15];
+    DeviceInfo info{};
+    const bool known = deviceInfo && deviceInfo(id, info);
+    d = {id, {}, 0, 0, known, info.pads > 0, info.shifted};
     return d;
 }
 static void setAxis(int64_t t, Device& d, int a, float v) {
@@ -168,7 +174,11 @@ static int32_t onInput(android_app*, AInputEvent* e) {
         case AKEYCODE_SLEEP: case AKEYCODE_WAKEUP: case AKEYCODE_ASSIST: case AKEYCODE_TV_INPUT: return 0;
         }
         if (code <= 0 || code >= key::COUNT) return 0;
+        // Some TV remotes call themselves gamepads. Without sticks they are not
         bool pad = AInputEvent_getSource(e) & (AINPUT_SOURCE_GAMEPAD & ~AINPUT_SOURCE_CLASS_BUTTON);
+        const Device& d = device(AInputEvent_getDeviceId(e));
+        if (pad && d.known && code < AKEYCODE_BUTTON_A) pad = d.sticks;
+        if (d.shifted) code = unshift(uint16_t(code));
         if (act == AKEY_EVENT_ACTION_MULTIPLE || (act == AKEY_EVENT_ACTION_DOWN && AKeyEvent_getRepeatCount(e))) return 1;
         input.push({AKeyEvent_getEventTime(e), uint16_t(code), pad, act == AKEY_EVENT_ACTION_DOWN ? 1.f : 0.f, AInputEvent_getDeviceId(e)});
         return 1;
@@ -213,7 +223,7 @@ static void onCmd(android_app* app, int32_t cmd) {
         break;
     case APP_CMD_TERM_WINDOW: haveWindow = false; fencesClear(); video.close(false); break;
     case APP_CMD_GAINED_FOCUS: focused = true; game.resync(nowNs()); break;
-    case APP_CMD_LOST_FOCUS: focused = false; game.pause(); break;
+    case APP_CMD_LOST_FOCUS: focused = false; forget = true; game.pause(); break;
     case APP_CMD_RESUME: resumed = true; audioStart(); break;
     case APP_CMD_PAUSE: resumed = false; game.pause(); audioStop(); break;
     case APP_CMD_LOW_MEMORY: LOGI("system is low on memory"); break;
@@ -283,6 +293,7 @@ void android_main(android_app* app) {
     ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_FULLSCREEN, 0);
     setpriority(PRIO_PROCESS, 0, -8);
     timeline.load();
+    devices::init(app->activity);
     gfx::prepare();
     game.init(app->activity->internalDataPath, nowNs());
     LOGI("ready in %.1f ms", (nowNs() - t0) / 1e6);

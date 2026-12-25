@@ -128,8 +128,10 @@ int Game::update(int64_t now) {
         tickTime += SEC / TICK_HZ;
         InputEvent e;
         while (input.popBefore(tickTime, e)) {
-            const bool fresh = (e.code & AXIS_FLAG) || !input.keyDown(e.code) || screen == SC_JOIN || numPlayers > 1;
+            const bool fresh = (e.code & AXIS_FLAG) || !input.down(e.dev, e.code);
+            input.setSolo(screen == SC_NONE && numPlayers == 1);
             input.apply(e);
+            if (!(e.code & AXIS_FLAG) && fresh && numPlayers > 1 && input.claim(e)) { audio::play(SFX_PAD_BIG); for (Player& p : players) p.jumpBlocked = true; if (!input.anyLost()) gone = false; continue; }
             if (!(e.code & AXIS_FLAG) && e.value > 0 && fresh) menuKey(e);
         }
         tick();
@@ -157,7 +159,7 @@ void Game::playerInput(Player& p, CarInput& c) {
     c.boost = input.held(A_BOOST);
     c.slide = input.held(A_SLIDE);
     c.jump = input.held(A_JUMP);
-    if (input.onRemote && cfg.on(S_REMOTE_ASSIST)) {
+    if (input.kind == REMOTE && cfg.on(S_REMOTE_ASSIST)) {
         // Most TV remotes report one key at a time, so the car drives itself forward
         c.boost |= c.throttle > .5f && cur.cars[p.car].onGround;
         if (c.throttle >= 0) c.throttle = 1;
@@ -167,6 +169,8 @@ void Game::playerInput(Player& p, CarInput& c) {
 
 void Game::tick() {
     tickCount++;
+    if (tickCount % 60 == 0) devices();
+    input.setSolo(screen == SC_NONE && numPlayers == 1);
     menuTick();
     if (tickCount % 12 == 0) {  // full stands in a match, hushed while it is paused, and tense at the end
         const bool match = mode == M_MATCH;
@@ -189,10 +193,9 @@ void Game::tick() {
             k.camDown = b;
         }
         const bool r = input.held(A_RESET);
-        if (r && !resetDown && mode == M_FREE) {
-            const CarView& c = cur.cars[0];
-            physics::placeBall(V3(c.pos.x * .6f, clampf(c.pos.y + 1500, -5000, 5000), 400), {rnd() * 300, rnd() * 300, 500});
-        }
+        if (r && !resetDown && mode == M_FREE) drill(4);
+        if (drillWait >= 0) { if (mode == M_FREE) drill(drillWait); drillWait = -1; }
+        if (mode == M_MATCH && numPlayers == 1 && !hinted && input.second > tickTime - SEC / 2) { hinted = true; notice("2 PLAYERS?  USE SPLIT SCREEN"); }
         resetDown = r;
     }
 
@@ -330,13 +333,18 @@ void Game::drill(const InputEvent& e) {
     using namespace key;
     constexpr uint16_t DIGIT_1 = 8;
     int k = -1;
-    if (e.gamepad && e.code >= DPAD_UP && e.code <= DPAD_RIGHT) k = e.code - DPAD_UP;
+    if (input.kindOf(e.dev) == GAMEPAD && e.code >= DPAD_UP && e.code <= DPAD_RIGHT) k = e.code - DPAD_UP;
     else if (e.code >= DIGIT_1 && e.code < DIGIT_1 + 4) k = e.code - DIGIT_1;
-    if (k < 0 || phase != P_LIVE || cur.cars[0].demoed) return;
-    if (e.code >= DPAD_UP) input.apply({e.t, e.code, e.gamepad, 0});  // the same keys steer on a TV remote
+    if (k < 0 || !input.drives(e.dev)) return;
+    if (e.code >= DPAD_UP) input.apply({e.t, e.code, e.gamepad, 0, e.dev});  // the same keys steer on a TV remote
+    drill(k);
+}
+void Game::drill(int k) {
+    if (phase != P_LIVE || cur.cars[0].demoed) return;
     const CarView& c = cur.cars[0];
     V3 f = flat(c.rot.f);
     f = len(f) > .1f ? norm(f) : V3(0, 1, 0);
+    if (k == 4) { physics::placeBall(V3(c.pos.x * .6f, clampf(c.pos.y + 1500, -5000, 5000), 400), {rnd() * 300, rnd() * 300, 500}); return; }
     const V3 run = flat(c.vel);
     auto inside = [](V3 p) { return V3(clampf(p.x, -3600, 3600), clampf(p.y, -5600, 5600), p.z); };
     if (k == 0) physics::placeBall(inside(c.pos + f * 700 + V3(0, 0, 260)), run + f * 250 + V3(0, 0, 1250));      // up for an aerial
@@ -739,10 +747,11 @@ void Game::board() {
         gfx::text(54, 111, 22, rgba(NEON[0]), t);
         if (phase == P_LIVE && phaseTime < 8) {
             const int a = int(255 * fminf(1, (8 - phaseTime) * 2));
-            static const char* const HINT[2][2] = {{"D-PAD:  UP  lob     DOWN  on the roof     LEFT  pass     RIGHT  shot to save", "SELECT  brings the ball back"},
+            static const char* const HINT[3][2] = {{"UP  boost     OK  jump     DOWN  reverse", "BACK  pauses, and has the ball drills"},
+                                                   {"D-PAD:  UP  lob     DOWN  on the roof     LEFT  pass     RIGHT  shot to save", "SELECT  brings the ball back"},
                                                    {"1  lob     2  on the roof     3  pass     4  shot to save", "R  brings the ball back"}};
-            const int keys = input.onPad ? 0 : 1;
-            if (!input.onRemote) for (int i = 0; i < 2; i++) {
+            const int keys = input.kind;
+            for (int i = 0; i < 2; i++) {
                 const float w = gfx::textWidth(24, HINT[keys][i]) + 44;
                 gfx::rect(640 - w / 2, 560 + i * 38.f, w, 33, rgba(C_INK, a * 210 / 255), -8);
                 gfx::text(636, 563 + i * 38.f, 24, rgba(i ? 0xc9c4ec : C_WHITE, a), HINT[keys][i], 1);
@@ -889,6 +898,18 @@ void Game::world() {
         if (numPlayers == 4 || side) seam(640, 0, 0, 720); else if (numPlayers == 3) seam(640, 360, 0, 360);
     }
     if (screen != SC_RESULT) board();
+}
+
+void Game::devices() {
+    const int went = input.check(screen != SC_NONE);
+    if (screen == SC_JOIN) {
+        for (int p = 0; p < MAX_PLAYERS; p++) if (went >> p & 1) { players[p] = Player(); input.assign(p, Input::NOBODY); audio::play(SFX_BACK); }
+        return;
+    }
+    if (!input.anyLost() && numPlayers > 1) gone = false;
+    if (mode == M_MENU || !(numPlayers > 1 ? went & 15 : went & 16)) return;
+    gone = true;
+    if (screen == SC_NONE && phase != P_OVER) { open(SC_PAUSE); audio::play(SFX_WARN); }
 }
 
 void Game::pause() {

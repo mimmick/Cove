@@ -7,7 +7,7 @@
 
 enum Mode : uint8_t { M_MENU, M_MATCH, M_FREE };
 enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER };
-enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE, SC_JOIN, SC_SPLIT };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE, SC_JOIN, SC_SPLIT, SC_DRILLS, SC_DEVICES };
 
 // Someone at the screen: their controller, their car, and the camera that follows it
 struct Player {
@@ -61,6 +61,8 @@ private:
     void crowd(Sfx what, float gain, float wait);
     void hideBall();
     void drill(const InputEvent& e);
+    void drill(int k);           // 0 to 3: lob, on the roof, pass, shot. 4 brings the ball back
+    void devices();              // notices controllers that come and go
     void touched(int by);
     void nameplates(const Snapshot& s, const Player& p);
     void feedAdd(int by, int on, const char* what);
@@ -129,8 +131,11 @@ private:
     void springs();
 
     Screen stack[6];
-    int depth = 0, sel = 0, selOf[16] = {}, bindSlot = 0, scroll = 0;
+    int depth = 0, sel = 0, selOf[20] = {}, bindSlot = 0, scroll = 0;
     int navX = 0, navY = 0;
     float navTime = 0, waitBind = 0, enter = 0, bump = 0;  // enter and bump are menu motion, fading to 0
     bool settingsDirty = false;
+    int menuBy = 0;              // the player who pressed last in a menu
+    bool gone = false, hinted = false;  // a controller was lost, and the split screen hint was given
+    int drillWait = -1;          // chosen in the menu, for the next tick
 };
