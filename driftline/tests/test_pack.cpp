@@ -2,14 +2,16 @@
 #include "../src/race.h"
 #include <cstdio>
 #include <cstdlib>
-int main(int argc, char** argv) {
+int main(int argc, char** argv) {  // track, races for each kind of driver, and 0 or 1 for only without or only with the fudge
     static Race r;
     const int id = argc > 1 ? atoi(argv[1]) : 0;
+    const int RUNS = argc > 2 ? atoi(argv[2]) : 3, only = argc > 3 ? atoi(argv[3]) : -1;
     constexpr int N = MAX_CARS;
     r.load(id, false);
     static const struct { const char* who; Grade g; float form; } P[] = {{"slow", G_FAIR, -.05f}, {"fair", G_FAIR, 0}, {"good", G_RIVAL, .01f}, {"great", G_ACE, .01f}, {"superb", G_ACE, .05f}};
     for (const auto& p : P) for (int fudge = 0; fudge < 2; fudge++) {
-        float place = 0, behind = 0, near = 0, ahead = 0; int seen = 0; constexpr int RUNS = 3;
+        if (only >= 0 && fudge != only) continue;
+        float place = 0, behind = 0, near = 0, ahead = 0; int seen = 0;
         for (int run = 0; run < RUNS; run++) {
             uint8_t body[N], slot[N];
             for (int i = 0; i < N; i++) body[i] = i % NUM_BODIES, slot[i] = i ? i - 1 : N - 1;

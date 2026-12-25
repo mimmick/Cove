@@ -107,8 +107,8 @@ float Race::slack(int i) const {
     float best = -1e9f;
     for (int j = 0; j < cars; j++) if (racer[j].human && !racer[j].done) best = fmaxf(best, physics::kart(j).progress);
     if (!fudge || best < -1e8f) return 0;
-    const float d = best - physics::kart(i).progress, far = fabsf(d) - 1500;
-    return far < 0 ? 0 : (d > 0 ? 1 : -1) * fminf(far / 7000, 1);
+    const float d = best - physics::kart(i).progress;
+    return d > 1500 ? fminf((d - 1500) / 7000, 1) : d < 0 ? fmaxf(d / 3000, -1) : 0;
 }
 
 bool Race::hit(int i, int by, bool tumble, ItemKind with, RaceEvents& ev) {
@@ -460,7 +460,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             static constexpr float EASE[3] = {1.2f, 1, .6f};
             const Bot& b = bots[i];
             const float off = slack(i);
-            k.pace = EVEN[skill] * b.pace() + off * (off > 0 ? .014f + .008f * b.grade : (.045f - .006f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .5f : 1));
+            k.pace = EVEN[skill] * b.pace() + off * (off > 0 ? .014f + .008f * b.grade : (.145f - .012f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .8f : 1));
             // And now and then a push down a straight
             nudge[i] -= REAL_DT;
             if (off > .5f && nudge[i] <= 0 && running && k.onGround && !k.drift && k.free <= 0 && k.slow <= 0 && k.spin <= 0 && k.at.cut < 0 && fabsf(track.road(k.at, 600).bend) < 1 / 5000.f) {

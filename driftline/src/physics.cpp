@@ -45,7 +45,7 @@ rs::Car* cars[MAX_CARS];
 Kart karts[MAX_CARS];
 struct Mind {  // what only this file needs to know about a car
     bool hopHeld = false, hopping = false, wasGround = true;
-    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0, launch = 0;
+    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0, launch = 0, kick = 0;
     V3 before;
 } mind[MAX_CARS];
 const Track* track = nullptr;
@@ -109,8 +109,11 @@ float returnPoint(const Kart& k, const Mind& m) {
 void release(int i, KartEvents& ev) {
     Kart& k = karts[i];
     if (!k.drift) return;
-    static const float KICK[4] = {0, .3f, .55f, .9f};
-    if (k.tier && k.onGround) { k.free = fmaxf(k.free, KICK[k.tier]); ev.kicked |= 1 << i; }
+    if (const float kick = driftKick(k.driftTime); kick > 0 && k.onGround && k.spin <= 0) {
+        k.free = fmaxf(k.free, kick / 290);  // and the boost to carry it on, for .3 to .9 seconds
+        mind[i].kick = kick;
+        ev.kicked |= 1 << i;
+    }
     k.drift = 0;
     k.driftTime = 0;
     k.tier = 0;
@@ -217,6 +220,11 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     }
     if (m.hopping) { m.off += DT; if (m.off > .7f) m.hopping = false; }
     if (k.drift && (!in.hop || stunned || speed < 520 || (!ground && k.air > .45f) || (k.rough && !charged))) release(i, ev);
+    if (m.kick > 0) {
+        const float now = len(along), more = clampf(top - now, 0, m.kick);
+        if (now > 1) { along += along * (more / now); speed += more; vel = along + up * rise; }
+        m.kick = 0;
+    }
 
     // The engine rolls a car over onto whatever it touches. Onto the road that helps, but not onto a wall
     auto& touch = car._internalState.worldContact;
@@ -250,12 +258,13 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             // turned in. The tyres are let go, as in a powerslide, and the arc is held here instead.
             const float into = clampf(in.steer * k.drift, -1, 1), in01 = .5f + .5f * into;
             // It leans into the arc over a moment, and carries its weight when the stick changes: a slide, not a rail
-            k.arc += (driftArc(into) * st.grip - k.arc) * fminf(1, DT * 7);
+            const float bite = driftBite(k.driftTime);
+            k.arc += (driftArc(into) * bite * st.grip - k.arc) * fminf(1, DT * 7 * bite);
             const float curve = k.arc * k.drift, cap = k.boosting ? top : want * .985f;
             speed += clampf(cap - speed, -500 * DT, (k.boosting ? 990.f : 620 * pull) * DT);
             const V3 way = turn(norm(along), up, curve * speed * DT);
             vel = way * speed + up * fminf(rise, 0);
-            const V3 nose = turn(way, up, k.drift * lerpf(.14f, .50f, in01) * fminf(1, .35f + k.driftTime * 2.6f)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
+            const V3 nose = turn(way, up, k.drift * lerpf(.14f, .50f, in01) * fminf(1, .3f + k.driftTime * 1.5f)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
             const float off = asinf(clampf(dot(cross(flatF, nose), up), -1, 1));
             btVector3 spin = body.m_angularVelocity;
             const V3 w = v(spin);
@@ -266,7 +275,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             k.driftTime += DT;
             // Slow at first, then quicker and quicker. Easing off the corner fills it more slowly
             k.boost = fminf(MAX_BOOST, k.boost + (7 + 15 * fminf(k.driftTime, 3.2f)) * lerpf(.5f, 1.05f, in01) * st.drift * DT);
-            const int tier = k.driftTime > 2.9f ? 3 : k.driftTime > 1.7f ? 2 : k.driftTime > .85f ? 1 : 0;
+            const float held = k.driftTime / TEMPO;
+            const int tier = held >= DRIFT_FULL ? 3 : held >= DRIFT_MORE ? 2 : held >= DRIFT_PAYS ? 1 : 0;
             if (tier > k.tier) ev.tierUp |= 1 << i;
             k.tier = uint8_t(tier);
             c.steer = -.5f * k.drift + in.steer * .5f;

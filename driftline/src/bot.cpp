@@ -220,7 +220,7 @@ void Bot::act(const Race& r, int me, KartInput& out) {
             // The arc that passes through the point ahead
             const V3 u = k.rot.u, f = norm(go - u * dot(go, u)), side = cross(u, f);
             const float need = 2 * dot(d, side) / dot(d, d) * k.drift;
-            out.steer = driftStick(need) * k.drift;
+            out.steer = driftStick(need / driftBite(k.driftTime)) * k.drift;
             out.hop = true;
             if (need < -1 / 2500.f) { out.hop = false; drifting = false; }
         } else {

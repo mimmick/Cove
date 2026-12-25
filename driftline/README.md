@@ -16,7 +16,7 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 
 - Two cups of four tracks: Bitstream Speedway, Prism Harbor, Relay Canyon and Skyline Exchange, then Voltage Foundry, Ghost Sector, Helix Tower and Eclipse Core. Each can also be driven mirrored
 - Sixteen racers, one to four of them people on a split screen. Three speed classes, single races and time trials with saved records
-- Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide
+- Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for two and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted
 - Drifting fills the boost meter, and it fills quicker the longer you hold the drift. Spend it when you like. In the air it lifts you into a hover, with a little steering
 - Go supersonic and your car leaves a low wall of light behind it: one from a light cycle, two from a car, one behind each row of wheels. Glance along one for boost. Hit it head on and you spin
 - Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. The faster you hit the ramp and the more modules you carry, the wilder the trick
@@ -28,7 +28,7 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Hazards: firewalls, worms, corrupted sectors, pop-ups, trojans that pass for Mystery Boxes, process killers, logic bombs and infected freight. A virus slows the car and drains its boost
 - Mystery Boxes, balls of voxels that will not quite hold together, contain eleven items: Data Disc, Tracer, Malware, Light Wall, Cipher Shield, Packet Surge, Triple Surge, DDoS, Zero Day, Overclock and Uplink
 - Button tips show what to press, drawn as it looks on whatever each player holds: an Xbox or PlayStation controller, a keyboard or a TV remote. They follow the buttons you set
-- Two of the bots are beginners and two are aces. The rest are half and half: rivals who race you for every place, and drivers who are not quite as quick. Who is who changes with every race or cup, and each also has a temperament of its own: the line it takes, how it spends boost and items, and what it risks. They race around the players by a little: a bot that falls behind is slightly quicker, now and then gets a short push and draws slightly better items, and one that is far ahead eases off a little and draws slightly worse ones
+- Two of the bots are beginners and two are aces. The rest are half and half: rivals who race you for every place, and drivers who are not quite as quick. Who is who changes with every race or cup, and each also has a temperament of its own: the line it takes, how it spends boost and items, and what it risks. They race around the players: a bot that falls behind is slightly quicker, now and then gets a short push and draws slightly better items, and one that gets ahead eases off and draws slightly worse ones
 - Ten vehicles: Boostline's six, and the light cycles Lance, Ronin, Arcade and Wraith
 - 1.6 MB download for 32-bit ARM. Android 8 or newer
 

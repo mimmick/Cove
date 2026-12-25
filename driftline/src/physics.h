@@ -49,6 +49,16 @@ constexpr int FULL_DATA = 16;  // modules a car can carry. A hit knocks out half
 // The arcs a drift can hold, as 1 / radius: with the stick pulled against it, let go, and pushed into it
 constexpr float DRIFT_WIDE = 1 / 7500.f, DRIFT_MID = 1 / 2000.f, DRIFT_TIGHT = 1 / 900.f;
 inline float driftArc(float stick) { return stick < 0 ? lerpf(DRIFT_MID, DRIFT_WIDE, -stick) : lerpf(DRIFT_MID, DRIFT_TIGHT, stick); }
+// The tyres let go as a drift begins and bite again while it is held: it starts loose and wide, and tightens
+// over about two seconds, though never all the way. t: how long it has been held
+inline float driftBite(float t) { return .5f + .37f * smooth(clampf(t / 1.8f, 0, 1)) + .08f * clampf((t - 1.8f) / 1.4f, 0, 1); }
+// A drift of at least this many seconds, on the clock of whoever plays, gives a burst of speed as it ends. It grows until
+// a drift is DRIFT_FULL long, and the sparks change colour at these times
+constexpr float DRIFT_PAYS = 2.5f, DRIFT_MORE = 3.3f, DRIFT_FULL = 4.2f;
+inline float driftKick(float t) {  // speed at once. t as above
+    const float s = t / TEMPO;
+    return s < DRIFT_PAYS ? 0 : lerpf(90, 260, clampf((s - DRIFT_PAYS) / (DRIFT_FULL - DRIFT_PAYS), 0, 1));
+}
 inline float driftStick(float arc) { return clampf(arc < DRIFT_MID ? (arc - DRIFT_MID) / (DRIFT_MID - DRIFT_WIDE) : (arc - DRIFT_MID) / (DRIFT_TIGHT - DRIFT_MID), -1, 1); }
 constexpr float STUNT_TIME[4] = {.56f, .72f, .88f, 1.02f};          // how long each kind of trick takes
 constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};

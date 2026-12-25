@@ -411,7 +411,7 @@ void Game::hud(const Snapshot& s, Player& p) {
         const uint32_t fill = me.free > 0 || me.charge > 0 ? C_WHITE : b > .15f ? C_YELLOW : 0xff5a3c;
         if (b > .005f) arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), rgba(fill));
         if (me.drift) {
-            static const float AT[4] = {0, .85f, 1.7f, 2.9f};
+            static const float AT[4] = {0, DRIFT_PAYS * TEMPO, DRIFT_MORE * TEMPO, DRIFT_FULL * TEMPO};
             const int k = me.tier;
             const float f = k == 3 ? 1 : (me.driftTime - AT[k]) / (AT[k + 1] - AT[k]);
             arc(cx, cy, 48, 56, a0, a1, rgba(TIER[k], 90));

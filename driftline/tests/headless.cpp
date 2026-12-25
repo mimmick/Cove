@@ -393,6 +393,19 @@ int main(int argc, char** argv) {
             }
             check(arc[0] > 0 && arc[1] > arc[0] * 2.5f && arc[2] > arc[1] * 1.7f, "a drift to the left bends with a radius of %.0f m against it, %.0f m let go, %.0f m into it", .01f / arc[0], .01f / arc[1], .01f / arc[2]);
         }
+        {   // It lets go of the road at first and bites later, and pays with speed once it has lasted two and a half seconds
+            float early = 0, late = 0, gain[4]; const float LAST[4] = {2.3f, 2.6f, 3.4f, 4.4f};
+            for (int i = 0; i < 4; i++) {
+                alone(); key1(RT, 1); run(1.4f); key1(LX, -1); run(.03f); key1(LT, 1); run(.25f);
+                if (!i) early = physics::kart(0).arc;
+                physics::kart(0).driftTime = LAST[i] * TEMPO - .05f; run(.03f + .05f / TEMPO);
+                if (i == 3) { run(.2f); late = physics::kart(0).arc; }
+                const float was = len(physics::kart(0).vel); key1(LT, 0); run(.05f); gain[i] = len(physics::kart(0).vel) - was;
+                input.releaseAll();
+            }
+            check(early > 0 && early < late * .7f, "a drift starts at %.0f%% of the bend it ends with", 100 * early / late);
+            check(gain[0] < 30 && gain[1] > 60 && gain[2] > gain[1] + 30 && gain[3] > gain[2] + 30, "after 2.3, 2.6, 3.4 and 4.4 s of drift the car leaves it %.0f, %.0f, %.0f and %.0f faster", gain[0], gain[1], gain[2], gain[3]);
+        }
         for (int players : {1, 4}) {  // a full grid: two beginners, two aces, and the rest in two halves
             race(0, 0); g.numPlayers = players; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.1f);
             int n[4] = {}, people = 0; for (int i = 0; i < g.race.cars; i++) if (g.race.racer[i].human) people++; else n[g.race.bots[i].grade]++;
