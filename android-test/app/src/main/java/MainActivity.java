@@ -13,6 +13,7 @@ import org.json.*;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
+import tv.cove.input.*;
 
 public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){
@@ -231,6 +232,7 @@ public class MainActivity extends Activity {
         getSharedPreferences("watchApps",0).registerOnSharedPreferenceChangeListener(playbackChanges);if(state!=null)restoreList=state.getString("listFocus","");
         updater=new Updater(this);if(state==null)updater.check(false);
         web = new WebView(this);
+        ((android.hardware.input.InputManager)getSystemService(INPUT_SERVICE)).registerInputDeviceListener(devices,null);
         web.setOnHoverListener(hoverBridge=new HoverBridge(web));
         IntentFilter changes=new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
         changes.addAction(Intent.ACTION_PACKAGE_REMOVED);changes.addAction(Intent.ACTION_PACKAGE_CHANGED);
@@ -252,7 +254,7 @@ public class MainActivity extends Activity {
         web.loadUrl("file:///android_asset/index.html");
     }
     @Override public void onWindowFocusChanged(boolean focus){
-        super.onWindowFocusChanged(focus);focused=focus;if(!focus)stopStick();if(ready)web.evaluateJavascript("sportFocus("+focus+")",null);
+        super.onWindowFocusChanged(focus);focused=focus;if(!focus){stopStick();sticks.clear();oks.clear();}if(ready)web.evaluateJavascript("sportFocus("+focus+")",null);
         arm();if(focus) getWindow().getDecorView().setSystemUiVisibility(5894);
     }
     @Override protected void onResume(){
@@ -387,7 +389,19 @@ public class MainActivity extends Activity {
     private Gallery gallery;
     private volatile boolean resumed;
     private boolean pendingMedia;
-    private int consumed=-1;
+    // Every button remembers which device pressed it, so one person's release never ends another's press.
+    private final Presses consumed=new Presses(),oks=new Presses();
+    private final Sticks sticks=new Sticks();
+    private final android.hardware.input.InputManager.InputDeviceListener devices=new android.hardware.input.InputManager.InputDeviceListener(){
+        public void onInputDeviceAdded(int id){PadLayout.forget();}
+        public void onInputDeviceChanged(int id){PadLayout.forget();}
+        // A controller that loses power never sends its releases.
+        public void onInputDeviceRemoved(int id){
+            PadLayout.forget();sticks.forget(id);consumed.forget(id);
+            if(padDevice==id)stopStick();
+            if(oks.forget(id)&&ready)web.evaluateJavascript("cancelOK()",null);
+        }
+    };
     private final Runnable idle=()->{if(resumed&&hasWindowFocus()&&ready&&gallery==null)startSaver();};
     private final Runnable releaseScreen=()->getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     private void arm(){
@@ -416,7 +430,7 @@ public class MainActivity extends Activity {
         if(gallery!=null){if(event.getAction()==MotionEvent.ACTION_UP)dismissSaver();return true;}
         if(ready&&event.getActionMasked()==MotionEvent.ACTION_DOWN){
             stopStick();
-            web.evaluateJavascript("inputDevice('mouse')",null);
+            web.evaluateJavascript(event.isFromSource(InputDevice.SOURCE_MOUSE)?"inputDevice('mouse')":"inputDevice('touch')",null);
         }
         return super.dispatchTouchEvent(event);
     }
@@ -842,12 +856,13 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public void exit(){runOnUiThread(()->{if(!defaultHome()&&!HomeService.active)finish();});}
     }
-    private int padDirection,padDevice=-1,padTicks,hatDevice=-1;
+    private int padDirection,padDevice=-1,padTicks;
+    private String padPrefix="inputDevice('pad');";
     private long lastMouse;
     private final Runnable padRepeat=new Runnable(){
         public void run(){
             if(padDirection==0||InputDevice.getDevice(padDevice)==null||!ready||!resumed||!focused||gallery!=null){stopStick();return;}
-            arm();web.evaluateJavascript(InputHints.press("inputDevice('pad');",padDirection),null);
+            arm();web.evaluateJavascript(InputHints.press(padPrefix,padDirection),null);
             web.postDelayed(this,Math.max(105,185-15*(padTicks=Math.min(6,padTicks+1))));
         }
     };
@@ -865,29 +880,26 @@ public class MainActivity extends Activity {
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent event){
         if(ready&&event.isFromSource(InputDevice.SOURCE_JOYSTICK)&&event.getActionMasked()==MotionEvent.ACTION_MOVE){
-            if(!focused||!resumed){stopStick();return true;}
-            boolean hat=event.getAxisValue(MotionEvent.AXIS_HAT_X)!=0||event.getAxisValue(MotionEvent.AXIS_HAT_Y)!=0;
-            if(hat||hatDevice==event.getDeviceId()){
-                // Forward both hat press and release to Android.
-                hatDevice=hat?event.getDeviceId():-1;
-                stopStick();return super.dispatchGenericMotionEvent(event);
-            }
-            if(padDirection!=0&&padDevice!=event.getDeviceId())stopStick();
-            // Use the latest sample only. Never replay a Bluetooth batch.
-            int d=direction(event.getAxisValue(MotionEvent.AXIS_X),event.getAxisValue(MotionEvent.AXIS_Y),padDirection);
-            if(gallery!=null){if(d!=0)dismissSaver();return true;}
-            if(d!=padDirection){
-                stopStick();padDirection=d;padDevice=event.getDeviceId();
-                if(d!=0){if(hoverBridge!=null)hoverBridge.cancel();arm();web.evaluateJavascript(InputHints.press("inputDevice('pad');",d),null);web.postDelayed(padRepeat,355);}
-            }
-            // Do not let Android synthesize a second D-pad press from the same stick.
+            if(!focused||!resumed){stopStick();sticks.clear();return true;}
+            // Each controller has its own stick and D-pad, so one lying on the table never stops the one in use.
+            // Use the latest sample only. Never replay a Bluetooth batch, and never let Android add a second press.
+            Sticks.Pad pad=sticks.of(event.getDeviceId());
+            pad.hat=Sticks.hat(event.getAxisValue(MotionEvent.AXIS_HAT_X),event.getAxisValue(MotionEvent.AXIS_HAT_Y),pad.hat);
+            int d=pad.hat!=0?pad.hat:direction(event.getAxisValue(MotionEvent.AXIS_X),event.getAxisValue(MotionEvent.AXIS_Y),pad.arrow);
+            if(d==pad.arrow)return true;
+            pad.arrow=d;
+            if(gallery!=null){if(d==21||d==22)gallery.control(d);else if(d!=0)dismissSaver();return true;}
+            if(d==0){if(padDevice==pad.device)stopStick();return true;}
+            stopStick();padDirection=d;padDevice=pad.device;padPrefix=InputHints.pad(event.getDevice());
+            if(hoverBridge!=null)hoverBridge.rest();
+            arm();web.evaluateJavascript(InputHints.press(padPrefix,d),null);web.postDelayed(padRepeat,355);
             return true;
         }
         if(event.isFromSource(InputDevice.SOURCE_MOUSE)||event.isFromSource(InputDevice.SOURCE_TOUCHPAD)){
             int action=event.getActionMasked();
-            if(ready&&(action==MotionEvent.ACTION_SCROLL||action==MotionEvent.ACTION_BUTTON_PRESS))
-                web.evaluateJavascript("inputDevice('mouse')",null);
-            if(padDirection!=0&&event.getActionMasked()!=MotionEvent.ACTION_HOVER_EXIT)stopStick();
+            if(ready&&(action==MotionEvent.ACTION_SCROLL||action==MotionEvent.ACTION_BUTTON_PRESS)){
+                stopStick();web.evaluateJavascript("inputDevice('mouse')",null);
+            }
             long now=android.os.SystemClock.uptimeMillis();
             if(gallery!=null){if(event.getActionMasked()==MotionEvent.ACTION_SCROLL)dismissSaver();return true;}
             if(now-lastMouse>500){lastMouse=now;arm();}
@@ -902,14 +914,15 @@ public class MainActivity extends Activity {
         pressing++;
         web.evaluateJavascript(code,done->{if(pressing>0)pressing--;});
     }
-    @Override public boolean dispatchKeyEvent(KeyEvent e){
-        if(hoverBridge!=null)hoverBridge.cancel();
-        int k=e.getKeyCode();
-        if(k==consumed&&e.getAction()==KeyEvent.ACTION_UP){consumed=-1;return true;}
+    @Override public boolean dispatchKeyEvent(KeyEvent pressed){
+        if(hoverBridge!=null)hoverBridge.rest();
+        KeyEvent e=PadLayout.event(pressed);
+        int k=e.getKeyCode(),by=e.getDeviceId();
+        if(e.getAction()==KeyEvent.ACTION_UP&&consumed.remove(by,k))return true;
         if(gallery!=null){
             if(k==24||k==25||k==164||k==26||k==3)return super.dispatchKeyEvent(e);
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
-                consumed=k;
+                consumed.add(by,k);
                 if(k==21||k==22||k==85)gallery.control(k);else dismissSaver();
             }
             return true;
@@ -937,7 +950,17 @@ public class MainActivity extends Activity {
             }
         }
         if(ready && ((k>=19 && k<=23)||k==66||k==4||k==96||k==97||k==82||k==99)){
-            if((k==23||k==66||k==96) && e.getAction()==1){web.evaluateJavascript("releaseOK()",null);return true;}
+            if(k==23||k==66||k==96){
+                if(e.getAction()==1){
+                    if(oks.remove(by,k))web.evaluateJavascript(e.isCanceled()?"cancelOK()":"releaseOK()",null);
+                    return true;
+                }
+                if(e.getRepeatCount()==0){
+                    // Someone else is still holding OK. Finish that press first, so neither is lost.
+                    if(!oks.isEmpty()){oks.clear();web.evaluateJavascript("releaseOK()",null);}
+                    oks.add(by,k);
+                }
+            }
             if(e.getAction()==0 && (e.getRepeatCount()==0 || (k>=19 && k<=22)))
                 pressKey(InputHints.press(InputHints.prefix(e),k),e.getRepeatCount()>0);
             return true;
@@ -946,5 +969,5 @@ public class MainActivity extends Activity {
             web.evaluateJavascript(InputHints.prefix(e),null);
         return super.dispatchKeyEvent(e);
     }
-    @Override protected void onDestroy(){getSharedPreferences("watchApps",0).unregisterOnSharedPreferenceChangeListener(playbackChanges);unregisterReceiver(packages);web.removeCallbacks(retryScan);resumed=false;dismissSaver();web.removeCallbacks(idle);ready=false;updater.close();worker.shutdownNow();posters.shutdownNow();scores.shutdownNow();libraryData.shutdownNow();libraryArt.shutdownNow();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){((android.hardware.input.InputManager)getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(devices);getSharedPreferences("watchApps",0).unregisterOnSharedPreferenceChangeListener(playbackChanges);unregisterReceiver(packages);web.removeCallbacks(retryScan);resumed=false;dismissSaver();web.removeCallbacks(idle);ready=false;updater.close();worker.shutdownNow();posters.shutdownNow();scores.shutdownNow();libraryData.shutdownNow();libraryArt.shutdownNow();web.destroy();super.onDestroy();}
 }

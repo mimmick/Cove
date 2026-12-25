@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
 <title>Cove TV</title>
 <style>
-*{box-sizing:border-box;user-select:none;-webkit-user-select:none}
+*{box-sizing:border-box;user-select:none;-webkit-user-select:none;touch-action:none}
 body{margin:0;overflow:hidden;background:#260345;color:white;font:2.1vw Roboto,Arial,sans-serif}
 #sky{position:fixed;inset:0;background:radial-gradient(ellipse at 65% 48%,#9231d2 0%,#690dad 37%,#48067e 63%,#210239 100%);z-index:-1}
 #sky i{position:absolute;border-radius:50%;background:radial-gradient(circle,#fa99ff38 0%,#eb83ff26 55%,#ca64ff18 64%,transparent 72%)}
@@ -346,6 +346,7 @@ function press(k){
  else action(k===97?4:k===99?82:k)
 }
 function releaseOK(){sportInput();clearTimeout(timer);if(held){held=false;action(23)}}
+function cancelOK(){clearTimeout(timer);held=false}
 const keys={ArrowLeft:21,ArrowRight:22,ArrowUp:19,ArrowDown:20,Enter:23,Escape:4,Backspace:4,m:82};
 function shortcutInput(code){
  remoteFocus();

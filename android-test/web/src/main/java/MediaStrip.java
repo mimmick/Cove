@@ -64,7 +64,7 @@ final class MediaStrip {
     void edit(){
         if(!editing){
             draftS=Math.max(1,s);draftN=Math.max(1,n);editing=true;
-            if(a.mouse){
+            if(a.mouse||a.touched){
                 NumberPicker season=new NumberPicker(a),number=new NumberPicker(a);
                 LinearLayout selectors=new LinearLayout(a);selectors.setGravity(Gravity.CENTER);
                 season.setMinValue(1);season.setMaxValue(999);season.setValue(draftS);season.setWrapSelectorWheel(false);
@@ -122,7 +122,7 @@ final class MediaStrip {
     }
     boolean key(int k,boolean down,int repeats){
         if(!editing||!row.isShown())return false;
-        boolean ok=k==23||k==66||k==96,back=k==4||k==111;
+        boolean ok=k==23||k==66||k==96||k==160,back=k==4||k==111;
         if(!ok&&!back&&(k<19||k>22))return false;
         if(!down)return true;
         if(edge)setEdge(true);

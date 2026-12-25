@@ -76,10 +76,11 @@ public final class PinActivity extends Activity {
             });
         }
     }
-    @Override public boolean dispatchKeyEvent(KeyEvent e){
+    @Override public boolean dispatchKeyEvent(KeyEvent pressed){
+        KeyEvent e=tv.cove.input.PadLayout.event(pressed);
         int k=e.getKeyCode();
-        if(k==66||k==96||k==160)k=23;
-        if(k==97||k==111)k=4;
+        if(k==66||k==96||k==160||k==62)k=23;
+        if(k==97||k==111||k==67)k=4;
         if(ready&&(k==4||k>=19&&k<=23)){
             if(e.getAction()==0&&(e.getRepeatCount()==0||k>=19&&k<=22))view.evaluateJavascript(InputHints.prefix(e)+"key("+k+")",null);
             return true;

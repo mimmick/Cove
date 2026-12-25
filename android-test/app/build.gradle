@@ -1,5 +1,7 @@
 plugins { id 'com.android.application' version '9.2.1' }
 android {
+    // Input handling shared by the launcher and the player.
+    sourceSets { main { java.srcDir '../input' } }
     externalNativeBuild { cmake { path file("src/main/cpp/CMakeLists.txt") } }
     namespace 'tv.cove.home'
     compileSdk 35
@@ -7,8 +9,8 @@ android {
         applicationId 'tv.cove.launcher'
         minSdk 23
         targetSdk 35
-        versionCode 67
-        versionName '0.9.44'
+        versionCode 68
+        versionName '0.9.45'
     }
     // R8 trims and optimizes the bytecode, which loads faster on 32-bit TVs.
     buildTypes { release {

@@ -57,8 +57,9 @@ final class EpisodePrompt {
         a.stopMotion();if(media!=null)media.pause();else a.videos.command("pause");
         dialog=new Dialog(a,android.R.style.Theme_Material_Dialog_NoActionBar){
             private void input(){if(countdown!=null&&countdown.counting())countdown.restart();}
-            @Override public boolean dispatchKeyEvent(KeyEvent e){input();return super.dispatchKeyEvent(e);}
+            @Override public boolean dispatchKeyEvent(KeyEvent e){input();return super.dispatchKeyEvent(tv.cove.input.PadLayout.event(e));}
             @Override public boolean dispatchTouchEvent(MotionEvent e){input();return super.dispatchTouchEvent(e);}
+            @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(!e.isFromSource(InputDevice.SOURCE_JOYSTICK))input();return super.dispatchGenericMotionEvent(e);}
         };
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setDimAmount(.46f);
@@ -233,7 +234,7 @@ final class EpisodePrompt {
             private boolean pressed;
             @Override public boolean dispatchKeyEvent(KeyEvent e){
                 int k=e.getKeyCode();
-                if(k!=KeyEvent.KEYCODE_DPAD_CENTER&&k!=KeyEvent.KEYCODE_ENTER&&k!=KeyEvent.KEYCODE_BUTTON_A)return super.dispatchKeyEvent(e);
+                if(k!=KeyEvent.KEYCODE_DPAD_CENTER&&k!=KeyEvent.KEYCODE_ENTER&&k!=KeyEvent.KEYCODE_NUMPAD_ENTER&&k!=KeyEvent.KEYCODE_SPACE&&k!=KeyEvent.KEYCODE_BUTTON_A)return super.dispatchKeyEvent(e);
                 // The release of the key that opened this window is not a press here.
                 if(e.getAction()==KeyEvent.ACTION_DOWN)pressed=true;
                 else if(pressed){pressed=false;if(!e.isCanceled())next.run();}

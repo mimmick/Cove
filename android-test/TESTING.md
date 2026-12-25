@@ -11,6 +11,8 @@ These are reconstructed sources. The launcher also needs Rust with the armv7-lin
 - Open Settings, Sports banner and Movies & TV, then Timeframes in each. Change every row and check that the banner follows. Restore standards must reset only that banner.
 - Follow a team that plays within two days. After a few seconds on the sports banner its next game should say Confirmed. During a game the score should refresh every 30 seconds while the banner is selected and every minute otherwise.
 
+- Connect two controllers and a remote. Hold a direction on one while the others rest, tap and unplug. Only the device in use should lead, and each OK should count once. The hints below the grid should name the buttons of the device used last.
+
 ## Banner data
 
 ScoreFeed.java holds every address. Dates come from separate publishers and verify.js compares them: Rotten Tomatoes and Metacritic for movies, Metacritic and TVmaze for TV, ESPN and TheSportsDB for games. Refresh times in feedHours and scheduleTtl are set to keep daily data low, so check download sizes before adding a source or shortening one.

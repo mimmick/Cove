@@ -3,6 +3,7 @@ package tv.cove.browser;
 import android.app.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
+import android.hardware.input.InputManager;
 import android.content.res.ColorStateList;
 import android.os.*;
 import android.text.*;
@@ -10,6 +11,7 @@ import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
 import java.util.List;
+import tv.cove.input.*;
 import org.mozilla.geckoview.*;
 
 public final class BrowserActivity extends Activity {
@@ -45,6 +47,7 @@ public final class BrowserActivity extends Activity {
         pointer.sleep();rested();hideMouse();
     }
     void activity(boolean physical){
+        touched=false;
         if(!physical){
             boolean woke=pointer.wake();
             if(!woke&&!mouse)return;
@@ -199,7 +202,26 @@ public final class BrowserActivity extends Activity {
     private void cancelBarTimer(){
         if(barDue!=0){toolbar.removeCallbacks(timeout);barDue=0;}
     }
-    int capturedKey=-1;
+    // Every button remembers which device pressed it, so one person's release never ends another's press.
+    private final Presses captured=new Presses(),arrows=new Presses(),oks=new Presses();
+    private final Sticks sticks=new Sticks();
+    // The device moving the cursor, or NOBODY.
+    private static final int NOBODY=Integer.MIN_VALUE;
+    private int mover=NOBODY;
+    // A finger was used last.
+    boolean touched;
+    // Where the mouse was when it was last in use.
+    private float restX=-1000,restY=-1000;
+    private final InputManager.InputDeviceListener devices=new InputManager.InputDeviceListener(){
+        public void onInputDeviceAdded(int id){PadLayout.forget();}
+        public void onInputDeviceChanged(int id){PadLayout.forget();}
+        // A controller that loses power never sends its releases.
+        public void onInputDeviceRemoved(int id){
+            PadLayout.forget();sticks.forget(id);captured.forget(id);
+            if(oks.forget(id)&&oks.isEmpty())cancelHold();
+            arrows.forget(id);if(mover==id)release(SystemClock.uptimeMillis());
+        }
+    };
     boolean fastSearch;
     boolean playerReady,extensionReady;
     String url="";
@@ -323,6 +345,7 @@ public final class BrowserActivity extends Activity {
         welcome.setBackgroundColor(0xff101e32);welcome.setTextColor(0xffefe8ff);
         welcome.setTextSize(19);welcome.setText("Cove Player Browser\n\nPress OK to search or enter a website.\nMove to the top edge and press OK on the arrow for the toolbar.\nHold an arrow at the edge to scroll.");
         stage.addView(welcome,-1,-1);
+        getSystemService(InputManager.class).registerInputDeviceListener(devices,null);
         pointer=new Cursor(stage,density,this::moved,this::rested);
         menu=new SiteTools(this);
         arrow=new View(this){
@@ -545,7 +568,7 @@ public final class BrowserActivity extends Activity {
     boolean pendingStart;
     @Override public void onWindowFocusChanged(boolean focus){
         super.onWindowFocusChanged(focus);
-        if(!focus){cancelHold();stopMotion();cancelBarTimer();}
+        if(!focus){cancelHold();stopMotion();sticks.clear();captured.clear();cancelBarTimer();}
         else if(bar.visible())armBar();
         else if(pendingStart){pendingStart=false;if(!active)startHome();}
     }
@@ -704,11 +727,11 @@ public final class BrowserActivity extends Activity {
         }
     }
     private boolean forward;
-    boolean scrollMode,holdingOk;
-    void cancelHold(){holdingOk=false;toolbar.removeCallbacks(holdOk);}
+    boolean scrollMode;
+    void cancelHold(){oks.clear();toolbar.removeCallbacks(holdOk);}
     final Runnable holdOk=()->{
-        if(!holdingOk||full||bar.visible())return;
-        holdingOk=false;scrollMode=!scrollMode;
+        if(oks.isEmpty()||full||bar.visible())return;
+        oks.clear();scrollMode=!scrollMode;
         pointer.setClear(scrollMode);message(scrollMode?"Scroll mode • Hold OK to stop":"Pointer mode");
     };
     static float stick(float v){
@@ -721,7 +744,8 @@ public final class BrowserActivity extends Activity {
         stopMotion();if(next)session.goForward();else session.goBack();centered=false;browse();
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
-        if(e.isFromSource(InputDevice.SOURCE_MOUSE)){stopMotion();activity(true);}
+        touched=!e.isFromSource(InputDevice.SOURCE_MOUSE);
+        if(!touched)activity(true);
         return super.dispatchTouchEvent(e);
     }
     void showKeyboard(EditText entry){
@@ -739,18 +763,7 @@ public final class BrowserActivity extends Activity {
                 &&!event.isFromSource(InputDevice.SOURCE_GAMEPAD)&&page.onCheckIsTextEditor();
     }
     @Override public boolean dispatchGenericMotionEvent(MotionEvent e){
-        if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&typing(null)){
-            stopMotion();return super.dispatchGenericMotionEvent(e);
-        }
-        if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&active&&!bar.visible()&&pointer.visible()){
-            float x=stick(e.getAxisValue(MotionEvent.AXIS_X)),y=stick(e.getAxisValue(MotionEvent.AXIS_Y));
-            float z=full?0:stick(e.getAxisValue(MotionEvent.AXIS_RZ));
-            if(z==0&&!full)z=stick(e.getAxisValue(MotionEvent.AXIS_RY));
-            if(x==0&&y==0&&z==0){if(pointer.direction()==0)stopMotion(e.getEventTime());return super.dispatchGenericMotionEvent(e);}
-            if(!pointer.moving()||pointer.direction()!=0)activity(false);
-            float mag=x*x+y*y,norm=mag>1?1f/(float)Math.sqrt(mag):1f;
-            pointer.tilt(x*norm,y*norm,z,full);return true;
-        }
+        if(e.isFromSource(InputDevice.SOURCE_JOYSTICK)&&e.getActionMasked()==MotionEvent.ACTION_MOVE)return joystick(e);
         if(e.isFromSource(InputDevice.SOURCE_MOUSE)){
             if(e.getActionMasked()==MotionEvent.ACTION_BUTTON_PRESS&&e.getActionButton()==MotionEvent.BUTTON_TERTIARY&&!full){
                 if(bar.visible())closeBar();else controls();return true;
@@ -758,8 +771,10 @@ public final class BrowserActivity extends Activity {
             int action=e.getActionMasked();
             if(action==MotionEvent.ACTION_SCROLL)activity(true);
             if(action==MotionEvent.ACTION_HOVER_MOVE||action==MotionEvent.ACTION_HOVER_ENTER){
-                if(!mouse)stopMotion();activity(true);
                 float x=e.getX(),y=e.getY();
+                // A mouse shaken by the table must not take over from a remote in use.
+                if(!mouse&&Math.abs(x-restX)<dp(5)&&Math.abs(y-restY)<dp(5))return super.dispatchGenericMotionEvent(e);
+                restX=x;restY=y;activity(true);
                 if(y<=dp(8)&&!bar.visible())strip.setEdge(true);boolean shown=arrow.getVisibility()==View.VISIBLE;
                 if(bar.visible()){
                     if(y<=toolbar.getHeight()+strip.row.getHeight()+dp(12))armBar();
@@ -776,7 +791,50 @@ public final class BrowserActivity extends Activity {
         return super.dispatchGenericMotionEvent(e);
     }
     void stopMotion(){stopMotion(SystemClock.uptimeMillis());}
-    void stopMotion(long at){pointer.stop(at);}
+    void stopMotion(long at){arrows.clear();mover=NOBODY;pointer.stop(at);}
+    /** The device moving the cursor let go. Go on with an arrow that another device still holds. */
+    private void release(long at){
+        mover=NOBODY;pointer.stop(at);
+        if(!arrows.isEmpty()){mover=arrows.device();pointer.press(arrows.key(),scrollMode&&!full,full);}
+    }
+    // In a menu Android turns sticks into arrows. Over a page they move the cursor.
+    private boolean joystick(MotionEvent e){
+        Sticks.Pad pad=sticks.of(e.getDeviceId());
+        float sx=e.getAxisValue(MotionEvent.AXIS_X),sy=e.getAxisValue(MotionEvent.AXIS_Y);
+        float hx=e.getAxisValue(MotionEvent.AXIS_HAT_X),hy=e.getAxisValue(MotionEvent.AXIS_HAT_Y);
+        boolean cursor=active&&!bar.visible()&&pointer.visible()&&!strip.editing&&!typing(null);
+        if(!cursor||pad.passed){
+            if(mover==pad.device)release(e.getEventTime());
+            pad.tilted=false;
+            if(pad.hat!=0&&Sticks.hat(hx,hy,pad.hat)==0)hat(pad,0,e);
+            // Once Android has seen a stick leave the centre, it must also see it return.
+            pad.passed=Math.max(Math.max(Math.abs(sx),Math.abs(sy)),Math.max(Math.abs(hx),Math.abs(hy)))>=.5f;
+            return super.dispatchGenericMotionEvent(e);
+        }
+        int arrow=Sticks.hat(hx,hy,pad.hat);
+        if(arrow!=pad.hat)hat(pad,arrow,e);
+        float x=stick(sx),y=stick(sy),z=0;
+        int axis=PadLayout.scrollAxis(e.getDevice());
+        if(axis>=0)z=stick(pad.scroll(e.getAxisValue(axis)));
+        if(full)z=0;
+        if(x==0&&y==0&&z==0){
+            pad.tilted=false;
+            if(mover==pad.device&&pointer.direction()==0)release(e.getEventTime());
+            return true;
+        }
+        // The newest movement leads. A stick already held waits until the other device is done.
+        boolean fresh=!pad.tilted;pad.tilted=true;
+        if(mover==pad.device?pointer.direction()!=0&&!fresh:pointer.moving()&&!fresh)return true;
+        if(mover!=pad.device||pointer.direction()!=0||!pointer.moving()){mover=pad.device;activity(false);}
+        float mag=x*x+y*y,norm=mag>1?1f/(float)Math.sqrt(mag):1f;
+        pointer.tilt(x*norm,y*norm,z,full);return true;
+    }
+    /** Some controllers send the D-pad as axes. Treat it like any other arrow key of that controller. */
+    private void hat(Sticks.Pad pad,int arrow,MotionEvent e){
+        int old=pad.hat;pad.hat=arrow;
+        for(int k:new int[]{old,arrow})if(k!=0)
+            dispatchKeyEvent(new KeyEvent(e.getEventTime(),e.getEventTime(),k==arrow?KeyEvent.ACTION_DOWN:KeyEvent.ACTION_UP,k,0,0,pad.device,0,0,InputDevice.SOURCE_DPAD));
+    }
     // The cursor moves on its own thread. Everything that depends on its position catches up here.
     void moved(float scrollX,float scrollY){
         if(pointer.moving()){
@@ -815,8 +873,9 @@ public final class BrowserActivity extends Activity {
             e.setSource(InputDevice.SOURCE_TOUCHSCREEN);page.onTouchEvent(e);e.recycle();
         }
     }
-    @Override public boolean dispatchKeyEvent(KeyEvent e){
-        int k=e.getKeyCode();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
+    @Override public boolean dispatchKeyEvent(KeyEvent pressed){
+        KeyEvent e=PadLayout.event(pressed);
+        int k=e.getKeyCode(),by=e.getDeviceId();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
         if(!full&&typing(e)&&k!=KeyEvent.KEYCODE_MENU&&k!=KeyEvent.KEYCODE_F6&&k!=KeyEvent.KEYCODE_BUTTON_START){
             cancelHold();stopMotion();
             if(k==KeyEvent.KEYCODE_BUTTON_B||k==KeyEvent.KEYCODE_ESCAPE||k==KeyEvent.KEYCODE_BACK){
@@ -830,9 +889,9 @@ public final class BrowserActivity extends Activity {
             return super.dispatchKeyEvent(e);
         }
         if(k==KeyEvent.KEYCODE_BUTTON_B)k=KeyEvent.KEYCODE_ESCAPE;
+        if(k==KeyEvent.KEYCODE_NUMPAD_ENTER)k=KeyEvent.KEYCODE_ENTER;
         if(strip!=null&&strip.key(k,down,e.getRepeatCount())){
-            if(!down&&capturedKey==k)capturedKey=-1;
-            if(!down&&pointer.direction()==k)stopMotion(e.getEventTime());
+            if(!down){captured.remove(by,k);unpress(by,k,e.getEventTime());}
             return true;
         }
         if(k==KeyEvent.KEYCODE_BUTTON_START||k==KeyEvent.KEYCODE_F6)k=KeyEvent.KEYCODE_MENU;
@@ -857,10 +916,10 @@ public final class BrowserActivity extends Activity {
                 k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_BUTTON_A)){
             activity(false);
         }
-        if(capturedKey==k){
-            if(!down)capturedKey=-1;
-            if(!down||e.getRepeatCount()!=0)return true;
-            capturedKey=-1;
+        if(captured.has(by,k)){
+            if(down&&e.getRepeatCount()!=0)return true;
+            captured.remove(by,k);
+            if(!down)return true;
         }
         boolean first=down&&e.getRepeatCount()==0;
         if(!full&&(k==KeyEvent.KEYCODE_SEARCH||(k==KeyEvent.KEYCODE_L&&e.isCtrlPressed()))){
@@ -870,38 +929,49 @@ public final class BrowserActivity extends Activity {
         boolean ok=k==KeyEvent.KEYCODE_DPAD_CENTER||k==KeyEvent.KEYCODE_ENTER||k==KeyEvent.KEYCODE_BUTTON_A;
         if(bar.visible()){
             if(down)armBar();
-            if(k==KeyEvent.KEYCODE_DPAD_DOWN){if(first){capturedKey=k;closeBar();}return true;}
+            if(k==KeyEvent.KEYCODE_DPAD_DOWN){if(first){captured.add(by,k);closeBar();}return true;}
             return super.dispatchKeyEvent(e);
         }
         if(!active){
-            if(first&&k==KeyEvent.KEYCODE_DPAD_UP){capturedKey=k;controls();return true;}
+            if(first&&k==KeyEvent.KEYCODE_DPAD_UP){captured.add(by,k);controls();return true;}
             if(ok){if(first)edit();return true;}
         }
         if(!pointer.visible())return super.dispatchKeyEvent(e);
         if(ok&&first&&strip.row.isShown()&&!scrollMode){
             Button hit=strip.aim();
             if(hit!=null){
-                capturedKey=k;stopMotion();cancelHold();strip.setEdge(true);
+                captured.add(by,k);stopMotion();cancelHold();strip.setEdge(true);
                 hit.performClick();return true;
             }
         }
         if(ok&&arrow.getVisibility()==View.VISIBLE){
-            if(first){capturedKey=k;controls();}return true;
+            if(first){captured.add(by,k);controls();}return true;
         }
 
         switch(k){
             case KeyEvent.KEYCODE_DPAD_UP:case KeyEvent.KEYCODE_DPAD_DOWN:
             case KeyEvent.KEYCODE_DPAD_LEFT:case KeyEvent.KEYCODE_DPAD_RIGHT:
-                if(!down){if(pointer.direction()==k)stopMotion(e.getEventTime());}
+                if(!down)unpress(by,k,e.getEventTime());
                 else if(e.getRepeatCount()==0){
-                    stopMotion(e.getEventTime());pointer.press(k,scrollMode&&!full,full);
+                    pointer.stop(e.getEventTime());arrows.add(by,k);mover=by;pointer.press(k,scrollMode&&!full,full);
                 }
                 return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:case KeyEvent.KEYCODE_BUTTON_A:case KeyEvent.KEYCODE_ENTER:
-                if(first){stopMotion(e.getEventTime());holdingOk=true;toolbar.postDelayed(holdOk,550);}
-                else if(!down&&holdingOk){cancelHold();if(!e.isCanceled())click();}return true;
+                if(first){
+                    // Click where this device stopped. Leave the cursor to anyone else who is moving it.
+                    if(mover==by)stopMotion(e.getEventTime());
+                    oks.add(by,k);toolbar.removeCallbacks(holdOk);toolbar.postDelayed(holdOk,550);
+                }else if(!down&&oks.remove(by,k)){
+                    if(oks.isEmpty())cancelHold();
+                    if(!e.isCanceled())click();
+                }
+                return true;
             default:return super.dispatchKeyEvent(e);
         }
+    }
+    private void unpress(int by,int k,long at){
+        arrows.remove(by,k);
+        if(mover==by&&pointer.direction()==k)release(at);
     }
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){
         if(request==6125){
@@ -930,6 +1000,7 @@ public final class BrowserActivity extends Activity {
     @Override protected void onDestroy(){
         toolbar.removeCallbacks(askEpisode);check.close();prompt.close();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(mouseTimer);session.setMediaSessionDelegate(null);
         extensions.setPromptDelegate(null);extensions.setExtensionProcessDelegate(null);
+        getSystemService(InputManager.class).unregisterInputDeviceListener(devices);
         pointer.close();page.releaseSession();session.close();super.onDestroy();
     }
 }
