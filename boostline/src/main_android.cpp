@@ -93,7 +93,10 @@ static struct Video {
         EGLint samples = 0;
         eglGetConfigAttrib(dpy, conf, EGL_SAMPLES, &samples);
         LOGI("video %dx%d, %dx MSAA, swap interval %d %s", w, h, samples, cfg.on(S_VSYNC) ? 1 : 0, ok ? "ok" : "refused");
-        return !fresh || gfx::init();
+        if (!fresh) return true;
+        if (!gfx::init()) return false;
+        gfx::warm();
+        return true;
     }
 } video;
 

@@ -43,6 +43,7 @@ int main() {
     if (!n || !eglMakeCurrent(d, s, s, x)) { printf("no EGL %x\n", eglGetError()); return 1; }
     if (!gfx::init()) { printf("gfx init failed\n"); return 1; }
     g.init("/tmp", now);
+    gfx::warm();
     run(6, true); shot("01-main");
     press(key::BTN_A); shot("02-play");
     press(key::BTN_B); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");

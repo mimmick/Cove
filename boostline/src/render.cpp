@@ -1334,6 +1334,38 @@ bool gfx::init() {
     return glGetError() == GL_NO_ERROR;
 }
 
+// Drivers finish a shader when it is first drawn with. Without this that happened as the first match began,
+// and held it up. Now it is part of the launch.
+void gfx::warm() {
+    physics::init();  // the scene asks it for the boost pads
+    const std::vector<Trail> trails(MAX_CARS);
+    const Particle spark = {{0, 0, 200}, {}, 10, 1, 1, rgba(C_WHITE)};
+    const Pulse pulse[MAX_PULSES] = {{{0, 0, 93}, {0, 0, 1}, .1f, true}, {{0, 0, 20}, {0, 0, 1}, .1f, false}};
+    const Sway sway[MAX_CARS];
+    Scene sc = {};
+    sc.s.numCars = 2;
+    sc.s.cars[0].pos = {0, -300, 17};
+    sc.s.cars[0].boosting = sc.s.cars[0].supersonic = true;
+    sc.s.cars[1].pos = {200, 100, 17};
+    sc.s.cars[1].team = 1;
+    sc.s.pads = ~0ull;
+    sc.cam.pos = {0, -700, 250};
+    sc.cam.rot = {{0, .966f, -.259f}, {-1, 0, 0}, {0, .259f, .966f}};
+    sc.trails = trails.data();
+    sc.parts = &spark;
+    sc.numParts = 1;
+    sc.time = 1;
+    sc.ballHidden = false;
+    sc.pulses = pulse;
+    sc.waveT = .2f;
+    sc.mood = .5f;
+    sc.sway = sway;
+    begin(320, 180, 0);
+    scene(sc);
+    end();
+    glFinish();
+}
+
 void gfx::begin(int w, int h, uint32_t background) {
     viewW = w;
     viewH = h;
