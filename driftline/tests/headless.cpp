@@ -282,6 +282,8 @@ int main(int argc, char** argv) {
             mine.data = 8; mine.spin = mine.safe = 0; mine.boost = 30;
             float slow = 1e9f, lat = 1e9f; bool spun = false; int sparks = 0; float turned = 0;
             for (int f = 0; f < 50; f++) {
+                for (Shot& q : g.race.shots) q = Shot();
+                for (int i = 1; i < g.race.cars; i++) g.race.racer[i].item = g.race.racer[i].spare = IT_NONE;  // nor their items
                 lay(); step(16666667, true);
                 spun |= k.spin > 0; lat = fminf(lat, k.at.lat);
                 if (g.race.racer[0].clash > .185f) { if (!sparks++) for (int q = 0; q < 3; q++) { step(16666667, true); shot("96-clash" + std::to_string(body) + "-" + std::to_string(int(deg)) + "-" + std::to_string(q), 0); } }
@@ -293,6 +295,55 @@ int main(int argc, char** argv) {
         }
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "clash") return 0;
+    }
+    if (what.empty() || what == "tricks") {  // every trick, off the same ramp
+        g.autopilot = false;
+        const float help = cfg.v[S_HELP], gas = cfg.v[S_AUTO_GAS];
+        cfg.v[S_HELP] = 0; cfg.v[S_AUTO_GAS] = 2;
+        const Kart& k = g.now().kart[0];
+        const float fast[4] = {1050, 1700, 2200, 2350}; const int load[4] = {0, 0, 2, 14};
+        int kinds = 0, done = 0, right = 0; float jerk = 0; uint32_t seen = 0;
+        for (int tier = 0; tier < 4; tier++) for (int ask = 0; ask < 8; ask++) {
+            race(0, 2); input.releaseAll();
+            g.race.track.hazards.clear(); for (auto* all : {&g.race.track.cubes, &g.race.track.data}) for (Cube& c : *all) c.on = -1;
+            for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
+            const Feature* ramp = nullptr;
+            for (const Feature& f : g.race.track.features) if (f.kind == FT_RAMP && !ramp) ramp = &f;
+            const Sample s = g.race.track.at(ramp->s - 150);
+            const V3 p = g.race.track.surface(s, ramp->lat) + s.u * 18;
+            Kart& mine = physics::kart(0);
+            mine.gone = mine.spin = mine.free = 0; mine.boost = 20; mine.data = load[tier]; mine.safe = 5; mine.moves = uint8_t(ask & 3);
+            physics::put(0, p, Basis{s.f, s.r, s.u}, s.f * fast[tier]);
+            mine.at = g.race.track.locate(p, -1);
+            if (tier > 1) key1(BTN_A, 1);
+            // 0 and 1: right and left. 2 and 3: back and forward. After that nothing, a few times over
+            bool began = false, whole = false; int move = 0, stunt = 0; float left = 0; Sway was;
+            for (int f = 0; f < 60 * 3; f++) {
+                if (k.air > .01f && !began) {
+                    if (ask < 2) key1(AXIS_FLAG | AX_LX, ask ? -1 : 1);
+                    if (ask == 2 || ask == 3) key1(AXIS_FLAG | AX_LY, ask == 2 ? 1 : -1);
+                    key1(AXIS_FLAG | AX_LT, 1);
+                }
+                step(16666667, true);
+                const Sway& w = g.sway[0];
+                if (k.trick > 0) {
+                    if (!began) { began = true; input.releaseAll(); move = k.move; stunt = k.stunt; }
+                    left = k.stuntTime - k.trick;
+                    const std::string name = "a" + std::to_string(stunt) + "-" + std::to_string(move);
+                    if (!(seen >> (stunt * 5 + move) & 1) && k.trick > k.stuntTime * .42f) { seen |= 1u << (stunt * 5 + move); kinds++; shot(name, 0); }
+                } else if (began && !whole) { whole = true; done += left <= .02f; if (left > .02f) printf("     tier %d, move %d: down %.2f s too early\n", stunt, move, left); }
+                if (f) for (float d : {w.turn - was.turn, w.flip - was.flip, w.yaw - was.yaw}) { d -= 2 * float(M_PI) * roundf(d / (2 * float(M_PI))); jerk = fmaxf(jerk, fabsf(d)); }
+                was = w;
+                if (whole && k.air <= 0) break;
+            }
+            right += ask == 0 ? move == MV_SIDE && k.way == 1 : ask == 1 ? move == MV_SIDE && k.way == -1 : ask == 2 ? move == MV_BACK : ask == 3 ? move == MV_FRONT : true;
+            if (stunt != tier) printf("     tier %d instead of %d\n", stunt, tier);
+        }
+        check(right == 32, "the stick picks the trick (%d of 32)", right);
+        check(done >= 30, "%d of 32 are round before the car is down", done);
+        check(kinds >= 18 && jerk < .7f, "%d different ones seen, at most %.0f degrees a frame", kinds, jerk * 180 / float(M_PI));
+        cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
+        if (what == "tricks") return 0;
     }
     if (what.empty() || what == "feel") {  // the start, how steering builds up, and what is solid
         g.autopilot = false;
@@ -364,7 +415,7 @@ int main(int argc, char** argv) {
                 if (z.kind != HZ_TANKER) continue;
                 const bool shoot = m == 0 && !shown[z.look][z.period < 0]++;
                 // Not where it is about to go into its frame
-                for (int i = 0; i < 60 * 40; i++) { const Race::Danger d = g.race.danger(z, g.race.clock); const float on = Race::distance(tr, z.s, d.s); if (d.h >= 1 && (z.period > 0 ? on < z.run * .45f : on > z.run * .6f)) break; for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f; step(16666667, false); }
+                for (int i = 0; i < 60 * 40; i++) { const Race::Danger d = g.race.danger(z, g.race.clock); const float on = Race::distance(tr, z.s, d.s); if (d.h > Hazard::THERE && (z.period > 0 ? on < z.run * .45f : on > z.run * .6f)) break; for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f; step(16666667, false); }
                 Kart& mine = physics::kart(0);
                 const Race::Danger d = g.race.danger(z, g.race.clock);
                 auto from = [&](float back, float lat) {
@@ -390,8 +441,8 @@ int main(int argc, char** argv) {
                         step(16666667, false);
                         const Race::Danger e = g.race.danger(z, g.race.clock);
                         const V3 q = k.pos - e.pos;
-                        if (fabsf(dot(q, e.rot.f)) < z.len) { on++; high = fmaxf(high, dot(q, e.rot.u)); }
-                        air = fmaxf(air, k.air); slow = fminf(slow, len(k.vel)); spun |= k.spin > 0;
+                        if (fabsf(dot(q, e.rot.f)) < z.len) { on++; high = fmaxf(high, dot(q, e.rot.u)); slow = fminf(slow, len(k.vel)); }  // what it costs to drive over it, not what comes after
+                        air = fmaxf(air, k.air); spun |= k.spin > 0;
                         if (shoot && (f == 24 || f == 48 || f == 70)) { step(16666667, true); shot("97-carrier-" + std::to_string(f), 0); }
                     }
                     got = k.data > 4 ? 2 : g.race.racer[0].roll > 0 || g.race.racer[0].item ? 1 : 0;
@@ -410,6 +461,43 @@ int main(int argc, char** argv) {
         g.mirror = false;
         check(crashed > tried * 8 / 10, "%d of %d times running into other machines is a crash, else a scrape", crashed, tried);
         check(boxes && mods, "%d carriers brought a box, %d modules", boxes, mods);
+        // They come and go so slowly that nobody notices, cargo and all
+        for (int t = 0; t < NUM_TRACKS; t++) {
+            race(t, 1);
+            float leap = 0, least = 1; int jumps = 0;
+            for (const Hazard& z : g.race.track.hazards) {
+                if (z.kind != HZ_TANKER) continue;
+                for (int j = 0; j < z.parts(); j++) {
+                    Race::Danger was = g.race.danger(z, 5, j);
+                    for (int i = 1; i < 60 * 60; i++) {
+                        const Race::Danger d = g.race.danger(z, 5 + i / 60.f, j);
+                        leap = fmaxf(leap, fabsf(d.h - was.h));
+                        if (len(d.pos - was.pos) > 200) { jumps++; least = fminf(least, 1 - fmaxf(d.h, was.h)); }
+                        was = d;
+                    }
+                }
+            }
+            check(leap < .03f && jumps && least > .99f, "%s: traffic fades by at most %.1f%% a frame, and is gone whenever it goes back to the start (%d times)", TRACKS[t].name, leap * 100, jumps);
+        }
+        race(0, 1); input.releaseAll();
+        for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f;
+        for (size_t n = 0, done = 0; n < g.race.track.hazards.size() && done < 2; n++) {
+            const Hazard& z = g.race.track.hazards[n];
+            if (z.kind != HZ_TANKER || (z.look != LK_RAMP && z.look != LK_TRAIN)) continue;
+            for (int i = 0; i < 60 * 60 && g.race.danger(z, g.race.clock).h > 0; i++) step(16666667, false);
+            for (int i = 0; i < 60 * 60 && g.race.danger(z, g.race.clock).h <= 0; i++) step(16666667, false);
+            for (int q = 0; q < 4; q++) {
+                const Race::Danger d = g.race.danger(z, g.race.clock);
+                const Sample s = g.race.track.at(d.s - 1500);
+                Kart& mine = physics::kart(0);
+                const V3 p = g.race.track.surface(s, 0) + s.u * 18;
+                mine.gone = mine.spin = 0; mine.safe = 9;
+                physics::put(0, p, Basis{s.f, s.r, s.u}, s.f * 100);
+                mine.at = g.race.track.locate(p, -1);
+                shot("9b-fade" + std::to_string(done) + "-" + std::to_string(q), .45f);
+            }
+            done++;
+        }
         // Two items: the older one goes first
         race(0, 2);
         Racer& r = g.race.racer[0];

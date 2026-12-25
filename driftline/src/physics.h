@@ -20,7 +20,10 @@ struct Kart {
     float arc = 0;                // how sharply the drift bends right now, 1 / radius
     float driftTime = 0, free = 0;  // free: seconds of boost that cost nothing
     float air = 0, trick = 0;     // seconds off the ground, and since a trick began (0: none)
-    uint8_t stunt = 0;            // how wild that trick is, 0 to 3: more speed and more modules make it wilder
+    uint8_t stunt = 0, move = 0;  // how wild that trick is, 0 to 3: more speed and more modules make it wilder. And which of the five of its kind
+    int8_t way = 1;               // to which side: -1 left, 1 right
+    uint8_t moves = 0;            // how many it has done
+    float stuntTime = 1;          // how long it takes, to be round just before the car comes down
     float spin = 0, spun = 0;     // time left of a spin-out, and how far round it has gone
     bool tumble = false;          // thrown into the air rather than spun round
     float safe = 0;               // real seconds in which nothing can hurt it
@@ -61,7 +64,8 @@ inline float driftKick(float t) {  // speed at once. t as above
     return s < DRIFT_PAYS ? 0 : lerpf(90, 260, clampf((s - DRIFT_PAYS) / (DRIFT_FULL - DRIFT_PAYS), 0, 1));
 }
 inline float driftStick(float arc) { return clampf(arc < DRIFT_MID ? (arc - DRIFT_MID) / (DRIFT_MID - DRIFT_WIDE) : (arc - DRIFT_MID) / (DRIFT_TIGHT - DRIFT_MID), -1, 1); }
-constexpr float STUNT_TIME[4] = {.56f, .72f, .88f, 1.02f};          // how long each kind of trick takes
+constexpr float STUNT_TIME[4] = {.56f, .72f, .88f, 1.02f};          // how long each kind of trick takes if there is time for it
+enum Move : uint8_t { MV_SIDE, MV_BACK, MV_FRONT, MV_STYLE, MV_SPIN, NUM_MOVES };  // the stick asks for one of the first three. Without it they take turns
 constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
 
 namespace physics {

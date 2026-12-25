@@ -18,7 +18,19 @@ struct Sway {
     float hover = 0;              // 1 once the wheels have folded flat
     float lean = 0;               // light cycles lean into bends
     float turn = 0, flip = 0, yaw = 0;  // a trick, in radians round its length, across and upright
-    int8_t kind = -1;             // which version of it
+    float tilt[3] = {};           // the pose it is held in meanwhile, about the same axes
+    static constexpr int N = 12, TICKS = 4;  // where both of its sides just were, for ribbons of light in the faster tricks
+    V3 tip[N][2];
+    int head = 0, tips = 0;
+    // The way it looks from outside, from the way its physics points
+    Basis posed(Basis b, float leant) const {
+        auto roll = [&](float a) { if (a != 0) { b.r = ::turn(b.r, b.f, a); b.u = cross(b.f, b.r); } };
+        auto spin = [&](float a) { if (a != 0) { b.f = ::turn(b.f, b.u, a); b.r = cross(b.u, b.f); } };
+        auto over = [&](float a) { if (a != 0) { b.f = ::turn(b.f, b.r, a); b.u = cross(b.f, b.r); } };
+        roll(tilt[0]); spin(tilt[2]); over(tilt[1]);  // the pose of a trick, and its turns within that
+        roll(turn + leant); spin(yaw); over(flip);
+        return b;
+    }
 };
 struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; bool clash = false; V3 v; static constexpr float LIFE = .7f, FLASH = .3f; };  // clash: a flash of light instead of rings
 constexpr int MAX_SHOCKS = 14;

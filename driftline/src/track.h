@@ -62,6 +62,8 @@ struct Hazard {
     float period, phase;      // seconds. For traffic, period is its speed, below 0 if it comes towards the race, and phase how far along it starts
     Look look = LK_TRAIN;     // and for traffic only: this, and the length of its stretch
     float run = 0;
+    float fade() const { return fminf(2400, run * .28f); }  // how far it drives while it fades in, and again while it fades out
+    static constexpr float THERE = .6f;           // it is solid from this much of it on
     static constexpr int CELLS = 8, WINDOWS = 3;  // of a worm, and of a set of pop-ups
     static constexpr float GATE = 300;            // half the width of the gap in a firewall
     int parts() const { return kind == HZ_WORM ? CELLS : kind == HZ_POPUP ? WINDOWS : kind == HZ_TANKER ? BUILDS[look].parts : 1; }

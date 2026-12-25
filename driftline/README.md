@@ -16,6 +16,8 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 
 ![Sparks where a car glances off a light wall](docs/sparks.png)
 
+![Nine of the twenty tricks](docs/tricks.png)
+
 ![Four players on one screen](docs/split.png)
 
 - Two cups of four tracks: Bitstream Speedway, Prism Harbor, Relay Canyon and Skyline Exchange, then Voltage Foundry, Ghost Sector, Helix Tower and Eclipse Core. Each can also be driven mirrored
@@ -24,7 +26,7 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Steering builds up: a direction starts gently and reaches all it has after about half a second. Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for two and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted
 - Drifting fills the boost meter, and it fills quicker the longer you hold the drift. Spend it when you like. In the air it lifts you into a hover, with a little steering
 - Go supersonic and your car leaves a low wall of light behind it: one from a light cycle, two from a car, one behind each row of wheels. Touch one and sparks fly. At an angle you bounce off, a little boost richer and hardly slower. Hit it head on and you spin out and lose modules
-- Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. The faster you hit the ramp and the more modules you carry, the wilder the trick
+- Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. There are twenty tricks in four classes: the faster you hit the ramp and the more modules you carry, the wilder they get. Left or right asks for a roll, back for a backflip and forward for a front flip, and without a direction they take turns
 - Data Acceleration Modules, little circuit boards, stand along every track. Each one on board adds pull and a little speed, up to 16: 40% more pull and 5.6% more top speed. A hit knocks half of them out in a ring around the car, for anyone to pick up
 - Green pads fill the boost meter while you drive over them. Magnetic chambers pull you through their coils to top speed and spend no boost
 - Every track is paced like a kart circuit: a few sharp bends, one danger zone, then a very long straight of 220 to 410 metres with a few boosters and room to race

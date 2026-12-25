@@ -210,6 +210,20 @@ int Game::update(int64_t now) {
     return n;
 }
 
+// The tricks, by how fast the car leaves the ramp and by what the stick asks for: sideways, back, forward, then two for a
+// stick at rest. roll, flip and spin are whole turns round its length, across and upright: to the right, forward, to the right.
+// lean, nose and turned are the pose it is held in on the way, in radians
+struct Stunt { const char* name; int8_t roll, flip, spin; float lean, nose, turned; };
+constexpr Stunt STUNTS[4][NUM_MOVES] = {
+    {{"BARREL ROLL", -1, 0, 0, 0, 0, 0}, {"BACKFLIP", 0, -1, 0, 0, 0, 0}, {"FRONT FLIP", 0, 1, 0, 0, 0, 0},
+     {"TABLETOP", 0, 0, 0, -1.45f, -.25f, .5f}, {"SPIN 360", 0, 0, 1, -.25f, 0, 0}},
+    {{"CORKSCREW", -1, 0, 1, 0, -.2f, 0}, {"TWISTED BACKFLIP", 1, -1, 0, 0, 0, 0}, {"DIVE ROLL", -1, 0, 0, 0, .95f, .2f},
+     {"SIDE WHIP", 0, 0, 0, -.9f, -.35f, 1.7f}, {"SPIN 720", 0, 0, 2, -.35f, 0, 0}},
+    {{"DOUBLE BARREL ROLL", -2, 0, 0, 0, -.2f, 0}, {"DOUBLE BACKFLIP", 0, -2, 0, 0, 0, 0}, {"DOUBLE CORK", -1, 1, 1, 0, 0, 0},
+     {"ROCKET DRILL", -2, 0, 0, 0, -1.25f, 0}, {"FLAT SPIN", 0, 0, 2, -1.1f, 0, 0}},
+    {{"TRIPLE CORKSCREW", -3, 0, 1, 0, -.2f, 0}, {"TWISTED DOUBLE BACKFLIP", 1, -2, 0, 0, 0, 0}, {"SYSTEM OVERRIDE", -1, 2, 1, 0, 0, 0},
+     {"HYPERDRILL", -3, 0, 0, 0, -1.2f, 0}, {"VORTEX", 0, 0, 3, -.8f, -.35f, 0}}};
+
 constexpr float STEER_BUILDS = .55f;  // seconds until a direction that is held steers as sharply as it can
 
 // Turns what is held down into driving. A TV remote has only keys, and many send one at a time, so
@@ -396,21 +410,32 @@ void Game::springs() {
         const V3 u = c.rot.u, side = cross(u, c.rot.f);
         const float pull = c.onGround ? dot(push, side) * TICK_HZ / 2600 : in[i].steer * .3f;
         w.lean += (-clampf(pull * .5f, -.7f, .7f) - c.drift * .12f - w.lean) * .05f;
-        // A trick. The wilder ones add twists about the other axes, and each kind has three versions.
-        // Whole turns only, so that it always comes back to where the car really points
+        // A trick: whole turns, so that it always comes back to where the car really points, in a pose that it takes up
+        // and lets go again. Off with a kick, slower towards the end, and any twist a little behind the main turn
         if (c.trick > 0) {
-            static const int8_t T[4][3][3] = {  // rolls, flips, spins
-                {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}},
-                {{1, 0, 1}, {0, 1, 1}, {-1, 0, -1}},
-                {{2, 1, 0}, {1, -1, 1}, {-2, 0, 1}},
-                {{3, 1, 1}, {2, -2, 1}, {-2, 1, -2}}};
-            const float t = smooth(c.trick / STUNT_TIME[c.stunt]) * 2 * PI;
-            if (w.kind < 0) w.kind = int8_t((bodies[i] + int(c.at.s / 700)) % 3);
-            const int8_t* k = T[c.stunt][w.kind];
-            w.turn = t * k[0]; w.flip = t * k[1]; w.yaw = t * k[2];
+            const Stunt& q = STUNTS[c.stunt][c.move];
+            const float u = clampf(c.trick / c.stuntTime, 0, 1), way = c.way;
+            auto round = [](float x) {  // up to speed in a seventh of the time, steady, and gently to a stop in the last third
+                constexpr float A = .15f, B = .33f, V = 1 / (1 - (A + B) / 2);
+                return x < A ? V * x * x / (2 * A) : x < 1 - B ? V * (x - A / 2) : 1 - V * (1 - x) * (1 - x) / (2 * B);
+            };
+            const float main = round(u) * 2 * PI, twist = round(clampf(u * 1.1f - .06f, 0, 1)) * 2 * PI;
+            const float pose = smooth(clampf(u / .32f, 0, 1)) * smooth(clampf((1 - u) / .38f, 0, 1));
+            const bool rolls = abs(q.roll) >= abs(q.flip), spins = abs(q.spin) > abs(q.roll) && abs(q.spin) > abs(q.flip);
+            w.turn = (rolls ? main : twist) * q.roll * way;
+            w.flip = (rolls ? twist : main) * q.flip;
+            w.yaw = (spins ? main : twist) * q.spin * way;
+            w.tilt[0] = q.lean * pose * way; w.tilt[1] = q.nose * pose; w.tilt[2] = q.turned * pose * way;
         } else {  // down early: what is left of the turn is finished in a moment
-            w.kind = -1;
-            for (float* a : {&w.turn, &w.flip, &w.yaw}) { *a -= 2 * PI * roundf(*a / (2 * PI)); *a *= .89f; if (fabsf(*a) < .01f) *a = 0; }
+            for (float* a : {&w.turn, &w.flip, &w.yaw}) { *a -= 2 * PI * roundf(*a / (2 * PI)); *a *= .94f; if (fabsf(*a) < .01f) *a = 0; }
+            for (float& a : w.tilt) { a *= .94f; if (fabsf(a) < .01f) a = 0; }
+        }
+        // The newest place moves along with the car until it is time for the next
+        const bool drawn = c.trick > 0 && c.stunt;
+        if (drawn || w.tips) {
+            if (tickCount % Sway::TICKS == 0) { w.head = (w.head + 1) % Sway::N; w.tips = drawn ? std::min(w.tips + 1, int(Sway::N)) : w.tips - 1; }
+            const Basis b = w.posed(c.rot, 0);
+            for (int e = 0; e < 2; e++) w.tip[w.head][e] = c.pos + b.r * (e ? 58.f : -58.f) - b.f * 30;
         }
     }
 }
@@ -505,8 +530,7 @@ void Game::events(const RaceEvents& e) {
             for (int n = 0; n < 12; n++) emit(c.pos, c.vel * .3f + V3(rnd(), rnd(), rnd()) * 460 + c.rot.u * 420, 13, .8f, rgba(n % 3 ? C_YELLOW : C_WHITE));
         if (e.tricks & bit) { audio::play(SFX_TRICK, g); burst(c.pos, c.vel * .9f, c.rot.r, c.rot.u, 12, 380, 9, .4f, rgba(neon)); }
         if (mine && e.tricked & bit) {
-            static const char* const N[4] = {"NICE TRICK  +BOOST", "CORKSCREW  +BOOST", "DOUBLE CORK  +BOOST", "SYSTEM OVERRIDE  +BOOST"};
-            tell(i, TIER[c.stunt] , "%s", N[c.stunt]);
+            tell(i, TIER[c.stunt], "%s  +BOOST", STUNTS[c.stunt][c.move].name);
             shock(c.pos, c.rot.u, 130.f + 40 * c.stunt, TIER[c.stunt]);
         }
         if (e.sonic & bit) {  // breaking through: a ring round the tail, a small one right in front of the eyes and none in a jump

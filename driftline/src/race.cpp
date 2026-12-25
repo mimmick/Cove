@@ -261,7 +261,7 @@ void Race::moveWalls(RaceEvents& ev) {
             w.head = (w.head + 1) % LightWall::N;
             const bool item = racer[i].walling > 0, on = (item || k.supersonic || k.charge > 0) && k.gone <= 0 && k.spin <= 0;
             o.kind = on ? item ? 2 : 1 : 0;
-            o.until = clock + (item ? 6.5f : .9f) / TEMPO;
+            o.until = clock + (item ? 6.5f : .78f) / TEMPO;
             if (o.kind) w.lit = o.until;
             o.up = k.rot.u;
             o.r = k.rot.r;
@@ -323,8 +323,10 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
         float x = fmodf(z.phase + (t + 60) * TEMPO * z.period, z.run);
         if (x < 0) x += z.run;
         const float way = z.period < 0 ? -1.f : 1.f;
+        // All of its parts fade together, and are gone before one of them jumps back to the start
+        const float first = way > 0 ? x : z.run - x, last = first - (z.parts() - 1) * z.apart() - (z.look == LK_COURIER ? 430 : 0);
+        o.h = smooth(clampf(fminf(last, z.run - first) / z.fade(), 0, 1));
         x -= part * z.apart() * way;
-        o.h = clampf(fminf(x, z.run - x) / 500, 0, 1);
         o.s = track.wrapS(z.s + clampf(x, 0, z.run));
         const Sample k = track.at(o.s);
         o.lat = z.lat * k.half;
@@ -371,7 +373,7 @@ void Race::haul() {
     for (const Hazard& z : track.hazards) {
         if (z.kind != HZ_TANKER || z.look != LK_RAMP) continue;
         const Danger d = danger(z, clock - REAL_DT);
-        physics::carrier(n++, d.pos, d.rot, d.rot.f * fabsf(z.period), d.h > .95f);
+        physics::carrier(n++, d.pos, d.rot, d.rot.f * fabsf(z.period), d.h > Hazard::THERE);
     }
     auto move = [&](std::vector<Cube>& all, float* wait) {
         for (size_t c = 0; c < all.size(); c++) {
@@ -384,7 +386,7 @@ void Race::haul() {
             q.up = d.rot.u;
             q.s = track.wrapS(d.s + q.off.x * (z.period < 0 ? -1 : 1));
             q.lat = d.lat;
-            if (there < .95f) wait[c] = fmaxf(wait[c], .3f);  // nothing to pick up until it is all there
+            if (there < Hazard::THERE) wait[c] = fmaxf(wait[c], .3f);  // nothing to pick up from a ghost
         }
     };
     move(track.cubes, cubeWait);
@@ -421,7 +423,7 @@ void Race::dangers(RaceEvents& ev) {
                     continue;
                 }
                 if (z.kind == HZ_TANKER) {
-                    if (d.h < .9f) continue;
+                    if (d.h < Hazard::THERE) continue;
                     // A car carrier is solid ground, see physics.cpp. Only its front hurts
                     const float a = z.len + 60, b = z.w + 42, ox = b - fabsf(across), oa = a - fabsf(along);
                     if (ox < 0 || oa < 0 || up > z.h + 20 || up < -60) continue;

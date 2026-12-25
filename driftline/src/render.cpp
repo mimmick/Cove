@@ -334,10 +334,7 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
         if (k.tumble) { car.f = turn(car.f, k.rot.r, k.spun * .8f); car.u = cross(car.f, car.r); car.r = turn(car.r, k.rot.f, k.spun * .5f); car.u = turn(car.u, k.rot.f, k.spun * .5f); car = facing(car.f, car.u); }
         else { car.f = turn(k.rot.f, k.rot.u, k.spun); car.r = turn(k.rot.r, k.rot.u, k.spun); }
     }
-    const float roll = sway.turn + (cycle ? sway.lean : sway.lean * .12f);
-    if (roll != 0) { car.r = turn(car.r, car.f, roll); car.u = cross(car.f, car.r); }
-    if (sway.yaw != 0) { car.f = turn(car.f, car.u, sway.yaw); car.r = cross(car.u, car.f); }
-    if (sway.flip != 0) { car.f = turn(car.f, car.r, sway.flip); car.u = cross(car.f, car.r); }
+    car = sway.posed(car, cycle ? sway.lean : sway.lean * .12f);
     Basis body = car;  // tilted by its springs, while the wheels stay on the ground
     body.f = norm(car.f + car.u * sway.pitch);
     body.r = norm(car.r + car.u * sway.roll);
@@ -403,16 +400,6 @@ float arrive(float far, float reach) { return smooth(clampf((reach - far) / (rea
 void beam(V3 a, V3 b, float w, const Camera& cam, uint32_t c) {
     const V3 n = norm(cross(b - a, a - cam.pos)) * w;
     dtri(a - n, a + n, b + n, c); dtri(a - n, b + n, b - n, c);
-}
-// The edges of a cube
-void wire(V3 o, const Basis& b, float r, float w, const Camera& cam, uint32_t c) {
-    const V3 X = b.f * r, Y = b.r * r, Z = b.u * r;
-    for (int i = 0; i < 4; i++) {
-        const float p = i & 1 ? 1.f : -1.f, q = i & 2 ? 1.f : -1.f;
-        beam(o + Y * p + Z * q - X, o + Y * p + Z * q + X, w, cam, c);
-        beam(o + X * p + Z * q - Y, o + X * p + Z * q + Y, w, cam, c);
-        beam(o + X * p + Y * q - Z, o + X * p + Y * q + Z, w, cam, c);
-    }
 }
 // A ball of twenty flat panes in a frame of light
 void ball(V3 o, V3 f, V3 u, float r, float w, const Camera& cam, uint32_t frame, uint32_t pane) {
@@ -795,7 +782,7 @@ void gfx::scene(const Scene& sc) {
         const Cube& q = t.data[c];
         float there = 1;
         const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
-        const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000);
+        const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000) * there;
         if (back <= 0 || !seen(at, 100)) continue;
         const Sample& k = t.sample[int(q.s / t.length * t.n()) % t.n()];
         draw(far < 3600 ? mModule : mModuleFar, at, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
@@ -814,7 +801,7 @@ void gfx::scene(const Scene& sc) {
         auto box = [&](size_t c, const Cube& q, float wait, bool fake) {
             float there = 1;
             const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
-            const float far = len(at - cam.pos), back = (1 - clampf(wait / .35f, 0, 1)) * arrive(far, sc.views > 1 ? 12000 : 24000);
+            const float far = len(at - cam.pos), back = (1 - clampf(wait / .35f, 0, 1)) * arrive(far, sc.views > 1 ? 12000 : 24000) * there;
             if (back <= 0 || !seen(at, 150)) return;
             const V3 f = norm(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
             Basis b = facing(turn(f, q.up, sc.time * 1.1f + c * .7f), q.up);
@@ -857,21 +844,32 @@ void gfx::scene(const Scene& sc) {
         } else { b.f = turn(b.f, q.n, sc.time * 7); b.r = cross(q.n, b.f); draw(mPurge, s.shot[i], b, CAR_SCALE * 1.2f, 0, line, 1, 0); }
     }
 
-    bind(place);
-    for (size_t i = 0; i < world.hazards.size() && i < t.hazards.size(); i++) {
-        const Hazard& z = t.hazards[i];
-        if (z.kind == HZ_TANKER) {
+    // Traffic fades in and out at the ends of its stretch. What is see-through has to wait until all the rest is painted
+    auto traffic = [&](bool fading) {
+        for (const Hazard& z : t.hazards) {
+            if (z.kind != HZ_TANKER) continue;
             for (int j = 0; j < z.parts(); j++) {
                 const Race::Danger d = race.danger(z, s.clock, j);
-                if (d.h <= 0 || !seen(d.pos, z.len + 260) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
+                if (d.h <= 0 || (d.h < 1) != fading || !seen(d.pos, z.len + 260) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
                 const V3 in = cam.pos - d.pos;  // never from the inside, which a crash can bring the camera to
                 if (fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30 && z.look != LK_RAMP) continue;
-                Basis b = d.rot;
-                b.f = b.f * d.h;  // it grows out of the frame of light it comes through
-                draw(world.traffic[z.look][j > 0], d.pos, b, 1, 0, 0, .8f, .3f);
+                const Mesh& m = world.traffic[z.look][j > 0];
+                if (fading) {  // its depth first, so that only its outside shows
+                    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+                    draw(m, d.pos, d.rot, 1, 0, 0, .8f, .3f);
+                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+                    glBlendColor(0, 0, 0, d.h);
+                }
+                draw(m, d.pos, d.rot, 1, 0, 0, .8f, .3f);
             }
-            continue;
         }
+    };
+
+    bind(place);
+    traffic(false);
+    for (size_t i = 0; i < world.hazards.size() && i < t.hazards.size(); i++) {
+        const Hazard& z = t.hazards[i];
+        if (z.kind == HZ_TANKER) continue;
         for (int j = 0; j < z.parts(); j++) {
             const Race::Danger d = race.danger(z, s.clock, z.kind == HZ_FIREWALL ? 0 : j);
             if (!seen(d.pos + d.rot.u * 300, z.kind == HZ_FIREWALL ? 1500 : z.kind == HZ_ROTOR ? 1100 : 900) || len(d.pos - cam.pos) > reach) continue;
@@ -901,6 +899,13 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < count; i++) draw(*list[i].m, world.origin, I, 1, 0, 0, .8f, .3f);
     draw(world.ground, world.origin, I, 1, 0, 0, 1, 0);
     backdrop(cam);
+
+    state();
+    bind(place);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+    traffic(true);
+    state();
 
     // Then everything made of light, over it
     ndv = 0;
@@ -1004,22 +1009,16 @@ void gfx::scene(const Scene& sc) {
     }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
-        if (z.kind == HZ_TANKER) {  // its lamps on the road, and the frame it appears in
+        if (z.kind == HZ_TANKER) {  // its lamps on the road, which fade with it
             for (int j = 0; j < z.parts(); j++) {
                 const Race::Danger d = race.danger(z, s.clock, j);
                 const float away = len(d.pos - cam.pos);
                 if (d.h <= 0 || away > (sc.views > 1 ? 4500 : 9000) || !seen(d.pos, 700)) continue;
                 const V3 low = d.pos + d.rot.u * 7;
-                if (d.h < 1) {
-                    const V3 w = d.rot.r * (z.w + 50), hi = d.rot.u * (z.h + 60), x = d.rot.r * 9;
-                    const uint32_t c = rgba(0x9dff2e, int(255 * fminf(1, (1 - d.h) * 3)));
-                    for (float e : {-1.f, 1.f}) { const V3 p = low + w * e; dtri(p - x, p + x, p + x + hi, c); dtri(p - x, p + x + hi, p - x + hi, c); }
-                    dtri(low - w + hi, low + w + hi, low + w + hi + d.rot.u * 16, c); dtri(low - w + hi, low + w + hi + d.rot.u * 16, low - w + hi + d.rot.u * 16, c);
-                    glow(low + hi * .5f, w * 1.6f, hi, 10, 0x9dff2e, int(150 * (1 - d.h)));
-                }
-                if (j == 0) glow(low + d.rot.f * (z.len + 190), d.rot.f * 300, d.rot.r * (z.w * 1.5f), 10, 0xe9f4ff, int(130 * d.h));
-                if (j == z.parts() - 1 && z.look != LK_RAMP) glow(low - d.rot.f * (z.len + 70), d.rot.f * 150, d.rot.r * (z.w * 1.4f), 8, 0xff2a3c, int(150 * d.h));
-                glow(low, d.rot.f * (z.len * 1.25f), d.rot.r * (z.w * 1.7f), 10, 0x2fb4ff, int(110 * d.h));
+                const float lit = d.h * arrive(away, sc.views > 1 ? 4500 : 9000);
+                if (j == 0) glow(low + d.rot.f * (z.len + 190), d.rot.f * 300, d.rot.r * (z.w * 1.5f), 10, 0xe9f4ff, int(130 * lit));
+                if (j == z.parts() - 1 && z.look != LK_RAMP) glow(low - d.rot.f * (z.len + 70), d.rot.f * 150, d.rot.r * (z.w * 1.4f), 8, 0xff2a3c, int(150 * lit));
+                glow(low, d.rot.f * (z.len * 1.25f), d.rot.r * (z.w * 1.7f), 10, 0x2fb4ff, int(110 * lit));
             }
             continue;
         }
@@ -1106,13 +1105,8 @@ void gfx::scene(const Scene& sc) {
             const Cube& q = t.cubes[c];
             float there = 1;
             const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
-            const float far = len(at - cam.pos), near = arrive(far, sc.views > 1 ? 5000 : 9000), k = (1 - clampf(race.cubeWait[c] / .35f, 0, 1)) * near;
+            const float far = len(at - cam.pos), near = arrive(far, sc.views > 1 ? 5000 : 9000) * there, k = (1 - clampf(race.cubeWait[c] / .35f, 0, 1)) * near;
             if (k <= 0 || !seen(at, 200)) continue;
-            if (const float a = arrive(far, 4200); a > 0) {  // a frame of light turns round it
-                Basis b = facing(turn(V3(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0))), q.up, -sc.time * 1.4f - c), q.up);
-                b.u = norm(b.u + b.r * .45f * sinf(sc.time * .9f + c)); b.r = cross(b.u, b.f);
-                wire(at, b, 74 * k, 3.2f, cam, rgba(mix(boxHue(sc.time, int(c) + 1), C_WHITE, .25f), int(230 * a)));
-            }
             if (q.on < 0) glow(at - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, boxHue(sc.time, int(c)), int(150 * near));
             glow(at, cam.rot.r * (135 * k), cam.rot.u * (135 * k), 12, boxHue(sc.time, int(c)), int((105 + 35 * sinf(sc.time * 7 + c)) * near));
         }
@@ -1143,6 +1137,12 @@ void gfx::scene(const Scene& sc) {
             if (k.gone > 0) continue;
             aura(k, sc.sway[i], race.racer[i], t, cam, neon, sc.time);
             trail(sc.trails[i], k, cam, neon);
+            if (const Sway& w = sc.sway[i]; w.tips > 1 && seen(k.pos, 600))  // a fast trick winds two ribbons of light round itself
+                for (int e = 0; e < 2; e++) {
+                    V3 p[Sway::N]; uint8_t on[Sway::N];
+                    for (int j = 0; j < w.tips; j++) p[j] = w.tip[(w.head - j + Sway::N) % Sway::N][e], on[j] = 1;
+                    ribbon(p, on, w.tips, 1, cam, 5.f + k.stunt, e && k.stunt == 3 ? C_WHITE : TIER[k.stunt], 230);
+                }
         }
     for (int i = 0; i < MAX_SHOCKS; i++) {
         const Shock& q = sc.shocks[i];

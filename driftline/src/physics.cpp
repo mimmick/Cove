@@ -217,7 +217,18 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (!ground && lift > 90 && !m.hopping && k.air < .1f) m.launch = .6f;
     if (!ground && m.launch > 0 && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned) {
         // Speed and modules together decide how much it dares
-        k.stunt = uint8_t(clampf((speed - 900) / 520 + k.data * .11f, 0, 3));
+        k.stunt = uint8_t(clampf((speed - 1080) / 400 + k.data * .09f, 0, 3));
+        k.way = in.steer < -.1f || (fabsf(in.steer) <= .1f && (k.moves + i) & 1) ? -1 : 1;
+        k.move = fabsf(in.pitch) > .5f && fabsf(in.pitch) >= fabsf(in.steer) ? in.pitch > 0 ? MV_BACK : MV_FRONT : fabsf(in.steer) > .5f ? MV_SIDE : uint8_t((k.moves * 2 + i * 3 + 3) % NUM_MOVES);
+        k.moves++;
+        // How long until it comes down, if nothing holds it up
+        float fall = .2f;
+        for (V3 p = k.pos, v = k.vel; fall < 1.7f; fall += .06f) {
+            v += k.down * (G * .06f); p += v * .06f;
+            const Track::Place at = track->locate(p, k.at.i);
+            if (fall > .3f && at.up < 24 && at.up > -120) break;
+        }
+        k.stuntTime = clampf((fall - .1f) * .94f, STUNT_TIME[k.stunt] * .72f, STUNT_TIME[k.stunt] * 1.45f);
         k.trick = DT; ev.tricks |= 1 << i; m.hop = 0; }
 
     if (ground && !stunned && !held) {

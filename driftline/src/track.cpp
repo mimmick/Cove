@@ -284,13 +284,14 @@ void Track::build(int which, bool flip) {
         return wrapS(run[std::min(j, R)]);
     };
     features.clear(); hazards.clear(); cubes.clear(); cuts.clear();
+    int rows = 0;
     for (const Put& f : pl.f) {
         Feature o{f.kind, place(f.at), f.lat * side * M, f.w * M, f.len * M, f.h * M};
         if (f.kind != FT_CUBES) { features.push_back(o); continue; }
-        const int row = std::max(3, int(o.w * 2 / 230));
+        const int row = rows++ % 3 ? 2 : 3;
         for (int i = 0; i < row; i++) {
             const Sample k = at(o.s);
-            const float lat = o.lat + o.w * (2.f * i / (row - 1) - 1);
+            const float lat = o.lat + o.w * (2.f * i / (row - 1) - 1) * (row == 2 ? .6f : 1.f);
             cubes.push_back({o.s, lat, surface(k, lat) + normal(k, lat) * 85, normal(k, lat)});
         }
     }
@@ -566,7 +567,7 @@ void Track::traffic() {
                 const int8_t on = int8_t(hazards.size() - 1);
                 auto carry = [&](std::vector<Cube>& to, V3 off) { Cube c{from, 0, {}, {0, 0, 1}}; c.on = on; c.off = off; to.push_back(c); };
                 if (look == LK_RAMP) {
-                    if (load++ & 1) for (float x : {-20.f, 190.f}) carry(data, {x, 0, Hazard::DECK + 55});
+                    if (load++ % 3) for (float x : {-20.f, 190.f}) carry(data, {x, 0, Hazard::DECK + 55});
                     else carry(cubes, {110, 0, Hazard::DECK + 85});
                 }
                 if (look == LK_COURIER) carry(cubes, {-430, 0, 85});  // behind it, whichever way it goes
@@ -620,7 +621,7 @@ void Track::scatter() {
         const Sample k = at(s);
         if (k.flags & TF_SPLIT) strip(s, k.half * .5f * side, 55, 3), side = -side;  // on one of the two ways
         else strip(s, k.line * .5f, 55, 4);
-        s += 21000;  // far apart: they are something to steer for, not a carpet
+        s += 16000;  // far apart: they are something to steer for, not a carpet
     }
 }
 
