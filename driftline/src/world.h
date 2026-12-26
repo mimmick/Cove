@@ -7,7 +7,13 @@ struct Pack {  // triangles over a list of distinct points, so that a shared cor
     std::vector<uint16_t> index;
     Mesh add(const MeshBuilder& b, const Mesh& m);  // moves one model in
 };
-struct Chunk { V3 centre; float radius; Mesh mesh; };
+struct Chunk {
+    static constexpr int FINE = 3;
+    static constexpr float FROM[FINE] = {10000, 19000, 29000};  // beyond these, what is thinner than THIN is left out: about half a pixel
+    static constexpr float THIN[FINE] = {8, 15, 23};
+    V3 centre; float radius; Mesh mesh;
+    int upTo[FINE] = {};  // the thinnest come last, so that drawing can stop before them
+};
 // What moves in the background. It is only there to be looked at
 enum PropKind : uint8_t { PR_DRONE, PR_HAULER, PR_RAY, PR_SHARD, PR_ROBOT, PR_ARMS, PR_GEAR, PR_CRANE, NUM_PROPS };
 struct Mover {
@@ -25,6 +31,7 @@ struct World {
     std::vector<Mesh> hazards;      // one for each hazard of the track, at its own centre
     Mesh traffic[NUM_LOOKS][2];     // the city's machines: what goes in front, and what it pulls
     std::vector<Mesh> features;     // the pads that move, or are not there in every lap: one for each feature, empty for the rest
+    std::vector<V3> featureAt, hazardAt;  // where each one is, to leave out quickly what is not in the picture
     std::vector<Mover> movers;
     std::vector<Lamp> lamps;
     std::vector<V3> air;            // the way of what flies, a loop over the track

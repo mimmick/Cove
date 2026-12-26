@@ -622,6 +622,7 @@ int main(int argc, char** argv) {
             int seen = 0;
             for (int f = 0; f < 60 * (seen ? 50 : 140) && !(seen & 1 << TIP_TRICK && seen & 1 << TIP_DRIFT) && !g.race.racer[0].done; f++) {
                 step(16666667, false);
+                if (!seen && f > 60 * 60) physics::kart(0).boost = 100;  // a bot that does everything right needs no other tip
                 const Player& p = g.players[0];
                 if (p.tipTime > .5f && !(seen & 1 << p.tip)) { seen |= 1 << p.tip; shot("92-tips" + std::to_string(i) + "-" + std::to_string(p.tip)); }
             }

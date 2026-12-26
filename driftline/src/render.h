@@ -61,6 +61,7 @@ struct Scene {
     float aloft = 0;     // from 0 to 1 while that one flies: the light around it steps back
     int views = 1;       // how many share the screen: less is drawn far away when it is split
     bool showCars = true;
+    bool crt = false;    // with the lines of an old screen
 };
 constexpr uint32_t rgba(uint32_t rgb, int a = 255) {
     return (rgb >> 16 & 255) | (rgb & 0xff00) | (rgb & 255) << 16 | uint32_t(a) << 24;
@@ -87,7 +88,7 @@ bool project(const Camera& cam, V3 p, float& x, float& y);  // where a point is 
 // drawing there covers a space of W by H, whatever the real resolution is.
 void area(float x, float y, float w, float h, float W, float H);
 void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
-void tube(int alpha);               // the look of an old screen
+void corners(int alpha);            // of an old screen
 void vignette(uint32_t rgb, int alpha, float deep = .35f);  // deep: how far it reaches in, as a share of the height  // darkens or colours the edges of the screen
 float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right
 float textWidth(float size, const char* s);

@@ -1396,7 +1396,7 @@ struct Builder {
             for (float e : {-1.f, 1.f}) { b.quad(f.at(e * (a + 2), -a * .9f, top - 60), f.at(e * (a + 2), a * .9f, top - 60), f.at(e * (a + 2), a * .9f, top - 24), f.at(e * (a + 2), -a * .9f, top - 24), f.f * e, lit(th.accent)); b.quad(f.at(e * (a + 2), -14, ground), f.at(e * (a + 2), 14, ground), f.at(e * (a + 2), 14, top - 80), f.at(e * (a + 2), -14, top - 80), f.f * e, lit(mix(e < 0 ? left : right, CONCRETE, .3f))); }
             b.layer = 0;
             if (m.kind == PR_GEAR) for (float e : {-1.f, 1.f}) obox(b, f, {e * 210 - 50, -90, top}, {e * 210 + 50, 90, top + 1020 * m.size + 90}, dark, lit(th.accent), false);
-            w.city.push_back({V3(o.x, o.y, (ground + top) / 2) + w.origin, (top - ground) * .5f + 1500, w.pack.add(b, b.end())});
+            w.city.push_back(Chunk{V3(o.x, o.y, (ground + top) / 2) + w.origin, (top - ground) * .5f + 1500, w.pack.add(b, b.end())});
             j++;
         }
         bool used[NUM_PROPS] = {};
@@ -1542,7 +1542,7 @@ struct Builder {
                 if (l.cell == c) { any = true; building(l.p, l.size, l.high, ground, rnd, KIND[t.id]); }
             if (!any) continue;
             for (const SV& p : b.out) { lo = {fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)}; hi = {fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z)}; }
-            w.city.push_back({(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, w.pack.add(b, b.end())});
+            w.city.push_back(Chunk{(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, w.pack.add(b, b.end())});
         }
         // Far below: the grid
         b.out.clear();
@@ -1562,6 +1562,25 @@ struct Builder {
         w.ground = w.pack.add(b, b.end());
     }
 };
+// A stretch of the model that is drawn or left out as one. Its thinnest triangles go to the end, see Chunk
+Chunk chunk(World& w, MeshBuilder& b, const Mesh& m, V3 centre, float radius) {
+    Chunk c{centre, radius};
+    std::vector<SV> in(b.out.begin() + m.first, b.out.begin() + m.first + m.count);
+    std::vector<uint8_t> grade(m.count / 3);  // how many of the limits it is thinner than
+    for (size_t i = 0; i < grade.size(); i++) {
+        auto P = [&](int k) { const SV& p = in[i * 3 + k]; return V3(p.x, p.y, p.z); };
+        const V3 a = P(0), e = P(1), f = P(2);
+        const float wide = len(cross(e - a, f - a)) / fmaxf(1, fmaxf(len(e - a), fmaxf(len(f - e), len(a - f))));
+        for (float limit : Chunk::THIN) grade[i] += wide < limit;
+    }
+    size_t to = m.first;
+    for (int g = 0; g <= Chunk::FINE; g++) {  // THIN grows, so what is thinner than the first limit has all of them, and comes last
+        for (size_t i = 0; i < grade.size(); i++) if (grade[i] == g) for (int k = 0; k < 3; k++) b.out[to++] = in[i * 3 + k];
+        if (g < Chunk::FINE) c.upTo[Chunk::FINE - 1 - g] = int(to) - m.first;
+    }
+    c.mesh = w.pack.add(b, m);
+    return c;
+}
 }  // namespace
 
 void buildWorld(const Track& t, World& w) {
@@ -1584,7 +1603,7 @@ void buildWorld(const Track& t, World& w) {
         if (!m.count) continue;
         float r = 0;
         for (const SV& p : b.out) r = fmaxf(r, len(V3(p.x, p.y, p.z) + w.origin - c));
-        w.road.push_back({c, r, w.pack.add(b, m)});
+        w.road.push_back(chunk(w, b, m, c, r));
     }
     for (size_t c = 0; c < t.cuts.size(); c++) {
         const Cut& q = t.cuts[c];
@@ -1593,7 +1612,7 @@ void buildWorld(const Track& t, World& w) {
             if (!m.count) return;
             V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
             for (const SV& p : b.out) { lo = {fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)}; hi = {fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z)}; }
-            w.road.push_back({(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, w.pack.add(b, m)});
+            w.road.push_back(chunk(w, b, m, (lo + hi) * .5f + w.origin, len(hi - lo) * .5f));
         };
         b.out.clear(); b.begin(1);
         k.mouths(q);
@@ -1619,6 +1638,8 @@ void buildWorld(const Track& t, World& w) {
         w.features.back() = w.pack.add(b, b.end());
     }
     for (const Hazard& z : t.hazards) { b.out.clear(); k.hazard(z); }
+    for (const Feature& f : t.features) w.featureAt.push_back(t.on(f.way, f.s + f.len / 2).pos);
+    for (const Hazard& z : t.hazards) w.hazardAt.push_back(t.on(z.way, z.s).pos);
     for (int look = 0; look < NUM_LOOKS; look++) for (int tow = 0; tow < 2; tow++) if (!tow || BUILDS[look].parts > 1) w.traffic[look][tow] = k.machine(Look(look), tow);
     k.movers();
     k.surroundings();

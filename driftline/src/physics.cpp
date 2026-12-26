@@ -718,6 +718,17 @@ void physics::load(const Track& t) {
         for (const Tri& q : tris) { p.index.push_back(q.a); p.index.push_back(q.b); p.index.push_back(q.c); }
         p.tris = std::make_unique<btTriangleIndexVertexArray>(int(tris.size()), p.index.data(), int(3 * sizeof(int)), int(w.points.size()), (btScalar*)w.points.data(), int(sizeof(btVector3)));
         p.shape = std::make_unique<btBvhTriangleMeshShape>(p.tris.get(), true);
+        {   // Bullet looks for the triangles near a car in every one of some hundred parts of its tree, one after another, which is
+            // meant for another machine. Told that it is all one part, it goes down from the root, and finds the same in the same order
+            btOptimizedBvh* tree = p.shape->getOptimizedBvh();
+            auto& parts = tree->getSubtreeInfoArray();
+            btBvhSubtreeInfo all;
+            all.setAabbFromQuantizeNode(tree->getQuantizedNodeArray()[0]);
+            all.m_rootNodeIndex = 0;
+            all.m_subtreeSize = tree->getQuantizedNodeArray().size();
+            parts.resize(0);
+            parts.push_back(all);
+        }
         p.edges = std::make_unique<btTriangleInfoMap>();
         btGenerateInternalEdgeInfo(p.shape.get(), p.edges.get());
         p.shape->setTriangleInfoMap(p.edges.get());

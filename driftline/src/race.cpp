@@ -538,9 +538,12 @@ void Race::modules(RaceEvents& ev) {
         return true;
     };
     // Half the cars each tick
+    float x[MAX_CARS], y[MAX_CARS];
+    for (int i = 0; i < cars; i++) x[i] = physics::kart(i).pos.x, y[i] = physics::kart(i).pos.y;
     for (size_t c = 0; c < track.data.size(); c++) {
         if (dataWait[c] > 0) { dataWait[c] = fmaxf(0, dataWait[c] - REAL_DT); continue; }
-        for (int i = ticks & 1; i < cars; i += 2) if (take(i, track.data[c].pos)) { dataWait[c] = 5; break; }
+        const V3 at = track.data[c].pos;
+        for (int i = ticks & 1; i < cars; i += 2) if (fabsf(x[i] - at.x) < 116 && fabsf(y[i] - at.y) < 116 && take(i, track.data[c].pos)) { dataWait[c] = 5; break; }
     }
     for (Drop& d : drops) {
         if (d.age >= DROP_LIFE) continue;

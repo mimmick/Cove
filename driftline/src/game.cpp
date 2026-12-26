@@ -856,6 +856,7 @@ void Game::world() {
     sc.sway = sway;
     sc.time = time;
     sc.views = numPlayers;
+    sc.crt = cfg.on(S_TUBE);
     const bool intro = phase == P_INTRO && race.clock < -3.6f;
     for (int i = 0; i < (intro ? 1 : numPlayers); i++) {
         Player& p = players[i];
@@ -867,7 +868,7 @@ void Game::world() {
         sc.car = p.car;
         sc.aloft = p.aloft;
         gfx::scene(sc);
-        if (cfg.on(S_TUBE)) gfx::tube(30);
+        if (sc.crt) gfx::corners(105);
         p.cam.aspect = aspect;
         if (!frozen) {
             p.flash = fmaxf(0, p.flash - frameDt * 1.6f);

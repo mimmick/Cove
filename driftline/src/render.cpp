@@ -20,8 +20,12 @@ DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
 
-GLuint p3, p2, pFlat, pBox, vbDyn, vbUi, ibQuad, font;
-GLint uMvp, uL, uK, uTint, uOver, uScale, uFlatScale, uBoxMvp, uBoxL, uBoxHue, uBoxPh;
+// What draws the world: the plain programs, and the ones with the lines of an old screen
+struct Solid { GLuint id = 0; GLint mvp, L, k, tint, over, bias, rows; } solids[2];
+struct Boxes { GLuint id = 0; GLint mvp, L, hue, ph, rows; } boxes[2];
+int lines = 0;  // which of the two is in use
+GLuint p2, pFlat, vbDyn, vbUi, ibQuad, font;
+GLint uMvp, uL, uK, uTint, uOver, uScale, uFlatScale;
 struct Buffers { GLuint v = 0, i = 0; } models, place;  // cars and items, and the track that is loaded
 Garage garage;
 Mesh mBox, mBoxFar, mBoxDot, mModule, mModuleFar, mDisc, mSeeker, mGlitch, mPurge;
@@ -64,6 +68,16 @@ k=mix(k,hue*.16+vec3(.02,.01,.06),groove);k=mix(k,vec3(1.),max(ring,tear));
 k*=.74+.4*max(dot(n.xyz,L),0.);
 v=vec4(mix(k,mix(hue,vec3(1.),.6),core),1.);})";
 const char* FS3 = "varying lowp vec4 v;void main(){gl_FragColor=v;}";
+// The same with the lines of an old tube: one row of pixels in every few is a little darker. Whatever is drawn darkens itself, so
+// the lines cost no layer of their own. That holds for light as well, since it is scaled by what it adds
+const char* FSC = R"(
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 rows;varying lowp vec4 v;
+void main(){lowp float s=fract(gl_FragCoord.y*rows.x)<.34?rows.y:1.;gl_FragColor=vec4(v.rgb*s,v.a);})";
 const char* VS2 = R"(attribute vec2 p;attribute vec2 t;attribute float s;attribute vec4 c;uniform vec2 scale;
 varying mediump vec3 u;varying lowp vec4 v;
 void main(){gl_Position=vec4(p.x*scale.x-1.,1.-p.y*scale.y,0.,1.);u=vec3(t,s);v=c;})";
@@ -420,13 +434,19 @@ void ball(V3 o, V3 f, V3 u, float r, float w, const Camera& cam, uint32_t frame,
     }
 }
 // A pool of light that fades out to its edge
+// It stops short of the size asked for, where there would be next to nothing of it: every pixel of light is drawn on top of one
+// that is there already, and the outer fifth is a third of them
 void glow(V3 c, V3 ax, V3 ay, int n, uint32_t col, int alpha) {
-    if (ndv + 3 * n > MAX_DV) return;
+    if (ndv + 3 * n > MAX_DV || alpha < 8) return;
     const uint32_t in = rgba(col, alpha), out = rgba(col, 0);
+    ax = ax * .82f; ay = ay * .82f;
     V3 prev = c + ax;
+    const float cs = cosf(2 * float(M_PI) / n), sn = sinf(2 * float(M_PI) / n);
+    float x = 1, y = 0;
     for (int i = 1; i <= n; i++) {
-        const float t = 2 * float(M_PI) * i / n;
-        const V3 p = c + ax * cosf(t) + ay * sinf(t);
+        const float x1 = x * cs - y * sn;
+        y = x * sn + y * cs; x = x1;
+        const V3 p = c + ax * x + ay * y;
         dv[ndv++] = {c.x, c.y, c.z, in};
         dv[ndv++] = {prev.x, prev.y, prev.z, out};
         dv[ndv++] = {p.x, p.y, p.z, out};
@@ -475,9 +495,12 @@ void lightPane(V3 a, V3 ua, V3 b, V3 ub, float low, float high, uint32_t rgb, fl
 // A flat ring between two fractions of an ellipse
 void band(V3 o, V3 ax, V3 ay, float in, float out, int n, uint32_t c) {
     V3 p = ax;
+    const float cs = cosf(2 * float(M_PI) / n), sn = sinf(2 * float(M_PI) / n);
+    float x = 1, y = 0;
     for (int i = 1; i <= n; i++) {
-        const float t = 2 * float(M_PI) * i / n;
-        const V3 q = ax * cosf(t) + ay * sinf(t);
+        const float x1 = x * cs - y * sn;
+        y = x * sn + y * cs; x = x1;
+        const V3 q = ax * x + ay * y;
         dtri(o + p * in, o + p * out, o + q * out, c);
         dtri(o + p * in, o + q * out, o + q * in, c);
         p = q;
@@ -730,7 +753,10 @@ Towed towed(const Kart& k, const Racer& r, const Sway& w, float time, int i) {
     return o;
 }
 void state() {
-    glUseProgram(p3);
+    const Solid& p = solids[lines];
+    glUseProgram(p.id);
+    uMvp = p.mvp; uL = p.L; uK = p.k; uTint = p.tint; uOver = p.over; uBias = p.bias;
+    if (lines) glUniform2f(p.rows, 1.f / std::max(3, viewH / 240), .88f);
     glUniform1f(uBias, hair);
     rgb3(uOver, 0, 0);
     glEnable(GL_CULL_FACE);
@@ -759,21 +785,16 @@ bool gfx::init() {
     prepare();  // already running, unless the screen was lost and everything is needed again
     const char* a3[] = {"p", "n", "c", "o"};
     const char* a2[] = {"p", "t", "s", "c"};
-    p3 = program(VS3, FS3, a3, 4);
     p2 = program(VS2, FS2, a2, 4);
     pFlat = program(VS2, FS3, a2, 4);  // the same without the letters: for what covers much of the picture
-    pBox = program(VSB, FS3, a3, 4);
-    if (!p3 || !p2 || !pBox) return false;
-    uBoxMvp = glGetUniformLocation(pBox, "mvp");
-    uBoxL = glGetUniformLocation(pBox, "L");
-    uBoxHue = glGetUniformLocation(pBox, "hue");
-    uBoxPh = glGetUniformLocation(pBox, "ph");
-    uMvp = glGetUniformLocation(p3, "mvp");
-    uL = glGetUniformLocation(p3, "L");
-    uK = glGetUniformLocation(p3, "k");
-    uTint = glGetUniformLocation(p3, "tint");
-    uOver = glGetUniformLocation(p3, "over");
-    uBias = glGetUniformLocation(p3, "bias");
+    if (!p2 || !pFlat) return false;
+    for (int i = 0; i < 2; i++) {
+        const GLuint a = program(VS3, i ? FSC : FS3, a3, 4), b = program(VSB, i ? FSC : FS3, a3, 4);
+        if (!a || !b) return false;
+        auto at = [](GLuint p, const char* name) { return glGetUniformLocation(p, name); };
+        solids[i] = {a, at(a, "mvp"), at(a, "L"), at(a, "k"), at(a, "tint"), at(a, "over"), at(a, "bias"), at(a, "rows")};
+        boxes[i] = {b, at(b, "mvp"), at(b, "L"), at(b, "hue"), at(b, "ph"), at(b, "rows")};
+    }
     GLint bits = 24;
     glGetIntegerv(GL_DEPTH_BITS, &bits);
     hair = bits >= 24 ? 2e-6f : 5e-5f;
@@ -866,6 +887,7 @@ void gfx::scene(const Scene& sc) {
     const Track& t = race.track;
     viewProj = perspective(cam);
     look(cam);
+    lines = sc.crt;
     state();
     const Basis I;
     const float reach = sc.views == 1 ? 60000 : sc.views == 2 ? 26000 : 18000;
@@ -891,7 +913,9 @@ void gfx::scene(const Scene& sc) {
         draw(far < 2600 ? mModule : mModuleFar, lerp(d.from, d.to, q) + d.n * (q * (1 - q) * 620), facing(turn(f, d.n, d.age * 5), d.n), CAR_SCALE * .92f * back, 0, 0, 1, 0);
     }
     if (!race.trial) {
-        glUseProgram(pBox);
+        const Boxes& p = boxes[lines];
+        glUseProgram(p.id);
+        if (lines) glUniform2f(p.rows, 1.f / std::max(3, viewH / 240), .88f);
         const float turn1 = 2 * float(M_PI);
         const int jump = int(sc.time * 9);
         auto box = [&](size_t c, const Cube& q, float wait, bool fake) {
@@ -904,13 +928,13 @@ void gfx::scene(const Scene& sc) {
             const Mesh& m = far < 2600 ? mBox : far < 7000 ? mBoxFar : mBoxDot;
             from(m.base);
             const M4 mvp = mul(viewProj, model(at + q.up * (9 * sinf(sc.time * 2.6f + c)), b, CAR_SCALE * (1 + (1 - back) * .8f) * back));
-            glUniformMatrix4fv(uBoxMvp, 1, GL_FALSE, mvp.m);
-            glUniform3f(uBoxL, dot(SUN, b.f), dot(SUN, b.r), dot(SUN, b.u));
+            glUniformMatrix4fv(p.mvp, 1, GL_FALSE, mvp.m);
+            glUniform3f(p.L, dot(SUN, b.f), dot(SUN, b.r), dot(SUN, b.u));
             const uint32_t h = fake && (jump + int(c)) % 7 < 2 ? 0xff2030 : boxHue(sc.time, int(c));  // a trojan gives itself away for an instant
-            glUniform3f(uBoxHue, (h >> 16 & 255) / 255.f, (h >> 8 & 255) / 255.f, (h & 255) / 255.f);
+            glUniform3f(p.hue, (h >> 16 & 255) / 255.f, (h >> 8 & 255) / 255.f, (h & 255) / 255.f);
             // Each has its own moment. Every so often one loses hold of a few voxels for an instant
             const float o = c * 1.7f, slip = (jump + int(c) * 5) % 4 ? fmodf((jump * 37 + int(c) * 11) % 101 / 101.f, 1) : -9;
-            glUniform4f(uBoxPh, fmodf(sc.time * 1.3f + o, turn1), fmodf(sc.time * .9f + o, turn1), fmodf(sc.time * 1.05f + o, turn1), slip);
+            glUniform4f(p.ph, fmodf(sc.time * 1.3f + o, turn1), fmodf(sc.time * .9f + o, turn1), fmodf(sc.time * 1.05f + o, turn1), slip);
             glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
         };
         for (size_t c = 0; c < t.cubes.size() && c < 160; c++) box(c, t.cubes[c], race.cubeWait[c], false);
@@ -921,7 +945,7 @@ void gfx::scene(const Scene& sc) {
                 q.pos = d.pos + d.rot.u * 78; q.up = d.rot.u; q.s = d.s; q.lat = d.lat;
                 box(n, q, race.lure[n % 64], true);
             }
-        glUseProgram(p3);
+        glUseProgram(solids[lines].id);
     }
     if (sc.showCars)
         for (int i = 0; i < race.cars; i++) {  // what a car holds follows it
@@ -970,8 +994,9 @@ void gfx::scene(const Scene& sc) {
     traffic();
     for (size_t i = 0; i < world.features.size() && i < t.features.size(); i++) {  // the pads that move
         const Feature& f = t.features[i];
+        if (!world.features[i].count) continue;
         const float up = f.there(s.phase);
-        if (!world.features[i].count || up <= .02f) continue;
+        if (up <= .02f) continue;
         const Sample k = t.on(f.way, f.s);
         const float lat = f.here(s.clock, s.phase);
         const V3 at = t.surface(k, lat);
@@ -1010,7 +1035,7 @@ void gfx::scene(const Scene& sc) {
         }
     for (size_t i = 0; i < world.hazards.size() && i < t.hazards.size(); i++) {
         const Hazard& z = t.hazards[i];
-        if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) continue;
+        if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER || !seen(world.hazardAt[i], 3600)) continue;
         const float up = race.there(z);
         if (up <= .02f) continue;
         for (int j = 0; j < z.parts(); j++) {
@@ -1032,19 +1057,25 @@ void gfx::scene(const Scene& sc) {
             draw(world.hazards[i], at, b, size, 0, 0, .8f, .3f);
         }
     }
-    struct Order { float d; const Mesh* m; } list[220];
+    struct Order { float d; const Chunk* c; } list[220];
+    auto stretch = [&](const Order& o, float ambient, float sun) {  // without what is too thin to be seen from there
+        Mesh m = o.c->mesh;
+        for (int k = Chunk::FINE; k-- > 0;) if (o.c->upTo[k] && o.d > Chunk::FROM[k]) { m.count = o.c->upTo[k]; break; }
+        if (m.count) draw(m, world.origin, I, 1, 0, 0, ambient, sun);
+    };
     int count = 0;
-    for (const Chunk& c : world.road) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach) list[count++] = {d, &c.mesh}; }
+    for (const Chunk& c : world.road) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach) list[count++] = {d, &c}; }
     std::sort(list, list + count, [](const Order& a, const Order& b) { return a.d < b.d; });
-    for (int i = 0; i < count; i++) draw(*list[i].m, world.origin, I, 1, 0, 0, .82f, .26f);
+    for (int i = 0; i < count; i++) stretch(list[i], .82f, .26f);
     count = 0;
-    for (const Chunk& c : world.city) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach * (sc.views > 1 ? .8f : 1)) list[count++] = {d, &c.mesh}; }
+    for (const Chunk& c : world.city) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach * (sc.views > 1 ? .8f : 1)) list[count++] = {d, &c}; }
     std::sort(list, list + count, [](const Order& a, const Order& b) { return a.d < b.d; });
-    for (int i = 0; i < count; i++) draw(*list[i].m, world.origin, I, 1, 0, 0, .8f, .3f);
+    for (int i = 0; i < count; i++) stretch(list[i], .8f, .3f);
     draw(world.ground, world.origin, I, 1, 0, 0, 1, 0);
     backdrop(cam);
 
     state();
+    auto hidden = [&](size_t i, float far) { const V3 at = world.featureAt[i]; const V3 d = at - cam.pos; return dot(d, d) > far * far || !seen(at, t.features[i].w + t.features[i].len); };
     // Then everything made of light, over it. First the bloom: what spills from bright things into the dark round them
     ndv = 0;
     const Theme& th = THEMES[t.id];
@@ -1066,11 +1097,11 @@ void gfx::scene(const Scene& sc) {
             const float a = fade(k), b = fade(q);
             for (float e : {-1.f, 1.f}) {
                 const uint32_t c = e < 0 ? L : Rr;
-                const float w = 330;
+                const float w = 240;
                 strip(t.surface(k, e * (k.half - 20)) + k.u * 5, t.surface(q, e * (q.half - 20)) + q.u * 5, t.surface(q, e * (q.half - w)) + q.u * 5, t.surface(k, e * (k.half - w)) + k.u * 5, c, int(120 * a), int(120 * b));
                 if (k.flags & (e < 0 ? TF_OPEN_L | TF_DOOR_L : TF_OPEN_R | TF_DOOR_R)) continue;
                 const V3 p0 = t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))) + k.u * Track::WALL, p1 = t.surface(q, e * (q.half + (e < 0 ? q.outL : q.outR))) + q.u * Track::WALL;
-                strip(p0, p1, p1 + q.u * 150, p0 + k.u * 150, c, int(135 * a), int(135 * b));
+                strip(p0, p1, p1 + q.u * 115, p0 + k.u * 115, c, int(135 * a), int(135 * b));
                 strip(p0, p1, p1 - q.u * 80, p0 - k.u * 80, c, int(90 * a), int(90 * b));
             }
         }
@@ -1092,8 +1123,9 @@ void gfx::scene(const Scene& sc) {
         }
         for (const Race::Drop& d : race.drops)
             if (d.age < Race::DROP_LIFE && seen(d.to, 330) && len(d.to - cam.pos) < 5000) glow(lerp(d.from, d.to, clampf(d.age / Race::DROP_HOP, 0, 1)), cam.rot.r * 130, cam.rot.u * 130, 8, 0xc4ecae, 110);
-        for (const Feature& f : t.features) {  // and everything on the road that shines
-            if (f.kind != FT_DASH && f.kind != FT_KICK && f.kind != FT_BELT) continue;
+        for (size_t i = 0; i < t.features.size(); i++) {  // and everything on the road that shines
+            const Feature& f = t.features[i];
+            if ((f.kind != FT_DASH && f.kind != FT_KICK && f.kind != FT_BELT) || hidden(i, 8500)) continue;
             const Sample k = t.on(f.way, f.s + f.len / 2);
             const float d = len(k.pos - cam.pos), reach = sc.views > 1 ? 4500 : 8500;
             if (d > reach || !seen(k.pos, f.w + f.len)) continue;
@@ -1134,8 +1166,9 @@ void gfx::scene(const Scene& sc) {
                 for (int e = 0; e < 4; e++) for (float v : {-1.35f, 1.35f}) dtri(p + q[e], p + q[(e + 1) & 3], p + u * (z * v), rgba(mix(c, e & 1 ? 0xffffff : 0x120f2a, (e + (v > 0)) % 3 * .22f), 240));
             }
         }
-    for (const Feature& f : t.features) {
-        if (f.kind != FT_CHARGE && f.kind != FT_CHAMBER) continue;
+    for (size_t i = 0; i < t.features.size(); i++) {
+        const Feature& f = t.features[i];
+        if ((f.kind != FT_CHARGE && f.kind != FT_CHAMBER) || hidden(i, 8000)) continue;
         const Sample mid = t.on(f.way, f.s + f.len / 2);
         if (len(mid.pos - cam.pos) > (sc.views > 1 ? 4500 : 8000) || !seen(mid.pos, f.w + f.len)) continue;
         if (f.kind == FT_CHARGE) {  // the cells fill up one after another, and all blink when they are full
@@ -1167,8 +1200,9 @@ void gfx::scene(const Scene& sc) {
             }
         }
     }
-    for (const Feature& f : t.features) {  // bubbles come up in the sludge
-        if (f.kind != FT_SLUDGE || f.there(s.phase) < .9f) continue;
+    for (size_t i = 0; i < t.features.size(); i++) {  // bubbles come up in the sludge
+        const Feature& f = t.features[i];
+        if (f.kind != FT_SLUDGE || hidden(i, 3800) || f.there(s.phase) < .9f) continue;
         const Sample mid = t.on(f.way, f.s + f.len / 2);
         if (len(mid.pos - cam.pos) > 3800 || !seen(mid.pos, f.w + f.len)) continue;
         for (int j = 0; j < 9; j++) {
@@ -1179,7 +1213,9 @@ void gfx::scene(const Scene& sc) {
             for (int e = 0; e < 4; e++) dtri(p + (e == 0 ? a : e == 1 ? b : e == 2 ? -a : -b), p + (e == 0 ? b : e == 1 ? -a : e == 2 ? -b : a), top, rgba(e & 1 ? 0xffa83d : 0x8a4a14));
         }
     }
-    for (const Feature& f : t.features) {  // dash panels run towards where they send you
+    for (size_t i = 0; i < t.features.size(); i++) {  // dash panels run towards where they send you
+        const Feature& f = t.features[i];
+        if (hidden(i, 7500)) continue;
         const float up = f.there(s.phase), lat = f.here(s.clock, s.phase);
         if ((f.kind != FT_DASH && f.kind != FT_BELT && f.kind != FT_KICK) || up <= .3f) continue;
         const Sample k = t.on(f.way, f.s + f.len / 2);
@@ -1461,6 +1497,7 @@ void gfx::scene(const Scene& sc) {
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     drawDynamic(soft, ndv - soft);
     glDepthMask(GL_TRUE);
+    lines = 0;
 }
 
 // ---- Interface ------------------------------------------------------------
@@ -1483,13 +1520,17 @@ void gfx::vignette(uint32_t rgb, int alpha, float deep) {
         if (nuv == at + 4) uv[at + 2].c = uv[at + 3].c = rgba(rgb, 0);
     }
 }
-// The lines of an old tube, and corners that fall off a little. They cover a quarter of the picture at most
-void gfx::tube(int alpha) {
+// The corners of an old tube, which fall off a little. Its lines are in the shaders of the world, see FSC
+void gfx::corners(int alpha) {
     end();
-    const int gap = std::max(3, viewH / 240), thick = std::max(1, gap / 3);
-    const float px = uiH / areaH;
-    for (int y = gap - thick; y < areaH; y += gap) rect(0, y * px, uiW, thick * px, rgba(0x05030f, alpha));
-    vignette(0x05030f, alpha * 2, .2f);
+    const float x = uiW * .28f, y = uiH * .3f;
+    for (int k = 0; k < 4; k++) {
+        const float X = k & 1 ? uiW : 0, Y = k & 2 ? uiH : 0, a = k & 1 ? -1 : 1, b = k & 2 ? -1 : 1;
+        const V3 p[4] = {{X + a * x, Y, 0}, {X, Y, 0}, {X + a * x * .4f, Y + b * y * .4f, 0}, {X, Y + b * y, 0}};
+        const int at = nuv;
+        uiQuad(p, SOLID, 8, rgba(0x05030f, 0));
+        if (nuv == at + 4) uv[at + 1].c = rgba(0x05030f, alpha);
+    }
     flush(true);
 }
 void gfx::rect(float x, float y, float w, float h, uint32_t c, float skew) {
@@ -1519,11 +1560,14 @@ float gfx::text(float x, float y, float size, uint32_t c, const char* str, int a
 }
 void gfx::arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t c) {
     const int n = int(ceilf(fabsf(to - from) / clampf(sqrtf(1.2f / fmaxf(r1, 1)), .1f, .5f)));  // small ones need fewer corners
+    if (n < 1) return;
+    const float cs = cosf((to - from) / n), sn = sinf((to - from) / n);  // each corner is the one before, turned
+    float x = cosf(from), y = sinf(from);
     for (int i = 0; i < n; i++) {
-        float a = lerpf(from, to, float(i) / n), b = lerpf(from, to, float(i + 1) / n);
-        const V3 p[4] = {{cx + cosf(a) * r0, cy + sinf(a) * r0, 0}, {cx + cosf(b) * r0, cy + sinf(b) * r0, 0},
-                         {cx + cosf(a) * r1, cy + sinf(a) * r1, 0}, {cx + cosf(b) * r1, cy + sinf(b) * r1, 0}};
+        const float x1 = x * cs - y * sn, y1 = x * sn + y * cs;
+        const V3 p[4] = {{cx + x * r0, cy + y * r0, 0}, {cx + x1 * r0, cy + y1 * r0, 0}, {cx + x * r1, cy + y * r1, 0}, {cx + x1 * r1, cy + y1 * r1, 0}};
         uiQuad(p, SOLID, 8, c);
+        x = x1; y = y1;
     }
 }
 static void flush(bool flat) {
