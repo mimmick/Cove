@@ -16,30 +16,30 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 
 ![Sparks where a car glances off a light wall](docs/sparks.png)
 
-![Nine of the twenty tricks](docs/tricks.png)
+![Twelve of the 52 tricks](docs/tricks.png)
 
 ![Four players on one screen](docs/split.png)
 
 - Two cups of four tracks: Bitstream Speedway, Prism Harbor, Relay Canyon and Skyline Exchange, then Voltage Foundry, Ghost Sector, Helix Tower and Eclipse Core. Each can also be driven mirrored
 - Sixteen racers, one to four of them people on a split screen. Three speed classes, single races and time trials with saved records
 - At the start, hold the accelerator from the second light on for a rocket start. Later gives a smaller one, and too early spins the wheels. With automatic throttle, hold boost or OK instead
-- Steering builds up: a direction starts gently and reaches all it has after a little under a second. Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for one and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted
+- Steering answers at once with half of what it has, and the rest follows within about half a second. Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for one and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted. The car shows how far it has got: its paint, the glow at its rear wheels and three lamps on its tail go from white to blue, orange and pink
 - Drifting fills the boost meter, and it fills quicker the longer you hold the drift. Spend it when you like. In the air it lifts you into a hover, with a little steering
 - Go supersonic and your car leaves a low wall of light behind it: one from a light cycle, two from a car, one behind each row of wheels. Touch one and sparks fly. At an angle you bounce off, a little boost richer and hardly slower. Hit it head on and you spin out and lose modules
-- Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. It shows on the car: a coat of light, wings and rings. There are twenty tricks in four classes: the faster you hit the ramp and the more modules you carry, the wilder they get. Left or right asks for a roll, back for a backflip and forward for a front flip, and without a direction they take turns
+- Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. It shows on the car: a coat of light, wings and rings. There are 52 tricks, from a whip or a tabletop to a twisted double backflip: the faster you hit the ramp and the more modules you carry, the wilder they get. The stick asks for the kind, in six directions, and also swings the car a little in the middle of one. Press again in the air, or point another way with the button held, and one trick runs on into the next, up to five in a jump. Each one more is worth a longer burst of speed on landing
 - Data Acceleration Modules, little circuit boards, stand along every track. Each one on board adds pull and a little speed, up to 16: 40% more pull and 5.6% more top speed. A hit knocks half of them out in a ring around the car, for anyone to pick up
 - Green pads fill the boost meter while you drive over them. Magnetic chambers pull you through their coils to top speed and spend no boost
 - Every track is two to two and a half kilometres long and has one idea that everything on it follows: a drift school, water, leaps, traffic, an assembly line, half-pipes, a climb, and a finale with a bit of all. Long bends are made to be one drift, and some follow straight on from each other the other way
 - Every track has other routes, nearly roads of their own: beside the main road, on their side, or above it, with their own bends, pads, boxes and hazards. Most also have a backdoor, a green gate with a narrow way behind it. None of them is much faster or slower than the road. Some open or close with every lap, and the map shows which
 - Half-pipes have pads near their rims that throw a car up for a trick, many with a box in the air above
-- Boost pads mostly lie on the outside before a bend. Some follow the bend in an arc, some zigzag, some slide from side to side, and some lie elsewhere in the second lap. Moving floors carry a car along or slow it down
+- The outside of 66 bends rises into a wide bank, with boost pads high up on it and a kicker at its end that throws a car up for a trick. Other boost pads mostly lie on the outside before a bend. Some follow the bend in an arc, some zigzag, some slide from side to side, and some lie elsewhere in the second lap. Moving floors carry a car along or slow it down
 - Boards as big as cars point round the outside of every sharp bend, signs hang over the road before it, and arrows are painted on it
 - A car that is hit whirls about and lands on its wheels, rolling, the way the race goes
 - Data sludge slows a car down, but boost carries it across. Some long bends are filled with it on the inside, for those with enough boost to cut the corner
 - Hazards: firewalls, worms, corrupted sectors, pop-ups, trojans that pass for Mystery Boxes, process killers, logic bombs, infected freight, and rotors whose arms sweep a whole stretch of road. A virus slows the car and drains its boost
 - City traffic keeps to its side of the dotted line: haulers, tank trains, server stacks and couriers go your way on the right and come towards you on the left. They go all the way round, lap after lap, and never vanish. Some have a ramp at the back, with a Mystery Box or modules on the roof for whoever drives up. Couriers tow a box behind them
 - Only the road, its side walls and what stands on it are solid. The underside and edges of a road, the city and the decoration are not
-- Mystery Boxes, balls of voxels that will not quite hold together, contain eleven items: Data Disc, Tracer, Malware, Light Wall, Cipher Shield, Packet Surge, Triple Surge, DDoS, Zero Day, Overclock and Uplink. You can hold two, and the one you have had for longer goes first. It floats behind the car, for everyone to see
+- Mystery Boxes, balls of voxels that will not quite hold together, contain ten items: Data Disc, Tracer, Malware, Light Wall, Cipher Shield, Packet Surge, DDoS, Zero Day, Overclock and Uplink. Discs, Tracers, Malware and Surges also come three at a time. Malware drops behind you, or goes over the cars ahead with the stick forward. You can hold two, and the one you have had for longer goes first. It floats behind the car, for everyone to see
 - Button tips show what to press, drawn as it looks on whatever each player holds: an Xbox or PlayStation controller, a keyboard or a TV remote. They follow the buttons you set
 - Each bot has its own strip of the road, so the pack and its light trails spread out. Two of the bots are beginners and two are aces. The rest are half and half: rivals who race you for every place, and drivers who are not quite as quick. Who is who changes with every race or cup, and each also has a temperament of its own: the line it takes, how it spends boost and items, and what it risks. They race around the players: a bot that falls behind is slightly quicker, now and then gets a short push and draws slightly better items, and one that gets ahead eases off and draws slightly worse ones
 - Ten vehicles: Boostline's six, and the light cycles Lance, Ronin, Arcade and Wraith
@@ -58,9 +58,10 @@ Driftline is a free, unofficial fan project. It contains no files from any other
 | Steer | Left / Right | Left stick | A / D |
 | Drift | hold Left / Right in a bend | LB or LT, with the accelerator | Space |
 | Boost, hover | Up | A, X or B | Shift |
-| Trick, near a ramp's edge | by itself | LB or LT | Space |
+| Trick, near a ramp's edge, and again in the air for another | by itself, Left / Right for another | LB or LT | Space |
 | Use an item | OK | Y | E |
 | Throw it behind | Down, then OK | Left stick down and Y | S and E |
+| Throw Malware ahead | | Left stick up and Y | |
 | Look behind | Menu | Right stick click or View | Q |
 
 Every button can be changed in Settings. The remote also gets steering help, which holds the lane. One player can race with a remote while others use gamepads.

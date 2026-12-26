@@ -349,8 +349,9 @@ int main(int argc, char** argv) {
         cfg.v[S_HELP] = 0; cfg.v[S_AUTO_GAS] = 2;
         const Kart& k = g.now().kart[0];
         const float fast[4] = {1050, 1700, 2200, 2350}; const int load[4] = {0, 0, 2, 14};
-        int kinds = 0, done = 0, right = 0; float jerk = 0; uint32_t seen = 0;
-        for (int tier = 0; tier < 4; tier++) for (int ask = 0; ask < 8; ask++) {
+        constexpr int PITCH[6] = {0, 0, 0, 1, -1, 1}, SIDE[6] = {0, 1, -1, 0, 0, 1};  // the stick, back is 1
+        int runs = 0, done = 0, right = 0, kinds = 0, chained = 0, chains = 0, turned = 0; float fastest = 0, jolt = 0, crooked = 0, late = 0; uint64_t seen = 0;
+        for (int tier = 0; tier < 4; tier++) for (int ask = 0; ask < 6; ask++) for (int again = 0; again < 4; again++) {
             race(0, 2); input.releaseAll();
             g.race.track.hazards.clear(); for (auto* all : {&g.race.track.cubes, &g.race.track.data}) for (Cube& c : *all) c.on = -1;
             for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
@@ -359,36 +360,48 @@ int main(int argc, char** argv) {
             const Sample s = g.race.track.at(ramp->s - 150);
             const V3 p = g.race.track.surface(s, ramp->lat) + s.u * 18;
             Kart& mine = physics::kart(0);
-            mine.gone = mine.spin = mine.free = 0; mine.boost = 20; mine.data = load[tier]; mine.safe = 5; mine.moves = uint8_t(ask & 3);
+            mine.gone = mine.spin = mine.free = 0; mine.boost = 20; mine.data = load[tier]; mine.safe = 5; mine.moves = uint8_t(again); mine.trick = 0;
             physics::put(0, p, Basis{s.f, s.r, s.u}, s.f * fast[tier]);
             mine.at = g.race.track.locate(p, -1);
             if (tier > 1) key1(BTN_A, 1);
-            // 0 and 1: right and left. 2 and 3: back and forward. After that nothing, a few times over
-            bool began = false, whole = false; int move = 0, stunt = 0; float left = 0; Sway was;
+            auto stick = [&](int d) { key1(AXIS_FLAG | AX_LX, float(SIDE[d])); key1(AXIS_FLAG | AX_LY, float(PITCH[d])); };
+            // The last of the four presses again and again, each time another way
+            const bool chain = again == 3;
+            bool began = false, whole = false, down = true; int first = -1, casts = 0, stunt = 0, asks = ask; float left = 0; Motion was = g.sway[0].air;
             for (int f = 0; f < 60 * 3; f++) {
-                if (k.air > .01f && !began) {
-                    if (ask < 2) key1(AXIS_FLAG | AX_LX, ask ? -1 : 1);
-                    if (ask == 2 || ask == 3) key1(AXIS_FLAG | AX_LY, ask == 2 ? 1 : -1);
-                    key1(AXIS_FLAG | AX_LT, 1);
-                }
+                if (k.air > .01f && !began) { stick(ask); key1(AXIS_FLAG | AX_LT, 1); down = true; }
                 step(16666667, true);
-                const Sway& w = g.sway[0];
+                const Motion& w = g.sway[0].air;
                 if (k.trick > 0) {
-                    if (!began) { began = true; input.releaseAll(); move = k.move; stunt = k.stunt; }
-                    left = k.stuntTime - k.trick;
-                    const std::string name = "a" + std::to_string(stunt) + "-" + std::to_string(move);
-                    if (!(seen >> (stunt * 5 + move) & 1) && k.trick > k.stuntTime * .42f) { seen |= 1u << (stunt * 5 + move); kinds++; shot(name, 0); }
-                } else if (began && !whole) { whole = true; done += left <= .02f; if (left > .02f) printf("     tier %d, move %d: down %.2f s too early\n", stunt, move, left); }
-                if (f) for (float d : {w.turn - was.turn, w.flip - was.flip, w.yaw - was.yaw}) { d -= 2 * float(M_PI) * roundf(d / (2 * float(M_PI))); jerk = fmaxf(jerk, fabsf(d)); }
+                    if (!began) { began = true; stunt = k.stunt; key1(AXIS_FLAG | AX_LT, 0); if (!chain) stick(0); }
+                    left = k.land; if (first < 0) first = w.clip;
+                    if (w.clip >= 0 && !(seen >> w.clip & 1) && w.at > .42f) {
+                        seen |= 1ull << w.clip; kinds++;
+                        std::string name = tricks::name(w.clip); for (char& c : name) if (c == ' ') c = '-';
+                        shot("a" + std::to_string(w.clip) + "-" + name, 0);
+                    }
+                    if (chain && k.casts > casts) { if (casts++ && k.askSide == SIDE[asks] && k.askPitch == PITCH[asks]) turned++; key1(AXIS_FLAG | AX_LT, 0); down = false; }
+                    if (chain && k.trick > .3f) { if (k.land > ROOM + .05f && !down) { asks = (asks + 1) % 6; stick(asks); key1(AXIS_FLAG | AX_LT, 1); down = true; } }
+                } else if (began && !whole) {
+                    whole = true; stick(0); key1(AXIS_FLAG | AX_LT, 0);
+                    runs++; late = fmaxf(late, left);
+                    const float off = len(angle(was.pose)) * 180 / float(M_PI);
+                    done += off < 15; if (off >= 15) printf("     tier %d, %s: %.0f degrees off as it lands, %d casts, %.2f s left\n", stunt, was.clip >= 0 ? tricks::name(was.clip) : "-", off, casts, left);
+                    crooked = fmaxf(crooked, off);
+                }
+                if (began && !whole) { fastest = fmaxf(fastest, len(angle(w.pose * ~was.pose))); jolt = fmaxf(jolt, len(w.spin - was.spin)); }
                 was = w;
                 if (whole && k.air <= 0) break;
             }
-            right += ask == 0 ? move == MV_SIDE && k.way == 1 : ask == 1 ? move == MV_SIDE && k.way == -1 : ask == 2 ? move == MV_BACK : ask == 3 ? move == MV_FRONT : true;
+            constexpr int ASKS[6] = {ASK_NONE, ASK_SIDE, ASK_SIDE, ASK_BACK, ASK_FRONT, ASK_BACK_SIDE};
+            right += first >= 0 && tricks::asks(first) & ASKS[ask] && tricks::fits(first, tier) && (!SIDE[ask] || k.moves > 1 + again || k.way == SIDE[ask]);
             if (stunt != tier) printf("     tier %d instead of %d\n", stunt, tier);
+            if (chain) { chains++; chained += casts > 1; }
         }
-        check(right == 32, "the stick picks the trick (%d of 32)", right);
-        check(done >= 30, "%d of 32 are round before the car is down", done);
-        check(kinds >= 18 && jerk < .7f, "%d different ones seen, at most %.0f degrees a frame", kinds, jerk * 180 / float(M_PI));
+        check(right == 96, "the stick and the speed pick the trick (%d of 96)", right);
+        check(done >= 92 && runs == 96 && crooked < 40, "%d of %d are round before the car is down, at most %.0f degrees off, %.2f s sooner than expected", done, runs, crooked, late);
+        check(chained >= chains * 3 / 4 && turned >= chained, "%d of %d jumps ran one trick on into another, %d followed the stick", chained, chains, turned);
+        check(kinds >= 35 && jolt < 28 && fastest < .9f, "%d of %d tricks seen, at most %.0f degrees a frame and %.0f radians a second from one frame to the next", kinds, tricks::count(), fastest * 180 / float(M_PI), jolt);
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "tricks") return 0;
     }
@@ -651,6 +664,51 @@ int main(int argc, char** argv) {
         g.autopilot = false;
         if (what == "items") return 0;
     }
+    if (what.empty() || what == "throws") {  // things thrown ahead and behind, on the road and on every other way
+        const float help = cfg.v[S_HELP], gas = cfg.v[S_AUTO_GAS];
+        cfg.v[S_HELP] = 0; cfg.v[S_AUTO_GAS] = 2;
+        const Kart& k = g.now().kart[0];
+        for (int t = 0; t < NUM_TRACKS; t++) {
+            race(t, .5f); g.autopilot = false;
+            const Track& tr = g.race.track;
+            int tried = 0, good = 0;
+            for (int way = -1; way < int(tr.cuts.size()); way++) for (int kind : {IT_GLITCH, IT_DISC, IT_SEEKER}) for (int aim = -1; aim <= 1; aim++) {
+                if (way >= 0 && tr.cuts[way].length < 3000) continue;
+                input.releaseAll(); run(.02f);
+                for (Shot& q : g.race.shots) q.kind = IT_NONE;
+                for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
+                Racer& r = g.race.racer[0];
+                Kart& mine = physics::kart(0);
+                mine.gone = mine.spin = mine.ride = 0; mine.safe = 5;
+                const float d = way < 0 ? tr.length * .02f : tr.cuts[way].length * .5f;
+                const Sample s = tr.on(way, d);
+                const V3 p = tr.surface(s, 0) + s.u * 18;
+                physics::put(0, p, Basis{s.f, s.r, s.u}, s.f * 1300);
+                if (way < 0) mine.at = tr.locate(p, -1);
+                else { Track::Place was = tr.locate(p, -1); was.cut = int8_t(way); was.d = d; was.j = int16_t(d / tr.cuts[way].step()); mine.at = tr.locate(p, was); }
+                r.item = ItemKind(kind); r.spare = IT_NONE; r.count = 1; r.roll = 0;
+                if (aim) key1(AXIS_FLAG | AX_LY, float(-aim));
+                key1(BTN_Y, 1); run(.04f); key1(BTN_Y, 0); key1(AXIS_FLAG | AX_LY, 0);
+                const Shot* q = nullptr; for (const Shot& o : g.race.shots) if (o.kind == kind && o.owner == 0) q = &o;
+                run(.25f);
+                const bool back = aim < 0 || (kind == IT_GLITCH && !aim);
+                const float to = q && q->kind ? dot(q->pos - k.pos, k.rot.f) : 0, up = q && q->kind ? fabsf(tr.on(q->way, q->s).u.z) * 0 + len(q->pos - tr.surface(tr.on(q->way, q->s), q->lat)) : 0;
+                // It may have gone already where a way ends in a wall or a bend. What is still there is on the way it was thrown
+                const bool ok = q && r.item == IT_NONE && (!q->kind || ((back ? to < -100 : to > 100) && up < 400));
+                tried++; good += ok;
+                if (!ok) printf("     %s, way %d, %s with aim %d: %s, %.0f ahead, %.0f high, on %d of cut %d, item %d\n", TRACKS[t].name, way, ITEMS[kind].name, aim, q ? "thrown" : "nothing", to, up, q ? q->way : -9, k.at.cut, r.item);
+            }
+            check(good == tried, "%s: %d of %d throws go where they should", TRACKS[t].name, good, tried);
+        }
+        {   // A press in a spin waits a moment, for the car to be able to answer it
+            race(0, 1); Racer& r = g.race.racer[0]; Kart& mine = physics::kart(0);
+            mine.gone = 0; r.item = IT_GLITCH; r.count = 1; r.spare = IT_NONE; r.roll = 0; mine.spin = .12f;
+            press(BTN_Y); const bool waited = r.item == IT_GLITCH; run(.3f);
+            check(r.item == IT_NONE, "a press at the end of a spin still counts (%s)", waited ? "after it" : "at once");
+        }
+        cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
+        if (what == "throws") return 0;
+    }
     // Rows of buttons are walked with left and right, and up and down leave them alone
     for (Screen sc : {SC_RESULT, SC_PODIUM}) {
         g.mode = sc == SC_RESULT ? M_SINGLE : M_CUP; g.screen = SC_NONE; g.open(sc);
@@ -709,6 +767,15 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 60; i++) { step(16666667, false); sum += speed(); n++; }
             const float dt = g.race.clock - t0, went = (k.progress - from) / dt / (sum / n), got = (k.boost - 20) / dt;
             check(fabsf(got - 1.6f) < .1f && went > 1.5f && went < 1.7f, "boost comes back at %.2f a second, and time runs %.2f times as fast", got, went);
+        }
+        for (int look = 0; look < 8; look++) {  // how far a drift has got shows on the car, whichever kind it is
+            constexpr float HELD[4] = {.8f, 1.9f, 2.7f, 3.6f};
+            alone(); physics::kart(0).body = look & 1 ? FIRST_CYCLE : 0;
+            key1(RT, 1); run(1.4f); key1(LX, -1); run(.03f); key1(LT, 1); run(.25f);
+            physics::kart(0).driftTime = HELD[look / 2] * TEMPO; run(.2f, true);
+            check(k.tier == look / 2 && int(g.sway[0].built) == look / 2, "%.1f s of drift: colour %d, %.1f of 3 on the car", HELD[look / 2] + .2f, k.tier, g.sway[0].built);
+            shot("d" + std::to_string(look), 0);
+            input.releaseAll();
         }
         {   // A drift: against it, let go and into it. Each bends a good deal more sharply than the one before
             float arc[3];

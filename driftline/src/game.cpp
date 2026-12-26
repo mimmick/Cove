@@ -11,6 +11,7 @@ static constexpr float PI = float(M_PI), D = PI / 180, INTRO = 6;  // seconds of
 void Game::init(const char* dir, int64_t now) {
     cfg.load(dir);
     records.load(dir);
+    tricks::prepare();
     applyVolumes();
     trackId = cfg.i(S_TRACK);
     load(trackId, false);  // something to look at behind the menu, and most likely the next race
@@ -210,20 +211,6 @@ int Game::update(int64_t now) {
     return n;
 }
 
-// The tricks, by how fast the car leaves the ramp and by what the stick asks for: sideways, back, forward, then two for a
-// stick at rest. roll, flip and spin are whole turns round its length, across and upright: to the right, forward, to the right.
-// lean, nose and turned are the pose it is held in on the way, in radians
-struct Stunt { const char* name; int8_t roll, flip, spin; float lean, nose, turned; };
-constexpr Stunt STUNTS[4][NUM_MOVES] = {
-    {{"BARREL ROLL", -1, 0, 0, 0, 0, 0}, {"BACKFLIP", 0, -1, 0, 0, 0, 0}, {"FRONT FLIP", 0, 1, 0, 0, 0, 0},
-     {"TABLETOP", 0, 0, 0, -1.45f, -.25f, .5f}, {"SPIN 360", 0, 0, 1, -.25f, 0, 0}},
-    {{"CORKSCREW", -1, 0, 1, 0, -.2f, 0}, {"TWISTED BACKFLIP", 1, -1, 0, 0, 0, 0}, {"DIVE ROLL", -1, 0, 0, 0, .95f, .2f},
-     {"SIDE WHIP", 0, 0, 0, -.9f, -.35f, 1.7f}, {"SPIN 720", 0, 0, 2, -.35f, 0, 0}},
-    {{"DOUBLE BARREL ROLL", -2, 0, 0, 0, -.2f, 0}, {"DOUBLE BACKFLIP", 0, -2, 0, 0, 0, 0}, {"DOUBLE CORK", -1, 1, 1, 0, 0, 0},
-     {"ROCKET DRILL", -2, 0, 0, 0, -1.25f, 0}, {"FLAT SPIN", 0, 0, 2, -1.1f, 0, 0}},
-    {{"TRIPLE CORKSCREW", -3, 0, 1, 0, -.2f, 0}, {"TWISTED DOUBLE BACKFLIP", 1, -2, 0, 0, 0, 0}, {"SYSTEM OVERRIDE", -1, 2, 1, 0, 0, 0},
-     {"HYPERDRILL", -3, 0, 0, 0, -1.2f, 0}, {"VORTEX", 0, 0, 3, -.8f, -.35f, 0}}};
-
 constexpr float STEER_BUILDS = .55f;  // seconds until a direction that is held steers as sharply as it can
 
 // Turns what is held down into driving. A TV remote has only keys, and many send one at a time, so
@@ -254,6 +241,11 @@ void Game::control(int p, KartInput& c) {
     if (by_itself && brake < .1f) c.throttle = race.running || pad.held(A_BOOST) || pad.held(A_ITEM) ? 1 : gas;  // on the grid the thumb gives gas
     const float stick = clampf((pad.action(A_STEER_R) - pad.action(A_STEER_L)) * cfg.v[S_STEER_SENS], -1, 1);
     c.pitch = clampf(pad.action(A_UP) - pad.action(A_DOWN), -1, 1);
+    if (!pad.onPad) {  // Up is also what drives or boosts here, so it only tips the nose when it is pressed in the air
+        const bool up = pad.action(A_DOWN) > .5f;
+        if (k.onGround || !up) me.upHeld = up && k.onGround;
+        if (me.upHeld && c.pitch < 0) c.pitch = 0;
+    }
     c.hop = drift;
     c.boost = pad.held(A_BOOST);
     c.item = pad.held(A_ITEM);
@@ -320,6 +312,7 @@ void Game::control(int p, KartInput& c) {
     if (!way && k.onGround && fabsf(stick) < .15f) c.steer = clampf(bendTo(clampf(k.at.lat, -room, room)) * 1560, -.6f, .6f);
     // Tricks off a lip come by themselves
     if (pad.onRemote && !k.onGround && k.air > .05f && k.air < .12f && k.trick <= 0) c.hop = true;
+    if (pad.onRemote && k.trick > 0 && way && way != k.askSide) c.hop = true;  // and another direction asks for another one
 }
 
 void Game::tick() {
@@ -418,27 +411,12 @@ void Game::springs() {
         const V3 u = c.rot.u, side = cross(u, c.rot.f);
         const float pull = c.onGround ? dot(push, side) * TICK_HZ / 2600 : in[i].steer * .3f;
         w.lean += (-clampf(pull * .5f, -.7f, .7f) - c.drift * .12f - w.lean) * .05f;
-        // A trick: whole turns, so that it always comes back to where the car really points, in a pose that it takes up
-        // and lets go again. Off with a kick, slower towards the end, and any twist a little behind the main turn
-        if (c.trick > 0) {
-            const Stunt& q = STUNTS[c.stunt][c.move];
-            const float u = clampf(c.trick / c.stuntTime, 0, 1), way = c.way;
-            auto round = [](float x) {  // up to speed in a seventh of the time, steady, and gently to a stop in the last third
-                constexpr float A = .15f, B = .33f, V = 1 / (1 - (A + B) / 2);
-                return x < A ? V * x * x / (2 * A) : x < 1 - B ? V * (x - A / 2) : 1 - V * (1 - x) * (1 - x) / (2 * B);
-            };
-            const float main = round(u) * 2 * PI, twist = round(clampf(u * 1.1f - .06f, 0, 1)) * 2 * PI;
-            const float pose = smooth(clampf(u / .32f, 0, 1)) * smooth(clampf((1 - u) / .38f, 0, 1));
-            const bool rolls = abs(q.roll) >= abs(q.flip), spins = abs(q.spin) > abs(q.roll) && abs(q.spin) > abs(q.flip);
-            w.turn = (rolls ? main : twist) * q.roll * way;
-            w.flip = (rolls ? twist : main) * q.flip;
-            w.yaw = (spins ? main : twist) * q.spin * way;
-            w.tilt[0] = q.lean * pose * way; w.tilt[1] = q.nose * pose; w.tilt[2] = q.turned * pose * way;
-        } else {  // down early: what is left of the turn is finished in a moment
-            for (float* a : {&w.turn, &w.flip, &w.yaw}) { *a -= 2 * PI * roundf(*a / (2 * PI)); *a *= .94f; if (fabsf(*a) < .01f) *a = 0; }
-            for (float& a : w.tilt) { a *= .94f; if (fabsf(a) < .01f) a = 0; }
-        }
+        w.air.step(c, in[i].steer, in[i].pitch, trickRng);
         w.flair = fmaxf(0, w.flair - REAL_DT / .8f);
+        // How far a drift has got: from 0 to 3, and what it was goes out quickly afterwards
+        w.charge = fmaxf(0, w.charge - REAL_DT / .35f);
+        const float held = c.driftTime / TEMPO;
+        w.built = !c.drift ? fmaxf(0, w.built - REAL_DT * 9) : held < DRIFT_PAYS ? held / DRIFT_PAYS : held < DRIFT_MORE ? 1 + (held - DRIFT_PAYS) / (DRIFT_MORE - DRIFT_PAYS) : 2 + clampf((held - DRIFT_MORE) / (DRIFT_FULL - DRIFT_MORE), 0, 1);
         // What it holds is let out behind it, and swings out of a bend
         w.tow += ((race.racer[i].item ? 1.f : 0.f) - w.tow) * (race.racer[i].item ? .06f : 1);
         w.trail += (clampf(-pull * 46 - c.drift * 30, -60, 60) - w.trail) * .05f;
@@ -532,8 +510,12 @@ void Game::events(const RaceEvents& e) {
             jolt(i, clampf(e.hard[i] / 1600, 0, .6f));
         }
         if (e.bumped & bit) { audio::play(SFX_BUMP, g * .8f); jolt(i, .25f); }
-        if (mine && e.tierUp & bit) audio::play(SFX_TIER, .5f + .2f * c.tier);
-        if (e.kicked & bit) { audio::play(SFX_KICK, g); burst(c.pos - c.rot.f * 50, c.vel * .7f, c.rot.r, c.rot.u, 12, 420, 9, .3f, rgba(TIER[2])); }
+        if (e.tierUp & bit) {  // the next colour goes over the whole car at once
+            if (mine) audio::play(SFX_TIER, .5f + .2f * c.tier);
+            sway[i].charge = 1;
+            burst(c.pos - c.rot.f * 40 - c.rot.u * 8, c.vel * .85f, c.rot.r, c.rot.u, 10, 300, 9, .3f, rgba(TIER[c.tier]));
+        }
+        if (e.kicked & bit) { audio::play(SFX_KICK, g); burst(c.pos - c.rot.f * 50, c.vel * .7f, c.rot.r, c.rot.u, 12, 420, 9, .3f, rgba(TIER[prev.kart[i].tier])); shock(c.pos - c.rot.f * 60, c.rot.f, 70.f + 35 * prev.kart[i].tier, TIER[prev.kart[i].tier]); }
         if (mine && c.at.cut >= 0 && prev.kart[i].at.cut < 0) { if (!race.track.cuts[c.at.cut].route) { tell(i, 0x5dff6a, "BACKDOOR FOUND"); lit(i, 0x5dff6a, .4f); } audio::play(SFX_UPLINK, .7f); }
         if (e.dashed & bit) { audio::play(SFX_DASH, g); lit(i, C_YELLOW, .25f); }
         if (e.charged & bit) { audio::play(SFX_CHARGE, g * .9f); lit(i, 0x7dffb2, .25f); }

@@ -1,5 +1,6 @@
 #pragma once
 #include "race.h"
+#include "tricks.h"
 
 struct Camera { V3 pos; Basis rot; float fov = 90, aspect = 16 / 9.f; };  // fov is across, in degrees
 struct Particle { V3 p, v; float size, life, span; uint32_t color; V3 dash; };  // dash: a spark, drawn as a streak this long
@@ -17,20 +18,23 @@ struct Sway {
     float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0;
     float hover = 0;              // 1 once the wheels have folded flat
     float lean = 0;               // light cycles lean into bends
-    float turn = 0, flip = 0, yaw = 0;  // a trick, in radians round its length, across and upright
-    float tilt[3] = {};           // the pose it is held in meanwhile, about the same axes
+    Motion air;                   // its tricks
     static constexpr int N = 12, TICKS = 4;  // where both of its sides just were, for ribbons of light in the faster tricks
     V3 tip[N][2];
     int head = 0, tips = 0;
     float flair = 0;              // 1 when a trick has just been landed, then down to 0
+    float built = 0, charge = 0;  // the drift: how far it has built up, 0 to 3, and 1 just as it reaches the next colour
     float tow = 0, trail = 0;     // how far out the item behind the car is, and how it swings
     // The way it looks from outside, from the way its physics points
     Basis posed(Basis b, float leant) const {
-        auto roll = [&](float a) { if (a != 0) { b.r = ::turn(b.r, b.f, a); b.u = cross(b.f, b.r); } };
-        auto spin = [&](float a) { if (a != 0) { b.f = ::turn(b.f, b.u, a); b.r = cross(b.u, b.f); } };
-        auto over = [&](float a) { if (a != 0) { b.f = ::turn(b.f, b.r, a); b.u = cross(b.f, b.r); } };
-        roll(tilt[0]); spin(tilt[2]); over(tilt[1]);  // the pose of a trick, and its turns within that
-        roll(turn + leant); spin(yaw); over(flip);
+        if (dot(air.pose.v, air.pose.v) > 0) {
+            const V3 f = air.pose({1, 0, 0}), r = air.pose({0, 1, 0});
+            const Basis a = b;
+            b.f = a.f * f.x + a.r * f.y + a.u * f.z;
+            b.r = a.f * r.x + a.r * r.y + a.u * r.z;
+            b.u = cross(b.f, b.r);
+        }
+        if (leant != 0) { b.r = turn(b.r, b.f, leant); b.u = cross(b.f, b.r); }
         return b;
     }
 };

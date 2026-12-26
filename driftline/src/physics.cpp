@@ -60,7 +60,7 @@ rs::Car* cars[MAX_CARS];
 Kart karts[MAX_CARS];
 struct Mind {  // what only this file needs to know about a car
     bool hopHeld = false, hopping = false, wasGround = true;
-    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0, launch = 0, kick = 0, swing = 0, keep = 0, kept = 0, flung = 0;
+    float hop = 0, off = 0, stuck = 0, align = 0, lastSafe = 0, dashWait = 0, tipped = 0, ramp = 0, chain = 0, launch = 0, kick = 0, swing = 0, keep = 0, kept = 0, flung = 0, look = 0;
     V3 before;
     int8_t on = -1;  // the carrier it is on, or about to drive up
 } mind[MAX_CARS];
@@ -207,7 +207,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (ground) {
         if (!m.wasGround && k.air > .1f) {
             ev.landed |= 1 << i;
-            if (k.trick > 0) { k.free = fmaxf(k.free, .55f + .15f * k.stunt); k.boost += (MAX_BOOST - k.boost) * .5f; ev.tricked |= 1 << i; k.trick = 0; }
+            if (k.trick > 0) { k.free = fmaxf(k.free, .55f + .15f * k.stunt + .1f * (k.casts - 1)); k.boost += (MAX_BOOST - k.boost) * .5f; ev.tricked |= 1 << i; k.trick = 0; }
         }
         k.air = 0;
     } else {
@@ -233,21 +233,47 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (pressed) m.hop = edge ? .75f : .35f; else m.hop = fmaxf(0, m.hop - REAL_DT);
     const float lift = dot(k.vel, -k.down);
     if (!ground && lift > 90 && !m.hopping && k.air < .1f) m.launch = .6f;
-    if (!ground && m.launch > 0 && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned) {
-        // Speed and modules together decide how much it dares
-        k.stunt = uint8_t(clampf((speed - 1080) / 400 + k.data * .09f, 0, 3));
-        k.way = in.steer < -.1f || (fabsf(in.steer) <= .1f && (k.moves + i) & 1) ? -1 : 1;
-        k.move = fabsf(in.pitch) > .5f && fabsf(in.pitch) >= fabsf(in.steer) ? in.pitch > 0 ? MV_BACK : MV_FRONT : fabsf(in.steer) > .5f ? MV_SIDE : uint8_t((k.moves * 2 + i * 3 + 3) % NUM_MOVES);
-        k.moves++;
-        // How long until it comes down, if nothing holds it up
-        float fall = .2f;
-        for (V3 p = k.pos, v = k.vel; fall < 1.7f; fall += .06f) {
-            v += k.down * (G * .06f); p += v * .06f;
-            const Track::Place at = track->locate(p, k.at.i);
-            if (fall > .3f && at.up < 24 && at.up > -120) break;
+    // How long until it comes down, if nothing holds it up
+    auto falls = [&] {
+        constexpr float STEP = .05f, WHEELS = 30;  // the wheels touch first, a little above where it comes to rest
+        float fall = 0, was = 1e6f;
+        Track::Place at = k.at;
+        for (V3 p = k.pos, v = vel; fall < 2.2f;) {
+            fall += STEP;
+            p += v * STEP + k.down * (G * STEP * STEP / 2); v += k.down * (G * STEP);
+            at = at.cut >= 0 ? track->locate(p, at) : track->locate(p, at.i);
+            if (at.up < was && at.up < WHEELS && at.up > -120) return fall - STEP * clampf((WHEELS - at.up) / fmaxf(was - at.up, 1), 0, 1);
+            was = at.up;
         }
-        k.stuntTime = clampf((fall - .1f) * .94f, STUNT_TIME[k.stunt] * .72f, STUNT_TIME[k.stunt] * 1.45f);
-        k.trick = DT; ev.tricks |= 1 << i; m.hop = 0; }
+        return fall;
+    };
+    if (!ground) {
+        k.land = fmaxf(0, k.land - DT);
+        if (k.air <= .04f || (m.look -= DT) <= 0) { k.land = falls(); m.look = .1f; k.stuntTime = k.trick + k.land; }
+    }
+    const int8_t side = in.steer > .35f ? 1 : in.steer < -.35f ? -1 : 0, tip = in.pitch > .4f ? 1 : in.pitch < -.4f ? -1 : 0;
+    const bool first = !ground && m.launch > 0 && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned;
+    // In the air another press begins the next trick from wherever the car is in this one, and so does another direction
+    // while the button stays down
+    const bool turned = in.hop && (side || tip) && (side != k.askSide || tip != k.askPitch) && k.trick > RECAST * 1.5f;
+    const bool again = !ground && k.trick > RECAST && !stunned && k.land > ROOM && k.casts < MAX_CASTS && (pressed || turned);
+    if (first || again) {
+        // Speed and modules together decide how much it dares
+        if (first) { k.stunt = uint8_t(clampf((speed - 1080) / 400 + k.data * .09f, 0, 3)); k.casts = 0; }
+        k.askSide = side; k.askPitch = tip;
+        k.way = side ? side : again ? int8_t(-k.way) : (k.moves + i) & 1 ? -1 : 1;
+        k.moves++; k.casts++;
+        // It goes a little the way it is thrown: a flip backwards floats, one forwards carries on, and a whip slides aside
+        const float push = 1.f / k.casts;
+        if (!held && !k.mag) {
+            if (tip > 0) vel += k.down * (-60 * push);
+            if (tip < 0 && speed < top) vel += norm(along) * (90 * push);
+            if (side) vel += cross(-k.down, norm(along)) * (side * 110 * push);
+        }
+        k.land = falls(); m.look = .1f;
+        k.stuntTime = k.land;
+        k.trick = DT; ev.tricks |= 1 << i; m.hop = 0;
+    }
 
     if (ground && !stunned && !held) {
         if (m.hopping && k.vel.x == k.vel.x && m.off > .06f) m.hopping = false;

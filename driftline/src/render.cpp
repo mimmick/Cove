@@ -328,6 +328,9 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
     if (k.charge > 0) tint = rainbow(time * 14);
     else if (k.slow > 0) tint = int(time * 18) % 3 ? 0x4a3a78 : 0xb79bff;
     if (k.safe > 0 && k.spin <= 0 && k.charge <= 0 && int(time * 12) & 1) tint = mix(tint, 0xffffff, .6f);  // just hit: nothing can touch it yet
+    // A drift that has built up shows in its paint, brighter with every step
+    if (sway.built >= 1) tint = mix(tint, TIER[int(sway.built)], fminf(1, .22f + .16f * int(sway.built) + .1f * sinf(time * 22)));
+    if (sway.charge > 0) tint = mix(tint, 0xffffff, .8f * sway.charge);
     // The whole car turns in a spin-out, a trick or a lean. Its physics keeps facing the way it did
     Basis car = k.rot;
     if (k.spun != 0) {
@@ -565,6 +568,41 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
         const uint32_t c = k.drift ? TIER[k.tier] : k.charge > 0 ? rainbow(time * 14) : neon;
         glow(at, f * 140, s * 118, n, c, int((k.drift ? 255 : 215) * near));
         disc(at + u, f * 72, s * (k.body >= FIRST_CYCLE ? 30 : 50), n, rgba(C_INK, int(130 * near)));
+    }
+    // A drift: its colour burns round both rear wheels and three lamps across the tail fill up one after another, so that
+    // how far it has got is there to see from behind
+    if (sway.built > .02f && k.gone <= 0) {
+        const int full = int(sway.built);
+        const float part = sway.built - full, beat = .85f + .15f * sinf(time * 40), wide = k.body >= FIRST_CYCLE ? 0.f : 34.f;
+        const uint32_t c = TIER[full];
+        const Basis b = k.rot;
+        for (float e : {-1.f, 1.f}) {
+            if (wide == 0 && e > 0) break;
+            const V3 at = k.pos - b.f * 42 + b.r * (e * wide) - b.u * 8;
+            const float z = (26 + 15 * full + 6 * part) * beat;
+            glow(at, cam.rot.r * (z * 2.1f), cam.rot.u * (z * 2.1f), 10, c, 120 + 40 * full);
+            glow(at, cam.rot.r * (z * .7f), cam.rot.u * (z * .7f), 8, C_WHITE, 200);
+            for (int j = 0; j < 2 + full; j++) {  // flames that lick back from the wheel
+                const float a = time * 31 + j * 2.1f + e, l = z * (1.7f + .8f * sinf(a * 1.7f));
+                const V3 d = norm(b.f * -1.f + b.u * (.35f + .35f * sinf(a)) + b.r * (-k.drift * .5f + .4f * cosf(a * 1.3f))), n = norm(cross(d, cam.pos - at)) * (z * .22f);
+                dtri(at + n, at - n, at + d * l, rgba(j & 1 ? C_WHITE : c, 225));
+            }
+        }
+        const float w = k.body >= FIRST_CYCLE ? 13 : 19;
+        const bool cycle = k.body >= FIRST_CYCLE;
+        const Basis l = sway.posed(k.rot, cycle ? sway.lean : sway.lean * .12f);  // the lamps are on the car, and lean with it
+        const V3 tail = k.pos - l.f * 74 + l.u * 34 - (cycle ? k.rot.r * (17 * sinf(sway.lean)) : V3());
+        for (int j = 0; j < 3; j++) {
+            const float on = clampf(sway.built - j, 0, 1);
+            const V3 at = tail + l.r * ((j - 1) * (w + 5)), x = l.r * (w * .5f), y = l.u * 7.f;
+            dtri(at - x - y, at + x - y, at + x + y, rgba(C_INK, 200)); dtri(at - x - y, at + x + y, at - x + y, rgba(C_INK, 200));
+            if (on <= 0) continue;
+            const uint32_t q = rgba(on >= 1 ? TIER[full] : TIER[j + 1], on >= 1 ? 255 : 190);
+            const V3 m = at - l.f * 2, r = m - x + x * (2 * on);
+            dtri(m - x - y, r - y, r + y, q); dtri(m - x - y, r + y, m - x + y, q);
+            if (on >= 1) glow(m, l.r * (w * 1.3f), l.u * 22.f, 8, TIER[full], 150);
+        }
+        if (sway.charge > 0) glow(k.pos, cam.rot.r * (120 + 160 * (1 - sway.charge)), cam.rot.u * (90 + 120 * (1 - sway.charge)), 14, c, int(230 * sway.charge));
     }
     // A trick: the car wears a coat of light while it turns, and when it lands well, hoops run along it and stars fly off
     const uint32_t show = k.stunt == 3 ? rainbow(time * 9) : TIER[k.stunt];

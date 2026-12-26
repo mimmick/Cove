@@ -282,6 +282,12 @@ void Bot::act(const Race& r, int me, KartInput& out) {
     } else hopAt = 0;
     // A trick off a lip
     if (!k.onGround && k.air > .04f && k.air < .1f && k.trick <= 0 && skill > 0 && (me * 7 + int(k.at.s / 900) + self.lap) % 10 < 6.5f * nature.nerve) out.hop = true;
+    // And another one out of that, if there is time
+    if (!k.onGround) {
+        const int mood = me * 5 + k.moves * 3 + self.lap;
+        if (k.air < .15f || k.trick > RECAST * 1.6f) out.pitch = float(mood % 3 - 1);
+        if (k.trick > RECAST * 1.6f && k.land > ROOM + .15f && k.casts < 1 + mood % 3 && skill > 0) out.hop = !hopHeld;
+    }
     hopHeld = out.hop;
     out.boost = boosting && k.free <= 0;
     if (!r.running) return;

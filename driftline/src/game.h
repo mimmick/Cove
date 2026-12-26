@@ -27,6 +27,7 @@ struct Player {
     float steer = 0, build = 0, heldFor = 0, driftFor = 0, latch = 0, aimFor = 0;
     int8_t aim = 0;                   // which way the next item goes
     int way = 0;
+    bool upHeld = false;              // Up was already down as the car left the ground
     bool auto_ = false;               // a drift the game started by itself
     bool blocked = false;             // OK that closed a menu does not also use an item
     float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
@@ -134,6 +135,7 @@ private:
     Shock shocks[MAX_SHOCKS];
     int shockNext = 0;
     Sway sway[MAX_CARS];
+    uint32_t trickRng = 0x2545f491;
     uint32_t rng = 7;
     float rnd() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 32768.f - 1; }
     Player players[MAX_PLAYERS];
