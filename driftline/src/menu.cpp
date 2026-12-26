@@ -23,6 +23,7 @@ const char* const VSYNC[] = {"Off (immediate)", "On"};
 const char* const LIMIT[] = {"30", "50", "60", "90", "120", "144", "165", "240", "Unlimited"};
 const char* const RES[] = {"540p", "720p", "900p", "1080p"};
 const char* const AA[] = {"Off", "2x", "4x"};
+const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
 const char* const SPEED[] = {"Cruise", "Rush", "Hyper"};
 const char* const SKILL[] = {"Easy", "Normal", "Hard"};
 const char* const WHO[] = {"Off", "TV remote only", "Always"};
@@ -57,6 +58,8 @@ const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, steering help an
 const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 192 ticks a second either way."),
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate. Three or four players run at 30."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
+                       PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a race can't keep up."),
+                       PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have, or Mini-LED for a brighter picture."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
                        PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars."), PICK("CRT screen", S_TUBE, OFF_ON, "Faint lines across the picture, like an old arcade screen.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 200, 500, 10, "%.0f"),
@@ -274,7 +277,7 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     bump = 1;
     settingsDirty = true;
     audio::play(SFX_MOVE);
-    if (it.kind == CHOICE && (it.id == S_VSYNC || it.id == S_RESOLUTION || it.id == S_MSAA)) videoChanged = true;
+    if (it.kind == CHOICE && (it.id == S_VSYNC || it.id == S_RESOLUTION || it.id == S_MSAA || it.id == S_HDR || it.id == S_SMOOTH)) { videoChanged = true; cfg.v[S_STEP] = 0; }
     applyVolumes();
 }
 
@@ -637,7 +640,8 @@ void Game::menuDraw() {
             text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
     }
-    if (p.items[sel].tip) text(200, 178 + p.n * 56.f, 26, DIM, p.items[sel].tip);
+    if (const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && !hdrScreen ? "This screen does not offer HDR right now, so the picture stays a normal one." : p.items[sel].tip)
+        text(200, 178 + p.n * 56.f, 26, DIM, tip);
 }
 
 // Everything about a race on one page: the rows on the left, and what they mean on the right

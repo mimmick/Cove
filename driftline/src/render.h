@@ -76,7 +76,7 @@ constexpr uint32_t TIER[4] = {0x9fc8ff, 0x55e6ff, 0xffa83d, 0xff4fa8};  // drift
 
 namespace gfx {
 void prepare();                    // starts building the cars and items on another thread
-bool init();                       // needs a current GL ES 2 context, waits for the models
+bool init(int hdr = 0);             // needs a current GL ES 2 context, waits for the models. hdr: 0 a normal picture, 1 HLG for an OLED, 2 for a mini-LED
 void buildTrack(const Track& t);   // makes the model of a track. Slow, needs no context, runs on the loading thread
 void useTrack();                   // sends it to the GPU and frees the copy. Rendering thread
 bool hasTrack();
@@ -96,6 +96,7 @@ void quad(const V3* corners, uint32_t color);  // top left, top right, bottom le
 void line(float x0, float y0, float x1, float y1, float w, uint32_t color);
 void arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t color);
 void end();                        // draws the interface so far
+void done();                       // after the last thing in a frame
 // One car on its own, drawn over a finished interface
 void preview(int body, int colour, float angle, float x, float y, float w, float h, bool boosting = false, float hover = 0);
 }

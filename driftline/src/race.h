@@ -117,8 +117,9 @@ public:
     Danger danger(const Hazard& z, float t, int part = 0) const;  // h: how high, or how much of it there is, 0 to 1
     std::vector<Danger> traffic;                                  // all parts of all the city's machines right now, and the first of each hazard's
     std::vector<int> first;
+    std::vector<uint8_t> away;                                    // which of them have nobody near: those move every eighth tick only
+    uint32_t hauled = 0;                                          // ticks
     float gap(const Shot& q, const Kart& k) const;                // how far in front of a loose thing a car is
-    V3 riding(const Cube& c, float t) const;                      // where a box on the city's traffic is
     float there(const Hazard& z) const { return Feature::present(z.laps, phase); }
     static float distance(const Track& t, float from, float to);  // along the track, the short way round
 private:

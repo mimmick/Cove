@@ -7,7 +7,7 @@ Settings cfg;
 Records records;
 static char path[512], recordPath[512];
 constexpr uint32_t magic(int count, int version = 3) { return 0x444c0000 + version + (count << 8); }  // it goes up when the buttons change
-constexpr uint32_t RECORD_MAGIC = 0x444c5205, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
+constexpr uint32_t RECORD_MAGIC = 0x444c5206, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
 constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
 void Settings::defaults() {
@@ -19,6 +19,7 @@ void Settings::defaults() {
         1, 1, 0, 0, 0, 6, 0,     // the second speed class, with the first light cycle
         0, 0, 1, 1,              // button tips when they are useful, and the look of an old screen
         0, 0, 0,                 // nothing known yet about how well anybody drives
+        1, 1, 0,                 // HDR for an OLED where the screen can show it, and as sharp as stays smooth
     };
     memcpy(v, d, sizeof v);
     defaultBinds();
@@ -57,7 +58,7 @@ void Settings::load(const char* dir) {
     if (!got) return;
     for (float x : t.v) if (!(std::isfinite(x) && fabsf(x) < 1000)) return;
     static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, 4}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
-        {S_MIRROR, 2}, {S_CUP, 2}, {S_TRACK, 8}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}};
+        {S_MIRROR, 2}, {S_CUP, 2}, {S_TRACK, 8}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}};
     for (auto& l : LIMITS) if (t.i(l.s) < 0 || t.i(l.s) >= l.n) return;
     if (n < S_LEVEL) {  // the camera moved back in 2.0: whoever never touched it gets the new one
         static constexpr float WAS[3] = {88, 330, 140};

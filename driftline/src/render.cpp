@@ -1,7 +1,9 @@
 #include "cars.h"
 #include "world.h"
 #include "../../boostline/src/font_data.h"
+#include <EGL/egl.h>
 #include <GLES2/gl2.h>
+#include <GLES2/gl2ext.h>
 #include <algorithm>
 #include <cstdio>
 #include <thread>
@@ -15,18 +17,25 @@
 namespace {
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
 struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
-constexpr int MAX_DV = 24000, MAX_UQ = 2400;
+constexpr int MAX_DV = 14000, MAX_DI = 24000, MAX_UQ = 2400;
 DV dv[MAX_DV];
+uint16_t di[MAX_DI];  // its triangles, so that corners which meet are sent and worked out once
 UV uv[MAX_UQ * 4];
-int ndv = 0, nuv = 0;
+int ndv = 0, ndi = 0, nuv = 0;
 
 // What draws the world: the plain programs, and the ones with the lines of an old screen
 struct Solid { GLuint id = 0; GLint mvp, L, k, tint, over, bias, rows; } solids[2];
 struct Boxes { GLuint id = 0; GLint mvp, L, hue, ph, rows; } boxes[2];
 int lines = 0;  // which of the two is in use
-GLuint p2, pFlat, vbDyn, vbUi, ibQuad, font;
+GLuint p2, pFlat, vbDyn, ibDyn, vbUi, ibQuad, font;
 GLint uMvp, uL, uK, uTint, uOver, uScale, uFlatScale;
-struct Buffers { GLuint v = 0, i = 0; } models, place;  // cars and items, and the track that is loaded
+// Cars and items, and the track that is loaded. Where a point is comes first for all of them, and what it looks like after that
+// for all of them: a tile-based graphics chip works out where a triangle is before it knows whether anything of it shows, and
+// then never reads the second part of one that does not
+struct Buffers { GLuint v = 0, i = 0; size_t looks = 0; bool inked = false; } models, place;
+struct Where { int16_t x, y, z, layer; };
+struct WhereInked { int16_t x, y, z, layer; int8_t ox, oy, oz, ow; };  // only the models have outlines
+struct Looks { int8_t nx, ny, nz, nw; uint32_t c; };
 Garage garage;
 Mesh mBox, mBoxFar, mBoxDot, mModule, mModuleFar, mDisc, mSeeker, mGlitch, mPurge;
 World world, made;          // `made` belongs to the loading thread until useTrack() takes it
@@ -41,12 +50,26 @@ float uiW = 1280, uiH = 720;
 
 // p.w is the layer of paint that lies on a surface: it moves a hair towards the eye, so that it never flickers through what
 // it is painted on, even far away where the depth buffer can't tell them apart. `bias` is that hair, see gfx::init
+// `show` turns a colour into what the screen is sent. For a normal picture that is the colour itself. For HDR it is HLG, which
+// for all but the brightest is close to what a normal picture holds, so that light still adds up the way it does there. It is
+// done to the corners, and costs the pixels nothing. White on the interface gets the brightness of paper, and what glows gets
+// several times that. The colours reach further out than a normal screen can: they are taken as if meant for a wider one
+struct Tune { float paper, glow, toe; };  // in thousands of nits, how much brighter than paper a lamp is, and what sinks into black
+constexpr Tune TUNES[2] = {{.19f, 3.4f, .0005f},   // OLED: the darkest parts sink all the way to its real black
+                           {.25f, 3.8f, .0014f}};  // mini-LED: brighter, and darker still in the dark, so that no zone of its light stays on for next to nothing
+int hdrMode = 0;
+const char* PLAIN = "#define show(c,g) (c)\n";
+const char* HLG = R"(vec3 show(vec3 c,float g){c=clamp(c,0.,1.);float m=max(c.r,max(c.g,c.b));
+vec3 l=mat3(.7538,.0457,-.0012,.1986,.9418,.0176,.0476,.0125,.9836)*(c*c*(.75+.25*c)*(PAPER*(1.+GLOWS*g*m*m*m)));
+float y=max(dot(l,vec3(.2627,.678,.0593)),1e-6);l=clamp(l*(y/(y+TOE)*pow(y,-.16667)),0.,1.);
+return mix(sqrt(3.*l),.17883277*log(max(12.*l-.28466892,.1))+.55991073,step(.0833333,l));}
+)";
 const char* VS3 = R"(attribute vec4 p;attribute vec4 n;attribute vec4 c;attribute vec3 o;
 uniform mat4 mvp;uniform vec3 L;uniform vec4 k;uniform vec4 tint;uniform vec4 over;uniform float bias;varying lowp vec4 v;
 void main(){gl_Position=mvp*vec4(p.xyz+o*k.z,1.);gl_Position.z-=p.w*bias*gl_Position.w;
 float d=max(floor(max(dot(n.xyz,L),0.)*4.+.5)*.25,n.w);
 vec3 b=mix(tint.rgb*c.rgb,c.rgb,max(c.a,k.w))*(k.x+k.y*d);
-v=vec4(mix(b,over.rgb,over.a),mix(1.,c.a,k.w));})";
+v=vec4(show(mix(b,over.rgb,over.a),max(step(.996,n.w),k.w*.25)),mix(1.,c.a,k.w));})";
 // A Mystery Box: Boostline's ball of drifting light, cut into voxels that will not stay in place. All of it
 // happens to the corners, so a box costs one draw call. o is the middle of a corner's voxel, c three random numbers,
 // ph the time wrapped at three speeds, and a number that jumps for the glitches.
@@ -66,7 +89,7 @@ float r=abs(d.z),ring=step(r,.1),groove=step(r,.36)*(1.-ring);
 vec3 k=hue*(.5+wisp*1.1)+vec3(.85,.95,1.)*(thin*.5+wisp*wisp*.5);
 k=mix(k,hue*.16+vec3(.02,.01,.06),groove);k=mix(k,vec3(1.),max(ring,tear));
 k*=.74+.4*max(dot(n.xyz,L),0.);
-v=vec4(mix(k,mix(hue,vec3(1.),.6),core),1.);})";
+v=vec4(show(mix(k,mix(hue,vec3(1.),.6),core),.35+.65*core),1.);})";
 const char* FS3 = "varying lowp vec4 v;void main(){gl_FragColor=v;}";
 // The same with the lines of an old tube: one row of pixels in every few is a little darker. Whatever is drawn darkens itself, so
 // the lines cost no layer of their own. That holds for light as well, since it is scaled by what it adds
@@ -80,16 +103,18 @@ uniform vec2 rows;varying lowp vec4 v;
 void main(){lowp float s=fract(gl_FragCoord.y*rows.x)<.34?rows.y:1.;gl_FragColor=vec4(v.rgb*s,v.a);})";
 const char* VS2 = R"(attribute vec2 p;attribute vec2 t;attribute float s;attribute vec4 c;uniform vec2 scale;
 varying mediump vec3 u;varying lowp vec4 v;
-void main(){gl_Position=vec4(p.x*scale.x-1.,1.-p.y*scale.y,0.,1.);u=vec3(t,s);v=c;})";
+void main(){gl_Position=vec4(p.x*scale.x-1.,1.-p.y*scale.y,0.,1.);u=vec3(t,s);v=vec4(show(c.rgb,0.),c.a);})";
 const char* FS2 = R"(precision mediump float;varying mediump vec3 u;varying lowp vec4 v;uniform sampler2D f;
 void main(){float a=clamp((texture2D(f,u.xy).a-.5)*u.z+.5,0.,1.);gl_FragColor=vec4(v.rgb,v.a*a);})";
 
 GLuint program(const char* vs, const char* fs, const char* const* attrs, int n) {
     GLuint p = glCreateProgram();
+    char tune[120] = "";
+    if (hdrMode) { const Tune& t = TUNES[hdrMode - 1]; snprintf(tune, sizeof tune, "#define PAPER %.6f\n#define GLOWS %.6f\n#define TOE %.6f\n", t.paper, t.glow, t.toe); }
     for (int i = 0; i < 2; i++) {
         GLuint s = glCreateShader(i ? GL_FRAGMENT_SHADER : GL_VERTEX_SHADER);
-        const char* src = i ? fs : vs;
-        glShaderSource(s, 1, &src, nullptr);
+        const char* src[3] = {tune, hdrMode ? HLG : PLAIN, i ? fs : vs};
+        if (i) glShaderSource(s, 1, &src[2], nullptr); else glShaderSource(s, 3, src, nullptr);
         glCompileShader(s);
         GLint ok;
         glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
@@ -278,23 +303,26 @@ uint32_t boxHue(float time, int c) {  // drifts from one neon colour to the next
 }
 M4 viewProj;
 int boundBase = -1;
-GLuint boundTo = 0;
+Buffers bound;
 
 void bind(const Buffers& s) {
     glBindBuffer(GL_ARRAY_BUFFER, s.v);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s.i);
-    for (int i = 0; i < 4; i++) glEnableVertexAttribArray(i);
+    for (int i = 0; i < 3; i++) glEnableVertexAttribArray(i);
+    if (s.inked) glEnableVertexAttribArray(3);
+    else { glDisableVertexAttribArray(3); glVertexAttrib4f(3, 0, 0, 0, 0); }
     boundBase = -1;
-    boundTo = s.v;
+    bound = s;
 }
 void from(int base) {
     if (base == boundBase) return;
     boundBase = base;
-    const size_t o = size_t(base) * sizeof(SV);
-    glVertexAttribPointer(0, 4, GL_SHORT, GL_FALSE, sizeof(SV), (void*)o);
-    glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(SV), (void*)(o + 8));
-    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(SV), (void*)(o + 12));
-    glVertexAttribPointer(3, 3, GL_BYTE, GL_TRUE, sizeof(SV), (void*)(o + 16));
+    const GLsizei step = bound.inked ? sizeof(WhereInked) : sizeof(Where);
+    const size_t o = size_t(base) * step, l = bound.looks + size_t(base) * sizeof(Looks);
+    glVertexAttribPointer(0, 4, GL_SHORT, GL_FALSE, step, (void*)o);
+    glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(Looks), (void*)l);
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Looks), (void*)(l + 4));
+    if (bound.inked) glVertexAttribPointer(3, 3, GL_BYTE, GL_TRUE, step, (void*)(o + 8));
 }
 // Whether any of a ball round p can be in the picture
 struct View { V3 pos, f, r, u; float tx, ty, ex, ey; } view;
@@ -310,7 +338,6 @@ bool seen(V3 p, float radius) {
     return z > -radius && fabsf(dot(d, view.r)) < z * view.tx + radius * view.ex && fabsf(dot(d, view.u)) < z * view.ty + radius * view.ey;
 }
 void rgb3(GLint u, uint32_t c, float a) { glUniform4f(u, (c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, a); }
-const V3 SUN = norm(V3(.35f, -.45f, .82f));
 
 void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, float outline = 0, float ambient = .62f, float sun = .5f) {
     from(m.base);
@@ -409,16 +436,26 @@ M4 perspective(const Camera& cam) {
              -dot(r, cam.pos), -dot(u, cam.pos), -dot(f, cam.pos) * a + z, -dot(f, cam.pos)}};
 }
 
+bool room(int points, int corners) { return ndv + points <= MAX_DV && ndi + corners <= MAX_DI; }
+int point(V3 p, uint32_t c) { dv[ndv] = {p.x, p.y, p.z, c}; return ndv++; }
+void join(int a, int b, int c) { di[ndi++] = uint16_t(a); di[ndi++] = uint16_t(b); di[ndi++] = uint16_t(c); }
 void dtri(V3 a, V3 b, V3 c, uint32_t col) {
-    if (ndv + 3 > MAX_DV) return;
-    for (V3 p : {a, b, c}) dv[ndv++] = {p.x, p.y, p.z, col};
+    if (!room(3, 3)) return;
+    const int i = point(a, col); point(b, col); point(c, col);
+    join(i, i + 1, i + 2);
 }
+void dquad(V3 a, V3 b, V3 c, V3 d, uint32_t ca, uint32_t cb, uint32_t cc, uint32_t cd) {
+    if (!room(4, 6)) return;
+    const int i = point(a, ca); point(b, cb); point(c, cc); point(d, cd);
+    join(i, i + 1, i + 2); join(i, i + 2, i + 3);
+}
+void dquad(V3 a, V3 b, V3 c, V3 d, uint32_t col) { dquad(a, b, c, d, col, col, col, col); }
 // Things at the end of sight grow into view over the last part of the way, so that nothing pops up
 float arrive(float far, float reach) { return smooth(clampf((reach - far) / (reach * .35f), 0, 1)); }
 // A line of light, as wide from every side
 void beam(V3 a, V3 b, float w, const Camera& cam, uint32_t c) {
     const V3 n = norm(cross(b - a, a - cam.pos)) * w;
-    dtri(a - n, a + n, b + n, c); dtri(a - n, b + n, b - n, c);
+    dquad(a - n, a + n, b + n, b - n, c);
 }
 // A ball of twenty flat panes in a frame of light
 void ball(V3 o, V3 f, V3 u, float r, float w, const Camera& cam, uint32_t frame, uint32_t pane) {
@@ -437,29 +474,26 @@ void ball(V3 o, V3 f, V3 u, float r, float w, const Camera& cam, uint32_t frame,
 // It stops short of the size asked for, where there would be next to nothing of it: every pixel of light is drawn on top of one
 // that is there already, and the outer fifth is a third of them
 void glow(V3 c, V3 ax, V3 ay, int n, uint32_t col, int alpha) {
-    if (ndv + 3 * n > MAX_DV || alpha < 8) return;
+    if (alpha < 8 || !room(n + 1, 3 * n)) return;
     const uint32_t in = rgba(col, alpha), out = rgba(col, 0);
     ax = ax * .82f; ay = ay * .82f;
-    V3 prev = c + ax;
     const float cs = cosf(2 * float(M_PI) / n), sn = sinf(2 * float(M_PI) / n);
     float x = 1, y = 0;
-    for (int i = 1; i <= n; i++) {
+    const int mid = point(c, in), rim = mid + 1;
+    for (int i = 0; i < n; i++) {
+        point(c + ax * x + ay * y, out);
+        join(mid, rim + i, i + 1 < n ? rim + i + 1 : rim);
         const float x1 = x * cs - y * sn;
         y = x * sn + y * cs; x = x1;
-        const V3 p = c + ax * x + ay * y;
-        dv[ndv++] = {c.x, c.y, c.z, in};
-        dv[ndv++] = {prev.x, prev.y, prev.z, out};
-        dv[ndv++] = {p.x, p.y, p.z, out};
-        prev = p;
     }
 }
 void disc(V3 c, V3 ax, V3 ay, int n, uint32_t col) {
-    V3 prev = c + ax;
-    for (int i = 1; i <= n; i++) {
-        float t = 2 * float(M_PI) * i / n;
-        V3 p = c + ax * cosf(t) + ay * sinf(t);
-        dtri(c, prev, p, col);
-        prev = p;
+    if (!room(n + 1, 3 * n)) return;
+    const int mid = point(c, col), rim = mid + 1;
+    for (int i = 0; i < n; i++) {
+        const float t = 2 * float(M_PI) * i / n;
+        point(c + ax * cosf(t) + ay * sinf(t), col);
+        join(mid, rim + i, i + 1 < n ? rim + i + 1 : rim);
     }
 }
 // A strip of light through past positions. It turns to face the camera and fades towards its tail
@@ -468,8 +502,7 @@ float veil = 1;
 float seenBy(const Camera& cam, V3 p) { return veil * smooth(clampf((len(p - cam.pos) - 150) / 220, 0, 1)); }
 
 void ribbon(const V3* p, const uint8_t* on, int n, uint8_t bit, const Camera& cam, float width, uint32_t rgb, int alpha) {
-    V3 l0, r0;
-    uint32_t c0 = 0;
+    int last = 0;  // the pair of points before
     bool open = false;
     for (int i = 0; i < n; i++) {
         V3 along = p[i ? i - 1 : 0] - p[i ? i : 1], face = cam.pos - p[i];
@@ -477,33 +510,30 @@ void ribbon(const V3* p, const uint8_t* on, int n, uint8_t bit, const Camera& ca
         const float left = 1 - float(i) / (n - 1), w = fmaxf(width * (.35f + .65f * left), len(face) * .0016f);
         V3 side = norm(cross(along, face)) * w, l = p[i] + side, r = p[i] - side;
         uint32_t c = rgba(rgb, int(alpha * left * seenBy(cam, p[i])));
-        if (open && ndv + 6 <= MAX_DV) {
-            const DV q[6] = {{l0.x, l0.y, l0.z, c0}, {r0.x, r0.y, r0.z, c0}, {r.x, r.y, r.z, c}, {l0.x, l0.y, l0.z, c0}, {r.x, r.y, r.z, c}, {l.x, l.y, l.z, c}};
-            memcpy(dv + ndv, q, sizeof q);
-            ndv += 6;
-        }
-        l0 = l; r0 = r; c0 = c; open = true;
+        if (!room(2, 6)) return;
+        const int k = point(l, c);
+        point(r, c);
+        if (open) { join(last, last + 1, k + 1); join(last, k + 1, k); }
+        last = k; open = true;
     }
 }
 // One stretch of a wall of light between two posts
 void lightPane(V3 a, V3 ua, V3 b, V3 ub, float low, float high, uint32_t rgb, float ka, float kb, int bottom, int top) {
-    if (ndv + 6 > MAX_DV) return;
-    const V3 p[4] = {a + ua * low, b + ub * low, b + ub * high, a + ua * high};
-    const uint32_t c[4] = {rgba(rgb, int(bottom * ka)), rgba(rgb, int(bottom * kb)), rgba(rgb, int(top * kb)), rgba(rgb, int(top * ka))};
-    for (int i : {0, 1, 2, 0, 2, 3}) dv[ndv++] = {p[i].x, p[i].y, p[i].z, c[i]};
+    dquad(a + ua * low, b + ub * low, b + ub * high, a + ua * high, rgba(rgb, int(bottom * ka)), rgba(rgb, int(bottom * kb)), rgba(rgb, int(top * kb)), rgba(rgb, int(top * ka)));
 }
 // A flat ring between two fractions of an ellipse
 void band(V3 o, V3 ax, V3 ay, float in, float out, int n, uint32_t c) {
-    V3 p = ax;
+    if (!room(2 * n, 6 * n)) return;
     const float cs = cosf(2 * float(M_PI) / n), sn = sinf(2 * float(M_PI) / n);
     float x = 1, y = 0;
-    for (int i = 1; i <= n; i++) {
+    const int first = ndv;
+    for (int i = 0; i < n; i++) {
+        const V3 q = ax * x + ay * y;
+        const int k = point(o + q * in, c), next = i + 1 < n ? k + 2 : first;
+        point(o + q * out, c);
+        join(k, k + 1, next + 1); join(k, next + 1, next);
         const float x1 = x * cs - y * sn;
         y = x * sn + y * cs; x = x1;
-        const V3 q = ax * x + ay * y;
-        dtri(o + p * in, o + p * out, o + q * out, c);
-        dtri(o + p * in, o + q * out, o + q * in, c);
-        p = q;
     }
 }
 // What a supersonic car leaves behind it, and a Light Wall for longer. Cars do run into it. It fades just before it goes.
@@ -528,7 +558,7 @@ void lightWall(const LightWall& w, const Kart& c, const Camera& cam, uint32_t rg
                 const float far = len(eye);
                 const V3 e = norm(cross(rb - ra, eye)) * fmaxf(row > 0 ? 2.8f : 3.4f, far * .0021f);
                 const uint32_t ca = rgba(far < 3000 ? 0xe9fbff : rgb, int(255 * fminf(va, vb)));
-                if (ndv + 6 <= MAX_DV) { dtri(ra - e, ra + e, rb + e, ca); dtri(ra - e, rb + e, rb - e, ca); }
+                dquad(ra - e, ra + e, rb + e, rb - e, ca);
             }
             a = b; ua = q.up; ka = kb;
         }
@@ -560,7 +590,8 @@ void trail(const Trail& t, const Kart& c, const Camera& cam, uint32_t neon) {
 void drawDynamic(int first, int count) {
     if (count <= 0) return;
     glBindBuffer(GL_ARRAY_BUFFER, vbDyn);
-    boundTo = vbDyn; boundBase = -1;
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibDyn);
+    boundBase = -1;
     glDisableVertexAttribArray(1);
     glDisableVertexAttribArray(3);
     glVertexAttrib4f(1, 0, 0, 0, 0);
@@ -572,7 +603,7 @@ void drawDynamic(int first, int count) {
     glUniform1f(uBias, hair * 5);  // light lies over all paint
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
-    glDrawArrays(GL_TRIANGLES, first, count);
+    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (void*)(size_t(first) * 2));
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
 }
@@ -713,16 +744,42 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
 void backdrop(const Camera& cam) {
     glDepthFunc(GL_LESS);
     glDepthRangef(.99999f, .99999f);
-    draw(world.sky, cam.pos, {}, .25f * 1.f, 0, 0, 1, 0);
+    // The corners of the picture say how far round it goes. Not when the camera looks steeply up or down
+    const float tx = tanf(cam.fov * float(M_PI) / 360), ty = tx / cam.aspect, ahead = atan2f(cam.rot.f.y, cam.rot.f.x);
+    const int way = int(lroundf(ahead * World::WAYS / (2 * float(M_PI)))) + World::WAYS;
+    const float middle = way * 2 * float(M_PI) / World::WAYS;
+    bool narrow = fabsf(cam.rot.f.z) < .5f;
+    for (int i = 0; i < 4 && narrow; i++) {
+        const V3 d = cam.rot.f + cam.rot.r * (i & 1 ? tx : -tx) + cam.rot.u * (i & 2 ? ty : -ty);
+        narrow = d.x * d.x + d.y * d.y > d.z * d.z * .5f && fabsf(remainderf(atan2f(d.y, d.x) - middle, 2 * float(M_PI))) < World::WIDE;
+    }
+    draw(narrow ? world.skyWay[way % World::WAYS] : world.sky, cam.pos, {}, .25f, 0, 0, 1, 0);
     glDepthRangef(0, 1);
 }
-void upload(const Pack& p, Buffers& to) {
-    if (!to.v) { GLuint b[2]; glGenBuffers(2, b); to = {b[0], b[1]}; }
+void upload(const Pack& p, Buffers& to, bool inked) {
+    if (!to.v) { GLuint b[2]; glGenBuffers(2, b); to.v = b[0]; to.i = b[1]; }
+    const size_t n = p.points.size(), step = inked ? sizeof(WhereInked) : sizeof(Where);
+    to.inked = inked;
+    to.looks = n * step;
     glBindBuffer(GL_ARRAY_BUFFER, to.v);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(p.points.size() * sizeof(SV)), p.points.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(n * (step + sizeof(Looks))), nullptr, GL_STATIC_DRAW);
+    constexpr size_t PART = 2048;  // piece by piece, so that it takes no second copy of it all
+    uint8_t w[PART * sizeof(WhereInked)];
+    Looks l[PART];
+    for (size_t at = 0; at < n; at += PART) {
+        const size_t m = std::min(PART, n - at);
+        for (size_t i = 0; i < m; i++) {
+            const SV& q = p.points[at + i];
+            const WhereInked e = {q.x, q.y, q.z, q.layer, q.ox, q.oy, q.oz, 0};
+            memcpy(w + i * step, &e, step);
+            l[i] = {q.nx, q.ny, q.nz, q.nw, q.c};
+        }
+        glBufferSubData(GL_ARRAY_BUFFER, GLintptr(at * step), GLsizeiptr(m * step), w);
+        glBufferSubData(GL_ARRAY_BUFFER, GLintptr(to.looks + at * sizeof(Looks)), GLsizeiptr(m * sizeof(Looks)), l);
+    }
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, to.i);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(p.index.size() * 2), p.index.data(), GL_STATIC_DRAW);
-    boundTo = 0; boundBase = -1;
+    boundBase = -1;
 }
 // Where something that flies is, and which way it goes
 V3 flight(const Mover& m, float time, V3& at) {
@@ -781,7 +838,8 @@ void gfx::prepare() {
     });
 }
 
-bool gfx::init() {
+bool gfx::init(int hdr) {
+    hdrMode = hdr;
     prepare();  // already running, unless the screen was lost and everything is needed again
     const char* a3[] = {"p", "n", "c", "o"};
     const char* a2[] = {"p", "t", "s", "c"};
@@ -802,11 +860,11 @@ bool gfx::init() {
     uFlatScale = glGetUniformLocation(pFlat, "scale");
     models = place = Buffers();
     ready = false;
-    GLuint b[3];
-    glGenBuffers(3, b);
-    vbDyn = b[0]; vbUi = b[1]; ibQuad = b[2];
+    GLuint b[4];
+    glGenBuffers(4, b);
+    vbDyn = b[0]; vbUi = b[1]; ibQuad = b[2]; ibDyn = b[3];
     builder.join();
-    upload(modelPack, models);
+    upload(modelPack, models, true);
     modelPack = Pack();  // frees the CPU copy
     std::vector<uint16_t> idx(MAX_UQ * 6);
     for (int i = 0; i < MAX_UQ; i++) {
@@ -831,9 +889,9 @@ bool gfx::init() {
 void gfx::buildTrack(const Track& t) { buildWorld(t, made); }
 void gfx::useTrack() {
     if (made.pack.index.empty()) return;
-    upload(made.pack, place);
+    upload(made.pack, place, false);
 #ifndef __ANDROID__
-    LOG("track model: %zu points, %zu triangles, %zu KB\n", made.pack.points.size(), made.pack.index.size() / 3, (made.pack.points.size() * sizeof(SV) + made.pack.index.size() * 2) / 1024);
+    LOG("track model: %zu points, %zu triangles, %zu KB\n", made.pack.points.size(), made.pack.index.size() / 3, (made.pack.points.size() * (sizeof(Where) + sizeof(Looks)) + made.pack.index.size() * 2) / 1024);
 #endif
     made.pack = Pack();
     world = std::move(made);
@@ -846,11 +904,16 @@ void gfx::begin(int w, int h, uint32_t background) {
     viewW = w;
     viewH = areaH = h;
     glViewport(0, 0, w, h);
-    nuv = ndv = 0;
+    nuv = ndv = ndi = 0;
     sx = 2.f / (uiW = 1280);
     sy = 2.f / (uiH = 720);
     glDepthMask(GL_TRUE);
-    glClearColor((background >> 16) / 255.f, (background >> 8 & 255) / 255.f, (background & 255) / 255.f, 1);
+    float c[3];
+    for (int i = 0; i < 3; i++) {
+        c[i] = (background >> (16 - 8 * i) & 255) / 255.f;
+        if (hdrMode) c[i] = sqrtf(3 * powf(c[i] * c[i] * .75f * TUNES[hdrMode - 1].paper, .8333f));
+    }
+    glClearColor(c[0], c[1], c[2], 1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 }
 void gfx::area(float x, float y, float w, float h, float W, float H) {
@@ -892,6 +955,17 @@ void gfx::scene(const Scene& sc) {
     const Basis I;
     const float reach = sc.views == 1 ? 60000 : sc.views == 2 ? 26000 : 18000;
 
+    // Boxes and modules that ride on the traffic: where each machine is gets worked out once
+    static std::vector<Race::Danger> under;
+    static std::vector<uint8_t> known;
+    under.resize(t.hazards.size());
+    known.assign(t.hazards.size(), 0);
+    auto where = [&](const Cube& q) {
+        if (q.on < 0) return q.pos;
+        Race::Danger& d = under[q.on];
+        if (!known[q.on]) { d = race.danger(t.hazards[q.on], s.clock); known[q.on] = 1; }
+        return d.pos + d.rot.f * q.off.x + d.rot.r * q.off.y + d.rot.u * q.off.z;
+    };
     // Solid things from near to far, so that most of what is hidden is never painted
     bind(models);
     if (sc.showCars)
@@ -899,7 +973,7 @@ void gfx::scene(const Scene& sc) {
             if (s.kart[i].gone <= 0) drawKart(s.kart[i], sc.sway[i], sc.colour[i], len(s.kart[i].pos - cam.pos), sc.time);
     for (size_t c = 0; c < t.data.size(); c++) {
         const Cube& q = t.data[c];
-        const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+        const V3 at = where(q);
         const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000);
         if (back <= 0 || !seen(at, 100)) continue;
         const Sample& k = t.sample[int(q.s / t.length * t.n()) % t.n()];
@@ -919,7 +993,7 @@ void gfx::scene(const Scene& sc) {
         const float turn1 = 2 * float(M_PI);
         const int jump = int(sc.time * 9);
         auto box = [&](size_t c, const Cube& q, float wait, bool fake) {
-            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+            const V3 at = where(q);
             const float far = len(at - cam.pos), back = (1 - clampf(wait / .35f, 0, 1)) * arrive(far, sc.views > 1 ? 12000 : 24000);
             if (back <= 0 || !seen(at, 150)) return;
             const V3 f = norm(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
@@ -1077,16 +1151,13 @@ void gfx::scene(const Scene& sc) {
     state();
     auto hidden = [&](size_t i, float far) { const V3 at = world.featureAt[i]; const V3 d = at - cam.pos; return dot(d, d) > far * far || !seen(at, t.features[i].w + t.features[i].len); };
     // Then everything made of light, over it. First the bloom: what spills from bright things into the dark round them
-    ndv = 0;
+    ndv = ndi = 0;
     const Theme& th = THEMES[t.id];
     {
         const uint32_t L = t.mirror ? th.right : th.left, Rr = t.mirror ? th.left : th.right;
         const float far = sc.views > 1 ? 3500 : 6500;
         auto strip = [&](V3 a, V3 b, V3 c, V3 d, uint32_t col, int near, int away) {  // bright along a and b, nothing along d and c
-            if (ndv + 6 > MAX_DV) return;
-            const V3 p[4] = {a, b, c, d};
-            const uint32_t k[4] = {rgba(col, near), rgba(col, away), rgba(col, 0), rgba(col, 0)};
-            for (int i : {0, 1, 2, 0, 2, 3}) dv[ndv++] = {p[i].x, p[i].y, p[i].z, k[i]};
+            dquad(a, b, c, d, rgba(col, near), rgba(col, away), rgba(col, 0), rgba(col, 0));
         };
         const int n = t.n(), here = t.locate(cam.pos, sc.car >= 0 ? s.kart[sc.car].at.i : -1).i, span = int(far / Track::STEP);
         for (int j = -4; j < span; j++) {
@@ -1113,7 +1184,7 @@ void gfx::scene(const Scene& sc) {
         }
         for (size_t c = 0; c < t.data.size(); c++) {  // the modules, in a pale lime
             const Cube& q = t.data[c];
-            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+            const V3 at = where(q);
             const float d = len(at - cam.pos), reach = sc.views > 1 ? 5000 : 10000, k = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(d, reach);
             if (k <= 0 || !seen(at, 240)) continue;
             const float beat = .85f + .15f * sinf(sc.time * 4 + c), near = lerpf(.3f, 1, smooth(clampf((d - 250) / 1100, 0, 1)));  // softer close by, where it fills the view
@@ -1150,7 +1221,7 @@ void gfx::scene(const Scene& sc) {
                 }
             }
     }
-    const int soft = ndv;
+    const int soft = ndi;
     if (sc.showCars)
         for (int i = 0; i < race.cars; i++) {  // items that are not things are carried as a crystal in their own colour
             const ItemKind it = race.racer[i].item;
@@ -1402,7 +1473,7 @@ void gfx::scene(const Scene& sc) {
     if (!race.trial)
         for (size_t c = 0; c < t.cubes.size() && c < 160; c++) {
             const Cube& q = t.cubes[c];
-            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+            const V3 at = where(q);
             const float far = len(at - cam.pos), near = arrive(far, sc.views > 1 ? 5000 : 9000), k = (1 - clampf(race.cubeWait[c] / .35f, 0, 1)) * near;
             if (k <= 0 || !seen(at, 200)) continue;
             if (q.on < 0) glow(at - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, boxHue(sc.time, int(c)), int(150 * near));
@@ -1417,12 +1488,14 @@ void gfx::scene(const Scene& sc) {
         if (q.kind == IT_GLITCH) continue;
         const Sample k = t.on(q.way, q.s);
         const V3 back = (k.f * -q.vs - k.r * q.vlat) * (q.kind == IT_PURGE ? .16f : .1f), w = norm(cross(back, cam.pos - s.shot[i])) * (size * .2f);
-        if (ndv + 6 <= MAX_DV) {
+        if (room(6, 6)) {
             const V3 p = s.shot[i];
-            const DV e[6] = {{p.x + w.x, p.y + w.y, p.z + w.z, rgba(c, 210)}, {p.x - w.x, p.y - w.y, p.z - w.z, rgba(c, 210)}, {p.x + back.x, p.y + back.y, p.z + back.z, rgba(c, 0)},
-                             {p.x + w.x * .4f, p.y + w.y * .4f, p.z + w.z * .4f, rgba(C_WHITE, 240)}, {p.x - w.x * .4f, p.y - w.y * .4f, p.z - w.z * .4f, rgba(C_WHITE, 240)}, {p.x + back.x * .7f, p.y + back.y * .7f, p.z + back.z * .7f, rgba(C_WHITE, 0)}};
-            memcpy(dv + ndv, e, sizeof e);
-            ndv += 6;
+            for (float z : {1.f, .4f}) {  // a white tail inside a coloured one
+                const uint32_t q = z == 1 ? c : C_WHITE;
+                const int at = point(p + w * z, rgba(q, z == 1 ? 210 : 240));
+                point(p - w * z, rgba(q, z == 1 ? 210 : 240)); point(p + back * (z == 1 ? 1.f : .7f), rgba(q, 0));
+                join(at, at + 1, at + 2);
+            }
         }
     }
     if (sc.showCars)
@@ -1492,10 +1565,12 @@ void gfx::scene(const Scene& sc) {
     glDepthMask(GL_FALSE);
     glBindBuffer(GL_ARRAY_BUFFER, vbDyn);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(ndv * sizeof(DV)), dv, GL_STREAM_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibDyn);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(ndi * 2), di, GL_STREAM_DRAW);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE);  // the bloom adds to what is there
     drawDynamic(0, soft);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    drawDynamic(soft, ndv - soft);
+    drawDynamic(soft, ndi - soft);
     glDepthMask(GL_TRUE);
     lines = 0;
 }
@@ -1596,6 +1671,14 @@ static void flush(bool flat) {
     nuv = 0;
 }
 void gfx::end() { flush(false); }
+void gfx::done() {
+    // Nobody looks at the depths again: the graphics chip need not write them out to memory
+    static auto drop = (PFNGLDISCARDFRAMEBUFFEREXTPROC)eglGetProcAddress("glDiscardFramebufferEXT");
+    static const char* ext = (const char*)glGetString(GL_EXTENSIONS);
+    static const bool can = drop && ext && strstr(ext, "GL_EXT_discard_framebuffer");
+    const GLenum depth = GL_DEPTH_EXT;
+    if (can) drop(GL_FRAMEBUFFER, 1, &depth);
+}
 
 void gfx::line(float x0, float y0, float x1, float y1, float w, uint32_t c) {
     const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);

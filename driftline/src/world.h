@@ -2,15 +2,18 @@
 #pragma once
 #include "mesh.h"
 
+const V3 SUN = norm(V3(.35f, -.45f, .82f));
 struct Pack {  // triangles over a list of distinct points, so that a shared corner is stored and worked out once
     std::vector<SV> points;
     std::vector<uint16_t> index;
-    Mesh add(const MeshBuilder& b, const Mesh& m);  // moves one model in
+    // Moves one model in. The light on one that stands still never changes, so it is worked out here, and neighbours of the
+    // same colour can share their corners however they are turned
+    Mesh add(const MeshBuilder& b, const Mesh& m, bool still = false);
 };
 struct Chunk {
-    static constexpr int FINE = 3;
-    static constexpr float FROM[FINE] = {10000, 19000, 29000};  // beyond these, what is thinner than THIN is left out: about half a pixel
-    static constexpr float THIN[FINE] = {8, 15, 23};
+    static constexpr int FINE = 4;
+    static constexpr float FROM[FINE] = {5000, 10000, 19000, 29000};  // beyond these, what is thinner than THIN is left out: about half a pixel
+    static constexpr float THIN[FINE] = {4, 8, 15, 23};
     V3 centre; float radius; Mesh mesh;
     int upTo[FINE] = {};  // the thinnest come last, so that drawing can stop before them
 };
@@ -37,6 +40,10 @@ struct World {
     std::vector<V3> air;            // the way of what flies, a loop over the track
     Mesh prop[NUM_PROPS];
     Mesh sky, ground;
+    // What of the sky can be in the picture, looking each way round: the same triangles in the same order, without the rest
+    static constexpr int WAYS = 12;
+    static constexpr float WIDE = 78 * float(M_PI) / 180;  // how far each reaches to either side
+    Mesh skyWay[WAYS];
 };
 void buildWorld(const Track& t, World& w);
 void buildSky(MeshBuilder& b, const Theme& t);

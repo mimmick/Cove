@@ -5,6 +5,7 @@
 //   game checks     only the checks
 #include "../src/game.h"
 #include "../src/cars.h"
+#include "../src/governor.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <cstdio>
@@ -313,7 +314,8 @@ int main(int argc, char** argv) {
             for (LightWall& w : g.race.walls) w = LightWall();
             static Track t; t.build(0, false);
             int at = 0, best = 0;
-            for (int i = 0, n = 0; i < t.n() * 2; i++) { n = fabsf(t.sample[t.wrap(i)].bend) < 1 / 9000.f ? n + 1 : 0; if (n > best) best = n, at = i - n; }
+            auto bare = [&](float at) { for (const Feature& f : t.features) if (f.way < 0 && at > f.s - 500 && at < f.s + f.len + 500) return false; return true; };  // no pads or ramps
+            for (int i = 0, n = 0; i < t.n() * 2; i++) { const Sample& q = t.sample[t.wrap(i)]; n = fabsf(q.bend) < 1 / 9000.f && bare(q.s) ? n + 1 : 0; if (n > best) best = n, at = i - n; }
             const Sample s = t.sample[t.wrap(at + 12)];
             for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 9;  // nobody else in the way
             // The wall runs along the middle of the road, laid by car 1
@@ -411,6 +413,39 @@ int main(int argc, char** argv) {
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "tricks") return 0;
     }
+    if (what.empty() || what == "map") {  // the dots of the cars lie on the line of the road, mirrored too
+        const bool was = cfg.on(S_MIRROR);
+        for (int id = 0; id < NUM_TRACKS; id++) for (int mir = 0; mir < 2; mir++) {
+            cfg.v[S_MIRROR] = float(mir);
+            race(id, -9);
+            V3 grid[MAX_CARS];
+            for (int i = 0; i < g.race.cars; i++) grid[i] = g.now().kart[i].pos;
+            float moved = 0;
+            while (g.race.clock < -.1f) { step(16666667, false); for (int i = 0; i < g.race.cars; i++) moved = fmaxf(moved, len(g.now().kart[i].pos - grid[i])); }
+            check(moved < 40, "%s%s: nobody is pushed off their place on the grid before the start (%.0f)", TRACKS[id].name, mir ? " mirrored" : "", moved);
+            const auto& o = g.outline[id];
+            float worst = 0;
+            for (const Sample& k : g.race.track.sample) {
+                const V3 p = g.onMap(k.pos);
+                float best = 9;
+                for (int i = 0; i < Game::OUTLINE; i++) {
+                    const int j = (i + 1) % Game::OUTLINE;
+                    const V3 a(o.x[i], o.y[i], 0), d = V3(o.x[j], o.y[j], 0) - a;
+                    best = fminf(best, len(p - a - d * clampf(dot(p - a, d) / fmaxf(dot(d, d), 1e-9f), 0, 1)));
+                }
+                worst = fmaxf(worst, best);
+            }
+            check(worst * 200 < 2, "%s%s: the middle of the road is at most %.1f pixels off its line on a map of 200", TRACKS[id].name, mir ? " mirrored" : "", worst * 200);
+            float sharp = 0;  // a way that keeps too far to the inside of a bend would fold over itself
+            for (const Cut& c : g.race.track.cuts) for (int i = c.in + 1; i < c.out; i++)
+                sharp = fmaxf(sharp, acosf(clampf(dot(norm(c.sample[i].pos - c.sample[i - 1].pos), norm(c.sample[i + 1].pos - c.sample[i].pos)), -1, 1)) * 57.3f);
+            check(sharp < 15, "%s%s: its other ways run smoothly, %.1f degrees from one piece to the next at most", TRACKS[id].name, mir ? " mirrored" : "", sharp);
+            if (mir) { run(3); shot(("map" + std::to_string(id)).c_str()); }
+        }
+        cfg.v[S_MIRROR] = was;
+        g.mirror = was;
+        if (what == "map") return 0;
+    }
     if (what.empty() || what == "feel") {  // the start, how steering builds up, and what is solid
         g.autopilot = false;
         const float help = cfg.v[S_HELP], gas = cfg.v[S_AUTO_GAS];
@@ -427,11 +462,11 @@ int main(int argc, char** argv) {
             if (i >= 2) { while (g.race.clock < -.2f) step(16666667, g.race.clock > -.25f); shot("9b-revs" + std::to_string(i)); }
             while (g.race.clock < .25f) step(16666667, false);
             shot("9b-start" + std::to_string(i));
-            while (g.race.clock < 2.5f) step(16666667, false);
+            while (g.race.clock < 1.6f) step(16666667, false);  // before the road begins to swing: nobody steers
             got[i] = k.progress;
             key1(AXIS_FLAG | AX_RT, 0);
         }
-        for (int i = 0; i < 4; i++) printf("     accelerating %s: %.0f from the line after 2.5 s\n", as[i], got[i]);
+        for (int i = 0; i < 4; i++) printf("     accelerating %s: %.0f from the line after 1.6 s\n", as[i], got[i]);
         check(got[2] > got[1] + 40 && got[1] > got[0] + 60 && got[3] < got[0] - 100, "the start pays for good timing, and not for haste");
         for (bool pad : {true, false}) {
             race(0, 4); input.releaseAll();
@@ -788,9 +823,9 @@ int main(int argc, char** argv) {
         check(!late && k.boost < 20, "an empty meter gives no boost while the button is held (%d frames, %.1f in it)", late, k.boost);
         {   // The meter fills by itself, 1.6 a second. And a real second takes a car 60% further than a second of the physics
             alone(); key1(RT, 1); run(1); fill(20);
-            const float from = k.progress, t0 = g.race.clock; float sum = 0; int n = 0;
+            const float t0 = g.race.clock; const V3 from = k.pos; float sum = 0; int n = 0;
             for (int i = 0; i < 60; i++) { step(16666667, false); sum += speed(); n++; }
-            const float dt = g.race.clock - t0, went = (k.progress - from) / dt / (sum / n), got = (k.boost - 20) / dt;
+            const float dt = g.race.clock - t0, went = len(k.pos - from) / dt / (sum / n), got = (k.boost - 20) / dt;
             check(fabsf(got - 1.6f) < .1f && went > 1.5f && went < 1.7f, "boost comes back at %.2f a second, and time runs %.2f times as fast", got, went);
         }
         for (int look = 0; look < 8; look++) {  // how far a drift has got shows on the car, whichever kind it is
@@ -917,12 +952,36 @@ int main(int argc, char** argv) {
             Settings n; n.load(SAVE.c_str());
             check(n.i(S_BODY) == 3 && n.bind[A_GAS][0] == BTN_R1 && n.i(S_HINTS) == 1, "settings of 1.2 are kept, with the new buttons");
         }
+        {   // of 2.2: what is new since then has its defaults, and all buttons stay
+            const uint32_t m = 0x444c0000 + 3 + (S_HDR << 8);
+            const float body = cfg.v[S_BODY]; cfg.v[S_BODY] = 5;
+            FILE* f = fopen((SAVE + "/settings.bin").c_str(), "wb"); fwrite(&m, 4, 1, f); fwrite(cfg.v, 4, S_HDR, f); fwrite(cfg.bind, sizeof cfg.bind, 1, f); fclose(f);
+            cfg.v[S_BODY] = body;
+            Settings n; n.load(SAVE.c_str());
+            check(n.i(S_BODY) == 5 && n.i(S_HDR) == 1 && n.on(S_SMOOTH) && n.i(S_STEP) == 0 && !memcmp(n.bind, cfg.bind, sizeof cfg.bind), "settings of 2.2 are kept, HDR and smoothing start switched on");
+        }
+        {   // the resolution goes down when the graphics chip is what is slow, and up again only when there is much to spare
+            Governor v; int step = 0;
+            for (int i = 0; i < 40; i++) step = v.look(step, 60, 60, 4, .8f);
+            check(step == 0, "a smooth race stays sharp");
+            for (int i = 0; i < 20; i++) step = v.look(step, 40, 60, 14, 1.4f);
+            check(step == 0, "a busy processor does not make the picture coarser");
+            for (int i = 0; i < 9; i++) step = v.look(step, 45, 60, 4, 1.3f);
+            check(step == 1, "a slow graphics chip does, by one step at a time (%d)", step);
+            for (int i = 0; i < 200; i++) step = v.look(step, 45, 60, 4, 1.3f);
+            check(step == Governor::STEPS - 1, "and never beyond the last (%d)", step);
+            step = v.load(step); for (int i = 0; i < 40; i++) step = v.look(step, 60, 60, 4, .3f);
+            const int before = step; step = v.load(step);
+            check(step == before, "a step that was too slow is not tried again (%d)", step);
+            Governor fresh; for (int i = 0; i < 40; i++) fresh.look(2, 60, 60, 4, .3f);
+            check(fresh.load(2) == 1, "after an easy race in a later session it gets sharper again");
+        }
         records.cup[1][1][0] = 2; records.save();
-        for (uint32_t old : {0x444c5201u, 0x444c5202u, 0x444c5203u}) {
+        for (uint32_t old : {0x444c5201u, 0x444c5202u, 0x444c5203u, 0x444c5205u}) {
             records.save();
             FILE* f = fopen((SAVE + "/records.bin").c_str(), "r+b"); fwrite(&old, 4, 1, f); fclose(f);
             Records c; c.load(SAVE.c_str());
-            check(c.race[2][1][0] == 0 && c.cup[1][1][0] == 2, "times from 1.%d are cleared, its cups are kept", int(old & 15) - 1);
+            check(c.race[2][1][0] == 0 && c.cup[1][1][0] == 2, "times of file version %d are cleared, its cups are kept", int(old & 15));
         }
     }
     if (what.empty()) puts("done");

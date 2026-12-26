@@ -45,6 +45,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
     cars = n; speedClass = cls; skill = botSkill; trial = timeTrial;
     running = false;
     clock = -9;
+    traffic.clear(); away.clear();
     phase = Turnover();
     ticks = 0;
     rng = seed | 1;
@@ -453,26 +454,33 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
     return o;
 }
 
-V3 Race::riding(const Cube& c, float t) const {
-    const Danger d = danger(track.hazards[c.on], t);
-    return d.pos + d.rot.f * c.off.x + d.rot.r * c.off.y + d.rot.u * c.off.z;
-}
-
 void Race::haul() {
     int n = 0;
     for (const Hazard& z : track.hazards) {
         if (z.kind != HZ_SLIDER && (z.kind != HZ_TANKER || z.look != LK_RAMP)) continue;
-        const Danger d = danger(z, clock - REAL_DT);
+        const Danger d = traffic.empty() ? danger(z, clock - REAL_DT) : traffic[first[&z - track.hazards.data()]];  // where the last tick left it
         const float turn = 2 * float(M_PI) / z.period;
         physics::carrier(n++, d.pos, d.rot, z.kind == HZ_SLIDER ? d.rot.r * (cosf((clock - REAL_DT + z.phase) * turn) * turn * z.w / TEMPO) : d.rot.f * fabsf(z.period), true);
     }
-    traffic.clear();
-    first.resize(track.hazards.size());
+    const bool all = traffic.empty();
+    if (all) first.resize(track.hazards.size());
+    size_t at = 0;
     for (size_t j = 0; j < track.hazards.size(); j++) {
         const Hazard& z = track.hazards[j];
-        first[j] = int(traffic.size());
-        if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) for (int part = 0; part < z.parts(); part++) traffic.push_back(danger(z, clock, part));
+        if (all) first[j] = int(traffic.size());
+        if (z.kind != HZ_TANKER && z.kind != HZ_SLIDER) continue;
+        for (int part = 0; part < z.parts(); part++, at++) {
+            if (all) { traffic.push_back(danger(z, clock, part)); away.push_back(0); continue; }
+            const bool look = (hauled + at) % 8 == 0;
+            if (away[at] && !look) continue;
+            traffic[at] = danger(z, clock, part);
+            if (look && z.kind != HZ_SLIDER && z.look != LK_RAMP) {  // what cars can stand on never stops
+                away[at] = 1;
+                for (int i = 0; i < cars && away[at]; i++) away[at] = fabsf(distance(track, traffic[at].s, physics::kart(i).at.s)) > 6500;
+            }
+        }
     }
+    hauled++;
     auto move = [&](std::vector<Cube>& all) {
         for (Cube& q : all) {
             if (q.on < 0) continue;

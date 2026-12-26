@@ -47,12 +47,11 @@ void Game::loaded() {  // on the rendering thread, once the worker is finished
     done = busy = false;
     gfx::useTrack();
     const Outline& o = outline[loadedId];
-    // Both corners of the outline come from the unmirrored track
     V3 lo = race.track.sample[0].pos, hi = lo;
     for (const Sample& k : race.track.sample) { lo = {fminf(lo.x, k.pos.x), fminf(lo.y, k.pos.y), 0}; hi = {fmaxf(hi.x, k.pos.x), fmaxf(hi.y, k.pos.y), 0}; }
     mapK = o.w / fmaxf(hi.x - lo.x, 1);
     mapX = lo.x;
-    mapY = lo.y;
+    mapY = loadedMirror ? -hi.y : lo.y;
     if (waiting) { waiting = false; line(); }
 }
 void Game::outlines() {
@@ -69,7 +68,7 @@ void Game::outlines() {
             o.y[i] = (p.y - lo.y) * s;
         }
         o.h = (hi.y - lo.y) * s;
-        o.w = (hi.x - lo.x) * s;
+        o.w = (hi.x - lo.x) * s;  // last: it says that the rest is there
     }
 }
 
@@ -847,6 +846,7 @@ void Game::render(int w, int h) {
     }
     gfx::end();
     previews();
+    gfx::done();
 }
 
 void Game::world() {

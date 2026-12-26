@@ -1,7 +1,7 @@
 #include "world.h"
 #include <algorithm>
 
-Mesh Pack::add(const MeshBuilder& b, const Mesh& m) {
+Mesh Pack::add(const MeshBuilder& b, const Mesh& m, bool still) {
     Mesh o = m;
     o.first = int(index.size());
     o.base = int(points.size());
@@ -10,7 +10,13 @@ Mesh Pack::add(const MeshBuilder& b, const Mesh& m) {
     std::vector<int32_t> slot(slots, -1);
     index.reserve(index.size() + m.count);
     for (int c = 0; c < m.count; c++) {
-        const SV& p = b.out[m.first + c];
+        SV p = b.out[m.first + c];
+        if (p.nw == 127) p.nx = p.ny = p.nz = 0;  // always fully lit, so it does not matter where it faces
+        else if (still) {  // as VS3 in render.cpp does
+            const float d = floorf(fmaxf(dot(V3(p.nx, p.ny, p.nz) * (1 / 127.f), SUN), 0) * 4 + .5f) * .25f;
+            p.nx = p.ny = p.nz = 0;
+            p.nw = int8_t(lrintf(d * 126));  // 127 is kept for what glows
+        }
         uint32_t w[5], h = 2166136261u;
         memcpy(w, &p, sizeof w);
         for (uint32_t k : w) h = (h ^ k) * 16777619u, h ^= h >> 15;
@@ -1044,7 +1050,9 @@ struct Builder {
                 const int at = t.wrap(i);
                 if (at < from || at >= to) continue;
                 const Sample& k = t.sample[at];
-                if (!walled(k, s) || !walled(t.sample[t.wrap(i + 2)], s) || !walled(t.sample[t.wrap(i - 2)], s) || k.u.z < .5f) continue;
+                bool free = k.u.z >= .5f;
+                for (int e = -5; e <= 5 && free; e++) free = walled(t.sample[t.wrap(i + e)], s);  // and well clear of the way into a route
+                if (!free) continue;
                 const float lat = s * (k.half + (s < 0 ? k.outL : k.outR) + 90), h = Track::height(k, s * k.half);
                 const V3 x = norm(k.f - k.r * (s * .3f)), in = norm(k.r * -s - k.f * .3f), o = P(k, lat, h + 262);
                 if (!roof(k, 700)) continue;
@@ -1096,6 +1104,7 @@ struct Builder {
     bool arch(int i) {
         const Sample& k = t.sample[i];
         if (k.flags & (TF_GAP | TF_MAG | TF_TUNNEL) || !walled(k, -1) || !walled(k, 1) || k.u.z < .85f || !roof(k, 1400)) return false;
+        for (int e = -6; e <= 6; e++) if (!walled(t.sample[t.wrap(i + e)], -1) || !walled(t.sample[t.wrap(i + e)], 1)) return false;  // its feet stand well clear of the way into a route
         for (const Bend& q : bends) if (fabsf(remainderf(float(i - (q.from - 17)), float(n))) < 9) return false;  // the big signs come first
         for (const Hazard& z : t.hazards) if (z.kind != HZ_TANKER && z.way < 0 && fabsf(apart(z.s, k.s)) < 1300) return false;
         const Frame f = frame(k);
@@ -1396,7 +1405,7 @@ struct Builder {
             for (float e : {-1.f, 1.f}) { b.quad(f.at(e * (a + 2), -a * .9f, top - 60), f.at(e * (a + 2), a * .9f, top - 60), f.at(e * (a + 2), a * .9f, top - 24), f.at(e * (a + 2), -a * .9f, top - 24), f.f * e, lit(th.accent)); b.quad(f.at(e * (a + 2), -14, ground), f.at(e * (a + 2), 14, ground), f.at(e * (a + 2), 14, top - 80), f.at(e * (a + 2), -14, top - 80), f.f * e, lit(mix(e < 0 ? left : right, CONCRETE, .3f))); }
             b.layer = 0;
             if (m.kind == PR_GEAR) for (float e : {-1.f, 1.f}) obox(b, f, {e * 210 - 50, -90, top}, {e * 210 + 50, 90, top + 1020 * m.size + 90}, dark, lit(th.accent), false);
-            w.city.push_back(Chunk{V3(o.x, o.y, (ground + top) / 2) + w.origin, (top - ground) * .5f + 1500, w.pack.add(b, b.end())});
+            w.city.push_back(Chunk{V3(o.x, o.y, (ground + top) / 2) + w.origin, (top - ground) * .5f + 1500, w.pack.add(b, b.end(), true)});
             j++;
         }
         bool used[NUM_PROPS] = {};
@@ -1542,7 +1551,7 @@ struct Builder {
                 if (l.cell == c) { any = true; building(l.p, l.size, l.high, ground, rnd, KIND[t.id]); }
             if (!any) continue;
             for (const SV& p : b.out) { lo = {fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)}; hi = {fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z)}; }
-            w.city.push_back(Chunk{(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, w.pack.add(b, b.end())});
+            w.city.push_back(Chunk{(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, w.pack.add(b, b.end(), true)});
         }
         // Far below: the grid
         b.out.clear();
@@ -1559,7 +1568,7 @@ struct Builder {
                 b.fade({y0, x - W, ground}, {y0, x + W, ground}, {y1, x + W, ground}, {y1, x - W, ground}, {0, 0, 1}, fadeAt(y0), fadeAt(y1));
                 b.layer = 0;
             }
-        w.ground = w.pack.add(b, b.end());
+        w.ground = w.pack.add(b, b.end(), true);
     }
 };
 // A stretch of the model that is drawn or left out as one. Its thinnest triangles go to the end, see Chunk
@@ -1578,7 +1587,7 @@ Chunk chunk(World& w, MeshBuilder& b, const Mesh& m, V3 centre, float radius) {
         for (size_t i = 0; i < grade.size(); i++) if (grade[i] == g) for (int k = 0; k < 3; k++) b.out[to++] = in[i * 3 + k];
         if (g < Chunk::FINE) c.upTo[Chunk::FINE - 1 - g] = int(to) - m.first;
     }
-    c.mesh = w.pack.add(b, m);
+    c.mesh = w.pack.add(b, m, true);
     return c;
 }
 }  // namespace
@@ -1646,4 +1655,25 @@ void buildWorld(const Track& t, World& w) {
     b.begin(4);
     buildSky(b, THEMES[t.id]);
     w.sky = w.pack.add(b, b.endReversed());
+    std::vector<uint16_t> all(w.pack.index.begin() + w.sky.first, w.pack.index.begin() + w.sky.first + w.sky.count);
+    for (int k = 0; k < World::WAYS; k++) {
+        const float way = k * 2 * float(M_PI) / World::WAYS;
+        Mesh& m = w.skyWay[k];
+        m = w.sky;
+        m.first = int(w.pack.index.size());
+        for (size_t i = 0; i < all.size(); i += 3) {
+            // One end inside, or ends on both sides of what can be seen. What lies near the poles is seen from everywhere
+            bool in = false, left = false, right = false;
+            for (int j = 0; j < 3; j++) {
+                const SV& p = w.pack.points[w.sky.base + all[i + j]];
+                const float x = p.x, y = p.y, flat = sqrtf(x * x + y * y);
+                if (flat < fabsf(float(p.z)) * .3f) { in = true; break; }
+                const float a = remainderf(atan2f(y, x) - way, 2 * float(M_PI));
+                in |= fabsf(a) < World::WIDE;
+                (a < 0 ? left : right) |= fabsf(a) < float(M_PI) / 2;
+            }
+            if (in || (left && right)) for (int j = 0; j < 3; j++) w.pack.index.push_back(all[i + j]);
+        }
+        m.count = int(w.pack.index.size()) - m.first;
+    }
 }

@@ -33,7 +33,7 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. It shows on the car: a coat of light, wings and rings. There are 52 tricks, from a whip or a tabletop to a twisted double backflip: the faster you hit the ramp and the more modules you carry, the wilder they get. The stick asks for the kind, in six directions, and also swings the car a little in the middle of one. Press again in the air, or point another way with the button held, and one trick runs on into the next, up to three in a jump. There is a quarter of a second between them, and each plays the next note of a chord in tune with the music. Each one more is worth a longer burst of speed on landing
 - Data Acceleration Modules, little circuit boards, stand along every track. Each one on board adds pull and a little speed, up to 16: 40% more pull and 5.6% more top speed. A hit knocks half of them out in a ring around the car, for anyone to pick up
 - Green pads fill the boost meter while you drive over them. Magnetic chambers pull you through their coils to top speed and spend no boost
-- Every track is two to two and a half kilometres long and has one idea that everything on it follows: a drift school, water, leaps, traffic, an assembly line, half-pipes, a climb, and a finale with a bit of all. Long bends are made to be one drift, and some follow straight on from each other the other way
+- Every track is two to two and a half kilometres long and has one idea that everything on it follows: a drift school, water, leaps, traffic, an assembly line, half-pipes, a climb, and a finale with a bit of all. Long bends are made to be one drift, and some follow straight on from each other the other way. The straights swing and roll, with pads, ramps and kickers along them, so that there is always something to go for
 - Every track has other routes, nearly roads of their own: beside the main road, on their side, or above it, with their own bends, pads, boxes and hazards. Most also have a backdoor, a green gate with a narrow way behind it. None of them is much faster or slower than the road. Some open or close with every lap, and the map shows which
 - Half-pipes have pads near their rims that throw a car up for a trick, many with a box in the air above
 - The outside of 66 bends rises into a wide bank, most with a kicker at the end that throws a car up for a trick. Boost pads are few: at most one in a bend, and well apart elsewhere. Some slide from side to side, and some lie elsewhere in the second lap. Moving floors carry a car along or slow it down
@@ -51,6 +51,8 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Keys count when Android first hands them over, which is a frame earlier than usual. A frame starts as late as it can and still be on time, so the picture shows newer input. Show FPS also shows how long a press takes to reach the picture
 - Ten vehicles that drive themselves, shared with Boostline: Extra Life, Final Boss, Egg Hunter, Level Six, Gatecrasher and Disc Jockey on four wheels, and the light cycles Glowdillo, Third Key, Insert Coin and Glitchzilla on two
 - Glow around everything bright, and faint lines like an old arcade screen. Those can be turned off under Settings, Video
+- HDR on a TV and box that can show it, tuned for OLED or for mini-LED under Settings, Video. Black stays black, plain things keep their usual brightness, and what glows gets far brighter than white. On any other screen the picture is the usual one
+- *Keep it smooth* makes the picture a little coarser when a race runs slowly because of the graphics chip, and sharp again when there is time to spare. The speed of the game stays the same
 - Drones, haulers, rays, cranes, gears and robots move in the background
 - 1.9 MB download for 32-bit ARM. Android 8 or newer
 
@@ -80,6 +82,9 @@ Every button can be changed in Settings. The remote also gets steering help, whi
 - The game advances at a fixed 192 ticks a second, apart from drawing. Each tick is 1/120 s of the physics, which therefore runs 1.6 times as fast as real time: cars go 60% faster and still take every bend, ramp and gap on the path it was made for. The picture is a moment between the two newest ticks. The same timed input gives exactly the same drive at 24, 60 and 500 frames a second
 - Cars are RocketSim cars on their suspension. `src/physics.cpp` turns gravity towards the road, so loops, wall rides and corkscrews drive like flat ground, and adds the drift, hover and off-road rules
 - Three or four players are drawn at 30 frames a second, so that slow TV boxes keep up. The ticks stay at 192
+- What a TV's graphics chip has to read is kept small: positions apart from colours, so that it can place a triangle before it reads the rest, points shared between triangles, light worked out ahead for all that stands still, and only the part of the sky that is in view. Depth is thrown away after each frame instead of being written to memory
+- HDR is HLG with 10 bits a colour, written straight from the vertex shader, with no pass over the picture afterwards. See `src/render.cpp`
+- City traffic with nobody near moves every eighth tick. Android 13 and newer is told how long a frame may take, so that it picks the right clock speed
 - Tracks, models, music and effects are generated in code at launch and on the loading screen
 
 ## Build

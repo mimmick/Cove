@@ -227,12 +227,22 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
     const Outline& o = outline[id];
     const float ox = x - o.w * size / 2, oy = y - o.h * size / 2;
     auto P = [&](float a, float b) { return V3(ox + a * size, oy + (mirrored ? o.h - b : b) * size, 0); };
-    for (int pass = 0; pass < 2; pass++)
+    if (o.w <= 0) return;  // still being drawn up
+    // One band all the way round, whose pieces share their ends: laid over one another they would show as darker spots
+    V3 at[OUTLINE], out[OUTLINE];
+    for (int i = 0; i < OUTLINE; i++) at[i] = P(o.x[i], o.y[i]);
+    for (int i = 0; i < OUTLINE; i++) {
+        const V3 d = norm(at[(i + 1) % OUTLINE] - at[(i + OUTLINE - 1) % OUTLINE]);
+        out[i] = V3(-d.y, d.x, 0);
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        const float w = (pass ? wide : wide + 5) / 2;
         for (int i = 0; i < OUTLINE; i++) {
             const int j = (i + 1) % OUTLINE;
-            const V3 a = P(o.x[i], o.y[i]), b = P(o.x[j], o.y[j]);
-            gfx::line(a.x, a.y, b.x, b.y, pass ? wide : wide + 5, pass ? rgba(0xe6eaff, 165) : rgba(C_INK, 120));
+            const V3 q[4] = {at[i] + out[i] * w, at[j] + out[j] * w, at[i] - out[i] * w, at[j] - out[j] * w};
+            gfx::quad(q, pass ? rgba(0xe6eaff, 165) : rgba(C_INK, 120));
         }
+    }
     const V3 a = P(o.x[0], o.y[0]);
     gfx::rect(a.x - 3, a.y - 8, 6, 16, rgba(C_YELLOW));
     if (!s) return;
@@ -241,7 +251,7 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
         const uint32_t col = !c.open(s->phase) ? rgba(0xff5a6a, 90) : c.route ? rgba(THEMES[id].accent, 220) : rgba(0x5dff6a, 200);
         const int N = c.route ? 18 : 8;
         for (int i = 0; i <= N; i++) {
-            const V3 q = c.sample[c.in + (c.out - c.in) * i / N].pos, b = P((q.x - mapX) * mapK, ((mirrored ? -q.y : q.y) - mapY) * mapK);
+            const V3 q = c.sample[c.in + (c.out - c.in) * i / N].pos, m = onMap(q), b = P(m.x, m.y);
             if (i) gfx::line(a.x, a.y, b.x, b.y, 2.5f, col);
             a = b;
         }
@@ -249,7 +259,7 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
     for (int n = race.cars - 1; n >= 0; n--) {  // the leader on top, and players above everyone
         const int i = race.order[n];
         const Kart& k = s->kart[i];
-        const V3 p = P((k.pos.x - mapX) * mapK, ((mirrored ? -k.pos.y : k.pos.y) - mapY) * mapK);
+        const V3 m = onMap(k.pos), p = P(m.x, m.y);
         const int d = driver(i);
         gfx::arc(p.x, p.y, 0, d >= 0 ? 10 : 7, 0, 2 * PI, rgba(d >= 0 ? C_WHITE : C_INK));
         gfx::arc(p.x, p.y, 0, d >= 0 ? 7 : 5, 0, 2 * PI, rgba(d >= 0 && numPlayers > 1 ? PLAYER_COLOR[d] : COLOURS[colours[i]].neon));

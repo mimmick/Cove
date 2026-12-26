@@ -182,7 +182,7 @@ struct Track {
     void build(int id, bool mirror);
     int n() const { return int(sample.size()); }
     int wrap(int i) const { const int k = i % n(); return k < 0 ? k + n() : k; }
-    float wrapS(float s) const { s = fmodf(s, length); return s < 0 ? s + length : s; }
+    float wrapS(float s) const { if (s >= 0 && s < length) return s; s = fmodf(s, length); return s < 0 ? s + length : s; }
     Sample at(float s) const;                                 // between two samples
     static float height(const Sample& k, float lat);          // of the road's surface above its own frame
     V3 surface(const Sample& k, float lat) const { return k.pos + k.r * lat + k.u * height(k, lat); }

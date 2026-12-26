@@ -1,15 +1,18 @@
 // Android shell: window, input, audio device and frame pacing. No Java.
 #include "audio.h"
 #include "game.h"
+#include "governor.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <aaudio/AAudio.h>
 #include <android/choreographer.h>
+#include <android/data_space.h>
 #include <android/log.h>
 #include <android/window.h>
 #include <android_native_app_glue.h>
 #include <atomic>
 #include <cerrno>
+#include <algorithm>
 #include <ctime>
 #include <dlfcn.h>
 #include <initializer_list>
@@ -30,6 +33,7 @@ static void sleepUntil(int64_t t) {
 }
 
 static Game game;
+static Governor governor;
 
 // ---- Video ----------------------------------------------------------------
 static struct Video {
@@ -38,17 +42,22 @@ static struct Video {
     EGLSurface surf = EGL_NO_SURFACE;
     EGLContext ctx = EGL_NO_CONTEXT;
     EGLint w = 0, h = 0;
-    int msaa = -1;
+    int msaa = -1, hdr = 0;
+    // Tells the system what the numbers in the picture mean. Android 9 and later
+    int32_t (*space)(ANativeWindow*, int32_t) = nullptr;
+    void load() { if (void* lib = dlopen("libandroid.so", RTLD_NOW)) space = (decltype(space))dlsym(lib, "ANativeWindow_setBuffersDataSpace"); }
 
-    bool choose(int samples) {
+    // Ten bits a colour for HDR. Its two bits of alpha leave a pixel as large as before
+    bool choose(int samples, int bits) {
         const int depths[] = {24, 16};
         for (int s = samples; ; s = s > 2 ? 2 : 0) {
             for (int d : depths) {
                 const EGLint a[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-                                    EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, d,
+                                    EGL_RED_SIZE, bits, EGL_GREEN_SIZE, bits, EGL_BLUE_SIZE, bits, EGL_ALPHA_SIZE, bits > 8 ? 2 : 0, EGL_DEPTH_SIZE, d,
                                     EGL_SAMPLE_BUFFERS, s ? 1 : 0, EGL_SAMPLES, s, EGL_NONE};
                 EGLint n = 0;
-                if (eglChooseConfig(dpy, a, &conf, 1, &n) && n > 0) return true;
+                EGLint red = 0;
+                if (eglChooseConfig(dpy, a, &conf, 1, &n) && n > 0 && (bits == 8 || (eglGetConfigAttrib(dpy, conf, EGL_RED_SIZE, &red) && red == bits))) return true;
             }
             if (!s) return false;
         }
@@ -67,18 +76,28 @@ static struct Video {
             if (!eglInitialize(dpy, nullptr, nullptr)) { dpy = EGL_NO_DISPLAY; return false; }
         }
         int want = MSAA_SAMPLES[cfg.i(S_MSAA)];
-        close(want != msaa);
-        if (ctx == EGL_NO_CONTEXT && !choose(want)) return false;
+        int deep = space && game.hdrScreen ? cfg.i(S_HDR) : 0;
+        close(want != msaa || deep != hdr);
+        if (ctx == EGL_NO_CONTEXT) {
+            if (deep && !choose(want, 10)) deep = 0, game.hdrScreen = false;
+            if (!deep && !choose(want, 8)) return false;
+        }
         msaa = want;
+        hdr = deep;
         // Draw at the chosen height and let the display hardware scale it up
         ANativeWindow_setBuffersGeometry(win, 0, 0, 0);
         int ww = ANativeWindow_getWidth(win), wh = ANativeWindow_getHeight(win), rh = RES_HEIGHTS[cfg.i(S_RESOLUTION)];
         if (ww < 1 || wh < 1) return false;
         if (rh > wh) rh = wh;
+        if (cfg.on(S_SMOOTH)) rh = std::max(std::min(rh, 360), int(rh * Governor::SCALE[cfg.i(S_STEP)] + .5f) & ~1);
         EGLint fmt = 0;
         eglGetConfigAttrib(dpy, conf, EGL_NATIVE_VISUAL_ID, &fmt);
         ANativeWindow_setBuffersGeometry(win, (rh * ww / wh + 1) & ~1, rh, fmt);
         surf = eglCreateWindowSurface(dpy, conf, win, nullptr);
+        if (space) {
+            const int32_t e = space(win, hdr ? ADATASPACE_BT2020_HLG : ADATASPACE_UNKNOWN);
+            if (hdr && e) { LOGI("no HDR: %d", e); game.hdrScreen = false; close(true); return open(win); }
+        }
         bool fresh = ctx == EGL_NO_CONTEXT;
         if (fresh) {
             const EGLint a[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
@@ -92,8 +111,8 @@ static struct Video {
         EGLBoolean ok = eglSwapInterval(dpy, cfg.on(S_VSYNC) ? 1 : 0);
         EGLint samples = 0;
         eglGetConfigAttrib(dpy, conf, EGL_SAMPLES, &samples);
-        LOGI("video %dx%d, %dx MSAA, swap interval %d %s", w, h, samples, cfg.on(S_VSYNC) ? 1 : 0, ok ? "ok" : "refused");
-        return !fresh || gfx::init();
+        LOGI("video %dx%d, %dx MSAA, %s, swap interval %d %s", w, h, samples, hdr ? "HDR" : "normal colours", cfg.on(S_VSYNC) ? 1 : 0, ok ? "ok" : "refused");
+        return !fresh || gfx::init(hdr);
     }
 } video;
 
@@ -297,6 +316,7 @@ static void onEvents(android_app* app, android_poll_source*) {
 // ---- Lifecycle ------------------------------------------------------------
 static void fencesClear();
 static void screenTimes(ANativeActivity* a);
+static bool takesHdr(ANativeActivity* a);
 static bool haveWindow = false, focused = false, resumed = false;
 static void onCmd(android_app* app, int32_t cmd) {
     switch (cmd) {
@@ -310,8 +330,9 @@ static void onCmd(android_app* app, int32_t cmd) {
     }
         [[fallthrough]];
     case APP_CMD_INIT_WINDOW:
-        haveWindow = video.open(app->window);
         screenTimes(app->activity);
+        game.hdrScreen = takesHdr(app->activity);
+        haveWindow = video.open(app->window);
         game.resync(nowNs());
         break;
     case APP_CMD_TERM_WINDOW: haveWindow = false; fencesClear(); video.close(false); break;
@@ -369,6 +390,32 @@ static void screenTimes(ANativeActivity* a) {
     env->ExceptionClear();
     env->PopLocalFrame(nullptr);
 }
+// Whether the screen, with what is between it and this device, takes HDR10 or HLG, and nobody has turned that off
+static bool takesHdr(ANativeActivity* a) {
+#ifdef TEST_HDR
+    return true;
+#endif
+    bool ok = false;
+    if (!env || env->PushLocalFrame(12)) { if (env) env->ExceptionClear(); return false; }
+    jobject wm = env->CallObjectMethod(a->clazz, env->GetMethodID(env->GetObjectClass(a->clazz), "getWindowManager", "()Landroid/view/WindowManager;"));
+    jclass wc = env->FindClass("android/view/WindowManager"), dc = env->FindClass("android/view/Display"), hc = env->FindClass("android/view/Display$HdrCapabilities");
+    if (wm && wc && dc && hc && !env->ExceptionCheck())
+        if (jobject d = env->CallObjectMethod(wm, env->GetMethodID(wc, "getDefaultDisplay", "()Landroid/view/Display;")))
+            if (jobject h = env->CallObjectMethod(d, env->GetMethodID(dc, "getHdrCapabilities", "()Landroid/view/Display$HdrCapabilities;"))) {
+                jintArray t = (jintArray)env->CallObjectMethod(h, env->GetMethodID(hc, "getSupportedHdrTypes", "()[I"));
+                const float peak = env->CallFloatMethod(h, env->GetMethodID(hc, "getDesiredMaxLuminance", "()F"));
+                if (t && !env->ExceptionCheck()) {
+                    jint type[8] = {};
+                    const int n = std::min(8, int(env->GetArrayLength(t)));
+                    env->GetIntArrayRegion(t, 0, n, type);
+                    for (int i = 0; i < n; i++) ok |= type[i] == 2 || type[i] == 3 || type[i] == 4;
+                    LOGI("display takes %d kinds of HDR, up to %.0f nits", n, peak);
+                }
+            }
+    env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+    return ok;
+}
 
 // Android 13 and later say when that is, so the frame can start as late as possible and still
 // make it. Everything pressed in the meantime is then on screen one refresh sooner.
@@ -386,6 +433,33 @@ static struct Timeline {
         else AChoreographer_postFrameCallback(c, onBeat, nullptr);
     }
 } timeline;
+
+// From Android 13 on, the system can be told how long a frame takes and how long it may. It then picks the clocks of the
+// processor by that, instead of waiting until it has seen the game be late
+static struct Hints {
+    struct Manager; struct Session;
+    int (*report)(Session*, int64_t) = nullptr;
+    int (*target)(Session*, int64_t) = nullptr;
+    Session* session = nullptr;
+    int64_t want = 0;
+    void load() {
+        void* lib = dlopen("libandroid.so", RTLD_NOW);
+        if (!lib) return;
+        auto manager = (Manager* (*)())dlsym(lib, "APerformanceHint_getManager");
+        auto make = (Session* (*)(Manager*, const int32_t*, size_t, int64_t))dlsym(lib, "APerformanceHint_createSession");
+        report = (decltype(report))dlsym(lib, "APerformanceHint_reportActualWorkDuration");
+        target = (decltype(target))dlsym(lib, "APerformanceHint_updateTargetWorkDuration");
+        if (!manager || !make || !report || !target) return;
+        const int32_t self = gettid();
+        if (Manager* m = manager()) session = make(m, &self, 1, want = 12000000);
+        LOGI("performance hints %s", session ? "on" : "not offered");
+    }
+    void frame(int64_t took, int64_t period) {  // most of the period is for the graphics chip and the screen
+        if (!session || took <= 0) return;
+        if (const int64_t w = period * 7 / 10; w != want) target(session, want = w);
+        report(session, took);
+    }
+} hints;
 
 // Fences tell when the graphics chip has finished a frame
 static struct Fences {
@@ -422,6 +496,8 @@ void android_main(android_app* app) {
     setpriority(PRIO_PROCESS, 0, -8);
     prctl(PR_SET_TIMERSLACK, 1000);  // wake up when asked to, not up to 50 microseconds later
     timeline.load();
+    video.load();
+    hints.load();
     gfx::prepare();
     app->activity->vm->AttachCurrentThread(&env, nullptr);
     game.init(app->activity->internalDataPath, nowNs());
@@ -433,6 +509,7 @@ void android_main(android_app* app) {
     int frames = 0, ticks = 0;
     int64_t simTime = 0;
     bool closing = false, beatAsked = false;
+    int64_t busy = 0;       // the same, for all frames since the last count
     int64_t work = 0;       // time on the processor for a frame
     int64_t hold = 0;       // when frames follow each other as fast as they can: how long to wait before looking at the input
     while (!app->destroyRequested) {
@@ -500,6 +577,8 @@ void android_main(android_app* app) {
         game.render(video.w, video.h);
         fences.mark();
         work = nowNs() - a;
+        busy += work;
+        hints.frame(work, limit ? 1000000000 / limit : screen.period > 0 ? screen.period : 16666667);
         if (!eglSwapBuffers(video.dpy, video.surf)) {
             EGLint err = eglGetError();
             LOGI("swap failed %x", err);
@@ -540,6 +619,17 @@ void android_main(android_app* app) {
             game.stats.fps = frames * 1e9f / span;
             game.stats.ticks = int(ticks * 1e9 / span + .5);
             game.stats.simMs = simTime / 1e6f / (ticks ? ticks : 1);
+            // Resolution that follows what the graphics chip can do
+            static bool wasRacing = false, wasLoading = false;
+            int step = cfg.i(S_STEP);
+            if (cfg.on(S_SMOOTH) && game.racing()) {
+                if (!wasRacing) governor.begin();
+                const float want = limit ? fminf(limit, 60) : screen.period > 0 && cfg.on(S_VSYNC) ? fminf(1e9f / screen.period, 60) : 60;
+                step = governor.look(step, game.stats.fps, want, busy / 1e6f / frames, deadline && !limit && cost < 16000000 ? cost * want / 1e9f : 0);
+            } else if (cfg.on(S_SMOOTH) && game.loading() && !wasLoading) step = governor.load(step);
+            wasRacing = game.racing(); wasLoading = game.loading();
+            if (step != cfg.i(S_STEP)) { cfg.v[S_STEP] = float(step); game.videoChanged = true; LOGI("picture: step %d", step); }
+            busy = 0;
             if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick, frame done in %.1f ms, input shown after %.1f ms", game.stats.fps, game.stats.ticks, game.stats.simMs, double(cost < 16000000 ? cost : work) / 1e6, game.stats.lagMs);
             frames = ticks = 0;
             simTime = 0;

@@ -9,6 +9,8 @@ enum Setting {
     S_CLASS, S_BOT_SKILL, S_MIRROR, S_CUP, S_TRACK, S_BODY, S_COLOUR,
     S_SPLIT, S_SPLIT_RACE, S_HINTS, S_TUBE,
     S_LEVEL, S_LEVEL_LAST = S_LEVEL + 2,  // how well the player does on each difficulty, see Race::level. In no menu
+    S_HDR, S_SMOOTH,
+    S_STEP,                               // how many steps below the chosen resolution the picture is, see Governor. In no menu
     // new settings go at the end, so that older files still load
     S_COUNT
 };
