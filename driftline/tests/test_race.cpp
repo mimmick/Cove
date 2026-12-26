@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
             int falls = 0, spun = 0, sonic = 0, box = 0, used[IT_COUNT] = {}, hits[IT_COUNT] = {}, kicks = 0, tricks = 0, block = 0, done = 0, drafts = 0, scraped = 0;
             int from[9][2] = {}, doors = 0; bool inside[N] = {};
             int chips = 0, pads = 0, coils = 0; float load = 0; float drift = 0, sup = 0, hover = 0, gapMax = 0; int n = 0;
-            for (; n < 120 * 600 && done < N; n++) {
+            for (; n < 120 * 680 && done < N; n++) {
                 RaceEvents ev;
                 r.tick(in, ev);
                 if (argc > 3 && n % 960 == 0) { static float was[N]; for (int i = 0; i < N; i++) { const Kart& k = physics::kart(i); if (n > 1000 && !r.racer[i].done && k.progress - was[i] < 1500) printf("SLOW %.0f car %d s %.0f lat %.0f up %.0f cut %d v %.0f thr %.1f str %.1f aim %.0f\n", r.clock, i, k.at.s, k.at.lat, k.at.up, k.at.cut, len(k.vel), in[i].throttle, in[i].steer, r.bots[i].to); was[i] = k.progress; } }

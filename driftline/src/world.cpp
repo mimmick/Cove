@@ -648,7 +648,7 @@ struct Builder {
         // A board at the far end of the way in, turned to whoever comes, with an arrow as big as a car
         const Sample& e = t.sample[t.wrap(c.mouth[0].last)];
         const float side = c.side, y = side * (e.half + (side < 0 ? e.outL : e.outR) + 60);
-        const V3 foot = P(e, y, Track::height(e, side * e.half)), z = e.u;
+        const V3 foot = P(e, y, Track::height(e, side * e.half)) + e.f * 170.f, z = e.u;  // clear of the opening
         const V3 in = norm(e.f * -1.f + e.r * (side * -.35f)), x = cross(z, in * -1.f);
         const Frame g{foot, in * -1.f, x, z};
         obox(b, g, {-10, -26, -60}, {10, 26, 240}, rgba(0x241e54));
@@ -980,7 +980,7 @@ struct Builder {
                 b.quad(Q(a0, R, 190), Q(a1, R, 190), Q(a1, R * .7f, 190), Q(a0, R * .7f, 190), {0, 0, -1}, rgba(CONCRETE));
                 if (j & 1) { const V3 q = Q((a0 + a1) / 2, R * 1.5f, 125); b.tri(Q(a0, R * .7f, 90), Q(a1, R * .7f, 90), q, {0, 0, -1}, rgba(0x3a0a24)); b.tri(Q(a0, R * .7f, 160), Q(a1, R * .7f, 160), q, {0, 0, 1}, lit(0xff3a4a)); b.tri(Q(a0, R * .7f, 90), Q(a0, R * .7f, 160), q, Q(a0 - 1.2f, 1, 0), rgba(0x5a1a3a)); b.tri(Q(a1, R * .7f, 90), Q(a1, R * .7f, 160), q, Q(a1 + 1.2f, 1, 0), rgba(0x5a1a3a)); }
                 b.layer = 1;
-                if (j & 1) for (float z0 : {26.f, 204.f}) b.quad(Q(lerpf(a0, a1, .2f), R + 1, z0), Q(lerpf(a0, a1, .8f), R + 1, z0), Q(lerpf(a0, a1, .8f), R + 1, z0 + 18), Q(lerpf(a0, a1, .2f), R + 1, z0 + 18), o, lit(0xe9fbff));  // a lamp in every other side of both plates
+                for (float z0 : {31.f, 208.f}) b.quad(Q(a0, R + 1, z0), Q(a1, R + 1, z0), Q(a1, R + 1, z0 + 10), Q(a0, R + 1, z0 + 10), o, lit(0xff3a4a));  // a line of light all round both plates
                 b.layer = 0;
             }
         }

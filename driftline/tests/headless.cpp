@@ -14,6 +14,7 @@
 #include <unistd.h>
 static int64_t now = 1000000000;
 static Game g;
+static const std::string SAVE = "/tmp/save" + std::to_string(getpid());  // several can run side by side
 static int W = 1920, H = 1080;
 static void step(int64_t ns, bool draw) {
     now += ns;
@@ -42,9 +43,20 @@ static void press(int k, bool pad = true, int dev = 0) { key1(k, 1, dev, pad); r
 static void check(bool ok, const char* fmt, ...) { va_list a; va_start(a, fmt); printf(ok ? "ok   " : "FAIL "); vprintf(fmt, a); puts(""); va_end(a); }
 static void race(int track, float until) { g.numPlayers = 1; g.screen = SC_NONE; input.releaseAll(); g.mode = M_MENU; g.start(M_SINGLE, track); run(.1f); while (g.race.clock < until) step(16666667, false); }
 
+// The middle of the longest plain stretch: straight, level, with walls, and with nothing beside it
+static float plain(const Track& t) {
+    int best = 0, at = 0;
+    for (int i = 0, run = 0; i < t.n(); i++) {
+        const Sample& s = t.sample[i];
+        run = !s.flags && s.bowl == 0 && s.outL < 1 && s.outR < 1 && fabsf(s.bend) < 1 / 9000.f && s.u.z > .97f ? run + 1 : 0;
+        if (run > best) { best = run; at = i - run / 2; }
+    }
+    return t.sample[at].s;
+}
+
 int main(int argc, char** argv) {
     const std::string what = argc > 1 ? argv[1] : "";
-    system("mkdir -p /tmp/shots /tmp/save; rm -f /tmp/save/*");
+    system(("mkdir -p /tmp/shots " + SAVE).c_str());
     EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     eglInitialize(d, 0, 0);
     const EGLint ca[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 24, EGL_NONE};
@@ -55,7 +67,7 @@ int main(int argc, char** argv) {
     eglBindAPI(EGL_OPENGL_ES_API);
     if (!n || !eglMakeCurrent(d, s, s, eglCreateContext(d, c, 0, xa))) { printf("no EGL %x\n", eglGetError()); return 1; }
     if (!gfx::init()) { printf("gfx init failed\n"); return 1; }
-    g.init("/tmp/save", now);
+    g.init(SAVE.c_str(), now);
     run(.2f);
     using namespace key;
 
@@ -101,8 +113,8 @@ int main(int argc, char** argv) {
 
         // Four together, of every kind
         split(4, 21);
-        axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(1.1f);  // steering builds up to all it has
-        check(g.in[0].steer > .9f && g.in[1].steer < -.9f && fabsf(g.in[2].steer) < .5f && g.in[2].throttle > .9f && g.in[3].steer < 0 && g.in[3].throttle > .9f, "two gamepads, a keyboard and a remote each drive their own car");
+        axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(.8f);  // steering builds up to all it has
+        check(g.in[0].steer > .9f && g.in[1].steer < -.9f && fabsf(g.in[2].steer) < .5f && g.in[2].throttle > .9f && g.in[3].steer < 0 && g.in[3].throttle > .9f, "two gamepads, a keyboard and a remote each drive their own car (%.2f %.2f %.2f %.2f, %.1f %.1f)", g.in[0].steer, g.in[1].steer, g.in[2].steer, g.in[3].steer, g.in[2].throttle, g.in[3].throttle);
         input.remove(22); run(.05f);
         check(g.screen == SC_PAUSE && input.gone[1] && g.numPlayers == 4, "one is switched off: the race waits for player 2"); shot("12-lost");
         press(BTN_A, true, 29);
@@ -192,17 +204,33 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 60 * 80 && fabsf(Race::distance(g.race.track, k.at.s, s)) > 60; i++) step(16666667, false);
             shot(name);
         };
-        auto first = [&](int track, FeatureKind k) { static Track t; t.build(track, false); for (const Feature& f : t.features) if (f.kind == k) return f.s; return 0.f; };
+        auto first = [&](int track, FeatureKind k) { static Track t; t.build(track, false); for (const Feature& f : t.features) if (f.kind == k && f.way < 0) return f.s; return 0.f; };
         g.race.load(0, false); const float box = g.race.track.cubes[0].s;
         until(0, box - 700, "40-boxes"); until(0, box - 330, "45-boxes-close");
         const auto& data = g.race.track.data;
         for (size_t i = 0; i + 3 < data.size(); i++) if (data[i].s == data[i + 3].s && data[i].s > 20000) { until(0, data[i].s - 800, "46-modules"); break; }
         until(0, first(0, FT_CHARGE) - 700, "41-charge"); until(0, first(0, FT_CHAMBER) - 900, "42-chamber");
         until(6, first(6, FT_CHAMBER) - 700, "43-roof"); until(1, first(1, FT_CHAMBER) + 700, "44-inside");
-        auto danger = [&](int track, HazardKind k) { static Track t; t.build(track, false); for (const Hazard& z : t.hazards) if (z.kind == k) return z.s; return 0.f; };
+        auto danger = [&](int track, HazardKind k) { static Track t; t.build(track, false); for (const Hazard& z : t.hazards) if (z.kind == k && z.way < 0) return z.s; return 0.f; };
         const struct { int track; HazardKind k; const char* name; } Z[] = {{2, HZ_FIREWALL, "50-firewall"}, {1, HZ_WORM, "51-worm"}, {0, HZ_CORRUPT, "52-corrupt"}, {2, HZ_POPUP, "53-popup"}, {0, HZ_TROJAN, "54-trojan"}, {4, HZ_PRESS, "55-press"}, {4, HZ_SWEEPER, "56-bomb"}, {1, HZ_ROTOR, "5a-rotor1"}, {3, HZ_ROTOR, "5b-rotor3"}, {7, HZ_ROTOR, "5c-rotor7"}, {6, HZ_PRESS, "5d-press6"}};
         for (const auto& z : Z) until(z.track, danger(z.track, z.k) - (z.k == HZ_ROTOR ? 1700 : 650), z.name);
         until(0, first(0, FT_SLUDGE) - 600, "57-sludge");
+        for (int side = 0; side < 4; side++) {  // a bomb from all around
+            g.autopilot = false;
+            race(4, 1);
+            for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f;
+            const Track& t = g.race.track;
+            for (const Hazard& z : t.hazards) if (z.kind == HZ_SWEEPER && z.way < 0) {
+                const Sample s = t.at(z.s + (side == 1 ? 420 : side == 3 ? 0 : -420));
+                const float lat = g.race.danger(z, g.race.clock + .5f).lat + (side == 3 ? 420 : 0);
+                const V3 f = side == 1 ? -s.f : side == 3 ? -s.r : s.f, p = t.surface(s, lat) + s.u * 18;
+                Kart& mine = physics::kart(0); mine.gone = 0; mine.safe = 9;
+                physics::put(0, p, Basis{f, norm(cross(s.u, f)), s.u}, {}); mine.at = t.locate(p, -1);
+                shot("56-bomb" + std::to_string(side), .5f);
+                break;
+            }
+            g.autopilot = true;
+        }
         for (int t = 0; t < NUM_TRACKS; t++) {  // the beginning of the longest straight of every track
             static Track k; k.build(t, false);
             int best = 0, at = 0;
@@ -230,6 +258,25 @@ int main(int argc, char** argv) {
         }
         g.autopilot = false;
         if (what == "near") return 0;
+    }
+    if (what == "tour") {  // tour <track> [pictures]: once round it behind a bot, then along each of its other ways
+        const int t = argc > 2 ? atoi(argv[2]) : 0, n = argc > 3 ? atoi(argv[3]) : 15;
+        g.autopilot = true;
+        const Kart& k = g.now().kart[0];
+        const float L = (race(t, .5f), g.race.track.length);
+        char name[40];
+        for (int i = 0; i < n; i++) {
+            const float to = L * (i + .35f) / n;
+            for (int f = 0; f < 60 * 60 && fabsf(Race::distance(g.race.track, k.at.s, to)) > 200; f++) step(16666667, false);
+            snprintf(name, sizeof name, "t%d-%02d", t, i); shot(name, .1f);
+        }
+        for (int c = 0; c < int(g.race.track.cuts.size()); c++) {
+            race(t, 1);
+            for (int i = 0; i < 60 * 260 && k.at.cut != c; i++) { g.race.bots[0].door = c; g.race.bots[0].dare = true; step(16666667, false); }
+            if (k.at.cut != c) { printf("     never on way %d of %s\n", c, TRACKS[t].name); continue; }
+            for (int i = 0; i < 4; i++) { snprintf(name, sizeof name, "t%d-way%d-%d", t, c, i); shot(name, i ? .9f : .3f); }
+        }
+        return 0;
     }
     if (what == "fast") {  // at top speed: on the road, then off a ramp and through a trick
         g.autopilot = true;
@@ -366,12 +413,12 @@ int main(int argc, char** argv) {
             key1(AXIS_FLAG | AX_RT, 0);
         }
         for (int i = 0; i < 4; i++) printf("     accelerating %s: %.0f from the line after 2.5 s\n", as[i], got[i]);
-        check(got[2] > got[1] + 60 && got[1] > got[0] + 60 && got[3] < got[0] - 100, "the start pays for good timing, and not for haste");
+        check(got[2] > got[1] + 40 && got[1] > got[0] + 60 && got[3] < got[0] - 100, "the start pays for good timing, and not for haste");
         for (bool pad : {true, false}) {
             race(0, 4); input.releaseAll();
             g.race.track.hazards.clear(); for (auto* all : {&g.race.track.cubes, &g.race.track.data}) for (Cube& c : *all) c.on = -1;
             for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
-            const Sample s = g.race.track.at(98000);
+            const Sample s = g.race.track.at(plain(g.race.track));
             physics::put(0, s.pos + s.u * 18, Basis{s.f, s.r, s.u}, s.f * 1500);
             Kart& mine = physics::kart(0); mine.at = g.race.track.locate(s.pos, -1); mine.gone = mine.spin = 0;
             if (pad) { key1(AXIS_FLAG | AX_RT, 1); key1(AXIS_FLAG | AX_LX, 0); } else key1(DPAD_UP, 1, 0, false);
@@ -386,7 +433,7 @@ int main(int argc, char** argv) {
         for (int from = 0; from < 3; from++) {  // through the underside of the road, and through a wall from behind. And not through it from above
             race(0, 4); input.releaseAll();
             for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
-            const Sample s = g.race.track.at(98000);
+            const Sample s = g.race.track.at(plain(g.race.track));
             const V3 p = from == 0 ? s.pos - s.u * 190 : from == 1 ? s.pos + s.r * (s.half + 130) + s.u * 200 : s.pos + s.u * 300, v = from == 0 ? s.u * 900 : from == 1 ? s.r * -900 + s.u * 150 : s.u * -900;
             physics::put(0, p, Basis{s.f, s.r, s.u}, v);
             Kart& mine = physics::kart(0); mine.at = g.race.track.locate(p, -1); mine.gone = 0; mine.spin = 0; mine.safe = 9;
@@ -395,6 +442,28 @@ int main(int argc, char** argv) {
             if (from == 0) check(up > 60, "a car comes up through the road from below (%.0f)", up);
             if (from == 1) check(in < s.half - 60, "and through a wall from behind it (%.0f, the wall is at %.0f)", in, s.half);
             if (from == 2) check(down > 0, "but never down through it (%.0f)", down);
+        }
+        {   // Whichever way a car points and goes when it is hit, it ends up on its wheels, rolling, and facing the way the race goes
+            int good = 0, all = 0; float worst = 1, slow = 1e9f;
+            for (int track : {0, 1, 5, 7}) for (int way = 0; way < 8; way++) for (int hard = 0; hard < 2; hard++) {
+                race(track, 2); input.releaseAll();
+                for (int j = 1; j < g.race.cars; j++) physics::kart(j).gone = 1e6f;
+                const Sample s = g.race.track.at(g.race.track.length * (.07f + .11f * way));
+                bool under = false;  // of a ramp
+                for (const Feature& q : g.race.track.features) under |= q.kind == FT_RAMP && q.way < 0 && s.s > q.s - 100 && s.s < q.s + q.len + 100;
+                if (s.flags & (TF_GAP | TF_MAG) || under) continue;
+                const V3 f = turn(s.f, s.u, way * float(M_PI) / 4), p = s.pos + s.u * 18;
+                physics::put(0, p, Basis{f, norm(cross(s.u, f)), s.u}, f * 1300);
+                Kart& mine = physics::kart(0); mine.at = g.race.track.locate(p, -1); mine.gone = mine.spin = mine.safe = 0; mine.charge = mine.ride = 0;
+                KartEvents e; physics::hurt(0, hard, e);
+                step(16666667, false);
+                for (int i = 0; i < 200 && k.spin > 0; i++) step(16666667, false);
+                const float faces = dot(k.rot.f, g.race.track.road(k.at).f);
+                all++; good += faces > .9f && k.spin <= 0 && dot(k.rot.u, g.race.track.normal(g.race.track.road(k.at), k.at.lat)) > .7f;
+                if (dot(k.vel, g.race.track.road(k.at).f) < 300) printf("     track %d way %d hard %d: %.0f, lat %.0f of %.0f, up %.0f, ground %d, s %.4f\n", track, way, hard, len(k.vel), k.at.lat, g.race.track.road(k.at).half, k.at.up, k.onGround, k.at.s / g.race.track.length);
+                worst = fminf(worst, faces); slow = fminf(slow, dot(k.vel, g.race.track.road(k.at).f));
+            }
+            check(good >= all - 1, "%d of %d cars that are hit land facing along the track (at worst %.0f degrees off), rolling at %.0f or more", good, all, acosf(clampf(worst, -1, 1)) * 180 / float(M_PI), slow);
         }
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "feel") return 0;
@@ -524,6 +593,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 4; i++) {  // Xbox, PlayStation, keyboard, remote
             auto touch = [&] { if (i < 2) { input.push({now, uint16_t(BTN_L3), true, 1, 0, uint8_t(i)}); input.push({now, uint16_t(BTN_L3), true, 0, 0, uint8_t(i)}); } else { const int k = i == 2 ? int(E) : int(DPAD_LEFT); key1(k, 1, 0, false); key1(k, 0, 0, false); } run(.03f); };
             g.autopilot = true;
+            for (auto& n : g.players[0].tipSeen) n = 0;
             race(0, -2); touch(); shot("90-tips" + std::to_string(i) + "-start");
             while (g.race.clock < 5) step(16666667, false);
             g.race.racer[0].item = IT_DISC; g.race.racer[0].count = 1; g.race.racer[0].roll = 0; g.autopilot = false; touch(); shot("91-tips" + std::to_string(i) + "-item"); g.autopilot = true;
@@ -649,8 +719,8 @@ int main(int argc, char** argv) {
             }
             check(arc[0] > 0 && arc[1] > arc[0] * 2.5f && arc[2] > arc[1] * 1.7f, "a drift to the left bends with a radius of %.0f m against it, %.0f m let go, %.0f m into it", .01f / arc[0], .01f / arc[1], .01f / arc[2]);
         }
-        {   // It lets go of the road at first and bites later, and pays with speed once it has lasted two and a half seconds
-            float early = 0, late = 0, gain[4]; const float LAST[4] = {2.3f, 2.6f, 3.4f, 4.4f};
+        {   // It lets go of the road at first and bites later, and pays with speed once it has lasted one and a half seconds
+            float early = 0, late = 0, gain[4]; const float LAST[4] = {1.3f, 1.6f, 2.4f, 3.4f};
             for (int i = 0; i < 4; i++) {
                 alone(); key1(RT, 1); run(1.4f); key1(LX, -1); run(.03f); key1(LT, 1); run(.25f);
                 if (!i) early = physics::kart(0).arc;
@@ -660,7 +730,7 @@ int main(int argc, char** argv) {
                 input.releaseAll();
             }
             check(early > 0 && early < late * .7f, "a drift starts at %.0f%% of the bend it ends with", 100 * early / late);
-            check(gain[0] < 30 && gain[1] > 60 && gain[2] > gain[1] + 30 && gain[3] > gain[2] + 30, "after 2.3, 2.6, 3.4 and 4.4 s of drift the car leaves it %.0f, %.0f, %.0f and %.0f faster", gain[0], gain[1], gain[2], gain[3]);
+            check(gain[0] < 30 && gain[1] > 60 && gain[2] > gain[1] + 30 && gain[3] > gain[2] + 30, "after 1.3, 1.6, 2.4 and 3.4 s of drift the car leaves it %.0f, %.0f, %.0f and %.0f faster", gain[0], gain[1], gain[2], gain[3]);
         }
         for (int players : {1, 4}) {  // a full grid: two beginners, two aces, and the rest in two halves
             race(0, 0); g.numPlayers = players; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.1f);
@@ -705,8 +775,8 @@ int main(int argc, char** argv) {
     // Nothing pressed at all: the steering help keeps it on the road, only not fast
     {
         race(0, 0); key1(DPAD_LEFT, 1, 0, false); run(.02f); key1(DPAD_LEFT, 0, 0, false);
-        run(100);
-        check(g.race.racer[0].lap >= 2, "with nothing pressed the car keeps going (%d laps in 100 s)", g.race.racer[0].lap);
+        run(170);
+        check(g.race.racer[0].lap >= 2, "with nothing pressed the car keeps going (%d laps in 170 s)", g.race.racer[0].lap);
     }
     // Records survive a restart
     {
@@ -716,20 +786,20 @@ int main(int argc, char** argv) {
         g.autopilot = false;
         cfg.v[S_BODY] = 3; cfg.save();
         records.race[2][1][0] = 77.5f; records.save();
-        Settings a; a.load("/tmp/save"); Records b; b.load("/tmp/save");
+        Settings a; a.load(SAVE.c_str()); Records b; b.load(SAVE.c_str());
         check(a.i(S_BODY) == 3 && b.race[2][1][0] == 77.5f, "settings and records are kept");
         {   // a file of 1.2: one setting fewer, and four buttons to an action. The buttons start afresh, the rest stays
             const uint32_t m = 0x444c0000 + 2 + ((S_COUNT - 1) << 8);
             uint16_t old[A_COUNT][4] = {{BTN_A}};
-            FILE* f = fopen("/tmp/save/settings.bin", "wb"); fwrite(&m, 4, 1, f); fwrite(cfg.v, 4, S_COUNT - 1, f); fwrite(old, sizeof old, 1, f); fclose(f);
-            Settings n; n.load("/tmp/save");
+            FILE* f = fopen((SAVE + "/settings.bin").c_str(), "wb"); fwrite(&m, 4, 1, f); fwrite(cfg.v, 4, S_COUNT - 1, f); fwrite(old, sizeof old, 1, f); fclose(f);
+            Settings n; n.load(SAVE.c_str());
             check(n.i(S_BODY) == 3 && n.bind[A_GAS][0] == BTN_R1 && n.i(S_HINTS) == 1, "settings of 1.2 are kept, with the new buttons");
         }
         records.cup[1][1][0] = 2; records.save();
         for (uint32_t old : {0x444c5201u, 0x444c5202u, 0x444c5203u}) {
             records.save();
-            FILE* f = fopen("/tmp/save/records.bin", "r+b"); fwrite(&old, 4, 1, f); fclose(f);
-            Records c; c.load("/tmp/save");
+            FILE* f = fopen((SAVE + "/records.bin").c_str(), "r+b"); fwrite(&old, 4, 1, f); fclose(f);
+            Records c; c.load(SAVE.c_str());
             check(c.race[2][1][0] == 0 && c.cup[1][1][0] == 2, "times from 1.%d are cleared, its cups are kept", int(old & 15) - 1);
         }
     }

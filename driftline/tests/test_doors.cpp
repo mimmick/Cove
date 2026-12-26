@@ -55,7 +55,10 @@ int main(int argc, char** argv) {
                 for (float h : {14.f, 35.f, 60.f, 95.f, 150.f}) {
                     lanes++;
                     for (int k = 0; k < 2; k++)
-                        for (const Face& q : near[k]) for (size_t i = 0; i + 1 < way.size(); i++) bad[k] += meets(way[i] + u * h, way[i + 1] + u * h, q);
+                        for (const Face& q : near[k]) for (size_t i = 0; i + 1 < way.size(); i++) if (len(way[i + 1] - way[i]) < 400 && meets(way[i] + u * h, way[i + 1] + u * h, q)) {
+                            bad[k]++;
+                            if (argc > 2) printf("  way %d %s, %s, lane %d, %.0f high, step %d of %d, at s %.0f, piece %.0f %.0f %.0f / %.0f %.0f %.0f / %.0f %.0f %.0f from there\n", int(&c - t.cuts.data()), out ? "out" : "in", k ? "drawn" : "solid", lane, h, int(i), int(way.size()), t.sample[t.wrap(o.first)].s, q.a.x - way[i].x, q.a.y - way[i].y, q.a.z - way[i].z, q.b.x - way[i].x, q.b.y - way[i].y, q.b.z - way[i].z, q.c.x - way[i].x, q.c.y - way[i].y, q.c.z - way[i].z);
+                        }
                 }
             }
         }

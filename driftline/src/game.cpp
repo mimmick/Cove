@@ -258,13 +258,14 @@ void Game::control(int p, KartInput& c) {
     c.boost = pad.held(A_BOOST);
     c.item = pad.held(A_ITEM);
     c.back = c.pitch > .6f || pad.held(A_REAR);
-    // The wheel answers at once with half of what is asked for, and gives the rest the longer it is held. Let go or
+    // The wheel answers at once with a third of what is asked for, and gives the rest the longer it is held. Let go or
     // turned the other way, it starts over. A drift builds up in its own way, and gets the stick as it is
     if (k.drift || c.hop) { me.steer = stick; me.build = .5f; }
     else {
         const bool same = stick * me.steer > 0 && fabsf(stick) > .1f;
         me.build = clampf(me.build + (same ? REAL_DT / STEER_BUILDS : -REAL_DT / .1f), 0, 1);
-        me.steer += clampf(stick * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 5.85f, TICK_DT * 5.85f);
+        const float soft = stick * lerpf(.55f, 1, fabsf(stick));  // gentle around the middle, all of it at the end
+        me.steer += clampf(soft * (.33f + .67f * smooth(me.build)) - me.steer, -TICK_DT * 5.85f, TICK_DT * 5.85f);
     }
     c.steer = me.steer;
 

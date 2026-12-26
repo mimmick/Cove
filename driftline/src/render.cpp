@@ -1045,10 +1045,10 @@ void gfx::scene(const Scene& sc) {
             const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
             const float d = len(at - cam.pos), reach = sc.views > 1 ? 5000 : 10000, k = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(d, reach);
             if (k <= 0 || !seen(at, 240)) continue;
-            const float beat = .85f + .15f * sinf(sc.time * 4 + c);
-            glow(at, cam.rot.r * (175 * beat), cam.rot.u * (175 * beat), 12, 0xc4ecae, int(150 * k));
-            glow(at, cam.rot.r * 82, cam.rot.u * 82, 8, 0xe4f8d4, int(120 * k));
-            if (q.on < 0 && d < 4500) { const V3 x = norm(cross(q.up, V3(.3f, .9f, .1f))); glow(at - q.up * 40, x * 150, cross(q.up, x) * 150, 8, 0xc4ecae, int(90 * k)); }
+            const float beat = .85f + .15f * sinf(sc.time * 4 + c), near = lerpf(.3f, 1, smooth(clampf((d - 250) / 1100, 0, 1)));  // softer close by, where it fills the view
+            glow(at, cam.rot.r * (175 * beat), cam.rot.u * (175 * beat), 12, 0xa6dc84, int(135 * k * near));
+            glow(at, cam.rot.r * 82, cam.rot.u * 82, 8, 0xc4ecae, int(80 * k * near));
+            if (q.on < 0 && d < 4500) { const V3 x = norm(cross(q.up, V3(.3f, .9f, .1f))); glow(at - q.up * 40, x * 150, cross(q.up, x) * 150, 8, 0xa6dc84, int(80 * k * near)); }
         }
         for (const Race::Drop& d : race.drops)
             if (d.age < Race::DROP_LIFE && seen(d.to, 330) && len(d.to - cam.pos) < 5000) glow(lerp(d.from, d.to, clampf(d.age / Race::DROP_HOP, 0, 1)), cam.rot.r * 130, cam.rot.u * 130, 8, 0xc4ecae, 110);

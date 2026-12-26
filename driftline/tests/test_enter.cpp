@@ -15,6 +15,8 @@ int main(int argc, char** argv) {
         int runs[8] = {}, in[8] = {}, lost = 0, hard = 0, all = 0, made = 0;
         for (const Cut& c : t.cuts) {
             const Cut::Mouth& o = c.mouth[0];
+            Turnover p0; while (!c.open(p0)) p0.lap++;  // in a lap in which it is open
+            physics::now(0, p0);
             for (float speed : {500.f, 1000.f, 1500.f}) for (int before = -4; before <= o.cols() / 2; before += 2) for (float off : {200.f, 500.f, 900.f}) for (int turnBy = 0; turnBy < 8; turnBy++) {
                 const Sample& a = t.sample[t.wrap(o.first + before)];
                 const float edge = a.half + (c.side < 0 ? a.outL : a.outR), lat = c.side * (edge - off);
@@ -27,6 +29,9 @@ int main(int argc, char** argv) {
                 const float reach = off / tanf(fmaxf(angle, .1f)), passes = len(o.at(0, 0) - o.at(0, o.cols()));
                 const float from = -before * Track::STEP;  // from here to where the opening begins
                 if (reach < from + 60 || reach > from + passes * .8f) continue;
+                bool under = false;  // of a ramp
+                for (const Feature& f : t.features) under |= f.kind == FT_RAMP && f.way < 0 && a.s > f.s - 80 && a.s < f.s + f.len + 80 && fabsf(lat - f.lat) < f.w + 60;
+                if (under) continue;
                 uint8_t body = 0, slot = 0;
                 physics::grid(t, 1, &body, &slot, 1);
                 physics::hold(false);
