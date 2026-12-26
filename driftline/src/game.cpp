@@ -184,25 +184,36 @@ void Game::layout() {
     }
 }
 
+// One tick, with everything that was pressed before it ends
+void Game::next() {
+    tickTime += TICK_NS;
+    InputEvent e;
+    while (input.popBefore(tickTime, e)) {
+        const bool fresh = !(e.code & AXIS_FLAG) && e.value > 0 && !input.down(e);
+        input.menu = screen != SC_NONE;
+        const bool taken = input.apply(e);
+        if (taken) audio::play(SFX_JOIN); else if (fresh) menuKey(e);
+    }
+    if (input.lost) {  // a controller went away in the middle of a race
+        input.lost = false;
+        if (mode != M_MENU && screen == SC_NONE && phase != P_LOADING && phase != P_OVER) open(SC_PAUSE);
+    }
+    tick();
+}
+
+int Game::ahead(int64_t now) {
+    int n = 0;
+    if (!busy) for (; tickTime + TICK_NS <= now && n < MAX_CATCH_UP; n++) next();
+    return n;
+}
+
 int Game::update(int64_t now) {
     if (busy && done) { loaded(); resync(now); }
     int n = 0;
     // Ticks run as soon as the time they cover begins, with every input known so far. The picture can
     // then show the present moment inside the newest tick, instead of trailing it by a whole tick.
     while (tickTime < now) {
-        tickTime += TICK_NS;
-        InputEvent e;
-        while (input.popBefore(tickTime, e)) {
-            const bool fresh = !(e.code & AXIS_FLAG) && e.value > 0 && !input.down(e);
-            input.menu = screen != SC_NONE;
-            const bool taken = input.apply(e);
-            if (taken) audio::play(SFX_JOIN); else if (fresh) menuKey(e);
-        }
-        if (input.lost) {  // a controller went away in the middle of a race
-            input.lost = false;
-            if (mode != M_MENU && screen == SC_NONE && phase != P_LOADING && phase != P_OVER) open(SC_PAUSE);
-        }
-        tick();
+        next();
         if (++n == MAX_CATCH_UP) { tickTime = now; break; }
     }
     alpha = clampf(1 - float(tickTime - now) / TICK_NS, 0, 1);
@@ -264,7 +275,7 @@ void Game::control(int p, KartInput& c) {
         const bool same = stick * me.steer > 0 && fabsf(stick) > .1f;
         me.build = clampf(me.build + (same ? REAL_DT / STEER_BUILDS : -REAL_DT / .1f), 0, 1);
         const float soft = stick * lerpf(.55f, 1, fabsf(stick));  // gentle around the middle, all of it at the end
-        me.steer += clampf(soft * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 13, TICK_DT * 13);
+        me.steer += clampf(soft * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 28, TICK_DT * 28);
     }
     c.steer = me.steer;
 
@@ -825,8 +836,8 @@ void Game::render(int w, int h) {
     } else if (mode != M_MENU && !menuCovers() && screen != SC_MAIN) world();
     if (screen != SC_NONE && !(loading && screen == SC_RESULT)) menuDraw();
     if (cfg.on(S_SHOW_FPS)) {
-        char t[80];
-        snprintf(t, sizeof t, "%.0f FPS   %d TICKS/S   TICK %.2f MS", stats.fps, stats.ticks, stats.simMs);
+        char t[96];
+        snprintf(t, sizeof t, "%.0f FPS   %d TICKS/S   TICK %.2f MS   INPUT %.0f MS", stats.fps, stats.ticks, stats.simMs, stats.lagMs);
         gfx::text(1228, 8, 20, rgba(C_WHITE), t, 2);
     }
     gfx::end();

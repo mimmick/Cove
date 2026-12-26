@@ -98,6 +98,7 @@ public:
     bool menu = true;        // a menu is open, where any gamepad may become the driver
     bool gone[MAX_PLAYERS] = {}, lost = false;  // a player's device went away, and that just happened
     int32_t dev[MAX_PLAYERS] = {NOBODY, NOBODY, NOBODY, NOBODY};
+    int64_t pressed = 0;     // when the first thing happened that no picture shows yet
     int playing = 0;         // during a split screen match, how many there are
 private:
     void combine();

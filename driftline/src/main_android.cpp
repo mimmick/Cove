@@ -13,6 +13,7 @@
 #include <ctime>
 #include <dlfcn.h>
 #include <initializer_list>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -281,8 +282,21 @@ static int32_t onInput(android_app*, AInputEvent* e) {
     return 1;
 }
 
+// Android hands a key to the game first and to the keyboard on the screen next, and only then to the game for real. By
+// then it is a frame later, since both visits wait until the game looks. There is nothing to type here: the first one counts
+static void onEvents(android_app* app, android_poll_source*) {
+    AInputEvent* e = nullptr;
+    while (AInputQueue_getEvent(app->inputQueue, &e) >= 0) {
+#ifdef TEST_KEYS_LATE
+        if (AInputQueue_preDispatchEvent(app->inputQueue, e)) continue;
+#endif
+        AInputQueue_finishEvent(app->inputQueue, e, onInput(app, e));
+    }
+}
+
 // ---- Lifecycle ------------------------------------------------------------
 static void fencesClear();
+static void screenTimes(ANativeActivity* a);
 static bool haveWindow = false, focused = false, resumed = false;
 static void onCmd(android_app* app, int32_t cmd) {
     switch (cmd) {
@@ -297,6 +311,7 @@ static void onCmd(android_app* app, int32_t cmd) {
         [[fallthrough]];
     case APP_CMD_INIT_WINDOW:
         haveWindow = video.open(app->window);
+        screenTimes(app->activity);
         game.resync(nowNs());
         break;
     case APP_CMD_TERM_WINDOW: haveWindow = false; fencesClear(); video.close(false); break;
@@ -313,13 +328,47 @@ static void onCmd(android_app* app, int32_t cmd) {
 // frames from queueing up, which would show every button press a frame or two late.
 static bool beat = false;
 static int64_t deadline = 0;  // when the frame that starts at this beat has to be finished. 0: not known
+static int64_t cost = 1000000000;  // how long a frame takes from its last look at the input until the graphics chip is done
+constexpr int64_t SPARE = 2500000;
+// When the display refreshes, from the beat, and how long before that a picture has to be ready
+static struct { int64_t period = 0, offset = 0, early = 0; } screen;
+static void onBeat(long t, void*) {
+    beat = true;
+    deadline = 0;
+    const int64_t now = nowNs();
 #ifdef TEST_PACING
-static void onBeat(long, void*) { beat = true; deadline = nowNs() + 16600000; }
-#else
-static void onBeat(long, void*) { beat = true; deadline = 0; }
+    deadline = now + 16600000;
 #endif
+    if (screen.period <= 0) return;
+    // On a 32-bit chip the time of the beat comes with its upper half cut off
+    const int64_t at = now - int64_t(uint32_t(uint32_t(now) - uint32_t(t))) - screen.offset;
+    if (now - at > 100000000 || now - at < -screen.period) return;
+    // The first refresh that the frame can still make
+    deadline = at + screen.period - screen.early;
+    const int64_t ready = now + (cost < 16000000 ? cost : 16000000) + SPARE;
+    if (deadline < ready && deadline + screen.period < now + 34000000) deadline += screen.period;
+}
 static int64_t (*finishBy)(const void*, size_t) = nullptr;
 static void onTimeline(const void* d, void*) { beat = true; deadline = finishBy(d, 0); }
+// Before Android 13 only Java tells
+static void screenTimes(ANativeActivity* a) {
+    screen = {};
+    if (!env || env->PushLocalFrame(8)) { if (env) env->ExceptionClear(); return; }
+    jobject wm = env->CallObjectMethod(a->clazz, env->GetMethodID(env->GetObjectClass(a->clazz), "getWindowManager", "()Landroid/view/WindowManager;"));
+    jclass wc = env->FindClass("android/view/WindowManager"), dc = env->FindClass("android/view/Display");
+    if (wm && wc && dc && !env->ExceptionCheck())
+        if (jobject d = env->CallObjectMethod(wm, env->GetMethodID(wc, "getDefaultDisplay", "()Landroid/view/Display;"))) {
+            const float hz = env->CallFloatMethod(d, env->GetMethodID(dc, "getRefreshRate", "()F"));
+            const int64_t offset = env->CallLongMethod(d, env->GetMethodID(dc, "getAppVsyncOffsetNanos", "()J")), early = env->CallLongMethod(d, env->GetMethodID(dc, "getPresentationDeadlineNanos", "()J"));
+            if (!env->ExceptionCheck() && hz > 20 && hz < 400) {
+                const int64_t period = int64_t(1e9 / hz);
+                if (offset > -period && offset < period && early >= 0 && early < 2 * period) screen = {period, offset, early};
+                LOGI("display %.2f Hz, beat %.2f ms after a refresh, pictures due %.2f ms before one", hz, offset / 1e6, early / 1e6);
+            }
+        }
+    env->ExceptionClear();
+    env->PopLocalFrame(nullptr);
+}
 
 // Android 13 and later say when that is, so the frame can start as late as possible and still
 // make it. Everything pressed in the meantime is then on screen one refresh sooner.
@@ -368,8 +417,10 @@ void android_main(android_app* app) {
     int64_t t0 = nowNs();
     app->onAppCmd = onCmd;
     app->onInputEvent = onInput;
+    app->inputPollSource.process = onEvents;
     ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_FULLSCREEN, 0);
     setpriority(PRIO_PROCESS, 0, -8);
+    prctl(PR_SET_TIMERSLACK, 1000);  // wake up when asked to, not up to 50 microseconds later
     timeline.load();
     gfx::prepare();
     app->activity->vm->AttachCurrentThread(&env, nullptr);
@@ -382,7 +433,8 @@ void android_main(android_app* app) {
     int frames = 0, ticks = 0;
     int64_t simTime = 0;
     bool closing = false, beatAsked = false;
-    int64_t work = 0, cost = 1000000000;  // time on the processor, and until the graphics chip is done too
+    int64_t work = 0;       // time on the processor for a frame
+    int64_t hold = 0;       // when frames follow each other as fast as they can: how long to wait before looking at the input
     while (!app->destroyRequested) {
         bool active = haveWindow && focused && resumed;
 
@@ -394,22 +446,35 @@ void android_main(android_app* app) {
             if (due <= n) due = n; else sleepUntil(due);
         }
 
+        android_poll_source* src = nullptr;
         // Skipped when frames take too long to make the next beat anyway
         if (active && !limit && cfg.on(S_VSYNC) && work < 11000000) {
             if (!beatAsked) { timeline.next(); beatAsked = true; }
             for (int64_t end = nowNs() + 25000000; !beat && nowNs() < end && !app->destroyRequested && haveWindow && focused && resumed;) {
-                android_poll_source* src = nullptr;
+                src = nullptr;
                 if (ALooper_pollOnce(8, nullptr, nullptr, (void**)&src) >= 0 && src) src->process(app, src);
             }
         }
         if (beat) {
             beat = beatAsked = false;
-            const int64_t n = nowNs(), start = deadline - cost - 3000000;  // 3 ms to spare
-            if (active && deadline && start > n && start < n + 30000000) sleepUntil(start);
-        }
+            const int64_t n = nowNs(), start = deadline - cost - SPARE;
+            if (active && deadline && start > n && start < n + 30000000) {
+                // Ticks whose time is over need not wait for that: what they do now, they need not do in a hurry later
+                if (start > n + 2000000) {
+                    int got;
+                    while ((got = ALooper_pollOnce(0, nullptr, nullptr, (void**)&src)) >= 0 || got == ALOOPER_POLL_CALLBACK) {
+                        if (got >= 0 && src) src->process(app, src);
+                        src = nullptr;
+                        if (app->destroyRequested || !haveWindow) break;
+                    }
+                    if (haveWindow && focused && resumed) ticks += game.ahead(nowNs() - 1500000);
+                }
+                sleepUntil(start);
+            }
+        } else if (active && !limit && hold > 200000) sleepUntil(nowNs() + hold);
 
         // 2. Input and system events. Blocks, using no CPU, while in the background.
-        android_poll_source* src = nullptr;
+        src = nullptr;
         int r;
         while ((r = ALooper_pollOnce(active ? 0 : -1, nullptr, nullptr, (void**)&src)) >= 0 || r == ALOOPER_POLL_CALLBACK) {
             if (r >= 0 && src) src->process(app, src);
@@ -444,7 +509,13 @@ void android_main(android_app* app) {
         } else if (fences.make) {
             // At most one frame may wait behind the one being drawn, or input would show later and later.
             // With time to spare before the next beat, this frame's own finish is awaited and timed.
+            const int64_t before = nowNs();
             fences.done(fences.before, 50000000);
+            // Waiting here means that the picture was begun too early, and with it that its look at the input was. The next
+            // one waits first instead, by nearly as much, so that the graphics chip still never runs out of work
+            const int64_t waited = nowNs() - before;
+            hold += waited > 800000 ? (waited - 800000) / 4 : -hold / 4;
+            if (hold > 12000000) hold = 12000000;
             if (!limit && cfg.on(S_VSYNC) && deadline) {
                 const bool ok = fences.done(fences.last, deadline - nowNs());
                 const int64_t took = ok ? nowNs() - a : 16000000;
@@ -453,13 +524,23 @@ void android_main(android_app* app) {
             }
         }
 
+        // From the press to the picture that shows it, for the counter in the corner
+        if (input.pressed) {
+            const float lag = (nowNs() - input.pressed) / 1e6f;
+            input.pressed = 0;
+            if (lag < 500) game.stats.lagMs = game.stats.lagMs > 0 ? game.stats.lagMs + (lag - game.stats.lagMs) / 8 : lag;
+#ifdef TEST_LAG
+            LOGI("lag %.1f ms, hold %.1f ms", lag, hold / 1e6);
+#endif
+        }
+
         frames++;
         int64_t span = nowNs() - mark;
         if (span > 500000000) {
             game.stats.fps = frames * 1e9f / span;
             game.stats.ticks = int(ticks * 1e9 / span + .5);
             game.stats.simMs = simTime / 1e6f / (ticks ? ticks : 1);
-            if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick, frame done in %.1f ms", game.stats.fps, game.stats.ticks, game.stats.simMs, double(cost < 16000000 ? cost : work) / 1e6);
+            if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick, frame done in %.1f ms, input shown after %.1f ms", game.stats.fps, game.stats.ticks, game.stats.simMs, double(cost < 16000000 ? cost : work) / 1e6, game.stats.lagMs);
             frames = ticks = 0;
             simTime = 0;
             mark = nowNs();

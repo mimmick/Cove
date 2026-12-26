@@ -41,7 +41,7 @@ struct Player {
 };
 constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};
 
-struct Stats2 { float fps = 0, simMs = 0; int ticks = 0; };
+struct Stats2 { float fps = 0, simMs = 0, lagMs = 0; int ticks = 0; };
 
 // Order of work, every frame: read input, run every tick that is due, then draw a moment
 // between the last two ticks. Ticks take input by its timestamps, so a slow or a fast picture
@@ -51,6 +51,7 @@ public:
     ~Game() { if (worker.joinable()) worker.join(); }
     void init(const char* saveDir, int64_t now);
     int update(int64_t now);          // returns ticks run
+    int ahead(int64_t now);           // only those whose time is over already, while there is time to spare
     void render(int w, int h);
     void pause();                     // app lost focus
     void resync(int64_t now);         // after a gap in time
@@ -68,6 +69,7 @@ public:
     bool loading() const { return busy; }
 private:
     void tick();
+    void next();
     void load(int id, bool mirror);
     void loaded();
     void line();                      // everyone to the grid

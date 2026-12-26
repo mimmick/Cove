@@ -7,6 +7,7 @@ const char* const ACTION_NAMES[A_COUNT] = {"Accelerate", "Brake / reverse", "Ste
                                           "Use item", "Look behind", "Nose up, item back", "Nose down"};
 
 void Input::push(const InputEvent& e) {
+    if (!pressed) pressed = e.t;
     // Sticks report far more often than we tick, so fold repeats together when the queue is busy. With
     // several controllers they arrive in turns, so the last one of the same stick may be some way back
     if (tail - head >= 128 && (e.code & AXIS_FLAG))
