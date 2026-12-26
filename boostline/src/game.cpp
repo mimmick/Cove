@@ -623,7 +623,7 @@ void Game::special(const TickEvents& e) {
         const uint32_t color = e.bumper < WALL_BUMPERS ? C_BUMPER : C_LIFT;
         bumped[e.bumper] = 1;
         audio::play(SFX_BUMPER, fmaxf(.45f, loud(b)) * 1.3f);
-        ripple(at + n * (BUMPER_RISE + 6), n, color, false);
+        ripple(at + n * (BUMPER_RISE * bumperSize(e.bumper) + 6), n, color, false);
         ring(b, cur.ballVel * .2f, n, 18, 900, color);
         if (e.bumper >= WALL_BUMPERS) audio::play(SFX_LIFT, fmaxf(.45f, loud(b)));
         crowd(SFX_OOH, .8f, 1);
@@ -636,6 +636,12 @@ void Game::special(const TickEvents& e) {
             ring(len(b - bar) < len(b - post) ? bar : post, {}, {0, b.y > 0 ? -1.f : 1.f, 0}, 10, 500, NEON[b.y > 0]);
         }
     }
+    for (int i = 0; i < cur.numCars; i++)  // who has just become the goalkeeper
+        if (cur.cars[i].keeper && !prev.cars[i].keeper && phase == P_LIVE) {
+            if (playerOf(i) >= 0) audio::play(SFX_CATCH, .5f);
+            ring(cur.cars[i].pos, cur.cars[i].vel, cur.cars[i].rot.u, 18, 520, C_KEEP);
+        }
+    for (int i : {e.caught, e.flung, e.dropped}) if (i >= 0 && playerOf(i) >= 0) players[playerOf(i)].blend = 1;  // the view turns gently
     if (e.caught >= 0) {
         audio::play(SFX_CATCH, fmaxf(.5f, loud(b)));
         flash[e.caught] = {1, C_KEEP};
@@ -743,7 +749,7 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     Camera& cam = p.cam;
     float &yawTo = p.yaw, &pitchTo = p.pitch;
     const float loose = 1 - cfg.v[S_CAM_STIFF];
-    const bool ball = p.ballCam && phase != P_GOAL;
+    const bool ball = p.ballCam && phase != P_GOAL && s.holder != p.car;  // with the ball in hand it looks where the throw will go
     const V3 heading(cosf(yawTo), sinf(yawTo), 0);
     V3 dir;
     if (ball) {

@@ -18,7 +18,7 @@ namespace {
 struct SV { int16_t x, y, z, w; int8_t nx, ny, nz, nw; uint32_t c; int8_t ox, oy, oz, ow; };  // static models, 20 bytes
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
 struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
-constexpr int MAX_DV = 16000, MAX_UQ = 1400;
+constexpr int MAX_DV = 20000, MAX_UQ = 1400;
 DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
@@ -1015,43 +1015,54 @@ void spikes(V3 o, float in, float out, float wide, int n, float turn, const Came
         dtri(o + d * in + e, o + d * in - e, o + d * out, color);
     }
 }
-// The goalkeeper's box: a line on the floor that goes on up the back wall, brighter while somebody keeps the goal
+// The goalkeeper's box, in its team's colour: a lit, striped floor behind a low curtain of light, and a pane up the back wall.
+// It is brighter while somebody keeps the goal
 void keeperBox(int team, bool kept, const Camera& cam, float time) {
     const float s = team ? 1.f : -1.f, front = field::Y - arcade::KEEP_DEPTH, X = arcade::KEEP_X, top = arcade::KEEP_Z;
     if (!seen({0, s * (field::Y - 600), 500}, 2100)) return;
-    const uint32_t hue = kept ? C_KEEP : NEON[team];
-    const int a = kept ? 200 + int(40 * sinf(time * 5)) : 130;
-    const float t = field::END_TAN, wall = field::Y - t * (X - field::BEND), R = field::RAMP_BACK;
-    auto stripe = [&](V3 p, V3 q, V3 in, int near, int far) {  // a line that fades inwards
-        const V3 v[4] = {p, q, q + in, p + in};
-        const uint32_t c0 = rgba(hue, near), c1 = rgba(hue, far);
+    const uint32_t hue = NEON[team];
+    const float R = field::RAMP_BACK, wall = field::Y - field::END_TAN * (X - field::BEND), on = kept ? 1.35f + .1f * sinf(time * 4) : 1;
+    auto pane = [&](V3 a, V3 b, V3 c, V3 d, float ab, float cd) {  // a to b at one strength, c to d at the other
         if (ndv + 6 > MAX_DV) return;
+        const V3 v[4] = {a, b, c, d};
+        const uint32_t c0 = rgba(hue, int(fminf(255, ab * on))), c1 = rgba(hue, int(fminf(255, cd * on)));
         for (int k : {0, 1, 2, 0, 2, 3}) dv[ndv++] = {v[k].x, v[k].y, v[k].z, k < 2 ? c0 : c1};
     };
-    auto line = [&](V3 p, V3 q, V3 in) { stripe(p, q, in * 16, a, a); stripe(p + in * 16, q + in * 16, in * 170, a / 3, 0); };
-    line({-X, s * front, 0}, {X, s * front, 0}, {0, s, 0});
+    auto at = [&](float x, float y, float z) { return V3(x, s * y, z); };
+    auto wallY = [&](float x) { return field::Y - field::END_TAN * fmaxf(0, fabsf(x) - field::BEND); };
+    const float deep = wall - R;
+    pane(at(-X, front, 0), at(X, front, 0), at(X, deep, 0), at(-X, deep, 0), 62, 40);
+    pane(at(-field::GOAL_X, deep, 0), at(field::GOAL_X, deep, 0), at(field::GOAL_X, field::Y, 0), at(-field::GOAL_X, field::Y, 0), 40, 30);
+    constexpr int STRIPES = 9;
+    const float step = 2 * X / STRIPES;
+    for (int k = 0; k < STRIPES; k++) {
+        const float x = -X + step * k;
+        pane(at(x, front, 0), at(x + step * .5f, front, 0), at(x + step, deep, 0), at(x + step * .5f, deep, 0), 58, 12);
+    }
+    // Its edge: a bold line and the curtain on it, which goes on up the wall
+    pane(at(-X, front, 0), at(X, front, 0), at(X, front + 45, 0), at(-X, front + 45, 0), 235, 235);
+    pane(at(-X, front, 0), at(X, front, 0), at(X, front, 130), at(-X, front, 130), 120, 0);
     for (float q : {-1.f, 1.f}) {
-        const V3 in(-q, 0, 0);
-        V3 p(q * X, s * front, 0);
-        for (int k = 0; k <= 4; k++) {  // along the floor, round the ramp and up
-            const float b = k * float(M_PI) / 8;
-            const V3 next(q * X, s * (wall - R + R * sinf(b)), R - R * cosf(b));
-            line(p, next, in);
+        V3 p = at(q * X, front, 0);
+        for (int k = 0; k <= 4; k++) {  // along the floor, then round the ramp
+            const float b = k * float(M_PI) / 8, rise = 130 * (1 - k / 4.f);
+            const V3 next = at(q * X, wall - R + R * sinf(b), R - R * cosf(b)), in(-q * 45, 0, 0);
+            pane(p, next, next + in, p + in, 235, 235);
+            if (rise > 0) pane(p, next, next + V3(0, 0, rise), p + V3(0, 0, k ? rise : 130), 120, 0);
             p = next;
         }
-        line(p, {q * X, p.y, top}, in);
-        const V3 bend(q * field::BEND, s * field::Y, top);
-        line({q * X, p.y, top}, bend, {0, 0, -1});
-        line(bend, {0, bend.y, top}, {0, 0, -1});
-    }
-    if (kept)  // light runs up the floor towards the goal
-        for (int k = 0; k < 4; k++) {
-            const float y = fmodf(time * .35f + k * .25f, 1), w = sinf(y * float(M_PI));
-            stripe({-X + 60, s * (front + y * 1300), 0}, {X - 60, s * (front + y * 1300), 0}, {0, -s * 150, 0}, int(60 * w), 0);
+        const float in = X - 45;
+        pane(at(q * X, wallY(X), R), at(q * X, wallY(X), top), at(q * in, wallY(in), top), at(q * in, wallY(in), R), 235, 235);
+        const float xs[4] = {X, field::BEND, field::GOAL_X, 0};
+        for (int k = 0; k < 3; k++) {
+            const float x0 = q * xs[k], x1 = q * xs[k + 1], low = k < 2 ? R : field::GOAL_Z;
+            pane(at(x0, wallY(x0), top - 40), at(x1, wallY(x1), top - 40), at(x1, wallY(x1), top), at(x0, wallY(x0), top), 235, 235);
+            pane(at(x0, wallY(x0), top), at(x1, wallY(x1), top), at(x1, wallY(x1), low), at(x0, wallY(x0), low), 70, 34);
         }
+    }
 }
 // What a car carries, seen from outside
-void carEffects(const CarView& c, const Flash& f, int targets, const Camera& cam, float time, int i) {
+void carEffects(const CarView& c, const Flash& f, const Camera& cam, float time, int i, bool own) {
     const V3 o = c.pos + c.rot.u * 8;
     const float far = len(o - cam.pos);
     const int spark = int(time * 24) * 13 + i * 5;
@@ -1061,7 +1072,16 @@ void carEffects(const CarView& c, const Flash& f, int targets, const Camera& cam
         for (float k : {1.f, .7f}) band(o, c.rot.f * (70 + 150 * go * k), c.rot.r * (56 + 130 * go * k), .9f, 1, 20, rgba(f.color, int(230 * f.t)));
     }
     if (far > 6000) return;
-    if (c.keeper) {  // the goalkeeper is enchanted: a tall halo, a double helix of runes and light that sweeps over it
+    if (c.keeper && own) {  // your own car: only rings on the ground and a faint shine, so that you see the play
+        const V3 n = c.rot.u, low = c.pos - n * 14;
+        glow(low, c.rot.f * 210, c.rot.r * 180, 16, C_KEEP, 100);
+        band(low, c.rot.f * 150, c.rot.r * 125, .93f, 1, 24, rgba(C_KEEP, 190));
+        for (int k = 0; k < 6; k++) {
+            const float a = time * 1.2f + k * 1.0472f;
+            const V3 at = low + c.rot.f * (cosf(a) * 142) + c.rot.r * (sinf(a) * 118), x = c.rot.f * (cosf(a) * 11) + c.rot.r * (sinf(a) * 11), y = c.rot.r * (cosf(a) * 7) - c.rot.f * (sinf(a) * 7);
+            disc(at, x, y, 4, rgba(k & 1 ? 0xd9a6ff : 0x8ff4ff, 200));
+        }
+    } else if (c.keeper) {  // the goalkeeper is enchanted: a tall halo, a double helix of runes and light that sweeps over it
         const float beat = 1 + .06f * sinf(time * 5);
         glow(o, cam.rot.r * (330 * beat), cam.rot.u * (270 * beat), 18, C_KEEP, 125);
         glow(o, cam.rot.r * 150, cam.rot.u * 115, 14, 0xe6c8ff, 90);
@@ -1114,35 +1134,30 @@ void carEffects(const CarView& c, const Flash& f, int targets, const Camera& cam
         }
         if (spark % 5 == 0) bolt(o - c.rot.r * 40, o + c.rot.r * 40 + c.rot.u * 20, cam, 1.4f, rgba(0x9ad8ff, 200), spark);
     }
-    // One small light circles a car for each target its team has hit
-    for (int k = 0, n = 0; k < arcade::TARGETS; k++) {
-        if (!(targets >> k & 1)) continue;
-        const float a = time * 3.4f + n++ * 2.0944f;
-        const V3 p = o + c.rot.f * (cosf(a) * 92) + c.rot.r * (sinf(a) * 78) + c.rot.u * (14 + 8 * sinf(a * 2));
-        const float z = fmaxf(9, far * .003f);
-        glow(p, cam.rot.r * (z * 2.4f), cam.rot.u * (z * 2.4f), 8, C_TARGET, 150);
-        disc(p, cam.rot.r * z, cam.rot.u * z, 8, rgba(C_TARGET));
-        disc(p, cam.rot.r * (z * .5f), cam.rot.u * (z * .5f), 6, rgba(C_WHITE));
-    }
 }
 // The parts of the arena that the ball and the cars can hit or take
 void pinballParts(const Scene& sc) {
     using namespace arcade;
     const Camera& cam = sc.cam;
     for (int i = 0; i < BUMPERS; i++) {
-        const V3 at = bumperPos(i), n = bumperNormal(i), y(0, 1, 0), z = cross(n, y);
+        const V3 at = bumperPos(i), n = bumperNormal(i), y = i < WALL_BUMPERS ? norm(cross(V3(0, 0, 1), n)) : V3(0, 1, 0), z = cross(n, y);
         const bool lift = i >= WALL_BUMPERS;
-        if (!seen(at + n * (lift ? 350 : 0), lift ? 700 : 420)) continue;
+        if (!seen(at + n * 330, 700)) continue;
+        const float dist = len(at - cam.pos);
+        const bool far = dist > 2800;  // twenty of them have to stay cheap
+        const float size = bumperSize(i), R0 = BUMPER_R * size, RISE = BUMPER_RISE * size, BALL = BUMPER_BALL * size;
         const uint32_t rgb = lift ? C_LIFT : C_BUMPER;
         const float hit = sc.bumped[i], beat = .5f + .5f * sinf(sc.time * 3 + i), swell = 1 + .35f * hit;
         // A dome of light that cars drive through, with ridges and a white cap
-        constexpr int K = 20, RINGS = 4;
+        const int K = far ? 10 : 20, RINGS = 4;
         auto dome = [&](int ring, int k) {
-            const float r = BUMPER_R * ring / RINGS, a = 2 * float(M_PI) * k / K;
-            return at + (y * cosf(a) + z * sinf(a)) * r + n * ((sqrtf(BUMPER_BALL * BUMPER_BALL - r * r) - BUMPER_BALL + BUMPER_RISE) * swell + 6);
+            const float r = R0 * ring / RINGS, a = 2 * float(M_PI) * k / K;
+            return at + (y * cosf(a) + z * sinf(a)) * r + n * ((sqrtf(BALL * BALL - r * r) - BALL + RISE) * swell + 6);
         };
-        glow(at + n * 5, y * 400, z * 400, 20, rgb, int(80 + 30 * beat + 150 * hit));
-        for (int ring = RINGS - 1; ring >= 0; ring--) {  // from the rim in, and only the side towards the camera
+        glow(at + n * 5, y * (400 * size), z * (400 * size), far ? 8 : K, rgb, int(80 + 30 * beat + 150 * hit));
+        for (int ring = RINGS - 1; ring >= 0 && far; ring--)  // flat rings do from afar
+            disc(at + n * (RISE * .5f), y * (R0 * (ring + 1) / RINGS), z * (R0 * (ring + 1) / RINGS), K, ring == 0 ? rgba(C_WHITE, 235) : ring == 2 ? rgba(hit > .3f ? rgb : 0x1c0b3a, 190) : rgba(rgb, 215));
+        for (int ring = RINGS - 1; ring >= 0 && !far; ring--) {  // from the rim in, and only the side towards the camera
             const uint32_t c = ring == 0 ? rgba(C_WHITE, 235) : ring == 2 ? rgba(hit > .3f ? rgb : 0x1c0b3a, 190) : rgba(rgb, 215);
             for (int k = 0; k < K; k++) {
                 const V3 p = dome(ring, k), q = dome(ring, k + 1), u = dome(ring + 1, k + 1), v = dome(ring + 1, k);
@@ -1151,18 +1166,23 @@ void pinballParts(const Scene& sc) {
                 if (ring) dtri(p, u, q, c);
             }
         }
-        band(at + n * 7, y * BUMPER_R, z * BUMPER_R, 1.03f, 1.13f + .12f * hit, 26, rgba(hit > .1f ? C_WHITE : rgb, 240));
-        if (lift) {  // hoops that climb show which way it sends the ball
-            for (int k = 0; k < 3; k++) {
-                const float t = fmodf(sc.time * (.55f + 1.2f * hit) + k / 3.f, 1), R = BUMPER_R * (.92f - .35f * t);
-                band(at + n * (BUMPER_RISE + 20 + 620 * t), y * R, z * R, .84f, 1, 20, rgba(rgb, int((215 + 40 * hit) * (1 - t) * fminf(t * 6, 1))));
-            }
-            for (int k = 0; k < 4; k++) {  // and arrows on the floor point in
-                const float a = k * 1.5708f + .7854f;
-                const V3 d = y * cosf(a) + z * sinf(a), e = z * cosf(a) - y * sinf(a);
-                dtri(at + n * 7 + d * 285, at + n * 7 + d * 350 + e * 45, at + n * 7 + d * 350 - e * 45, rgba(rgb, int(150 + 90 * beat)));
-            }
+        if (!far) band(at + n * 7, y * R0, z * R0, 1.03f, 1.13f + .12f * hit, K + 6, rgba(hit > .1f ? C_WHITE : rgb, 240));
+        // Hoops that come out of it show which way it sends the ball. On a wall they are purple, start together with a pulse and spread
+        for (int k = 0; k < (dist > 8000 ? 1 : far ? 2 : 3); k++) {
+            const float t = fmodf(sc.time * (.55f + 1.2f * hit) + k / 3.f + (lift ? 0 : i * .13f), 1), R = R0 * (lift ? .92f - .35f * t : .8f + .5f * t);
+            const float fade = (1 - t) * fminf(t * 6, 1);
+            band(at + n * (RISE + 20 + (lift ? 620 : 560) * t), y * R, z * R, lift ? .84f : .68f + .14f * t, 1, far ? 10 : 20, rgba(lift ? rgb : C_PULSE, int((lift ? 215 + 40 * hit : 255) * fade)));
         }
+        if (!lift) {  // a flash that swells out of the middle
+            const float t = fmodf(sc.time * .55f + i * .13f, 1), R = R0 * (.5f + 1.1f * t);
+            glow(at + n * (RISE + 60 + 240 * t), y * R, z * R, far ? 8 : 14, C_PULSE, int((205 + 50 * hit) * (1 - t) * fminf(t * 8, 1)));
+        }
+        if (lift && !far)
+            for (int k = 0; k < 4; k++) {  // arrows on the floor point in
+                const float a = k * 1.5708f + .7854f;
+                const V3 d = y * cosf(a) + z * sinf(a), e = z * cosf(a) - y * sinf(a), o = at + n * 7;
+                dtri(o + d * (R0 + 55), o + d * (R0 + 120) + e * 45, o + d * (R0 + 120) - e * 45, rgba(rgb, int(150 + 90 * beat)));
+            }
     }
     for (int i = 0; i < BOOMERS; i++) {
         const V3 at = boomerPos(i), roof(0, at.y, field::H - 6), x(1, 0, 0), y(0, -1, 0), down(0, 0, -1);
@@ -1551,17 +1571,19 @@ void gfx::scene(const Scene& sc) {
     if (!sc.ballHidden && s.holder >= 0 && seen(s.ballPos, 400)) {  // held: a ring round it that runs out, and sparks that tie it to the car
         const V3 b = s.ballPos, o = s.cars[s.holder].pos;
         const float left = clampf(s.hold / arcade::HOLD_TIME, 0, 1);
-        glow(b, cam.rot.r * 250, cam.rot.u * 250, 16, C_KEEP, 120);
+        const bool own = s.holder == sc.car;  // less of it when it is in front of your own eyes
+        if (!own) glow(b, cam.rot.r * 250, cam.rot.u * 250, 16, C_KEEP, 120);
+        const float out = own ? 130 : 138;
         const int N = 32, on = int(N * left + .99f);
         for (int k = 0; k < on; k++) {
             const float a0 = 1.5708f - 2 * float(M_PI) * k / N, a1 = a0 - 2 * float(M_PI) / N;
             const V3 u = cam.rot.r * cosf(a0) + cam.rot.u * sinf(a0), v = cam.rot.r * cosf(a1) + cam.rot.u * sinf(a1);
             const uint32_t c = rgba(s.hold < 1 && fmodf(sc.time * 8, 1) < .5f ? 0xffffff : C_KEEP, 240);
-            dtri(b + u * 122, b + u * 138, b + v * 138, c);
-            dtri(b + u * 122, b + v * 138, b + v * 122, c);
+            dtri(b + u * 122, b + u * out, b + v * out, c);
+            dtri(b + u * 122, b + v * out, b + v * 122, c);
         }
         const int seed = int(sc.time * 24) * 11;
-        for (int k = 0; k < 3; k++) bolt(o + s.cars[s.holder].rot.r * ((k - 1) * 40.f), b + (cam.rot.r * float(k - 1) + cam.rot.u * (k == 1 ? .9f : -.3f)) * 80, cam, 2.6f, rgba(k == 1 ? 0xffffff : 0xd9a6ff, 230), seed + k * 17);
+        for (int k = 0; k < 3 && !own; k++) bolt(o + s.cars[s.holder].rot.r * ((k - 1) * 40.f), b + (cam.rot.r * float(k - 1) + cam.rot.u * (k == 1 ? .9f : -.3f)) * 80, cam, 2.6f, rgba(k == 1 ? 0xffffff : 0xd9a6ff, 230), seed + k * 17);
     }
     if (!sc.ballHidden && s.danger > 0 && seen(s.ballPos, 500)) {  // a dangerous one burns: nobody should miss it
         const V3 o = s.ballPos, x = cam.rot.r, y = cam.rot.u;
@@ -1606,7 +1628,7 @@ void gfx::scene(const Scene& sc) {
         lastingWall(physics::wall(i), s.cars[i], cam, NEON[s.cars[i].team], i == sc.car);
         if (s.cars[i].demoed) continue;
         trail(sc.trails[i], s.cars[i], cam);
-        if (seen(s.cars[i].pos, 260)) carEffects(s.cars[i], sc.flash[i], s.targets[s.cars[i].team], cam, sc.time, i);
+        if (seen(s.cars[i].pos, 260)) carEffects(s.cars[i], sc.flash[i], cam, sc.time, i, i == sc.car);
     }
     for (int i = 0; i < sc.numParts; i++) {
         const Particle& p = sc.parts[i];
@@ -1648,7 +1670,9 @@ void gfx::scene(const Scene& sc) {
     dim(0xa56bff, .6f);
     draw(mDecals, {}, I, 1, 0, 0, .8f, .3f);
     dim(0, 0);
+    glDepthMask(GL_FALSE);  // the curtain round a goalkeeper's box hides nothing behind it
     drawDynamic(0, floorVerts);
+    glDepthMask(GL_TRUE);
     bindStatic();
     if (nearGoal >= 0) draw(mGoals[nearGoal], {}, I, 1, 0, 0, .8f, .3f);
 

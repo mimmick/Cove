@@ -166,9 +166,9 @@ void buildArena(ArenaMesh& out) {
 
 int arcade::bumperAt(V3 p, V3 v, float seconds) {
     for (int i = 0; i < BUMPERS; i++) {
-        const V3 up = bumperNormal(i), d = p - (bumperPos(i) - up * (BUMPER_BALL - BUMPER_RISE)), n = norm(d);
+        const V3 up = bumperNormal(i), d = p - bumperMid(i), n = norm(d);
         const float into = -dot(v, n);
-        if (into > (i < WALL_BUMPERS ? 30 : 5) && dot(d, up) > 0 && len(d) < BUMPER_BALL + BALL_R + 2 + into * seconds) return i;
+        if (into > (i < WALL_BUMPERS ? 30 : 5) && dot(d, up) > 0 && len(d) < BUMPER_BALL * bumperSize(i) + BALL_R + 2 + into * seconds) return i;
     }
     return -1;
 }
@@ -188,7 +188,8 @@ int arcade::bumperShot(V3 p, V3& v, float seconds) {
         v.z = hi;
         return i;
     }
-    const float end = fabsf(v.y) > 60 ? copysignf(1, v.y) : copysignf(1, bumperPos(i).y);
+    // For the end that the ball is heading for. A slow one that meets an outer bumper goes for the near end: the other is too far
+    const float by = bumperPos(i).y, end = copysignf(1, fabsf(v.y) > (fabsf(by) > FLAT ? 600 : 60) ? v.y : by ? by : p.y);
     const V3 to = V3(0, end * (Y - BALL_R), (GOAL_Z + H) / 2) - p;
     // The flight takes T seconds, with gravity and the ball's drag. A longer flight starts slower, so halving finds the
     // one with the right speed. The longest allowed still clears the ceiling, and lifts a slow ball all the way there.

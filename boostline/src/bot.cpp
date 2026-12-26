@@ -124,7 +124,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
     if (s.holder == me) {
         air = hop = kick = reverse = flip = 0;
         if (dodge) return;
-        out.throttle = c.onGround ? .3f : 0;
+        out.throttle = c.onGround ? clampf(-dot(c.vel, c.rot.f) / 400, -1, 1) : 0;  // stop: outside the box it would lose it
         if (!c.onGround) { out.pitch = clampf(-c.rot.f.z * 1.6f, -1, 1); out.roll = clampf(c.rot.r.z * 2.2f, -1, 1); }  // level first
         if (s.hold > arcade::HOLD_TIME - (skill >= 2 ? .5f : 1.1f) || !c.canFlip) return;
         V3 best(0, side, 0);
@@ -143,7 +143,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
         const V3 goes = c.rot.f * dot(c.rot.f, best) + c.rot.r * dot(c.rot.r, best);
         if (dot(goes, best) < .75f && s.hold > .5f) return;  // it would go somewhere else
         move = -1;
-        dodge = 1;
+        dodge = c.onGround ? 1 : 9;  // straight to the flip in the air
         dodgePitch = -dot(c.rot.f, best);
         dodgeYaw = dot(c.rot.r, best);
         return;
@@ -211,7 +211,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
         if (skill && back <= all / 3 && !danger && !kickoff && meet.y * side < 1000)
             for (int i = 0; i < arcade::WALL_BUMPERS; i++) {
                 const V3 b = flat(arcade::bumperPos(i)), way = b - flat(meet);
-                if (way.y * side < 500 || len(way) > 4600 || dot(norm(way), norm(flat(meet - c.pos))) < .2f) continue;
+                if (arcade::bumperPos(i).z > 600 || way.y * side < 500 || len(way) > 4600 || dot(norm(way), norm(flat(meet - c.pos))) < .2f) continue;
                 if (!viaBumper || len(way) < len(at - flat(meet))) at = b;
                 viaBumper = true;
             }

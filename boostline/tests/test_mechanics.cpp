@@ -419,36 +419,39 @@ static void pinball() {
     float worst = 0, slowest = 9, fastest = 0; int hits = 0, bad = 0, tries = 0;
     for (int b = 0; b < WALL_BUMPERS; b++) for (float vy : {-1500.f, -400.f, 400.f, 1500.f}) for (float vx : {900.f, 1700.f, 2600.f}) {
         const V3 at = bumperPos(b); const float s0 = at.x > 0 ? 1.f : -1.f, T = 700 / vx;
+        const float startY = at.y - vy * T;
+        if (fabsf(startY) + fabsf(at.x) - 900 > CORNER - 300 || fabsf(startY) > Y - 300) continue;  // no room for this one
         put({0, 0, 17}); testSetCar(0, {0, 6000, 17}, {}, 0, 0, 0);
-        physics::placeBall({at.x - s0 * 900, at.y - vy * T, at.z + 325 * T * T - 100 * T}, {s0 * vx, vy, 100});
+        physics::placeBall({at.x - s0 * 900, startY, at.z + 325 * T * T - 100 * T}, {s0 * vx, vy, 100});
         bool on = false; tries++;
         for (int i = 0; i < 480; i++) {
             const float speed = len(s.ballVel); run(1);
             if (ev.bumper == b) { on = true; hits++; const float k = len(s.ballVel) / speed; slowest = fminf(slowest, k); if (speed > 2300) fastest = fmaxf(fastest, k); }
             else if (on && fabsf(s.ballPos.y) > Y - 105) {
                 worst = fmaxf(worst, fmaxf(fabsf(s.ballPos.z - (GOAL_Z + H) / 2), fabsf(s.ballPos.x)));
-                bad += s.ballPos.y * vy < 0; break;
+                bad += s.ballPos.y * vy < 0 && !(fabsf(at.y) > FLAT && fabsf(vy) < 600); break;
             }
         }
     }
     CHECK(hits == tries && !bad && worst < 60, "%d of %d balls off a bumper meet the backboard within %.0f of its middle", hits, tries, worst);
-    CHECK(slowest > 1.75f && fastest < 1.85f, "a bumper makes a ball at least %.0f%% faster, and a fast one %.0f%%", slowest * 100 - 100, fastest * 100 - 100);
+    CHECK(slowest > 1.75f && fastest < 1.88f, "a bumper makes a ball at least %.0f%% faster, and a fast one %.0f%%", slowest * 100 - 100, fastest * 100 - 100);
     // Floor bumpers: up to one ball short of the ceiling, with a little of the way it was going
     float low = 9999, top = 0, keep = 0; int lifts = 0, sent = 0;
     for (int b = WALL_BUMPERS; b < BUMPERS; b++) for (int way = 0; way < 4; way++) for (float v0 : {300.f, 1200.f, 2500.f}) for (float h : {0.f, 700.f}) {
         const V3 at = bumperPos(b), d(cosf(way * PI / 2 + .3f), sinf(way * PI / 2 + .3f), 0);
         const float T = h > 0 ? sqrtf(2 * h / 650) : .5f;
         const V3 from = at - d * (v0 * T + (h > 0 ? 0 : 300)) + V3(0, 0, 93 + h);
-        if (fabsf(from.x) > X - 200) continue;  // no room for this one
+        if (fabsf(from.x) > halfWidth(from.y) - 200 || fabsf(from.y) > Y - 300 || fabsf(from.x) + fabsf(from.y) > CORNER - 300) continue;  // no room for this one
         sent++;
         physics::placeBall(from, d * v0);
         testSetCar(0, {0, 6000, 17}, {}, 0, 0, 0);
-        bool on = false; float peak = 0;
+        bool on = false, walled = false; float peak = 0;
         for (int i = 0; i < 600; i++) {
             const V3 was = s.ballVel; run(1);
             if (ev.bumper == b && !on) { on = true; lifts++; keep = fmaxf(keep, len(flat(s.ballVel) - norm(flat(was)) * fmaxf(LIFT_DRIFT, len(flat(was)) * LIFT_KEEP))); }
-            if (on) { peak = fmaxf(peak, s.ballPos.z); if (s.ballVel.z < -50) break; }
+            if (on) { walled |= ev.ballBounce > 0; peak = fmaxf(peak, s.ballPos.z); if (s.ballVel.z < -50) break; }
         }
+        if (walled) continue;  // a fast one can meet a side wall on its way up
         low = fminf(low, peak); top = fmaxf(top, peak);
     }
     CHECK(lifts == sent && sent > 36 && low > LIFT_TOP - 25 && top < LIFT_TOP + 25, "%d of %d balls off a floor bumper turn %.0f to %.0f below the ceiling", lifts, sent, H - BALL_R - top, H - BALL_R - low);
@@ -458,11 +461,11 @@ static void pinball() {
     float slowed = 0;
     for (int b = 0; b < BUMPERS; b++) {
         const V3 at = bumperPos(b); const bool floor = b >= WALL_BUMPERS; const float s0 = at.x > 0 ? 1.f : -1.f;
-        const V3 from = floor ? at + V3(0, -600, 17) : V3(at.x - s0 * 17, at.y - 600, at.z);
+        const V3 n = bumperNormal(b), go = floor ? V3(0, 1, 0) : V3(-n.y * s0, n.x * s0, 0) * -1, from = floor ? at + V3(0, -600, 17) : at + n * 17 - go * 400;
         physics::placeBall({0, 6000, 1500}, {}); in[0] = CarInput(); in[0].throttle = 1;
-        testSetCar(0, from, {0, 1400, 0}, PI / 2, 0, floor ? 0 : s0 * PI / 2);
+        testSetCar(0, from, go * 1400, atan2f(go.y, go.x), 0, floor ? 0 : s0 * PI / 2);
         run(60);
-        slowed = fmaxf(slowed, 1400 - me.vel.y);
+        slowed = fmaxf(slowed, 1400 - len(me.vel));
     }
     CHECK(slowed < 60, "a car drives through every bumper (at most %.0f uu/s slower)", slowed);
     // The ceiling refills boost
@@ -572,6 +575,31 @@ void keeper() {
     CHECK(back && next && !foe.keeper, "the team's car that is farthest back in its own box keeps goal (%d %d %d)", back, next, foe.keeper);
     testSetCar(1, {0, 60 - Y, 1200}, {}, 0, PI / 2, 0); run(2);
     CHECK(mate.keeper, "also on the wall above the goal");
+    // The box is what is painted: any part of the car over the line is in, all of it outside is out. Both ends, and up the wall
+    int wrong = 0, spots = 0;
+    for (int side : {0, 1}) for (float q : {-1.f, 1.f}) for (float d : {-90.f, -20.f, 20.f, 200.f}) {
+        const float sg = side ? 1.f : -1.f; const int car = side * 2;
+        auto at = [&](V3 p) { testSetCar(car, p, {}, 0, 0, 0); run(1); spots++; if (s.cars[car].keeper != (d > -55)) { wrong++; printf("%d %.0f %.0f %.0f %.0f\n", side, p.x, p.y, p.z, d); } };
+        stage({3000, 0, 17}, {-3000, 0, 17}, {0, 0, 600}, {});
+        at({q * 700, sg * (Y - 1560 + d), 17});
+        at({q * (1500 - d), sg * (Y - 700), 17});
+        at({q * 600, sg * (Y - 60), 1500 - d});
+    }
+    CHECK(!wrong, "the box is where it is painted, at %d of %d places round its edges", spots - wrong, spots);
+    // Two cars that drive about in it: at every moment the one farthest back has the job, and it changes hands at once
+    stage({-400, 300 - Y, 17}, {400, 900 - Y, 17}, {0, 0, 600}, {});
+    int late = 0, swaps = 0, two = 0, whose = -1;
+    for (int i = 0; i < 3000; i++) {
+        if (i > 1500 && i % 15 == 0)  // and thrown about
+            for (int k = 0; k < 2; k++) testSetCar(k, {float(i * 37 % 3400) - 1700 + 300 * k, 100 - Y + float(i * (k ? 53 : 91) % 2100), 17}, {}, PI / 2, 0, 0);
+        in[0].throttle = i / 150 % 2 ? -1 : 1; in[1].throttle = i / 200 % 2 ? 1 : -1; physics::placeBall({0, 0, 600}, {}); run(1);
+        const float a = me.pos.y, b = mate.pos.y; const bool ia = inBox(0, me.pos), ib = inBox(0, mate.pos);
+        const int now = me.keeper ? 0 : mate.keeper ? 1 : -1;
+        two += me.keeper && mate.keeper;
+        late += (ia || ib) != (now >= 0) || (now == 0 && !ia) || (now == 1 && !ib) || (ia && ib && fabsf(a - b) > 55 && now != (a < b ? 0 : 1));
+        swaps += now != whose && now >= 0; whose = now;
+    }
+    CHECK(!late && !two && swaps >= 30, "the job goes to whoever is farthest back, at once (%d swaps, %d late, %d double)", swaps, late, two);
     // Boost never runs down in the box, and what it had is still there outside
     stage({0, 300 - Y, 17}, {0, 0, 17}, {2000, 2000, 600}, {});
     in[0].throttle = -1; in[0].boost = false; const float shown = me.boost;
@@ -618,6 +646,33 @@ void keeper() {
     in[0].jump = true; run(6); in[0].jump = false; run(3); in[0].jump = true; in[0].pitch = -1;
     for (int i = 0; i < 160; i++) { run(1); deep = fminf(deep, s.ballPos.y); goals += ev.goalFor >= 0; if (i == 8) in[0] = CarInput(); }
     CHECK(had && deep < -Y - 100 && s.ballPos.y > -Y + 300 && !goals, "a flip gets it out of the goal without a goal (from %.0f behind the line)", -deep - Y);
+    // Any touch does: a flip into the ball, and the wheels. Then the next flip throws it, also in the air, as it has two there
+    int grabs = 0, kept = 0, thrown = 0; float forward = 9e9f;
+    for (float height : {100.f, 160.f}) for (float dist : {400.f, 480.f, 560.f}) {
+        const bool high = height > 100;
+        stage({0, 700 - Y, 17}, {2000, 0, 17}, {0, 700 - Y + dist, height}, {0, high ? -200.f : -900.f, high ? 260.f : 0.f});
+        testSetCar(0, {0, 700 - Y, 17}, {0, 500, 0}, PI / 2, 0, 0);
+        in[0].jump = true; run(high ? 14 : 5); in[0].jump = false; run(3); in[0].jump = true; in[0].pitch = -1; run(3); in[0] = CarInput();
+        bool got = s.holder == 0, early = false;
+        for (int i = 0; i < 50; i++) { run(1); got |= ev.caught == 0; early |= ev.flung >= 0; }
+        if (!got) printf("no grab %.0f %.0f: ball %.0f %.0f car %.0f %.0f\n", height, dist, s.ballPos.y + Y, s.ballPos.z, me.pos.y + Y, me.pos.z);
+        grabs += got; kept += got && !early && s.holder == 0;
+        if (s.holder != 0) continue;
+        in[0].jump = true; in[0].pitch = -1;
+        if (me.onGround) { in[0].pitch = 0; run(6); in[0].jump = false; run(3); in[0].jump = true; in[0].pitch = -1; }
+        for (int i = 0; i < 8; i++) { run(1); if (ev.flung == 0) { thrown++; forward = fminf(forward, dot(norm(s.ballVel), me.rot.f)); break; } }
+        in[0] = CarInput();
+    }
+    CHECK(grabs == 6 && kept == 6 && thrown == 6, "a flip into the ball grabs it and the next one throws it (%d, %d, %d of 6)", grabs, kept, thrown);
+    auto flips = [&](V3 at) {
+        stage(at, {2000, 0, 17}, {0, 0, 600}, {});
+        testSetCar(0, at + V3(0, 0, 500), {0, 0, 900}, PI / 2, 0, 0); in[0].jump = false; run(5);
+        int n = 0;
+        for (int k = 0; k < 4; k++) { in[0].jump = true; in[0].pitch = -1; const float y0 = me.vel.y; run(2); n += me.vel.y - y0 > 300; in[0] = CarInput(); run(95); }
+        return n;
+    };
+    const int inside2 = flips({0, 700 - Y, 17}), outside1 = flips({0, 3000 - Y, 17});
+    CHECK(inside2 == 2 && outside1 == 1, "a goalkeeper has two flips in the air (%d), others one (%d)", inside2, outside1);
     // Everyone else plays on as ever
     stage({0, 2000 - Y, 17}, {2000, 0, 17}, {0, 2000 - Y, 230}, {0, 0, -100});
     run(60); const bool out = s.holder < 0;

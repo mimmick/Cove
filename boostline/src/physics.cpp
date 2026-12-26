@@ -39,7 +39,8 @@ struct Power {
 int dangerBy = -1;                       // see Snapshot
 float danger = 0;
 int keeperOf[2] = {-1, -1};              // the goalkeeper of each team
-struct Hold { int by = -1, rest = 0, safe = 0; float left = 0; V3 at; } hold;  // the ball in a goalkeeper's hands: where it sits on the car
+struct Hold { int by = -1, rest = 0, safe = 0; float left = 0, flip = 9; V3 at, way; } hold;  // the ball in a goalkeeper's hands: where it sits on the car
+bool spare[MAX_CARS];                    // a goalkeeper's second flip in the air
 float grow[MAX_CARS] = {1, 1, 1, 1, 1, 1};
 float boomerBack[arcade::BOOMERS];        // seconds until each one is there again
 uint8_t targetsHit[2];
@@ -237,9 +238,9 @@ void keepers() {
         float back = -1e9f;
         for (int i = team ? blueCars : 0; i < (team ? numCars : blueCars); i++) {
             const auto& s = cars[i]->_internalState;
-            if (s.isDemoed || wallsOff || !arcade::inBox(team, v(s.pos), hold.by == i ? 450 : keeperOf[team] == i ? 60 : 0))  // a little further, once it has the job or the ball
-                continue;
-            const float y = (team ? s.pos.y : -s.pos.y) + (hold.by == i ? 1e6f : keeperOf[team] == i ? 120 : 0);  // no swapping to and fro
+            if (s.isDemoed || wallsOff || !arcade::inBox(team, v(s.pos))) continue;
+            // Two that are level do not swap to and fro, and nobody takes the job from the one with the ball
+            const float y = (team ? s.pos.y : -s.pos.y) + (hold.by == i ? 1e6f : keeperOf[team] == i ? 50 : 0);
             if (y > back) { back = y; best = i; }
         }
         keeperOf[team] = best;
@@ -252,25 +253,37 @@ void apart(int i, bool on) {
     b.setIgnoreCollisionCheck(&c, on);
     if (on && b.getBroadphaseHandle()) arena->_bulletWorld.getPairCache()->cleanProxyFromPairs(b.getBroadphaseHandle(), arena->_bulletWorld.getDispatcher());
 }
+// Before a step: a goalkeeper that has used its flip or its second jump can press for another one
+void againInAir(int i) {
+    auto& s = cars[i]->_internalState;
+    if (s.isOnGround || s.isDemoed) { spare[i] = true; return; }
+    if (!spare[i] || !keeps(i) || !(s.hasFlipped || s.hasDoubleJumped) || !cars[i]->controls.jump || s.lastControls.jump) return;
+    spare[i] = s.hasFlipped = s.hasDoubleJumped = s.isFlipping = false;
+    s.flipTime = s.airTimeSinceJump = 0;
+}
 void letGo() {
     hold.by = -1;
     hold.rest = TICK_HZ;
 }
-// After a step: a goalkeeper that has just touched the ball, other than with a flip, holds on to it
+// After a step: a goalkeeper that has just touched the ball, wheels and flips included, holds on to it
 bool catches(TickEvents& ev) {
     if (hold.by >= 0) return true;
     if (hold.rest > 0 || dangerBy >= 0 || scored >= 0) return false;
     for (int i : keeperOf) {
         if (i < 0) continue;
         const auto& s = cars[i]->_internalState;
-        if (!s.ballHitInfo.isValid || s.ballHitInfo.tickCountWhenHit == lastHitTick[i] || s.isFlipping || power[i].overload || power[i].reboot > 0) continue;
+        if (s.isDemoed || power[i].overload || power[i].reboot > 0) continue;
         const V3 d = v(arena->ball->_rigidBody.getWorldTransform().getOrigin() * BT_TO_UU) - v(s.pos), half = halfBox(i), off = boxOff(i);
         const V3 local = V3(dot(d, v(s.rotMat.forward)), dot(d, v(s.rotMat.right)), dot(d, v(s.rotMat.up))) - off;
         const V3 on(clampf(local.x, -half.x, half.x), clampf(local.y, -half.y, half.y), clampf(local.z, -half.z, half.z));
+        const bool hit = s.ballHitInfo.isValid && s.ballHitInfo.tickCountWhenHit != lastHitTick[i];
+        if (!hit && len(local - on) > arcade::BALL_R + 24) continue;  // as far as its wheels reach
         hold = Hold();
         hold.by = i;
+        hold.flip = s.isFlipping ? s.flipTime : 9;
+        hold.way = norm(flat(v(s.rotMat.forward)) * (s.rotMat.up.z < 0 ? -1.f : 1.f) + V3(0, 0, .3f));
         hold.left = arcade::HOLD_TIME;
-        hold.at = local.z < 0 ? V3(half.x + arcade::BALL_R + 5, 0, 0) + off : on + norm(local - on) * (arcade::BALL_R + 5) + off;
+        hold.at = local.z < 0 || s.isFlipping ? V3(half.x + arcade::BALL_R + 5, 0, 0) + off : on + norm(local - on) * (arcade::BALL_R + 5) + off;
         hold.at.z = fmaxf(hold.at.z, 80);  // clear of the floor
         apart(i, true);
         ev.caught = i;
@@ -287,9 +300,13 @@ void holdBall(TickEvents& ev) {
     const auto& s = cars[i]->_internalState;
     auto& ball = arena->ball->_rigidBody;
     auto send = [&](V3 to) { ball.setLinearVelocity(btVector3(to.x, to.y, to.z) * UU_TO_BT); };
-    const V3 f = v(s.rotMat.forward), rt = v(s.rotMat.right), arm = f * hold.at.x + rt * hold.at.y + v(s.rotMat.up) * hold.at.z;
+    const V3 f = v(s.rotMat.forward), rt = v(s.rotMat.right), u = v(s.rotMat.up);
+    const bool tumbling = s.isFlipping || u.z < -.2f;  // then the ball stays in front instead of going round with the car
+    const V3 arm = tumbling ? hold.way * (halfBox(i).x + arcade::BALL_R + 20) : f * hold.at.x + rt * hold.at.y + u * hold.at.z;
     const V3 miss = v(s.pos) + arm - v(arena->ball->_internalState.pos);
-    if (s.isFlipping && s.flipTime < .05f) {
+    const bool fresh = s.isFlipping && s.flipTime < hold.flip;  // not the flip that caught it
+    hold.flip = s.isFlipping ? s.flipTime : 9;
+    if (fresh) {
         const auto& turn = s.flipRelTorque;
         V3 to = f * turn.y - rt * turn.x;
         if (len(to) < .1f) to = f;
@@ -616,9 +633,9 @@ bool physics::nextBounce(V3& at, V3& normal, float& seconds) {
             const V3 q = p + (to - p) * (k / 4.f);
             const int n = arcade::bumperAt(q, vel, DT / 4);
             if (n < 0) continue;
-            const V3 mid = arcade::bumperPos(n) - arcade::bumperNormal(n) * (arcade::BUMPER_BALL - arcade::BUMPER_RISE);
+            const V3 mid = arcade::bumperMid(n);
             normal = norm(q - mid);
-            at = mid + normal * arcade::BUMPER_BALL;
+            at = mid + normal * (arcade::BUMPER_BALL * arcade::bumperSize(n));
             seconds = (i + k / 4.f) * DT;
             return true;
         }
@@ -698,7 +715,7 @@ void physics::read(Snapshot& o) {
         c.boosting = s.isBoosting;
         c.supersonic = s.isSupersonic;
         c.demoed = s.isDemoed;
-        c.canFlip = s.HasFlipOrJump();
+        c.canFlip = s.HasFlipOrJump() || (spare[i] && keeps(i));
         c.flipLeft = s.isOnGround || !s.hasJumped ? 1 : clampf(1 - s.airTimeSinceJump / rs::RLConst::DOUBLEJUMP_MAX_DELAY, 0, 1);
     }
     o.pads = 0;
@@ -820,6 +837,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         c.handbrake = in[i].slide;
         c.ClampFix();
         overloaded(i, ev);
+        againInAir(i);
         c.steer *= steerTrim(fabsf(cars[i]->_internalState.vel.Dot(cars[i]->_internalState.rotMat.forward)));
         if (freeBoost && i == 0) cars[i]->_internalState.boost = MAX_BOOST;
         kept[i] = cars[i]->_internalState.boost;

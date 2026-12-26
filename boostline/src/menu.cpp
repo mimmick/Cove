@@ -565,7 +565,7 @@ void Game::menuDraw() {
                 text(k ? 420 + k * 180.f : 200, 158 + i * 42.f, i ? 30 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
         text(200, 536, 24, W, "Boosting while supersonic leaves a light wall. It wrecks opponents and stops team-mates.");
         text(200, 664, 22, W, "Hit all three targets on the wall you attack and the other team burns its boost, then reboots.");
-        text(200, 690, 22, W, "Pink bumpers aim at a backboard, blue ones go high. BOOMER: bigger car, double hit. Last one back keeps goal.");
+        text(200, 690, 22, W, "Wall bumpers aim at a backboard, floor ones go high. BOOMER: bigger car, double hit. Last one back keeps goal.");
         text(200, 564, 22, DIM, "These are the default buttons. Change any of them in Settings > Controls.");
         rect(200, 596, 200, 56, Y, -14);
         text(292, 601, 42, INK, "BACK", 1);
