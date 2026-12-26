@@ -5,6 +5,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <aaudio/AAudio.h>
+#include <android/api-level.h>
 #include <android/choreographer.h>
 #include <android/data_space.h>
 #include <android/log.h>
@@ -27,6 +28,7 @@ static int64_t nowNs() {
     clock_gettime(CLOCK_MONOTONIC, &t);  // same clock as input event times
     return int64_t(t.tv_sec) * 1000000000 + t.tv_nsec;
 }
+static int64_t threadNs() { timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return t.tv_sec * 1000000000LL + t.tv_nsec; }
 static void sleepUntil(int64_t t) {
     timespec s{time_t(t / 1000000000), long(t % 1000000000)};
     while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &s, nullptr) == EINTR) {}
@@ -55,8 +57,7 @@ static struct Video {
                 const EGLint a[] = {EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
                                     EGL_RED_SIZE, bits, EGL_GREEN_SIZE, bits, EGL_BLUE_SIZE, bits, EGL_ALPHA_SIZE, bits > 8 ? 2 : 0, EGL_DEPTH_SIZE, d,
                                     EGL_SAMPLE_BUFFERS, s ? 1 : 0, EGL_SAMPLES, s, EGL_NONE};
-                EGLint n = 0;
-                EGLint red = 0;
+                EGLint n = 0, red = 0;
                 if (eglChooseConfig(dpy, a, &conf, 1, &n) && n > 0 && (bits == 8 || (eglGetConfigAttrib(dpy, conf, EGL_RED_SIZE, &red) && red == bits))) return true;
             }
             if (!s) return false;
@@ -79,7 +80,12 @@ static struct Video {
         int deep = space && game.hdrScreen ? cfg.i(S_HDR) : 0;
         close(want != msaa || deep != hdr);
         if (ctx == EGL_NO_CONTEXT) {
-            if (deep && !choose(want, 10)) deep = 0, game.hdrScreen = false;
+#ifdef TEST_HDR
+            constexpr int DEEP = 8;  // the emulator has no more, but takes the rest of the way
+#else
+            constexpr int DEEP = 10;
+#endif
+            if (deep && !choose(want, DEEP)) deep = 0, game.hdrScreen = false;
             if (!deep && !choose(want, 8)) return false;
         }
         msaa = want;
@@ -95,7 +101,11 @@ static struct Video {
         ANativeWindow_setBuffersGeometry(win, (rh * ww / wh + 1) & ~1, rh, fmt);
         surf = eglCreateWindowSurface(dpy, conf, win, nullptr);
         if (space) {
+#ifdef TEST_HDR
+            const int32_t e = space(win, ADATASPACE_UNKNOWN);
+#else
             const int32_t e = space(win, hdr ? ADATASPACE_BT2020_HLG : ADATASPACE_UNKNOWN);
+#endif
             if (hdr && e) { LOGI("no HDR: %d", e); game.hdrScreen = false; close(true); return open(win); }
         }
         bool fresh = ctx == EGL_NO_CONTEXT;
@@ -390,11 +400,14 @@ static void screenTimes(ANativeActivity* a) {
     env->ExceptionClear();
     env->PopLocalFrame(nullptr);
 }
-// Whether the screen, with what is between it and this device, takes HDR10 or HLG, and nobody has turned that off
+// Whether the screen, with what is between it and this device, takes HLG, and nobody has turned that off. HDR10 alone will not
+// do: Android then converts the picture itself, every frame, which costs more than drawing it did
 static bool takesHdr(ANativeActivity* a) {
 #ifdef TEST_HDR
+    cfg.v[S_HDR] = 1;
     return true;
 #endif
+    if (android_get_device_api_level() < 34) return false;  // before Android 14 a window refuses HLG
     bool ok = false;
     if (!env || env->PushLocalFrame(12)) { if (env) env->ExceptionClear(); return false; }
     jobject wm = env->CallObjectMethod(a->clazz, env->GetMethodID(env->GetObjectClass(a->clazz), "getWindowManager", "()Landroid/view/WindowManager;"));
@@ -408,7 +421,7 @@ static bool takesHdr(ANativeActivity* a) {
                     jint type[8] = {};
                     const int n = std::min(8, int(env->GetArrayLength(t)));
                     env->GetIntArrayRegion(t, 0, n, type);
-                    for (int i = 0; i < n; i++) ok |= type[i] == 2 || type[i] == 3 || type[i] == 4;
+                    for (int i = 0; i < n; i++) ok |= type[i] == 3;
                     LOGI("display takes %d kinds of HDR, up to %.0f nits", n, peak);
                 }
             }
@@ -509,7 +522,7 @@ void android_main(android_app* app) {
     int frames = 0, ticks = 0;
     int64_t simTime = 0;
     bool closing = false, beatAsked = false;
-    int64_t busy = 0;       // the same, for all frames since the last count
+    int64_t spent = 0;      // of the processor, by this thread, up to the last count
     int64_t work = 0;       // time on the processor for a frame
     int64_t hold = 0;       // when frames follow each other as fast as they can: how long to wait before looking at the input
     while (!app->destroyRequested) {
@@ -577,7 +590,6 @@ void android_main(android_app* app) {
         game.render(video.w, video.h);
         fences.mark();
         work = nowNs() - a;
-        busy += work;
         hints.frame(work, limit ? 1000000000 / limit : screen.period > 0 ? screen.period : 16666667);
         if (!eglSwapBuffers(video.dpy, video.surf)) {
             EGLint err = eglGetError();
@@ -622,14 +634,31 @@ void android_main(android_app* app) {
             // Resolution that follows what the graphics chip can do
             static bool wasRacing = false, wasLoading = false;
             int step = cfg.i(S_STEP);
-            if (cfg.on(S_SMOOTH) && game.racing()) {
+            const float cpu = (threadNs() - spent) / 1e6f / frames;  // not the clock: drawing also waits in there for a free picture
+            spent = threadNs();
+            const float want = limit ? fminf(limit, 60) : screen.period > 0 && cfg.on(S_VSYNC) ? fminf(1e9f / screen.period, 60) : 60;
+            if (video.hdr) {
+                // Every new surface makes the TV start HDR over, black for a moment. So nothing changes on the way, but if a race
+                // stays slow, HDR goes, once and for all until somebody asks for it again
+                if (game.racing()) {
+                    if (!wasRacing) governor.begin();
+#ifdef TEST_HDR
+                    const float cpu = 0;  // the emulator's processor is always the slow one
+#endif
+                    if (governor.look(0, game.stats.fps, want, cpu, 0)) {
+                        governor = Governor();
+                        cfg.v[S_HDR] = 0;
+                        game.hdrSlow = game.videoChanged = true;
+                        LOGI("HDR is too slow here: off");
+                        game.tell(0, 0xffffff, "HDR OFF: IT RAN TOO SLOWLY");
+                    }
+                }
+            } else if (cfg.on(S_SMOOTH) && game.racing()) {
                 if (!wasRacing) governor.begin();
-                const float want = limit ? fminf(limit, 60) : screen.period > 0 && cfg.on(S_VSYNC) ? fminf(1e9f / screen.period, 60) : 60;
-                step = governor.look(step, game.stats.fps, want, busy / 1e6f / frames, deadline && !limit && cost < 16000000 ? cost * want / 1e9f : 0);
+                step = governor.look(step, game.stats.fps, want, cpu, deadline && !limit && cost < 16000000 ? cost * want / 1e9f : 0);
             } else if (cfg.on(S_SMOOTH) && game.loading() && !wasLoading) step = governor.load(step);
             wasRacing = game.racing(); wasLoading = game.loading();
             if (step != cfg.i(S_STEP)) { cfg.v[S_STEP] = float(step); game.videoChanged = true; LOGI("picture: step %d", step); }
-            busy = 0;
             if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick, frame done in %.1f ms, input shown after %.1f ms", game.stats.fps, game.stats.ticks, game.stats.simMs, double(cost < 16000000 ? cost : work) / 1e6, game.stats.lagMs);
             frames = ticks = 0;
             simTime = 0;

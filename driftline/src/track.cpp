@@ -179,7 +179,7 @@ Plan plan(int id) {
         // Items
         p.cubes(.6f); p.cubes(3.6f); p.cubes(8.35f); p.cubes(11.5f); p.cubes(15.65f); p.cubes(18.7f); p.charge(6.5f, -5); p.chamber(19.65f, 0, 3.6f);
         // Hazards: presses in pairs, one up while the other is down, and logic bombs
-        p.press(5.5f, 0, 4, 3, 0); p.press(9.5f, -5.2f, 4, 3, 0); p.press(9.66f, 5.2f, 4, 3, 1.5f); p.sweeper(10.42f, 8, 3.6f, 0); p.sweeper(14.12f, 7, 3.6f, 1); p.press(20.62f, -5.2f, 4, 3, 0); p.press(20.7f, 5.2f, 4, 3, 1.5f);
+        p.press(8.95f, 0, 4, 3, 0); p.press(9.5f, -5.2f, 4, 3, 0); p.press(9.66f, 5.2f, 4, 3, 1.5f); p.sweeper(10.42f, 8, 3.6f, 0); p.sweeper(14.12f, 7, 3.6f, 1); p.press(20.62f, -5.2f, 4, 3, 0); p.press(20.7f, 5.2f, 4, 3, 1.5f);
         // In between, so that there is always something to go for
         p.kicks(.35f); p.kicks(9.3f, true); p.dash(9.8f, 0, 3); p.ramp(10.62f, 0, 4); p.dash(13.68f, 0, 3); p.kicks(17.02f, true); p.kicks(20.3f);
         break;
@@ -1027,6 +1027,18 @@ int Track::columns(const Sample& k, float* lat, float* h) {
     return c;
 }
 
+Track::Wedge Track::ramp(const Feature& f) const {
+    const Sample k0 = on(f.way, f.s), k1 = on(f.way, f.s + f.len);
+    Wedge r;
+    for (int e = 0; e < 2; e++) {
+        const float lat = f.lat + (e ? f.w : -f.w);
+        r.foot[e] = surface(k0, lat);
+        r.end[e] = surface(k1, lat);
+        r.rise += (r.end[e] + k1.u * f.h - r.foot[e]) * .5f;
+    }
+    for (int e = 0; e < 2; e++) r.top[e] = r.foot[e] + r.rise;
+    return r;
+}
 void Track::collision(TrackMesh& m) const {
     m.verts.clear();
     m.tris.clear();
@@ -1083,14 +1095,9 @@ void Track::collision(TrackMesh& m) const {
     // Ramps stand on the road
     for (const Feature& f : features)
         if (f.kind == FT_RAMP) {
-            const Sample k0 = on(f.way, f.s), k1 = on(f.way, f.s + f.len);
+            const Wedge r = ramp(f);
             uint16_t v[6];
-            int j = 0;
-            for (float q : {-1.f, 1.f}) {
-                v[j++] = vert(surface(k0, f.lat + q * f.w));
-                v[j++] = vert(surface(k1, f.lat + q * f.w));
-                v[j++] = vert(surface(k1, f.lat + q * f.w) + k1.u * f.h);
-            }
+            for (int e = 0; e < 2; e++) { v[e * 3] = vert(r.foot[e]); v[e * 3 + 1] = vert(r.end[e]); v[e * 3 + 2] = vert(r.top[e]); }
             quad(v[0], v[2], v[5], v[3]);
             m.tris.push_back({v[0], v[1], v[2]});
             m.tris.push_back({v[3], v[5], v[4]});

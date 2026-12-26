@@ -1,32 +1,39 @@
 // The garage: wheels, the boost flame, and the ten vehicles of vehicles.h, which Boostline has too.
 #include "cars.h"
+#include "physics.h"
 
 namespace {
-// Radius 15, axle along Y: a dark disc inside a ring of light, with three lit slots to show it turning
-void buildWheel(MeshBuilder& b, Garage& g) {
-    const uint32_t tyre = rgba(0x15122f), tread = rgba(0x241e54);
-    auto wheel = [&](int N, int slot) {
-        b.begin(1 / CAR_SCALE);
+// Radius 15, axle along Y: a dark disc inside a ring of light, with three lit slots to show it turning. `out` says which
+// sides are worth a look: on a car only the outer one. Its dark parts are always lit alike, which lets them share corners
+constexpr uint32_t TYRE = rgba(0x1b1740, GLOW), SIDE = rgba(0x120f28, GLOW);
+void addWheel(MeshBuilder& b, int N, V3 at, float r, float wide, float to, bool both) {  // to: 1 or -1, the side of it that is outside
+    auto P = [&](int i, float rad, float y) { const float t = 2 * float(M_PI) * i / N; return at + V3(cosf(t) * rad * r, y * wide, sinf(t) * rad * r); };
+    for (int i = 0; i < N; i++) b.quad(P(i, 1, -5.4f), P(i + 1, 1, -5.4f), P(i + 1, 1, 5.4f), P(i, 1, 5.4f), P(i, 1, 0) + P(i + 1, 1, 0) - at * 2, TYRE);
+    for (float q : {to, -to}) {
+        const V3 n(0, q, 0);
+        const bool plain = q != to && !both;
         for (int i = 0; i < N; i++) {
-            const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
-            auto P = [&](float t, float r, float y) { return V3(cosf(t) * r, y, sinf(t) * r); };
-            b.quad(P(t0, 15, -5.4f), P(t1, 15, -5.4f), P(t1, 15, 5.4f), P(t0, 15, 5.4f), P((t0 + t1) / 2, 1, 0), tread);
-            for (float q : {-1.f, 1.f}) {
-                const V3 n(0, q, 0);
-                b.quad(P(t0, 15, 5.4f * q), P(t1, 15, 5.4f * q), P(t1, 12.6f, 6.7f * q), P(t0, 12.6f, 6.7f * q), n, tyre);
-                b.quad(P(t0, 12.6f, 6.7f * q), P(t1, 12.6f, 6.7f * q), P(t1, 9.8f, 6.7f * q), P(t0, 9.8f, 6.7f * q), n, STRIP);
-                b.tri({0, 5.2f * q, 0}, P(t0, 9.8f, 6.7f * q), P(t1, 9.8f, 6.7f * q), n, i % slot ? tyre : PAINT);
+            if (!plain) {
+                b.quad(P(i, 1, 5.4f * q), P(i + 1, 1, 5.4f * q), P(i + 1, .84f, 6.6f * q), P(i, .84f, 6.6f * q), n, SIDE);
+                b.quad(P(i, .84f, 6.6f * q), P(i + 1, .84f, 6.6f * q), P(i + 1, .66f, 6.6f * q), P(i, .66f, 6.6f * q), n, STRIP);
+                if (N % 5 == 0 && i % (N / 5) == 0 && N > 5) b.tri(P(i, .6f, 6.9f * q), P(i + 1, .6f, 6.9f * q), P(i, .12f, 6.9f * q), n, PAINT);
             }
+            const float e = plain ? 1 : .66f, y = (plain ? 5.4f : 6.4f) * q;
+            if (i > 1) b.tri(P(0, e, y), P(i - 1, e, y), P(i, e, y), n, SIDE);
         }
-        return b.end();
-    };
-    g.wheel = wheel(12, 4);
-    g.wheelFar = wheel(6, 2);  // for cars a long way off
+    }
+}
+void buildWheel(MeshBuilder& b, Garage& g) {
+    auto wheel = [&](int N, bool both) { b.begin(1 / CAR_SCALE); addWheel(b, N, {}, 15, 1, 1, both); return b.end(); };
+    g.wheel = wheel(10, false);
+    g.wheelFar = wheel(6, false);  // for cars further off
+    g.fullWheel = wheel(10, true);  // a cycle shows both sides
+    g.fullWheelFar = wheel(6, true);
 }
 // Boost flame: a white-hot core inside a cone of team colour and magenta, pointing back from the origin
 void buildFlame(MeshBuilder& b, Garage& g) {
     b.begin(1 / CAR_SCALE);
-    const int N = 8;
+    const int N = 6;
     for (int i = 0; i < N; i++) {
         float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
         auto P = [&](float t, float r, float x) { return V3(x, cosf(t) * r, sinf(t) * r); };
@@ -49,12 +56,28 @@ void buildGarage(MeshBuilder& b, Garage& g) {
     buildFlame(b, g);
     for (Mesh* m : {&g.hoop, &g.hoopFar}) {
         b.begin(1 / CAR_SCALE);
-        buildHoop(b, m == &g.hoop ? 18 : 9);
+        buildHoop(b, m == &g.hoop ? 12 : 6);
         *m = b.end();
     }
-    for (int i = 0; i < NUM_BODIES; i++) {
-        b.begin(1 / CAR_SCALE);
-        VEHICLES[i].build(b);
-        g.body[i] = b.endOutlined();
-    }
+    for (int level = 0; level < VEHICLE_LEVELS; level++)
+        for (int i = 0; i < NUM_BODIES; i++) {
+            b.begin(1 / CAR_SCALE);
+            Mesh m = buildVehicle(b, i, level);
+            if (level == VEHICLE_LEVELS - 1) {  // from far away its wheels are part of it
+                if (i >= FIRST_CYCLE) {
+                    const CycleWheels& c = CYCLES[i - FIRST_CYCLE];
+                    addWheel(b, 6, {c.frontX, 0, c.frontRad - 17}, c.frontRad, c.frontWide, 1, true);
+                    addWheel(b, 6, {c.backX, 0, c.backRad - 17}, c.backRad, c.backWide, 1, true);
+                } else {
+                    const CarShape s = physics::shape(i);
+                    for (float q : {-1.f, 1.f}) {
+                        addWheel(b, 6, {s.frontWheel.x, q * (s.size.y / 2 - 5.5f), s.frontRad - 17}, s.frontRad, s.frontRad / 15, q, false);
+                        addWheel(b, 6, {s.backWheel.x, q * (s.size.y / 2 - 5.5f), s.backRad - 17}, s.backRad, s.backRad / 15, q, false);
+                    }
+                }
+                for (size_t k = m.first + m.count; k < b.out.size(); k++) b.out[k].nx = b.out[k].ny = b.out[k].nz = 0;
+                m.count = int(b.out.size()) - m.first;
+            }
+            g.body[level][i] = m;
+        }
 }

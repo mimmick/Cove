@@ -187,6 +187,9 @@ struct Track {
     static float height(const Sample& k, float lat);          // of the road's surface above its own frame
     V3 surface(const Sample& k, float lat) const { return k.pos + k.r * lat + k.u * height(k, lat); }
     V3 normal(const Sample& k, float lat) const;
+    // A ramp stands on two ends of the road, which may not lie in one plane, but its top always does: both its sides rise the same way
+    struct Wedge { V3 foot[2], end[2], top[2], rise; };       // left and right: where it begins, and below and at its upper edge
+    Wedge ramp(const Feature& f) const;
     // Where a point is along the track. `near` is the sample it was at before, or -1 to search all of it.
     // In a backdoor, lat and up are measured from that, and s is what it counts as.
     struct Place { int i = 0; float s = 0, lat = 0, up = 0; int8_t cut = -1; int16_t j = 0; float d = 0; };  // d: how far along the cut

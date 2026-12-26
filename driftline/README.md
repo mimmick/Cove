@@ -50,8 +50,8 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - They adapt a little to the player, separately on Easy, Normal and Hard: how a race goes, and how the last ones ended, makes them up to 3% quicker or 5% slower and one or two of them better or worse drivers
 - Keys count when Android first hands them over, which is a frame earlier than usual. A frame starts as late as it can and still be on time, so the picture shows newer input. Show FPS also shows how long a press takes to reach the picture
 - Ten vehicles that drive themselves, shared with Boostline: Extra Life, Final Boss, Egg Hunter, Level Six, Gatecrasher and Disc Jockey on four wheels, and the light cycles Glowdillo, Third Key, Insert Coin and Glitchzilla on two
-- Glow around everything bright, and faint lines like an old arcade screen. Those can be turned off under Settings, Video
-- HDR on a TV and box that can show it, tuned for OLED or for mini-LED under Settings, Video. Black stays black, plain things keep their usual brightness, and what glows gets far brighter than white. On any other screen the picture is the usual one
+- A little glow round what is to be picked up, driven over or kept away from, and faint lines like an old arcade screen. Those can be turned off under Settings, Video
+- HDR on a TV and box that can show it (Android 14 or later), tuned for OLED or for mini-LED under Settings, Video. Black stays black, plain things keep their usual brightness, and what glows gets far brighter than white. It starts switched off, and switches itself off again if races run slowly with it, as not every device can show it at full speed
 - *Keep it smooth* makes the picture a little coarser when a race runs slowly because of the graphics chip, and sharp again when there is time to spare. The speed of the game stays the same
 - Drones, haulers, rays, cranes, gears and robots move in the background
 - 1.9 MB download for 32-bit ARM. Android 8 or newer
@@ -83,7 +83,7 @@ Every button can be changed in Settings. The remote also gets steering help, whi
 - Cars are RocketSim cars on their suspension. `src/physics.cpp` turns gravity towards the road, so loops, wall rides and corkscrews drive like flat ground, and adds the drift, hover and off-road rules
 - Three or four players are drawn at 30 frames a second, so that slow TV boxes keep up. The ticks stay at 192
 - What a TV's graphics chip has to read is kept small: positions apart from colours, so that it can place a triangle before it reads the rest, points shared between triangles, light worked out ahead for all that stands still, and only the part of the sky that is in view. Depth is thrown away after each frame instead of being written to memory
-- HDR is HLG with 10 bits a colour, written straight from the vertex shader, with no pass over the picture afterwards. See `src/render.cpp`
+- HDR is HLG with 10 bits a colour, written straight from the vertex shader, with no pass over the picture afterwards. It is offered only from Android 14 on, as older ones refuse it, and where the screen takes HLG: for one with nothing but HDR10, Android would convert every frame itself. See `src/render.cpp`
 - City traffic with nobody near moves every eighth tick. Android 13 and newer is told how long a frame may take, so that it picks the right clock speed
 - Tracks, models, music and effects are generated in code at launch and on the loading screen
 

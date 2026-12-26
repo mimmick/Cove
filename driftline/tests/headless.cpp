@@ -372,7 +372,7 @@ int main(int argc, char** argv) {
             const bool chain = again == 3;
             bool began = false, whole = false, down = true; int first = -1, pressed = 0, casts = 0, stunt = 0, asks = ask; float left = 0, was_trick = 0; Motion was = g.sway[0].air;
             for (int f = 0; f < 60 * 3; f++) {
-                if (k.air > .01f && !began) { stick(ask); key1(AXIS_FLAG | AX_LT, 1); down = true; }
+                if (k.air > .01f && f > 8 && !began) { stick(ask); key1(AXIS_FLAG | AX_LT, 1); down = true; }  // not while it settles on the road
                 step(16666667, true);
                 const Motion& w = g.sway[0].air;
                 if (k.trick > 0) {
@@ -424,18 +424,28 @@ int main(int argc, char** argv) {
             while (g.race.clock < -.1f) { step(16666667, false); for (int i = 0; i < g.race.cars; i++) moved = fmaxf(moved, len(g.now().kart[i].pos - grid[i])); }
             check(moved < 40, "%s%s: nobody is pushed off their place on the grid before the start (%.0f)", TRACKS[id].name, mir ? " mirrored" : "", moved);
             const auto& o = g.outline[id];
-            float worst = 0;
-            for (const Sample& k : g.race.track.sample) {
-                const V3 p = g.onMap(k.pos);
+            auto off = [&](V3 p) {  // how far a place is from the line of the road
                 float best = 9;
-                for (int i = 0; i < Game::OUTLINE; i++) {
-                    const int j = (i + 1) % Game::OUTLINE;
+                for (int i = 0; i < o.n; i++) {
+                    const int j = (i + 1) % o.n;
                     const V3 a(o.x[i], o.y[i], 0), d = V3(o.x[j], o.y[j], 0) - a;
                     best = fminf(best, len(p - a - d * clampf(dot(p - a, d) / fmaxf(dot(d, d), 1e-9f), 0, 1)));
                 }
-                worst = fmaxf(worst, best);
+                return best;
+            };
+            float worst = 0;
+            for (const Sample& k : g.race.track.sample) {
+                worst = fmaxf(worst, off(g.onMap(k.pos)));
             }
             check(worst * 200 < 2, "%s%s: the middle of the road is at most %.1f pixels off its line on a map of 200", TRACKS[id].name, mir ? " mirrored" : "", worst * 200);
+            float loose = 0, gap = 0;  // both ends of every other way are on that line, and it has no long pieces
+            for (const Cut& c : g.race.track.cuts) {
+                V3 at[Game::WAY];
+                g.wayOnMap(c, at);
+                loose = fmaxf(loose, fmaxf(off(at[0]), off(at[Game::WAY - 1])));
+                for (int i = 1; i < Game::WAY; i++) gap = fmaxf(gap, len(at[i] - at[i - 1]) / fmaxf(len(at[Game::WAY - 1] - at[0]), .1f));
+            }
+            check(loose * 200 < 2 && gap < .5f, "%s%s: its other ways meet the road on the map, %.1f pixels off at most", TRACKS[id].name, mir ? " mirrored" : "", loose * 200);
             float sharp = 0;  // a way that keeps too far to the inside of a bend would fold over itself
             for (const Cut& c : g.race.track.cuts) for (int i = c.in + 1; i < c.out; i++)
                 sharp = fmaxf(sharp, acosf(clampf(dot(norm(c.sample[i].pos - c.sample[i - 1].pos), norm(c.sample[i + 1].pos - c.sample[i].pos)), -1, 1)) * 57.3f);
@@ -721,7 +731,7 @@ int main(int argc, char** argv) {
             fclose(f);
         }
         MeshBuilder b; Garage all; buildGarage(b, all);
-        for (int c = 0; c < NUM_BODIES; c++) printf("%s: %d triangles\n", VEHICLES[c].name, all.body[c].count / 3);
+        for (int c = 0; c < NUM_BODIES; c++) printf("%s: %d triangles\n", VEHICLES[c].name, all.body[0][c].count / 3);
         return 0;
     }
     if (what.empty() || what == "throws") {  // things thrown ahead and behind, on the road and on every other way
@@ -958,7 +968,14 @@ int main(int argc, char** argv) {
             FILE* f = fopen((SAVE + "/settings.bin").c_str(), "wb"); fwrite(&m, 4, 1, f); fwrite(cfg.v, 4, S_HDR, f); fwrite(cfg.bind, sizeof cfg.bind, 1, f); fclose(f);
             cfg.v[S_BODY] = body;
             Settings n; n.load(SAVE.c_str());
-            check(n.i(S_BODY) == 5 && n.i(S_HDR) == 1 && n.on(S_SMOOTH) && n.i(S_STEP) == 0 && !memcmp(n.bind, cfg.bind, sizeof cfg.bind), "settings of 2.2 are kept, HDR and smoothing start switched on");
+            check(n.i(S_BODY) == 5 && n.i(S_HDR) == 0 && n.on(S_SMOOTH) && n.i(S_STEP) == 0 && !memcmp(n.bind, cfg.bind, sizeof cfg.bind), "settings of 2.2 are kept, smoothing starts on and HDR off");
+        }
+        for (int version : {3, 4}) {  // 2.3.0 switched HDR on by itself. Now it is on for who asked for it
+            const uint32_t m = 0x444c0000 + version + (S_COUNT << 8);
+            Settings t = cfg; t.v[S_HDR] = 2;
+            FILE* f = fopen((SAVE + "/settings.bin").c_str(), "wb"); fwrite(&m, 4, 1, f); fwrite(&t, sizeof t, 1, f); fclose(f);
+            Settings n; n.load(SAVE.c_str());
+            check(n.i(S_HDR) == (version == 4 ? 2 : 0) && n.i(S_BODY) == cfg.i(S_BODY) && !memcmp(n.bind, cfg.bind, sizeof cfg.bind), "settings of file version %d: HDR %d, the rest stays", version, n.i(S_HDR));
         }
         {   // the resolution goes down when the graphics chip is what is slow, and up again only when there is much to spare
             Governor v; int step = 0;

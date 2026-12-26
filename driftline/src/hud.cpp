@@ -222,40 +222,48 @@ void Game::tips(const Player& p) {
     prompts(q, n, x, bottom, h + 6, room, pad.make, int(255 * clampf(p.tipTime * 4, 0, 1)));
 }
 
+void Game::wayOnMap(const Cut& c, V3* at) const {
+    const Track& t = race.track;
+    constexpr float LEAD = 1300;  // it turns off a little earlier than it does, so that it does not leave at a right angle
+    for (int i = 0; i < WAY; i++) at[i] = onMap(i == 0 ? t.at(c.from - LEAD).pos : i == WAY - 1 ? t.at(c.to + LEAD).pos : c.sample[c.in + (c.out - c.in) * (i - 1) / (WAY - 3)].pos);
+}
+
 // A map: the current track with the cars on it, or any track on its own
 void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mirrored, float wide) {
     const Outline& o = outline[id];
     const float ox = x - o.w * size / 2, oy = y - o.h * size / 2;
     auto P = [&](float a, float b) { return V3(ox + a * size, oy + (mirrored ? o.h - b : b) * size, 0); };
     if (o.w <= 0) return;  // still being drawn up
-    // One band all the way round, whose pieces share their ends: laid over one another they would show as darker spots
-    V3 at[OUTLINE], out[OUTLINE];
-    for (int i = 0; i < OUTLINE; i++) at[i] = P(o.x[i], o.y[i]);
-    for (int i = 0; i < OUTLINE; i++) {
-        const V3 d = norm(at[(i + 1) % OUTLINE] - at[(i + OUTLINE - 1) % OUTLINE]);
-        out[i] = V3(-d.y, d.x, 0);
-    }
-    for (int pass = 0; pass < 2; pass++) {
-        const float w = (pass ? wide : wide + 5) / 2;
-        for (int i = 0; i < OUTLINE; i++) {
-            const int j = (i + 1) % OUTLINE;
-            const V3 q[4] = {at[i] + out[i] * w, at[j] + out[j] * w, at[i] - out[i] * w, at[j] - out[j] * w};
-            gfx::quad(q, pass ? rgba(0xe6eaff, 165) : rgba(C_INK, 120));
+    // Bands whose pieces share their ends: laid over one another they would show as darker spots
+    auto band = [](const V3* at, int n, bool round, float w, uint32_t col) {
+        V3 was[2];
+        for (int i = 0; i < n + round; i++) {
+            const int k = i % n, on = round ? (k + 1) % n : std::min(k + 1, n - 1), back = round ? (k + n - 1) % n : std::max(k - 1, 0);
+            const V3 a = norm(at[on] - at[k]), b = norm(at[k] - at[back]), d = norm(on == k ? b : back == k ? a : a + b);
+            const V3 side = V3(-d.y, d.x, 0) * (w / fmaxf(dot(d, on == k ? b : a), .6f)), now[2] = {at[k] + side, at[k] - side};
+            if (i) { const V3 q[4] = {was[0], now[0], was[1], now[1]}; gfx::quad(q, col); }
+            was[0] = now[0]; was[1] = now[1];
         }
+    };
+    V3 at[OUTLINE];
+    for (int i = 0; i < o.n; i++) at[i] = P(o.x[i], o.y[i]);
+    // The other ways leave the road and come back to it, and lie under it there. One that is shut is only a shadow
+    const int ways = s ? std::min(int(race.track.cuts.size()), 4) : 0;
+    V3 way[4][WAY];
+    for (int c = 0; c < ways; c++) {
+        wayOnMap(race.track.cuts[c], way[c]);
+        for (V3& p : way[c]) p = P(p.x, p.y);
+        band(way[c], WAY, false, wide * .4f + 2, rgba(C_INK, 120));
     }
+    band(at, o.n, true, wide * .5f + 2.5f, rgba(C_INK, 120));
+    for (int c = 0; c < ways; c++) {
+        const Cut& q = race.track.cuts[c];
+        band(way[c], WAY, false, wide * (q.route ? .4f : .28f), !q.open(s->phase) ? rgba(0xff5a6a, 90) : q.route ? rgba(THEMES[id].accent) : rgba(0x5dff6a, 220));
+    }
+    band(at, o.n, true, wide * .5f, rgba(0xc4c9ea));
     const V3 a = P(o.x[0], o.y[0]);
     gfx::rect(a.x - 3, a.y - 8, 6, 16, rgba(C_YELLOW));
     if (!s) return;
-    for (const Cut& c : race.track.cuts) {  // the other ways, thin. One that is shut is only a shadow
-        V3 a;
-        const uint32_t col = !c.open(s->phase) ? rgba(0xff5a6a, 90) : c.route ? rgba(THEMES[id].accent, 220) : rgba(0x5dff6a, 200);
-        const int N = c.route ? 18 : 8;
-        for (int i = 0; i <= N; i++) {
-            const V3 q = c.sample[c.in + (c.out - c.in) * i / N].pos, m = onMap(q), b = P(m.x, m.y);
-            if (i) gfx::line(a.x, a.y, b.x, b.y, 2.5f, col);
-            a = b;
-        }
-    }
     for (int n = race.cars - 1; n >= 0; n--) {  // the leader on top, and players above everyone
         const int i = race.order[n];
         const Kart& k = s->kart[i];

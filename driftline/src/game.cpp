@@ -62,10 +62,17 @@ void Game::outlines() {
         V3 lo = t.sample[0].pos, hi = lo;
         for (const Sample& k : t.sample) { lo = {fminf(lo.x, k.pos.x), fminf(lo.y, k.pos.y), 0}; hi = {fmaxf(hi.x, k.pos.x), fmaxf(hi.y, k.pos.y), 0}; }
         const float s = 1 / fmaxf(hi.x - lo.x, hi.y - lo.y);
-        for (int i = 0; i < OUTLINE; i++) {
-            const V3 p = t.at(t.length * i / OUTLINE).pos;
-            o.x[i] = (p.x - lo.x) * s;
-            o.y[i] = (p.y - lo.y) * s;
+        V3 at[OUTLINE + 1];
+        for (int i = 0; i <= OUTLINE; i++) at[i] = flat(t.at(t.length * i / OUTLINE).pos - lo) * s;
+        for (int i = 0, to; i < OUTLINE; i = to) {  // only as many of them as it takes to look the same
+            o.x[o.n] = at[i].x;
+            o.y[o.n++] = at[i].y;
+            for (to = i + 1; to < OUTLINE; to++) {
+                const V3 d = norm(at[to + 1] - at[i]);
+                bool same = true;
+                for (int m = i + 1; m <= to; m++) { const V3 e = at[m] - at[i]; same &= fabsf(e.x * d.y - e.y * d.x) < .002f; }
+                if (!same) break;
+            }
         }
         o.h = (hi.y - lo.y) * s;
         o.w = (hi.x - lo.x) * s;  // last: it says that the rest is there

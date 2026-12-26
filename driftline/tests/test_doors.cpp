@@ -26,9 +26,10 @@ int main(int argc, char** argv) {
         World w;
         buildWorld(t, w);
         for (const auto* list : {&w.road, &w.city})
-            for (const Chunk& c : *list)
-                for (int i = 0; i + 2 < c.mesh.count; i += 3) {
-                    auto at = [&](int j) { const SV& s = w.pack.points[c.mesh.base + w.pack.index[c.mesh.first + i + j]]; return V3(s.x, s.y, s.z) + w.origin; };
+            for (const Chunk& q : *list)
+                for (int i = 0; i + 2 < q.version[0].mesh.count; i += 3) {
+                    const Mesh& c = q.version[0].mesh;
+                    auto at = [&](int j) { const SV& s = w.pack.points[c.base + w.pack.index[c.first + i + j]]; return V3(s.x, s.y, s.z) + w.origin; };
                     all[1].push_back({at(0), at(1), at(2)});
                 }
         int bad[2] = {}, lanes = 0;

@@ -14,8 +14,13 @@ struct Chunk {
     static constexpr int FINE = 4;
     static constexpr float FROM[FINE] = {5000, 10000, 19000, 29000};  // beyond these, what is thinner than THIN is left out: about half a pixel
     static constexpr float THIN[FINE] = {4, 8, 15, 23};
-    V3 centre; float radius; Mesh mesh;
-    int upTo[FINE] = {};  // the thinnest come last, so that drawing can stop before them
+    static constexpr float ROUGH = 5500;                              // and beyond this the second version is drawn, if there is one
+    V3 centre; float radius = 0;
+    struct Version {
+        Mesh mesh{0, 0, 0};
+        int upTo[FINE] = {};  // the thinnest come last, so that drawing can stop before them
+    } version[2];
+    const Version& at(float distance) const { return version[distance > ROUGH && version[1].mesh.count]; }
 };
 // What moves in the background. It is only there to be looked at
 enum PropKind : uint8_t { PR_DRONE, PR_HAULER, PR_RAY, PR_SHARD, PR_ROBOT, PR_ARMS, PR_GEAR, PR_CRANE, NUM_PROPS };
@@ -25,7 +30,6 @@ struct Mover {
     V3 at;
     float yaw, size, phase, speed, lat, height;
 };
-struct Lamp { V3 at; float size; uint32_t c; int power; };  // light that spills from something bright
 struct World {
     static constexpr int AIR = 160;
     Pack pack;
@@ -36,13 +40,12 @@ struct World {
     std::vector<Mesh> features;     // the pads that move, or are not there in every lap: one for each feature, empty for the rest
     std::vector<V3> featureAt, hazardAt;  // where each one is, to leave out quickly what is not in the picture
     std::vector<Mover> movers;
-    std::vector<Lamp> lamps;
     std::vector<V3> air;            // the way of what flies, a loop over the track
     Mesh prop[NUM_PROPS];
     Mesh sky, ground;
     // What of the sky can be in the picture, looking each way round: the same triangles in the same order, without the rest
-    static constexpr int WAYS = 12;
-    static constexpr float WIDE = 78 * float(M_PI) / 180;  // how far each reaches to either side
+    static constexpr int WAYS = 24;
+    static constexpr float WIDE = 64 * float(M_PI) / 180;  // how far each reaches to either side
     Mesh skyWay[WAYS];
 };
 void buildWorld(const Track& t, World& w);

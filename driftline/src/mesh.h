@@ -7,7 +7,7 @@
 #include <vector>
 
 struct SV { int16_t x, y, z, layer; int8_t nx, ny, nz, nw; uint32_t c; int8_t ox, oy, oz, ow; };  // static models, 20 bytes
-struct Mesh { int first, count, ink, base = 0; };  // the outline is drawn from the first `ink` corners
+struct Mesh { int first, count, ink, base = 0; int inkFirst = 0, inkBase = 0; };  // the outline is drawn from the first `ink` corners. In a pack it has points of its own, which are far fewer
 constexpr float CAR_SCALE = 1 / 64.f;
 
 constexpr uint32_t GLOW = 254;  // this alpha marks lamps and flames: always fully lit
@@ -45,7 +45,15 @@ struct MeshBuilder {
             out.push_back({int16_t(lrintf(p.x * scale)), int16_t(lrintf(p.y * scale)), int16_t(lrintf(p.z * scale)), layer,
                            int8_t(n.x), int8_t(n.y), int8_t(n.z), int8_t(col >> 24 == GLOW || col >> 24 == TUBE ? 127 : 0), col, 0, 0, 0, 0});
     }
-    void quad(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t col) { tri(a, b, c, o, col); tri(a, c, d, o, col); }
+    // Lit as one face even where it is twisted, so that no shadow runs along its diagonal and both halves share their corners
+    void quad(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t col) {
+        const size_t at = out.size();
+        tri(a, b, c, o, col); tri(a, c, d, o, col);
+        if (out.size() < at + 6) return;
+        V3 n = norm(cross(c - a, d - b)) * 127;
+        if (dot(n, o) < 0) n = -n;
+        for (size_t i = at; i < at + 6; i++) { out[i].nx = int8_t(n.x); out[i].ny = int8_t(n.y); out[i].nz = int8_t(n.z); }
+    }
     // A quad whose colours blend from the a-b edge to the c-d edge, always fully lit
     void fade(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t ab, uint32_t cd) {
         const size_t at = out.size();
@@ -133,31 +141,6 @@ inline void rail(MeshBuilder& b, const Ring* s, int from, int to, Edge e, float 
 inline void across(MeshBuilder& b, float x, float y, float z0, float z1, float facing, uint32_t col) {
     b.quad({x, -y, z0}, {x, y, z0}, {x, y, z1}, {x, -y, z1}, {facing, 0, 0}, col);
 }
-// A flared arch over a wheel, from bumper round to sill, with a lit rim
-inline void arch(MeshBuilder& b, float x, float z, float r, float in, float out, float flare) {
-    const int N = 6;
-    for (float q : {-1.f, 1.f})
-        for (int i = 0; i < N; i++) {
-            float t0 = lerpf(-.12f, float(M_PI) + .12f, float(i) / N), t1 = lerpf(-.12f, float(M_PI) + .12f, float(i + 1) / N);
-            auto P = [&](float t, float rad, float y) { return V3(x + cosf(t) * rad, q * y, z + sinf(t) * rad); };
-            V3 o(cosf((t0 + t1) / 2), 0, sinf((t0 + t1) / 2));
-            float r0 = r + 2, r1 = r + 2 + flare;
-            b.quad(P(t0, r1, in), P(t1, r1, in), P(t1, r1, out), P(t0, r1, out), o, PAINT);
-            b.quad(P(t0, r1, out), P(t1, r1, out), P(t1, r0, out), P(t0, r0, out), {0, q, 0}, STRIP);
-        }
-}
-// The booster: a tapered tube along X with a lit mouth
-inline void tube(MeshBuilder& b, V3 c, float len, float r0, float r1) {
-    const int N = 8;
-    for (int i = 0; i < N; i++) {
-        float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
-        auto P = [&](float t, float r, float x) { return c + V3(x, cosf(t) * r, sinf(t) * r); };
-        V3 o(0, cosf((t0 + t1) / 2), sinf((t0 + t1) / 2)), back(-1, 0, 0);
-        b.quad(P(t0, r1, 0), P(t1, r1, 0), P(t1, r0, len), P(t0, r0, len), o, BODY3);
-        b.quad(P(t0, r1, 0), P(t1, r1, 0), P(t1, r1 * .7f, 0), P(t0, r1 * .7f, 0), back, STRIP);
-        b.tri(c + V3(1.2f, 0, 0), P(t0, r1 * .7f, 0), P(t1, r1 * .7f, 0), back, TRIM);
-    }
-}
 // A flat plate with thickness, slanted front to back. Used for wings, panels and splitters
 inline void slab(MeshBuilder& b, float x0, float x1, float z0, float z1, float y0, float y1, float thick, uint32_t top, uint32_t edge) {
     const V3 p[8] = {{x0, y0, z0}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z0},
@@ -175,31 +158,3 @@ inline void pair(MeshBuilder& b, V3 c, V3 half, uint32_t col) {  // the same box
 inline void panel(MeshBuilder& b, float x0, float x1, float z0, float z1, float y0, float y1, uint32_t col) {
     b.quad({x0, -y0, z0}, {x0, y0, z0}, {x1, y1, z1}, {x1, -y1, z1}, {0, 0, 1}, col);
 }
-
-// A half cowl over a wheel: dark, with a lit rim and a second, thinner arc inside it, like a light cycle's hub
-inline void cowl(MeshBuilder& b, float x, float z, float r, float in, float out, bool lit) {
-    const int N = 8;
-    for (float q : {-1.f, 1.f})
-        for (int i = 0; i < N; i++) {
-            const float t0 = lerpf(-.1f, float(M_PI) + .1f, float(i) / N), t1 = lerpf(-.1f, float(M_PI) + .1f, float(i + 1) / N);
-            auto P = [&](float t, float rad, float y) { return V3(x + cosf(t) * rad, q * y, z + sinf(t) * rad); };
-            auto arc = [&](float r0, float r1, float y, uint32_t col) { b.quad(P(t0, r1, y), P(t1, r1, y), P(t1, r0, y), P(t0, r0, y), {0, q, 0}, col); };
-            if (lit) {
-                arc(r + 6, r + 8.4f, out + .4f, STRIP);
-                arc(r + 1.6f, r + 2.8f, out + .4f, STRIP);
-            } else {
-                b.quad(P(t0, r + 9, in), P(t1, r + 9, in), P(t1, r + 9, out), P(t0, r + 9, out), V3(cosf((t0 + t1) / 2), 0, sinf((t0 + t1) / 2)), i & 1 ? BODY : PAINT);
-                arc(r + 1, r + 9, out, BODY3);
-            }
-        }
-}
-// A flat ring or, with r0 = 0, a plate, tilted back by `up` per unit of length
-inline void ringPlate(MeshBuilder& b, V3 c, float up, float r0, float r1, int N, uint32_t col) {
-    for (int i = 0; i < N; i++) {
-        const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
-        auto P = [&](float t, float r) { return c + V3(cosf(t) * r, sinf(t) * r, cosf(t) * r * up); };
-        if (r0 > 0) b.quad(P(t0, r1), P(t1, r1), P(t1, r0), P(t0, r0), {0, 0, 1}, col);
-        else b.tri(c, P(t0, r1), P(t1, r1), {0, 0, 1}, col);
-    }
-}
-

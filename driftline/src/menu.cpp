@@ -59,7 +59,7 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate. Three or four players run at 30."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a race can't keep up."),
-                       PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have, or Mini-LED for a brighter picture."),
+                       PICK("HDR", S_HDR, HDR, "Lights that glow, on a black that stays black. It turns itself off if races run slowly with it."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
                        PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars."), PICK("CRT screen", S_TUBE, OFF_ON, "Faint lines across the picture, like an old arcade screen.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 200, 500, 10, "%.0f"),
@@ -277,7 +277,7 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     bump = 1;
     settingsDirty = true;
     audio::play(SFX_MOVE);
-    if (it.kind == CHOICE && (it.id == S_VSYNC || it.id == S_RESOLUTION || it.id == S_MSAA || it.id == S_HDR || it.id == S_SMOOTH)) { videoChanged = true; cfg.v[S_STEP] = 0; }
+    if (it.kind == CHOICE && (it.id == S_VSYNC || it.id == S_RESOLUTION || it.id == S_MSAA || it.id == S_HDR || it.id == S_SMOOTH)) { videoChanged = true; if (it.id == S_HDR) hdrSlow = false; cfg.v[S_STEP] = 0; }
     applyVolumes();
 }
 
@@ -640,7 +640,7 @@ void Game::menuDraw() {
             text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
     }
-    if (const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && !hdrScreen ? "This screen does not offer HDR right now, so the picture stays a normal one." : p.items[sel].tip)
+    if (const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && (hdrSlow || !hdrScreen) ? hdrSlow ? "Races ran slowly with it here, so it was switched off." : "This device does not offer the kind of HDR that games can use." : p.items[sel].tip)
         text(200, 178 + p.n * 56.f, 26, DIM, tip);
 }
 

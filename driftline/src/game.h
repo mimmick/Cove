@@ -58,7 +58,9 @@ public:
     int frameLimit() const;           // frames a second, 0 for as many as the screen shows
     bool quit = false, videoChanged = false;
     bool hdrScreen = false;           // whether the screen takes HDR
+    bool hdrSlow = false;             // it was switched off because races ran slowly with it
     bool racing() const { return mode != M_MENU && phase == P_RACE && screen == SC_NONE; }
+    void tell(int car, uint32_t color, const char* fmt, ...);
     Stats2 stats;
     // For tests
     const Snapshot& now() const { return cur; }
@@ -86,7 +88,6 @@ private:
     void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
     void shock(V3 at, V3 n, float size, uint32_t color);
     void emit(V3 p, V3 v, float size, float life, uint32_t c);
-    void tell(int car, uint32_t color, const char* fmt, ...);
     void over();
     void camera(Player& p, const Snapshot& s, float dt);
     void flight(Camera& cam, float t) const;       // over the track, for the menu and before a race
@@ -152,8 +153,9 @@ private:
     int loadedId = -1;
     bool loadedMirror = false, waiting = false;    // waiting: a race starts when it is ready
     void outlines();
-    static constexpr int OUTLINE = 144;
-    struct Outline { float x[OUTLINE], y[OUTLINE], w, h; } outline[NUM_TRACKS] = {};  // for the maps, fitted into a square of 1
+    static constexpr int OUTLINE = 144, WAY = 18;
+    void wayOnMap(const Cut& c, V3* at) const;      // WAY places along another way, from the middle of the road to the middle of the road
+    struct Outline { float x[OUTLINE], y[OUTLINE], w, h; int n; } outline[NUM_TRACKS] = {};  // for the maps, fitted into a square of 1
     float mapX = 0, mapY = 0, mapK = 1;            // from the world to the outline of the current track
     // Where a place in the world is on that. The outlines are those of the tracks as they are, and a mirrored one is turned over as it is drawn
     V3 onMap(V3 p) const { return {(p.x - mapX) * mapK, ((loadedMirror ? -p.y : p.y) - mapY) * mapK, 0}; }

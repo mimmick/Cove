@@ -37,7 +37,7 @@ struct Where { int16_t x, y, z, layer; };
 struct WhereInked { int16_t x, y, z, layer; int8_t ox, oy, oz, ow; };  // only the models have outlines
 struct Looks { int8_t nx, ny, nz, nw; uint32_t c; };
 Garage garage;
-Mesh mBox, mBoxFar, mBoxDot, mModule, mModuleFar, mDisc, mSeeker, mGlitch, mPurge;
+Mesh mBox, mBoxFar, mBoxDot, mModule, mModuleMid, mModuleFar, mDisc, mSeeker, mGlitch, mPurge;
 World world, made;          // `made` belongs to the loading thread until useTrack() takes it
 bool ready = false;
 Pack modelPack;
@@ -172,7 +172,9 @@ void buildItems(MeshBuilder& b) {
                 }
         *m = b.end();
     }
-    {  // Data Acceleration Module: a daughterboard that stands on its gold contacts, with parts on both faces
+    // Data Acceleration Module: a daughterboard that stands on its gold contacts, with parts on both faces. The second one has only what shows from some way off
+    for (Mesh* m : {&mModule, &mModuleMid}) {
+        const bool all = m == &mModule;
         b.begin(1 / CAR_SCALE);
         const uint32_t board = rgba(0x0e7a4a, GLOW), dark = rgba(0x085236, GLOW), copper = rgba(0xffc23d, GLOW), trace = rgba(0x7dffb2, GLOW), chip = rgba(0x120f2a, GLOW), grey = rgba(0x3a3560, GLOW);
         const float T = 3;  // half its thickness
@@ -184,19 +186,29 @@ void buildItems(MeshBuilder& b) {
                 b.quad({s * (T + .3f * layer), y0, z0}, {s * (T + .3f * layer), y1, z0}, {s * (T + .3f * layer), y1, z1}, {s * (T + .3f * layer), y0, z1}, {s, 0, 0}, c);
                 b.layer = 0;
             };
-            auto part = [&](float y0, float z0, float y1, float z1, float high, uint32_t c) { b.box({fminf(s * T, s * (T + high)), y0, z0}, {fmaxf(s * T, s * (T + high)), y1, z1}, c); };
+            auto part = [&](float y0, float z0, float y1, float z1, float high, uint32_t c) {  // a box without the side that lies on the board
+                const float x = s * T, X = s * (T + high);
+                b.quad({X, y0, z0}, {X, y1, z0}, {X, y1, z1}, {X, y0, z1}, {s, 0, 0}, c);
+                for (float e : {-1.f, 1.f}) {
+                    const float y = e < 0 ? y0 : y1, z = e < 0 ? z0 : z1;
+                    b.quad({x, y, z0}, {X, y, z0}, {X, y, z1}, {x, y, z1}, {0, e, 0}, c);
+                    b.quad({x, y0, z}, {X, y0, z}, {X, y1, z}, {x, y1, z}, {0, 0, e}, c);
+                }
+            };
             flat(-43, -26, 43, 32, board);
-            for (int i = 0; i < 9; i++) flat(-38 + i * 8.8f, -38, -32.5f + i * 8.8f, -24, copper, 2);  // the contacts, over the tongue below
-            // Traces run from the contacts up to the processor, and on to the small chips
-            for (int i = 0; i < 4; i++) { const float y = -9 + i * 6.f; flat(y - 1, -24, y + 1, -8, trace, 2); }
-            for (float e : {-1.f, 1.f}) {
-                flat(fminf(e * 15, e * 30), 7, fmaxf(e * 15, e * 30), 9.5f, trace, 2); flat(fminf(e * 15, e * 34), 1, fmaxf(e * 15, e * 34), 3.5f, trace, 2);
-                flat(e * 34 - 1.2f, -20, e * 34 + 1.2f, 3.5f, trace, 2);
-                flat(e * 38 - 4, 23, e * 38 + 4, 31, copper, 2);  // the screw holes
-                part(e * 30 - 7, 8, e * 30 + 7, 20, 4, chip);
-                part(e * 24 - 5, -20, e * 24 + 5, -10, 7, rgba(0xb79bff, GLOW));  // capacitors
-            }
-            for (int i = 0; i < 3; i++) part(-14 + i * 11.f, 24, -8 + i * 11.f, 29, 3, grey);
+            if (all) {
+                for (int i = 0; i < 9; i++) flat(-38 + i * 8.8f, -38, -32.5f + i * 8.8f, -24, copper, 2);  // the contacts, over the tongue below
+                // Traces run from the contacts up to the processor, and on to the small chips
+                for (int i = 0; i < 4; i++) { const float y = -9 + i * 6.f; flat(y - 1, -24, y + 1, -8, trace, 2); }
+                for (float e : {-1.f, 1.f}) {
+                    flat(fminf(e * 15, e * 30), 7, fmaxf(e * 15, e * 30), 9.5f, trace, 2); flat(fminf(e * 15, e * 34), 1, fmaxf(e * 15, e * 34), 3.5f, trace, 2);
+                    flat(e * 34 - 1.2f, -20, e * 34 + 1.2f, 3.5f, trace, 2);
+                    flat(e * 38 - 4, 23, e * 38 + 4, 31, copper, 2);  // the screw holes
+                    part(e * 30 - 7, 8, e * 30 + 7, 20, 4, chip);
+                    part(e * 24 - 5, -20, e * 24 + 5, -10, 7, rgba(0xb79bff, GLOW));  // capacitors
+                }
+                for (int i = 0; i < 3; i++) part(-14 + i * 11.f, 24, -8 + i * 11.f, 29, 3, grey);
+            } else flat(-38, -38, 40, -24, copper, 2);
             // The processor, with the two arrows that say what it is for
             part(-16, -8, 16, 21, 6, chip);
             for (float z : {-6.f, 5.f})
@@ -204,9 +216,12 @@ void buildItems(MeshBuilder& b) {
         }
         b.box({-T, -40, -39}, {T, 42, -26}, dark);
         b.box({-T - 1, -49, 32}, {T + 1, 49, 36}, copper);
-        mModule = b.end();
-        // From far away: the same colours in the same places
+        *m = b.end();
+    }
+    {   // From far away: the same colours in the same places
         b.begin(1 / CAR_SCALE);
+        const uint32_t board = rgba(0x0e7a4a, GLOW), copper = rgba(0xffc23d, GLOW);
+        const float T = 3;
         b.box({-T, -46, -26}, {T, 46, 32}, board);
         b.box({-T - 1, -49, 32}, {T + 1, 49, 38}, copper);
         b.box({-T - 1, -40, -39}, {T + 1, 42, -26}, copper);
@@ -340,16 +355,17 @@ bool seen(V3 p, float radius) {
 void rgb3(GLint u, uint32_t c, float a) { glUniform4f(u, (c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, a); }
 
 void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, float outline = 0, float ambient = .62f, float sun = .5f) {
-    from(m.base);
+    from(outline > 0 ? m.inkBase : m.base);
     const M4 mvp = mul(viewProj, model(pos, r, scale));
     glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp.m);
     if (outline > 0) {
         glUniform4f(uK, 1, 0, outline / scale, 0);
         rgb3(uOver, C_INK, 1);
         glCullFace(GL_FRONT);
-        glDrawElements(GL_TRIANGLES, m.ink, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
+        glDrawElements(GL_TRIANGLES, m.ink, GL_UNSIGNED_SHORT, (void*)(size_t(m.inkFirst) * 2));
         glCullFace(GL_BACK);
         rgb3(uOver, 0, 0);
+        from(m.base);
     }
     glUniform3f(uL, dot(SUN, r.f), dot(SUN, r.r), dot(SUN, r.u));
     glUniform4f(uK, ambient, sun, 0, 0);
@@ -364,7 +380,7 @@ uint32_t rainbow(float t) {
 
 void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float time) {
     if (!seen(k.pos, 190)) return;
-    const bool far = dist > 1700, cycle = k.body >= FIRST_CYCLE;
+    const bool far = dist > 1500, cycle = k.body >= FIRST_CYCLE;
     uint32_t tint = COLOURS[colour].paint;
     if (k.charge > 0) tint = rainbow(time * 14);
     else if (k.slow > 0) tint = int(time * 18) % 3 ? 0x4a3a78 : 0xb79bff;
@@ -387,12 +403,15 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
     body.u = cross(body.f, body.r);
     // A cycle leans about the line where its wheels touch the road
     const V3 seat = k.pos + k.rot.u * (sway.lift + (cycle ? 17 * (cosf(sway.lean) - 1) : 0)) - (cycle ? k.rot.r * (17 * sinf(sway.lean)) : V3());
-    draw(garage.body[k.body], seat, body, CAR_SCALE, tint, dist > 3200 ? 0 : clampf(dist * .0022f, .9f, 9), .74f, .44f);
+    const int level = dist < 1500 ? 0 : dist < 3500 ? 1 : 2;
+    draw(garage.body[level][k.body], seat, body, CAR_SCALE, tint, dist > 3200 ? 0 : clampf(dist * .0022f, .9f, 9), .74f, .44f);
     const float h = smooth(sway.hover);
     auto wheel = [&](V3 lp, float rad, float wide, bool hoop, bool front, float side) {
         Basis b = car;
         if (front) { b.f = car.f * cosf(k.steer) + car.r * sinf(k.steer); b.r = car.r * cosf(k.steer) - car.f * sinf(k.steer); }
-        const float a = k.roll * 15 / rad, cs = cosf(a), sn = sinf(a);
+        const bool turned = !cycle && side < 0;  // a car's wheel has one good side, and is turned round to show it
+        if (turned) { b.f = -b.f; b.r = -b.r; }
+        const float a = k.roll * (turned ? -15 : 15) / rad, cs = cosf(a), sn = sinf(a);
         const V3 f = b.f * cs - b.u * sn, u = b.u * cs + b.f * sn;
         b.f = f; b.u = u;
         V3 at = seat - k.rot.u * sway.lift + car.f * lp.x + car.r * lp.y + car.u * lp.z;
@@ -403,9 +422,10 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
         }
         const float s = rad / 15;
         b.r = b.r * wide * (1 / s) * 1.f;
-        draw(hoop ? far ? garage.hoopFar : garage.hoop : far ? garage.wheelFar : garage.wheel, at, b, CAR_SCALE * s, tint, 0, .74f, .44f);
+        draw(hoop ? far ? garage.hoopFar : garage.hoop : cycle ? far ? garage.fullWheelFar : garage.fullWheel : far ? garage.wheelFar : garage.wheel, at, b, CAR_SCALE * s, tint, 0, .74f, .44f);
     };
-    if (cycle) {
+    if (level == 2) {  // its wheels are part of it
+    } else if (cycle) {
         const CycleWheels& c = CYCLES[k.body - FIRST_CYCLE];
         wheel({c.frontX, 0, c.frontRad - 17 + (k.wheel[0] + k.wheel[1]) * .5f}, c.frontRad, c.frontWide, c.hoop, true, 1);
         wheel({c.backX, 0, c.backRad - 17 + (k.wheel[2] + k.wheel[3]) * .5f}, c.backRad, c.backWide, c.hoop && c.backWide < 2, false, -1);
@@ -620,7 +640,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
         const V3 u = t.normal(road, k.at.lat), at = t.surface(road, k.at.lat) + u * 5;
         const V3 f = norm(k.rot.f - u * dot(k.rot.f, u)), s = cross(u, f);
         const uint32_t c = k.drift ? TIER[k.tier] : k.charge > 0 ? rainbow(time * 14) : neon;
-        glow(at, f * 140, s * 118, n, c, int((k.drift ? 255 : 215) * near));
+        glow(at, f * 140, s * 118, n, c, int((k.drift ? 170 : 130) * near));
         disc(at + u, f * 72, s * (k.body >= FIRST_CYCLE ? 30 : 50), n, rgba(C_INK, int(130 * near)));
     }
     // A drift: its colour burns round both rear wheels and three lamps across the tail fill up one after another, so that
@@ -634,7 +654,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
             if (wide == 0 && e > 0) break;
             const V3 at = k.pos - b.f * 42 + b.r * (e * wide) - b.u * 8;
             const float z = (26 + 15 * full + 6 * part) * beat;
-            glow(at, cam.rot.r * (z * 2.1f), cam.rot.u * (z * 2.1f), 10, c, 120 + 40 * full);
+            glow(at, cam.rot.r * (z * 2.1f), cam.rot.u * (z * 1.7f), 10, c, 70 + 30 * full);
             glow(at, cam.rot.r * (z * .7f), cam.rot.u * (z * .7f), 8, C_WHITE, 200);
             for (int j = 0; j < 2 + full; j++) {  // flames that lick back from the wheel
                 const float a = time * 31 + j * 2.1f + e, l = z * (1.7f + .8f * sinf(a * 1.7f));
@@ -649,11 +669,11 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
         for (int j = 0; j < 3; j++) {
             const float on = clampf(sway.built - j, 0, 1);
             const V3 at = tail + l.r * ((j - 1) * (w + 5)), x = l.r * (w * .5f), y = l.u * 7.f;
-            dtri(at - x - y, at + x - y, at + x + y, rgba(C_INK, 200)); dtri(at - x - y, at + x + y, at - x + y, rgba(C_INK, 200));
+            dquad(at - x - y, at + x - y, at + x + y, at - x + y, rgba(C_INK, 200));
             if (on <= 0) continue;
             const uint32_t q = rgba(on >= 1 ? TIER[full] : TIER[j + 1], on >= 1 ? 255 : 190);
             const V3 m = at - l.f * 2, r = m - x + x * (2 * on);
-            dtri(m - x - y, r - y, r + y, q); dtri(m - x - y, r + y, m - x + y, q);
+            dquad(m - x - y, r - y, r + y, m - x + y, q);
             if (on >= 1) glow(m, l.r * (w * 1.3f), l.u * 22.f, 8, TIER[full], 150);
         }
         if (sway.charge > 0) glow(k.pos, cam.rot.r * (120 + 160 * (1 - sway.charge)), cam.rot.u * (90 + 120 * (1 - sway.charge)), 14, c, int(230 * sway.charge));
@@ -662,7 +682,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
     const uint32_t show = k.stunt == 3 ? rainbow(time * 9) : TIER[k.stunt];
     if (k.trick > 0) {
         const float in = clampf(k.trick * 6, 0, 1);
-        glow(k.pos, cam.rot.r * 190, cam.rot.u * 150, 14, show, int(105 * in));
+        glow(k.pos, cam.rot.r * 190, cam.rot.u * 150, 12, show, int(60 * in));
         for (int i = 0; i < 6; i++) {
             const float a = time * 9 + i * 1.0472f, z = 9 + 4 * sinf(time * 21 + i * 2);
             const V3 at = k.pos + cam.rot.r * (cosf(a) * 104) + cam.rot.u * (sinf(a) * 70), x = cam.rot.r * z, y = cam.rot.u * z;
@@ -677,7 +697,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
             if (x <= 0 || x >= 1) continue;
             band(k.pos + k.rot.f * lerpf(110, -150, x), k.rot.r * (72 + 26 * x), k.rot.u * (58 + 26 * x), .84f, 1, 12, rgba(i == 1 ? C_WHITE : show, int(235 * sinf(x * float(M_PI)))));
         }
-        glow(k.pos, cam.rot.r * (230 - 60 * a), cam.rot.u * (170 - 40 * a), 14, show, int(150 * a));
+        glow(k.pos, cam.rot.r * (230 - 60 * a), cam.rot.u * (170 - 40 * a), 12, show, int(95 * a));
         for (float e : {-1.f, 1.f}) {  // wings of light that fold away
             const V3 root = k.pos + k.rot.r * (e * 40) - k.rot.f * 20, tip = root + k.rot.r * (e * 170 * a) + k.rot.u * (110 * a) - k.rot.f * (90 + 60 * q);
             dtri(root + k.rot.f * 40, root - k.rot.f * 50, tip, rgba(show, int(190 * a)));
@@ -700,18 +720,18 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
         }
         for (float x : {50.f, -36.f}) for (float s : {-1.f, 1.f}) {
             const V3 at = k.pos + k.rot.f * x + k.rot.r * (s * (k.body >= FIRST_CYCLE ? 0 : 46)) - k.rot.u * 16;
-            glow(at, cam.rot.r * (46 * h), cam.rot.u * (46 * h), 8, neon, int(230 * h));
+            glow(at, cam.rot.r * (46 * h), cam.rot.u * (46 * h), 8, neon, int(130 * h));
             glow(at, cam.rot.r * (16 * h), cam.rot.u * (16 * h), 6, C_WHITE, int(255 * h));
         }
     }
     if (r.shield > 0) {
         const float k0 = r.shield < 2 && int(time * 10) & 1 ? .35f : 1, R = 105;
-        glow(k.pos, cam.rot.r * (R * 1.25f), cam.rot.u * (R * 1.25f), 16, 0x7dffb2, int(60 * k0));
+        glow(k.pos, cam.rot.r * (R * 1.25f), cam.rot.u * (R * 1.25f), 16, 0x7dffb2, int(40 * k0));
         ball(k.pos, turn(k.rot.f, k.rot.u, time * 1.6f), k.rot.u, R, 3, cam, rgba(0x9dff2e, int(235 * k0)), rgba(0x9dff2e, int(34 * k0)));
     }
     if (k.charge > 0) {
         const uint32_t c = rainbow(time * 14);
-        glow(k.pos, cam.rot.r * 210, cam.rot.u * 210, 16, c, 140);
+        glow(k.pos, cam.rot.r * 210, cam.rot.u * 210, 14, c, 90);
         for (int i = 0; i < 10; i++) {
             const float a = time * 5 + i * 1.9f, z = 7 + 5 * sinf(time * 13 + i);
             const V3 at = k.pos + k.rot.f * (cosf(a) * 96) + k.rot.r * (sinf(a) * 74) + k.rot.u * (22 * sinf(a * 1.7f)), x = cam.rot.r * z, y = cam.rot.u * z;
@@ -735,7 +755,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
             const float q = fmodf(time * 3 + i / 6.f, 1);
             band(k.pos + k.rot.f * (460 - 1100 * q), k.rot.r * 135, k.rot.u * 115, .9f, 1, 6, rgba(i & 1 ? C_WHITE : 0x22e6c8, int(220 * sinf(q * float(M_PI)))));
         }
-        glow(k.pos, cam.rot.r * 260, cam.rot.u * 260, 16, 0x4fd0e0, 150);
+        glow(k.pos, cam.rot.r * 260, cam.rot.u * 260, 14, 0x4fd0e0, 95);
     }
 }
 
@@ -833,8 +853,8 @@ void gfx::prepare() {
         buildItems(b);
         buildGarage(b, garage);
         modelPack = Pack();
-        for (Mesh* m : {&mBox, &mBoxFar, &mBoxDot, &mModule, &mModuleFar, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.hoop, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
-        for (Mesh& m : garage.body) m = modelPack.add(b, m);
+        for (Mesh* m : {&mBox, &mBoxFar, &mBoxDot, &mModule, &mModuleMid, &mModuleFar, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.fullWheel, &garage.fullWheelFar, &garage.hoop, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
+        for (auto& level : garage.body) for (Mesh& m : level) m = modelPack.add(b, m);
     });
 }
 
@@ -977,14 +997,14 @@ void gfx::scene(const Scene& sc) {
         const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000);
         if (back <= 0 || !seen(at, 100)) continue;
         const Sample& k = t.sample[int(q.s / t.length * t.n()) % t.n()];
-        draw(far < 3600 ? mModule : mModuleFar, at, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
+        draw(far < 1000 ? mModule : far < 3600 ? mModuleMid : mModuleFar, at, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
     }
     for (const Race::Drop& d : race.drops) {
         if (d.age >= Race::DROP_LIFE || (d.age > Race::DROP_LIFE - 2.5f && fmodf(d.age * 6, 1) < .4f) || !seen(d.to, 330)) continue;
         const float far = len(d.to - cam.pos), back = arrive(far, sc.views > 1 ? 7000 : 14000), q = clampf(d.age / Race::DROP_HOP, 0, 1);
         if (back <= 0) continue;
         const V3 f = norm(cross(d.n, fabsf(d.n.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
-        draw(far < 2600 ? mModule : mModuleFar, lerp(d.from, d.to, q) + d.n * (q * (1 - q) * 620), facing(turn(f, d.n, d.age * 5), d.n), CAR_SCALE * .92f * back, 0, 0, 1, 0);
+        draw(far < 1000 ? mModule : far < 2600 ? mModuleMid : mModuleFar, lerp(d.from, d.to, q) + d.n * (q * (1 - q) * 620), facing(turn(f, d.n, d.age * 5), d.n), CAR_SCALE * .92f * back, 0, 0, 1, 0);
     }
     if (!race.trial) {
         const Boxes& p = boxes[lines];
@@ -999,7 +1019,7 @@ void gfx::scene(const Scene& sc) {
             const V3 f = norm(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
             Basis b = facing(turn(f, q.up, sc.time * 1.1f + c * .7f), q.up);
             b.u = norm(b.u + b.f * .35f); b.f = cross(b.r, b.u);
-            const Mesh& m = far < 2600 ? mBox : far < 7000 ? mBoxFar : mBoxDot;
+            const Mesh& m = far < 1200 ? mBox : far < 5500 ? mBoxFar : mBoxDot;
             from(m.base);
             const M4 mvp = mul(viewProj, model(at + q.up * (9 * sinf(sc.time * 2.6f + c)), b, CAR_SCALE * (1 + (1 - back) * .8f) * back));
             glUniformMatrix4fv(p.mvp, 1, GL_FALSE, mvp.m);
@@ -1133,8 +1153,9 @@ void gfx::scene(const Scene& sc) {
     }
     struct Order { float d; const Chunk* c; } list[220];
     auto stretch = [&](const Order& o, float ambient, float sun) {  // without what is too thin to be seen from there
-        Mesh m = o.c->mesh;
-        for (int k = Chunk::FINE; k-- > 0;) if (o.c->upTo[k] && o.d > Chunk::FROM[k]) { m.count = o.c->upTo[k]; break; }
+        const Chunk::Version& v = o.c->at(o.d);
+        Mesh m = v.mesh;
+        for (int k = Chunk::FINE; k-- > 0;) if (v.upTo[k] && o.d > Chunk::FROM[k]) { m.count = v.upTo[k]; break; }
         if (m.count) draw(m, world.origin, I, 1, 0, 0, ambient, sun);
     };
     int count = 0;
@@ -1150,61 +1171,30 @@ void gfx::scene(const Scene& sc) {
 
     state();
     auto hidden = [&](size_t i, float far) { const V3 at = world.featureAt[i]; const V3 d = at - cam.pos; return dot(d, d) > far * far || !seen(at, t.features[i].w + t.features[i].len); };
-    // Then everything made of light, over it. First the bloom: what spills from bright things into the dark round them
+    // Then everything made of light, over it. First the little bloom there is: round what is to be picked up, driven over or kept away from.
+    // Edges, walls and signs are bright enough on their own
     ndv = ndi = 0;
-    const Theme& th = THEMES[t.id];
     {
-        const uint32_t L = t.mirror ? th.right : th.left, Rr = t.mirror ? th.left : th.right;
-        const float far = sc.views > 1 ? 3500 : 6500;
-        auto strip = [&](V3 a, V3 b, V3 c, V3 d, uint32_t col, int near, int away) {  // bright along a and b, nothing along d and c
-            dquad(a, b, c, d, rgba(col, near), rgba(col, away), rgba(col, 0), rgba(col, 0));
-        };
-        const int n = t.n(), here = t.locate(cam.pos, sc.car >= 0 ? s.kart[sc.car].at.i : -1).i, span = int(far / Track::STEP);
-        for (int j = -4; j < span; j++) {
-            const int i = t.wrap(here + j);
-            const Sample &k = t.sample[i], &q = t.sample[t.wrap(i + 1)];
-            if (k.flags & TF_GAP || !seen(k.pos, k.half + 700)) continue;
-            auto fade = [&](const Sample& e) { return 1 - clampf(len(e.pos - cam.pos) / far, 0, 1); };
-            const float a = fade(k), b = fade(q);
-            for (float e : {-1.f, 1.f}) {
-                const uint32_t c = e < 0 ? L : Rr;
-                const float w = 240;
-                strip(t.surface(k, e * (k.half - 20)) + k.u * 5, t.surface(q, e * (q.half - 20)) + q.u * 5, t.surface(q, e * (q.half - w)) + q.u * 5, t.surface(k, e * (k.half - w)) + k.u * 5, c, int(120 * a), int(120 * b));
-                if (k.flags & (e < 0 ? TF_OPEN_L | TF_DOOR_L : TF_OPEN_R | TF_DOOR_R)) continue;
-                const V3 p0 = t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))) + k.u * Track::WALL, p1 = t.surface(q, e * (q.half + (e < 0 ? q.outL : q.outR))) + q.u * Track::WALL;
-                strip(p0, p1, p1 + q.u * 115, p0 + k.u * 115, c, int(135 * a), int(135 * b));
-                strip(p0, p1, p1 - q.u * 80, p0 - k.u * 80, c, int(90 * a), int(90 * b));
-            }
-        }
-        for (const Lamp& l : world.lamps) {
-            const float d = len(l.at - cam.pos), reach = sc.views > 1 ? 5000 : 11000;
-            if (d > reach || !seen(l.at, l.size)) continue;
-            const float k = arrive(d, reach) * smooth(clampf(d / 900, 0, 1));
-            glow(l.at, cam.rot.r * (l.size * 1.25f), cam.rot.u * l.size, 12, l.c, int(l.power * k));
-        }
         for (size_t c = 0; c < t.data.size(); c++) {  // the modules, in a pale lime
             const Cube& q = t.data[c];
             const V3 at = where(q);
             const float d = len(at - cam.pos), reach = sc.views > 1 ? 5000 : 10000, k = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(d, reach);
             if (k <= 0 || !seen(at, 240)) continue;
-            const float beat = .85f + .15f * sinf(sc.time * 4 + c), near = lerpf(.3f, 1, smooth(clampf((d - 250) / 1100, 0, 1)));  // softer close by, where it fills the view
-            glow(at, cam.rot.r * (175 * beat), cam.rot.u * (175 * beat), 12, 0xa6dc84, int(135 * k * near));
-            glow(at, cam.rot.r * 82, cam.rot.u * 82, 8, 0xc4ecae, int(80 * k * near));
-            if (q.on < 0 && d < 4500) { const V3 x = norm(cross(q.up, V3(.3f, .9f, .1f))); glow(at - q.up * 40, x * 150, cross(q.up, x) * 150, 8, 0xa6dc84, int(80 * k * near)); }
+            const float near = lerpf(.3f, 1, smooth(clampf((d - 250) / 1100, 0, 1)));  // softer close by, where it fills the view
+            glow(at, cam.rot.r * 110, cam.rot.u * 110, 8, 0xa6dc84, int(70 * k * near));
         }
         for (const Race::Drop& d : race.drops)
-            if (d.age < Race::DROP_LIFE && seen(d.to, 330) && len(d.to - cam.pos) < 5000) glow(lerp(d.from, d.to, clampf(d.age / Race::DROP_HOP, 0, 1)), cam.rot.r * 130, cam.rot.u * 130, 8, 0xc4ecae, 110);
+            if (d.age < Race::DROP_LIFE && seen(d.to, 330) && len(d.to - cam.pos) < 5000) glow(lerp(d.from, d.to, clampf(d.age / Race::DROP_HOP, 0, 1)), cam.rot.r * 95, cam.rot.u * 95, 8, 0xc4ecae, 70);
         for (size_t i = 0; i < t.features.size(); i++) {  // and everything on the road that shines
             const Feature& f = t.features[i];
-            if ((f.kind != FT_DASH && f.kind != FT_KICK && f.kind != FT_BELT) || hidden(i, 8500)) continue;
+            if ((f.kind != FT_DASH && f.kind != FT_KICK) || hidden(i, 8500)) continue;
             const Sample k = t.on(f.way, f.s + f.len / 2);
             const float d = len(k.pos - cam.pos), reach = sc.views > 1 ? 4500 : 8500;
             if (d > reach || !seen(k.pos, f.w + f.len)) continue;
             const float up = f.there(s.phase) * arrive(d, reach);
-            const uint32_t c = f.kind == FT_DASH ? 0xff4fa8 : f.kind == FT_KICK ? 0x5cffe0 : f.run(s.phase) > 0 ? 0x2a9a8a : 0xa03a2a;
+            const uint32_t c = f.kind == FT_DASH ? 0xff4fa8 : 0x5cffe0;
             const V3 at = t.surface(k, f.here(s.clock, s.phase)) + k.u * 14;
-            glow(at, k.f * (f.len * .62f + 130), k.r * (f.w * 1.15f + 150), 14, c, int((f.kind == FT_BELT ? 55 : 130) * up));
-            if (f.kind != FT_BELT) glow(at + k.u * 60, cam.rot.r * (f.w * 1.1f + 60), cam.rot.u * 170, 12, c, int(75 * up));
+            glow(at, k.f * (f.len * .62f + 70), k.r * (f.w * 1.15f + 80), 10, c, int(70 * up));
         }
         if (sc.showCars)
             for (int i = 0; i < race.cars; i++) {
@@ -1212,13 +1202,7 @@ void gfx::scene(const Scene& sc) {
                 const float d = len(k.pos - cam.pos);
                 if (k.gone > 0 || d > 5000 || !seen(k.pos, 300)) continue;
                 const uint32_t neon = COLOURS[sc.colour[i]].neon;
-                glow(k.pos - k.rot.f * 70 + k.rot.u * 6, cam.rot.r * 120, cam.rot.u * 85, 10, k.boosting ? mix(neon, 0xffffff, .3f) : neon, i == sc.car ? (k.boosting ? 95 : 45) : (k.boosting ? 170 : 90));
-                const Towed o = towed(k, race.racer[i], sc.sway[i], sc.time, i);
-                if (o.size) {
-                    const ItemKind it = race.racer[i].item;
-                    const uint32_t c = ITEMS[it].color;
-                    for (int n = 0; n < o.n; n++) glow(o.each(n, sc.time), cam.rot.r * (74 * o.size), cam.rot.u * (74 * o.size), 10, c, 130);
-                }
+                if (k.boosting) glow(k.pos - k.rot.f * 70 + k.rot.u * 6, cam.rot.r * 105, cam.rot.u * 75, 10, mix(neon, 0xffffff, .3f), i == sc.car ? 75 : 120);
             }
     }
     const int soft = ndi;
@@ -1250,10 +1234,9 @@ void gfx::scene(const Scene& sc) {
                 const Sample a = t.on(f.way, f.s + 16 + (f.len - 32) * (j + .12f) / 5), c = t.on(f.way, f.s + 16 + (f.len - 32) * (j + 1) / 5);
                 for (float s : {-1.f, 1.f}) {
                     const V3 p = t.surface(a, f.lat + s * f.w * .42f) + a.u * 16, q = t.surface(a, f.lat + s * f.w * .86f) + a.u * 16, r = t.surface(c, f.lat + s * f.w * .86f) + c.u * 16, o = t.surface(c, f.lat + s * f.w * .42f) + c.u * 16;
-                    dtri(p, q, r, rgba(0x7dffb2, int(235 * on))); dtri(p, r, o, rgba(0x7dffb2, int(235 * on)));
+                    dquad(p, q, r, o, rgba(0x7dffb2, int(235 * on)));
                 }
             }
-            glow(t.surface(mid, f.lat) + mid.u * 9, mid.f * (f.len * .62f), mid.r * (f.w * 1.5f), 14, 0x7dffb2, 90);
         } else {  // a pulse runs from coil to coil, faster than the cars
             const float at = fmodf(sc.time * 2.2f, 1) * (Track::COILS + 2);
             for (int c = 0; c < Track::COILS; c++) {
@@ -1264,10 +1247,9 @@ void gfx::scene(const Scene& sc) {
                     const float q = j / 12.f;
                     const V3 q0 = t.coil(f, k, q, -5), q1 = t.coil(f, k, q, 22);
                     const uint32_t col = rgba(mix(mix(0x55e6ff, 0xff4fa8, q), C_WHITE, on * on * .7f), int(245 * on));
-                    for (float s : {-36.f, 36.f}) { dtri(p0 + k.f * s, p1 + k.f * s, q1 + k.f * s, col); dtri(p0 + k.f * s, q1 + k.f * s, q0 + k.f * s, col); }
+                    for (float s : {-36.f, 36.f}) { dquad(p0 + k.f * s, p1 + k.f * s, q1 + k.f * s, q0 + k.f * s, col); }
                     p0 = q0; p1 = q1;
                 }
-                glow(t.surface(k, f.lat) + k.u * 9, k.f * 190, k.r * (f.w * 1.1f), 10, mix(0x55e6ff, 0xff4fa8, .5f), int(120 * on));
             }
         }
     }
@@ -1296,7 +1278,7 @@ void gfx::scene(const Scene& sc) {
             for (int j = 0; j < 3; j++) {
                 const float q = fmodf(sc.time * 1.7f + j / 3.f, 1), w = f.w * (1 - .3f * q);
                 const V3 o = t.surface(e, lat) + e.u * (60 + 190 * q);
-                for (float z : {-1.f, 1.f}) { const V3 a = o + e.r * (z * w), h = e.u * 26; const uint32_t c = rgba(q < .3f ? 0xffffff : 0x5cffe0, int(230 * (1 - q))); dtri(a, o + e.u * 46, o + e.u * 46 + h, c); dtri(a, o + e.u * 46 + h, a + h, c); }
+                for (float z : {-1.f, 1.f}) { const V3 a = o + e.r * (z * w), h = e.u * 26; const uint32_t c = rgba(q < .3f ? 0xffffff : 0x5cffe0, int(230 * (1 - q))); dquad(a, o + e.u * 46, o + e.u * 46 + h, a + h, c); }
             }
             continue;
         }
@@ -1311,7 +1293,7 @@ void gfx::scene(const Scene& sc) {
                 const uint32_t col = rgba(c, int(235 * fminf(1, 6 * fminf(at, 1 - at))));
                 for (float e : {-1.f, 1.f}) {
                     const V3 p = t.surface(a, lat + e * f.w * .72f) + a.u * 12, m = t.surface(b, lat) + b.u * 12, w = a.f * (58 * d);
-                    dtri(p, m, m + w, col); dtri(p, m + w, p + w, col);
+                    dquad(p, m, m + w, p + w, col);
                 }
             }
             continue;
@@ -1323,7 +1305,7 @@ void gfx::scene(const Scene& sc) {
             const uint32_t col = rgba(C_WHITE, int(220 * sinf(at * float(M_PI))));
             for (float e : {-1.f, 1.f}) {
                 const V3 p = t.surface(a, lat + e * f.w * .8f) + a.u * 18, m = t.surface(c, lat) + c.u * 18, b = c.f * 26;
-                dtri(p, m, m + b, col); dtri(p, m + b, p + b, col);
+                dquad(p, m, m + b, p + b, col);
             }
         }
     }
@@ -1338,7 +1320,7 @@ void gfx::scene(const Scene& sc) {
         const Cut::Mouth& m = c.mouth[0];
         const int first = m.first, last = m.last;
         auto foot = [&](const Sample& k) { return t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))); };
-        auto pane = [&](V3 a, V3 ua, V3 b, V3 ub, float z0, float z1, uint32_t col) { dtri(a + ua * z0, b + ub * z0, b + ub * z1, col); dtri(a + ua * z0, b + ub * z1, a + ua * z1, col); };
+        auto pane = [&](V3 a, V3 ua, V3 b, V3 ub, float z0, float z1, uint32_t col) { dquad(a + ua * z0, b + ub * z0, b + ub * z1, a + ua * z1, col); };
         constexpr float TOP = 300;
         for (int i = first; i < last; i++) {
             const Sample &k = t.sample[t.wrap(i)], &q = t.sample[t.wrap(i + 1)];
@@ -1365,7 +1347,7 @@ void gfx::scene(const Scene& sc) {
             const int r = int(x), h = m.cols() / 2;
             const V3 p = lerp(m.at(r, h), m.at(r + 1, h), x - r) + mid.u * 9, f = norm(m.at(r + 1, h) - m.at(r, h)), side = cross(mid.u, f);
             const uint32_t col = rgba(C_WHITE, int(200 * sinf(x / (Cut::Mouth::ROWS - 1.2f) * float(M_PI))));
-            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * (c.route ? 190 : 80)) - f * 90; dtri(o, p, p + f * 56, col); dtri(o, p + f * 56, o + f * 56, col); }
+            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * (c.route ? 190 : 80)) - f * 90; dquad(o, p, p + f * 56, o + f * 56, col); }
         }
         for (int j = 0; j < 5; j++) {  // on the road, one after the other, turning towards it
             const Sample k = t.at(t.sample[t.wrap(first)].s - 1500 + j * 330.f);
@@ -1373,7 +1355,7 @@ void gfx::scene(const Scene& sc) {
             const V3 p = t.surface(k, lat) + k.u * 11, fwd = norm(k.f + k.r * (e * (.18f + j * .1f))), side = cross(k.u, fwd);
             const float on = fmodf(sc.time * 1.4f - j * .25f + 4, 1);
             const uint32_t col = rgba(mix(G, C_WHITE, .4f * (1 - on)), 90 + int(150 * (1 - on)));
-            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 170) - fwd * 150; dtri(o, p, p + fwd * 90, col); dtri(o, p + fwd * 90, o + fwd * 90, col); }
+            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 170) - fwd * 150; dquad(o, p, p + fwd * 90, o + fwd * 90, col); }
         }
     }
     for (size_t n = 0; n < t.hazards.size(); n++) {
@@ -1386,9 +1368,8 @@ void gfx::scene(const Scene& sc) {
                 if (away > (sc.views > 1 ? 4500 : 9000) || !seen(d.pos, 700)) continue;
                 const V3 low = d.pos + d.rot.u * 7;
                 const float lit = arrive(away, sc.views > 1 ? 4500 : 9000);
-                if (j == 0) glow(low + d.rot.f * (z.len + 190), d.rot.f * 300, d.rot.r * (z.w * 1.5f), 10, 0xe9f4ff, int(130 * lit));
-                if (j == z.parts() - 1 && z.look != LK_RAMP && z.kind != HZ_SLIDER) glow(low - d.rot.f * (z.len + 70), d.rot.f * 150, d.rot.r * (z.w * 1.4f), 8, 0xff2a3c, int(150 * lit));
-                glow(low, d.rot.f * (z.len * 1.25f), d.rot.r * (z.w * 1.7f), 10, 0x2fb4ff, int(110 * lit));
+                if (j == 0) glow(low + d.rot.f * (z.len + 190), d.rot.f * 300, d.rot.r * (z.w * 1.5f), 10, 0xe9f4ff, int(80 * lit));
+                if (j == z.parts() - 1 && z.look != LK_RAMP && z.kind != HZ_SLIDER) glow(low - d.rot.f * (z.len + 70), d.rot.f * 150, d.rot.r * (z.w * 1.4f), 8, 0xff2a3c, int(90 * lit));
             }
             continue;
         }
@@ -1403,28 +1384,28 @@ void gfx::scene(const Scene& sc) {
             const V3 low = d.pos + d.rot.u * 7;
             switch (z.kind) {
             case HZ_PRESS: glow(low, d.rot.f * (z.len * 1.1f), d.rot.r * (z.w * 1.5f), 12, 0xff6a2a, int(200 * (1 - d.h * .8f))); break;
-            case HZ_SWEEPER: glow(low, d.rot.f * 330, d.rot.r * 330, 14, 0xff3a4a, 190); glow(d.pos + d.rot.u * 125, cam.rot.r * 250, cam.rot.u * 250, 14, 0xff4fa8, 120); break;
+            case HZ_SWEEPER: glow(low, d.rot.f * 330, d.rot.r * 330, 12, 0xff3a4a, 130); break;
             case HZ_ROTOR:
-                glow(low, d.rot.f * 330, d.rot.r * 330, 14, 0xff7a1a, 170);
+                glow(low, d.rot.f * 330, d.rot.r * 330, 12, 0xff7a1a, 100);
                 for (int a = 0; a < 3; a++) {  // light under each arm, and a tail of it behind the tip
                     const float at = a * 2 * float(M_PI) / 3, back = z.period < 0 ? 1.f : -1.f;
                     const V3 x = d.rot.f * cosf(at) + d.rot.r * sinf(at), y = (d.rot.r * cosf(at) - d.rot.f * sinf(at)) * back;
-                    glow(low + x * (z.w * .55f), x * (z.w * .5f), y * 120, 10, 0xff4fa8, 170);
+                    glow(low + x * (z.w * .55f), x * (z.w * .5f), y * 120, 8, 0xff4fa8, 100);
                     V3 p0 = low + x * z.w, p1 = low + x * (z.w - 100);
                     for (int i = 1; i <= 5; i++) {
                         const float w = back * i * .09f, f = 1 - i / 5.f;
                         const V3 v = turn(x, d.rot.u, w), q0 = low + v * z.w, q1 = low + v * (z.w - 100 * f);
                         const uint32_t c = rgba(i & 1 ? 0xffd21f : 0xff7a1a, int(60 + 170 * f));
-                        dtri(p0, p1, q1, c); dtri(p0, q1, q0, c);
+                        dquad(p0, p1, q1, q0, c);
                         p0 = q0; p1 = q1;
                     }
                 }
                 break;
-            case HZ_WORM: glow(low, d.rot.f * 170, d.rot.r * 170, 10, 0x5dff6a, 150); break;
-            case HZ_TROJAN: glow(low, d.rot.f * 95, d.rot.r * 95, 8, beat % 7 ? boxHue(sc.time, int(n)) : 0xff3a4a, 150); break;
+            case HZ_WORM: glow(low, d.rot.f * 170, d.rot.r * 170, 8, 0x5dff6a, 80); break;
+            case HZ_TROJAN: glow(low, d.rot.f * 95, d.rot.r * 95, 8, beat % 7 ? boxHue(sc.time, int(n)) : 0xff3a4a, 90); break;
             case HZ_POPUP:  // its slot lights up before it comes
                 if (d.h < 0) { const float on = beat & 1 ? 1 : .35f; glow(low, d.rot.f * 210, d.rot.r * (z.w * 1.25f), 12, 0xff3a4a, int(230 * on)); }
-                for (float e : {-1.f, 1.f}) { const V3 p = low + d.rot.f * (e * 30), w = d.rot.r * z.w, h = d.rot.f * 5; dtri(p - w - h, p + w - h, p + w + h, rgba(0xff3a4a, d.h ? 255 : 110)); dtri(p - w - h, p + w + h, p - w + h, rgba(0xff3a4a, d.h ? 255 : 110)); }
+                for (float e : {-1.f, 1.f}) { const V3 p = low + d.rot.f * (e * 30), w = d.rot.r * z.w, h = d.rot.f * 5; dquad(p - w - h, p + w - h, p + w + h, p - w + h, rgba(0xff3a4a, d.h ? 255 : 110)); }
                 break;
             case HZ_FIREWALL: {  // columns of falling code on both sides of the gap
                 const float W = k.half - 6, C = away < 3000 ? 60 : 120;
@@ -1438,16 +1419,16 @@ void gfx::scene(const Scene& sc) {
                     if (away < 4200) for (int g = 0; g < 4; g++) {  // the code
                         const float fall = 1 - fmodf(s.clock * (.5f + .5f * noise(col, 1, 7)) + g * .25f + noise(col, 2, 9), 1), h = 16 + 22 * noise(col, g, beat / 3), in = (a1 - a0) * .2f;
                         const V3 b0 = p + k.r * in + k.u * (fall * 370) - k.f * 6, b1 = q - k.r * in + k.u * (fall * 370) - k.f * 6, e = k.u * h;
-                        dtri(b0, b1, b1 + e, rgba(0xffe0b0, 230)); dtri(b0, b1 + e, b0 + e, rgba(0xffe0b0, 230));
+                        dquad(b0, b1, b1 + e, b0 + e, rgba(0xffe0b0, 230));
                     }
                 }
                 for (float e : {-1.f, 1.f}) {  // the way through
                     const float y = d.lat + e * Hazard::GATE;
                     if (fabsf(y) > W) continue;
                     const V3 p = t.surface(k, y), w = k.r * 7, up = k.u * 400;
-                    dtri(p - w, p + w, p + w + up, rgba(0x7dffb2)); dtri(p - w, p + w + up, p - w + up, rgba(0x7dffb2));
+                    dquad(p - w, p + w, p + w + up, p - w + up, rgba(0x7dffb2));
                 }
-                glow(d.pos + k.u * 8, k.f * 420, k.r * (Hazard::GATE * .9f), 12, 0x7dffb2, 170);
+                glow(d.pos + k.u * 8, k.f * 420, k.r * (Hazard::GATE * .9f), 10, 0x7dffb2, 100);
                 break;
             }
             case HZ_CORRUPT: {  // the ground comes apart into cells
@@ -1460,10 +1441,10 @@ void gfx::scene(const Scene& sc) {
                         const float l0 = z.lat - z.w + 2 * z.w * (y + .06f) / NY, l1 = l0 + 2 * z.w * .88f / NY, up = 17 + (d.h > 0 ? 34 * d.h * noise(y, x, beat) * (v < .35f) : 0);
                         const uint32_t c = rgba(v < .2f ? 0xff4fa8 : v < .5f ? 0x5dff6a : v < .7f ? 0x0a1a10 : 0x2a8a4a, int(235 * on + 20));
                         const V3 p = t.surface(a, l0) + a.u * up + a.f * 6, q = t.surface(a, l1) + a.u * up + a.f * 6, r = t.surface(b, l1) + b.u * up - b.f * 6, o = t.surface(b, l0) + b.u * up - b.f * 6;
-                        dtri(p, q, r, c); dtri(p, r, o, c);
+                        dquad(p, q, r, o, c);
                     }
                 }
-                glow(t.surface(k, z.lat) + k.u * 9, k.f * (z.len * .75f), k.r * (z.w * 1.3f), 14, 0x5dff6a, int(40 + 110 * fmaxf(d.h, 0)));
+                glow(t.surface(k, z.lat) + k.u * 9, k.f * (z.len * .75f), k.r * (z.w * 1.3f), 10, 0x5dff6a, int(90 * fmaxf(d.h, 0)));
                 break;
             }
             default: break;
@@ -1476,15 +1457,14 @@ void gfx::scene(const Scene& sc) {
             const V3 at = where(q);
             const float far = len(at - cam.pos), near = arrive(far, sc.views > 1 ? 5000 : 9000), k = (1 - clampf(race.cubeWait[c] / .35f, 0, 1)) * near;
             if (k <= 0 || !seen(at, 200)) continue;
-            if (q.on < 0) glow(at - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, boxHue(sc.time, int(c)), int(150 * near));
-            glow(at, cam.rot.r * (135 * k), cam.rot.u * (135 * k), 12, boxHue(sc.time, int(c)), int((105 + 35 * sinf(sc.time * 7 + c)) * near));
+            glow(at, cam.rot.r * (115 * k), cam.rot.u * (115 * k), 10, boxHue(sc.time, int(c)), int((65 + 20 * sinf(sc.time * 7 + c)) * near));
         }
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot& q = race.shots[i];
         if (!q.kind || !seen(s.shot[i], 400)) continue;
         const uint32_t c = ITEMS[q.kind].color;
         const float size = q.kind == IT_PURGE ? 210 : q.kind == IT_GLITCH ? 95 : 110;
-        glow(s.shot[i], cam.rot.r * size, cam.rot.u * size, 12, c, 130);
+        glow(s.shot[i], cam.rot.r * (size * .8f), cam.rot.u * (size * .8f), 10, c, 85);
         if (q.kind == IT_GLITCH) continue;
         const Sample k = t.on(q.way, q.s);
         const V3 back = (k.f * -q.vs - k.r * q.vlat) * (q.kind == IT_PURGE ? .16f : .1f), w = norm(cross(back, cam.pos - s.shot[i])) * (size * .2f);
@@ -1532,7 +1512,7 @@ void gfx::scene(const Scene& sc) {
         }
         const float k = q.t / Shock::LIFE, go = 1 - (1 - k) * (1 - k), r = q.size * go + 30, a = 1 - k;
         const V3 x = norm(cross(q.n, fabsf(q.n.x) < .8f ? V3(1, 0, 0) : V3(0, 1, 0))), y = cross(q.n, x);
-        glow(q.at, cam.rot.r * (r * .9f), cam.rot.u * (r * .9f), 16, q.color, int(150 * a));
+        glow(q.at, cam.rot.r * (r * .9f), cam.rot.u * (r * .9f), 14, q.color, int(95 * a));
         // Hard-edged, like the blasts of an old arcade game: hexagons that turn as they grow, and a square facing the eye
         const V3 x1 = turn(x, q.n, k * 1.2f), y1 = cross(q.n, x1), x2 = turn(x, q.n, -k * 1.6f), y2 = cross(q.n, x2);
         band(q.at, x1 * r, y1 * r, 1 - .24f * a, 1, 6, rgba(q.color, int(240 * a)));
@@ -1546,20 +1526,19 @@ void gfx::scene(const Scene& sc) {
         const float z = fminf(p.size * clampf(p.life / p.span, 0, 1), len(p.p - cam.pos) * .035f);
         if (p.dash.x != 0) {
             const V3 l = p.dash * clampf(p.life / p.span + .2f, 0, 1), n = norm(cross(l, p.p - cam.pos)) * z;
-            dtri(p.p + l, p.p + n, p.p - l, p.color); dtri(p.p + l, p.p - l, p.p - n, p.color);
+            dquad(p.p + l, p.p + n, p.p - l, p.p - n, p.color);
             continue;
         }
         if (z > 5) {  // near enough to be a little cube: three of its sides, in three shades
             const V3 x = cam.rot.r * (z * 1.05f), y = cam.rot.u * (z * .6f), h = cam.rot.u * (z * 1.2f), o = p.p;
             const uint32_t al = p.color & 0xff000000u, lo = al | (p.color >> 1 & 0x7f7f7f), mid = al | ((p.color >> 1 & 0x7f7f7f) + (p.color >> 2 & 0x3f3f3f)), hi = al | ((p.color >> 1 & 0x7f7f7f) + 0x7f7f7f);
-            dtri(o, o + x + y, o + h, hi); dtri(o, o + h, o - x + y, hi);
-            dtri(o, o - x + y, o - x - y, mid); dtri(o, o - x - y, o - h, mid);
-            dtri(o, o - h, o + x - y, lo); dtri(o, o + x - y, o + x + y, lo);
+            dquad(o, o + x + y, o + h, o - x + y, hi);
+            dquad(o, o - x + y, o - x - y, o - h, mid);
+            dquad(o, o - h, o + x - y, o + x + y, lo);
             continue;
         }
         const V3 a = (cam.rot.r + cam.rot.u) * z, b = (cam.rot.u - cam.rot.r) * z;
-        dtri(p.p + a, p.p + b, p.p - a, p.color);
-        dtri(p.p + a, p.p - a, p.p - b, p.color);
+        dquad(p.p + a, p.p + b, p.p - a, p.p - b, p.color);
     }
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_FALSE);

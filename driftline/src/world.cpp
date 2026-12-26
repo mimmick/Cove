@@ -25,6 +25,18 @@ Mesh Pack::add(const MeshBuilder& b, const Mesh& m, bool still) {
         if (slot[i] < 0) { slot[i] = int32_t(points.size()); points.push_back(p); }
         index.push_back(uint16_t(slot[i] - o.base));
     }
+    if (still || !m.count || !(b.out[m.first].ox | b.out[m.first].oy | b.out[m.first].oz)) return o;
+    // The outline only needs to know where a corner is and which way is outwards
+    o.inkFirst = int(index.size());
+    o.inkBase = int(points.size());
+    for (int c = 0; c < m.ink; c++) {
+        const SV& q = b.out[m.first + c];
+        const SV p{q.x, q.y, q.z, 0, 0, 0, 0, 0, 0, q.ox, q.oy, q.oz, 0};
+        size_t i = o.inkBase;
+        while (i < points.size() && memcmp(&points[i], &p, sizeof p)) i++;
+        if (i == points.size()) points.push_back(p);
+        index.push_back(uint16_t(i - o.inkBase));
+    }
     return o;
 }
 
@@ -61,14 +73,14 @@ void buildSky(MeshBuilder& b, const Theme& th) {
     };
     auto via = [&](float az, float el, float s, uint32_t c) {
         const V3 o = at(az, el, R - 35), r = norm(cross(V3(0, 0, 1), o)) * s, u = norm(cross(o, r)) * s;
-        for (int i = 0; i < 6; i++) {
-            const float t = i * float(M_PI) / 3, q = t + float(M_PI) / 3;
+        for (int i = 0; i < 5; i++) {
+            const float t = i * float(M_PI) * .4f, q = t + float(M_PI) * .4f;
             const V3 d = r * cosf(t) + u * sinf(t), e = r * cosf(q) + u * sinf(q);
             b.quad(o + d * .5f, o + e * .5f, o + e, o + d, -o, rgba(c, GLOW));
         }
     };
-    for (int i = 0; i < 26; i++) {
-        float az = i * 360.f / 26 + 9 * rnd(), el = 20 + 8 * rnd();
+    for (int i = 0; i < 18; i++) {
+        float az = i * 360.f / 18 + 9 * rnd(), el = 20 + 8 * rnd();
         const uint32_t c = mix(mix(th.cold, th.warm, warmth(az)), th.zenith, .45f + .3f * rnd());
         via(az, el, 17, mix(c, 0x9fe8ff, .3f));
         for (int k = 0, n = 2 + i % 3; k < n; k++) {
@@ -125,7 +137,7 @@ void buildSky(MeshBuilder& b, const Theme& th) {
             else if (h < 9) slab(az + w, 5, h * .55f, h * .82f);                                    // a bridge to the next
             if (layer < 2) {  // a slit of light down the face, and a few windows
                 if (rnd() < .5f) light(az + w * (.15f + .6f * rnd()), .12f + .1f * layer, h * .25f, h * .93f, neon(az, .3f + .3f * rnd()));
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < 2; i++) {
                     const float x = az + w * (.08f + .7f * rnd()), z = h * (.3f + .6f * rnd());
                     light(x, .3f + .6f * rnd(), z, z + .13f, neon(az, .5f + .25f * rnd()));
                 }
@@ -171,8 +183,8 @@ void buildSky(MeshBuilder& b, const Theme& th) {
         const V3 p = G(x0 - nx, y0 - ny), q = G(x1 - nx, y1 - ny), t = G(x1 + nx, y1 + ny), u = G(x0 + nx, y0 + ny);
         b.quad(p, q, t, u, -(p + t), rgba(c, GLOW));
     };
-    for (int i = 0; i < 44; i++) {
-        const float a = i * 2 * float(M_PI) / 44 + .05f * rnd();
+    for (int i = 0; i < 30; i++) {
+        const float a = i * 2 * float(M_PI) / 30 + .05f * rnd();
         const bool x = fabsf(cosf(a)) > fabsf(sinf(a));  // buses leave along one axis and turn by 45 degrees
         const float sx = cosf(a) > 0 ? 1.f : -1.f, sy = sinf(a) > 0 ? 1.f : -1.f;
         const uint32_t c = mix(neon(a / D, .5f), 0x04061a, .25f * rnd());
@@ -184,8 +196,8 @@ void buildSky(MeshBuilder& b, const Theme& th) {
             run(ex, ey, fx, fy, w, c);
             px = fx; py = fy;
         }
-        for (int k = 0; k < 6; k++) {  // a solder pad at each end
-            const float t = k * float(M_PI) / 3, q = t + float(M_PI) / 3, s = .5f;
+        for (int k = 0; k < 4; k++) {  // a solder pad at each end
+            const float t = k * float(M_PI) / 2, q = t + float(M_PI) / 2, s = .5f;
             const V3 o = G(px, py);
             b.tri(o, G(px + cosf(t) * s, py + sinf(t) * s), G(px + cosf(q) * s, py + sinf(q) * s), -o, rgba(c, GLOW));
         }
@@ -223,27 +235,105 @@ struct Builder {
         left = t.mirror ? th.right : th.left;
         right = t.mirror ? th.left : th.right;
         findBends();
+        for (int r = 0; r < 2; r++) {
+            joints[r].push_back(join(t.sample, r, 6, true));
+            for (const Cut& c : t.cuts) joints[r].push_back(join(c.sample, r, STRIPE, false));
+            findCorners(r);
+        }
     }
+    // What is collided with has a cross section at every sample. What is drawn leaves out those that it would look the same
+    // without. It comes in two versions: one for close by, and a rougher one for further away
+    int rough = 0;
+    static constexpr float OFF[2] = {2.5f, 10}, ASIDE[2] = {8, 16};  // how far a surface may be from where it should be, up or down and sideways
+    static constexpr int LONG = 12, LONG2 = 20;             // samples to a chunk, of the road and of a cut
+    static constexpr int STRIPE = 4;                        // samples to a stripe on the floor of a cut
+    struct Joints { std::vector<int> begin, size; };        // for every sample: at which one its piece begins, and how many it spans
+    std::vector<Joints> joints[2];                          // of the road and of all cuts, for both versions
+    Joints join(const std::vector<Sample>& s, int r, int block, bool round) const {  // a piece never reaches over the end of a block
+        const int N = int(s.size());
+        Joints j;
+        j.begin.assign(N, 0); j.size.assign(N, 1);
+        for (int i = 0; i < N;) {
+            int most = 1;
+            for (int e = i + 2; e <= std::min((i / block + 1) * block, round ? N : N - 1) && s[e - 1].flags == s[i].flags; e++) {
+                const Sample &k = s[i], &q = s[e == N ? 0 : e];
+                bool same = true;
+                for (int m = i + 1; m < e && same; m++) {
+                    const Sample& o = s[m];
+                    const float f = float(m - i) / (e - i);
+                    static constexpr float ACROSS[7] = {-1, -.84f, -.5f, 0, .5f, .84f, 1};
+                    for (float x : ACROSS) {
+                        auto at = [&](const Sample& c) { return t.surface(c, x * (c.half + (x <= -1 ? c.outL : x >= 1 ? c.outR : 0))); };
+                        const V3 d = at(o) - lerp(at(k), at(q), f);
+                        const float up = dot(d, o.u);
+                        same &= fabsf(up) < OFF[r] && len(d - o.u * up) < ASIDE[r];
+                    }
+                }
+                if (!same) break;
+                most = e - i;
+            }
+            for (int m = i; m < i + most; m++) { j.begin[m] = i; j.size[m] = most; }
+            i += most;
+        }
+        return j;
+    }
+    const Joints& piece(int way) const { return joints[rough][way + 1]; }
     V3 P(const Sample& k, float lat, float up) const { return k.pos - w.origin + k.r * lat + k.u * up; }
     V3 S(const Sample& k, float lat, float up = 0) const { return P(k, lat, Track::height(k, lat) + up); }
     Frame frame(const Sample& k, float lat = 0) const { return {S(k, lat), k.f, k.r, k.u}; }
 
-    // The strips that one side of a stretch of road is made of: where each begins and ends across it, at both of its ends.
-    // A road that twists or curls up needs more of them to stay smooth
-    struct Strip { float a0, b0, a1, b1; };
-    int strips(const Sample& k, const Sample& q, float side, Strip* out) const {
-        const float in = 0, e0 = k.half - Track::KERB, e1 = q.half - Track::KERB;
-        const bool plain = !k.curls() && !q.curls() && fabsf(dot(k.r, q.u)) < .006f;
-        static constexpr float X[4] = {0, .36f, .56f, .76f};
+    // Between its kerbs the road has up to eleven corners across it at every joint, as few as its shape allows. Two pieces that
+    // meet have the same ones there, and so do both versions where a chunk ends: nothing shows through between them
+    static constexpr int ACROSS = 11;
+    std::vector<uint16_t> corners[2];                       // for every sample, a bit for each
+    static float across(const Sample& c, int j) {
+        static constexpr float X[ACROSS] = {-1, -.88f, -.76f, -.56f, -.36f, 0, .36f, .56f, .76f, .88f, 1};
+        return j == 0 || j == ACROSS - 1 ? (c.half - Track::KERB) * X[j] : c.half * X[j];
+    }
+    void findCorners(int r) {
+        corners[r].assign(n, 0);
+        const Joints& cut = joints[r][0];
+        for (int i = 0; i < n; i += cut.size[i]) {
+            const Sample &k = t.sample[i], &q = t.sample[t.wrap(i + cut.size[i])];
+            uint16_t set = 1;
+            for (int from = 0, to; from < ACROSS - 1; from = to) {
+                for (to = ACROSS - 1; to > from + 1; to--) {  // the widest strip that still lies on the road
+                    bool flat = true;
+                    for (int m = from + 1; m < to && flat; m++)
+                        for (const Sample* o : {&k, &q}) {
+                            const float a = across(*o, from), z = across(*o, to), x = across(*o, m);
+                            flat &= fabsf(Track::height(*o, x) - lerpf(Track::height(*o, a), Track::height(*o, z), (x - a) / (z - a))) < OFF[r];
+                        }
+                    // Where it is twisted its two triangles meet in a fold, that lies a quarter of this off the middle of it
+                    const V3 twist = t.surface(k, across(k, from)) - t.surface(k, across(k, to)) - t.surface(q, across(q, from)) + t.surface(q, across(q, to));
+                    if (flat && fabsf(dot(twist, k.u)) < 4 * OFF[r]) break;
+                }
+                set |= uint16_t(1 << to);
+            }
+            corners[r][i] |= set;
+            corners[r][t.wrap(i + cut.size[i])] |= set;
+        }
+        if (r) for (int i = 0; i < n; i += LONG) corners[r][i] |= corners[0][i];
+    }
+    // The triangles of a piece of road between its kerbs. s counts from its beginning
+    struct Spot { float s, lat; };
+    struct Pane { Spot p[3]; };
+    int panes(int i, int to, Pane* out) const {
+        const Sample &k = t.sample[t.wrap(i)], &q = t.sample[t.wrap(to)];
+        const int a = corners[rough][t.wrap(i)], z = corners[rough][t.wrap(to)];
+        const float L = t.length / n;
+        auto after = [](int set, int j) { do j++; while (j < ACROSS && !(set >> j & 1)); return j; };
         int c = 0;
-        if (plain) out[c++] = {in, e0, in, e1};
-        else for (int j = 0; j < 4; j++) out[c++] = {j ? k.half * X[j] : in, j == 3 ? e0 : k.half * X[j + 1], j ? q.half * X[j] : in, j == 3 ? e1 : q.half * X[j + 1]};
-        for (int j = 0; j < c; j++) { Strip& o = out[j]; o.a0 *= side; o.b0 *= side; o.a1 *= side; o.b1 *= side; }
+        for (int x = 0, y = 0; x < ACROSS - 1 || y < ACROSS - 1;) {  // from side to side, always on with the end that is behind
+            const int x1 = after(a, x), y1 = after(z, y);
+            const Spot A{i * L, across(k, x)}, Z{to * L, across(q, y)};
+            if (x1 <= y1 && x1 < ACROSS) { out[c++] = {{A, {i * L, across(k, x1)}, Z}}; x = x1; }
+            else { out[c++] = {{A, {to * L, across(q, y1)}, Z}}; y = y1; }
+        }
         return c;
     }
     // Paints a flat shape on the road, given as places along it and across it. It is cut along the road's own triangles,
     // so that it lies on every one of them exactly, however the road bends and twists
-    struct Spot { float s, lat; };
     int way = -1;  // what is painted on: the road, or one of the cuts
     void paint(std::initializer_list<Spot> shape, uint32_t col, int layer = 1) {
         const Cut* c0 = way < 0 ? nullptr : &t.cuts[way];
@@ -251,50 +341,53 @@ struct Builder {
         float from = 1e9f, to = -1e9f;
         for (const Spot& p : shape) { from = fminf(from, p.s); to = fmaxf(to, p.s); }
         b.layer = int16_t(layer);
-        for (int i = int(floorf(from / step)); i * step < to; i++) {
-            if (c0 && (i < 0 || size_t(i) + 1 >= c0->sample.size())) continue;
-            const Sample &k = c0 ? c0->sample[i] : t.sample[t.wrap(i)], &q = c0 ? c0->sample[i + 1] : t.sample[t.wrap(i + 1)];
+        const Joints& cut = piece(way);
+        const int last = c0 ? int(c0->sample.size()) - 1 : 1 << 30;
+        int i = int(floorf(from / step)), next;
+        if (c0) i = std::max(i, 0);
+        if (i >= last) { b.layer = 0; return; }
+        const int first = c0 ? i : t.wrap(i);
+        for (i += cut.begin[first] - first; i * step < to && i < last; i = next) {
+            next = i + cut.size[c0 ? i : t.wrap(i)];
+            const Sample &k = c0 ? c0->sample[i] : t.sample[t.wrap(i)], &q = c0 ? c0->sample[next] : t.sample[t.wrap(next)];
             if (k.flags & TF_GAP) continue;
-            for (float side : {-1.f, 1.f}) {
-                if (c0 && side > 0) continue;  // the floor of a cut is one piece
-                Strip c[6];
-                int m = 0;
-                if (c0) c[m++] = {-k.half, k.half, -q.half, q.half};
-                else m = strips(k, q, side, c);
-                if (!c0) c[m++] = {side * (k.half - Track::KERB), side * k.half, side * (q.half - Track::KERB), side * q.half};
-                for (int j = 0; j < m; j++) {
-                    const Spot e[4] = {{i * step, c[j].a0}, {i * step, c[j].b0}, {(i + 1) * step, c[j].b1}, {(i + 1) * step, c[j].a1}};
-                    const V3 at[4] = {S(k, c[j].a0), S(k, c[j].b0), S(q, c[j].b1), S(q, c[j].a1)};
-                    for (int half = 0; half < 2; half++) {
-                        const int I[3] = {0, half + 1, half + 2};
-                        Spot poly[2][12];
-                        int count = 0;
-                        for (const Spot& p : shape) poly[0][count++] = p;
-                        auto turn = [](Spot a, Spot b, Spot p) { return (b.s - a.s) * (p.lat - a.lat) - (b.lat - a.lat) * (p.s - a.s); };
-                        const float area = turn(e[I[0]], e[I[1]], e[I[2]]);
-                        if (fabsf(area) < 1) continue;
-                        int now = 0;
-                        for (int d = 0; d < 3 && count; d++) {
-                            const Spot a = e[I[d]], z = e[I[(d + 1) % 3]];
-                            int got = 0;
-                            for (int v = 0; v < count; v++) {
-                                const Spot p = poly[now][v], w = poly[now][(v + 1) % count];
-                                const float x = turn(a, z, p) / area, y = turn(a, z, w) / area;
-                                if (x >= 0) poly[now ^ 1][got++] = p;
-                                if ((x > 0) != (y > 0) && x != y && fminf(x, y) < 0) { const float f = x / (x - y); poly[now ^ 1][got++] = {lerpf(p.s, w.s, f), lerpf(p.lat, w.lat, f)}; }
-                            }
-                            now ^= 1; count = got;
-                        }
-                        if (count < 3) continue;
-                        V3 out[12];
-                        for (int v = 0; v < count; v++) {
-                            const Spot p = poly[now][v];
-                            const float w1 = turn(e[I[2]], e[I[0]], p) / area, w2 = turn(e[I[0]], e[I[1]], p) / area;
-                            out[v] = at[I[0]] * (1 - w1 - w2) + at[I[1]] * w1 + at[I[2]] * w2 + k.u * float(layer);
-                        }
-                        for (int v = 1; v + 1 < count; v++) b.tri(out[0], out[v], out[v + 1], k.u, col);
+            Pane c[2 * ACROSS + 4];
+            int m = 0;
+            auto quad = [&](float a0, float b0, float a1, float b1) { const Spot e[4] = {{i * step, a0}, {i * step, b0}, {next * step, b1}, {next * step, a1}}; c[m++] = {{e[0], e[1], e[2]}}; c[m++] = {{e[0], e[2], e[3]}}; };
+            if (c0) quad(-k.half, k.half, -q.half, q.half);  // the floor of a cut is one piece
+            else {
+                m = panes(i, next, c);
+                for (float e : {-1.f, 1.f}) quad(e * (k.half - Track::KERB), e * k.half, e * (q.half - Track::KERB), e * q.half);
+            }
+            for (int j = 0; j < m; j++) {
+                const Spot* e = c[j].p;
+                Spot poly[2][12];
+                int count = 0;
+                for (const Spot& p : shape) poly[0][count++] = p;
+                auto turn = [](Spot a, Spot b, Spot p) { return (b.s - a.s) * (p.lat - a.lat) - (b.lat - a.lat) * (p.s - a.s); };
+                const float area = turn(e[0], e[1], e[2]);
+                if (fabsf(area) < 1) continue;
+                int now = 0;
+                for (int d = 0; d < 3 && count; d++) {
+                    const Spot a = e[d], z = e[(d + 1) % 3];
+                    int got = 0;
+                    for (int v = 0; v < count; v++) {
+                        const Spot p = poly[now][v], w = poly[now][(v + 1) % count];
+                        const float x = turn(a, z, p) / area, y = turn(a, z, w) / area;
+                        if (x >= 0) poly[now ^ 1][got++] = p;
+                        if ((x > 0) != (y > 0) && x != y && fminf(x, y) < 0) { const float f = x / (x - y); poly[now ^ 1][got++] = {lerpf(p.s, w.s, f), lerpf(p.lat, w.lat, f)}; }
                     }
+                    now ^= 1; count = got;
                 }
+                if (count < 3) continue;
+                V3 at[3], out[12];
+                for (int v = 0; v < 3; v++) at[v] = S(e[v].s < (i + next) * .5f * step ? k : q, e[v].lat);
+                for (int v = 0; v < count; v++) {
+                    const Spot p = poly[now][v];
+                    const float w1 = turn(e[2], e[0], p) / area, w2 = turn(e[0], e[1], p) / area;
+                    out[v] = at[0] * (1 - w1 - w2) + at[1] * w1 + at[2] * w2 + k.u * float(layer);
+                }
+                for (int v = 1; v + 1 < count; v++) b.tri(out[0], out[v], out[v + 1], k.u, col);
             }
         }
         b.layer = 0;
@@ -308,32 +401,49 @@ struct Builder {
     }
 
     void segment(int i) {
-        const Sample &k = t.sample[i], &q = t.sample[t.wrap(i + 1)];
+        const Sample& k = t.sample[i];
         if (k.flags & TF_GAP) return;
+        if (piece(-1).begin[i] == i) stretch(i, i + piece(-1).size[i]);
+        onStretch(i, k);
+    }
+    // The road and its walls from one sample to another
+    void stretch(int i, int to) {
+        const Sample &k = t.sample[i], &q = t.sample[t.wrap(to)];
         constexpr float H = Track::WALL, W = 15, DEEP = 70;
         const uint32_t a = i / 6 & 1 ? th.road2 : th.road;
         const V3 up = k.u;
-        auto strip = [&](float a0, float b0, float a1, float b1, float z, uint32_t c) { b.quad(S(k, a0, z), S(k, b0, z), S(q, b1, z), S(q, a1, z), up, c); };
         // The road itself
+        Pane c4[2 * ACROSS];
+        const int m = panes(i, to, c4);
+        const float half = (i + to) * .5f * t.length / n;
+        for (int j = 0; j < m; j++) {
+            V3 p[3];
+            for (int v = 0; v < 3; v++) p[v] = S(c4[j].p[v].s < half ? k : q, c4[j].p[v].lat);
+            b.tri(p[0], p[1], p[2], up, rgba(a));
+        }
         for (float s : {-1.f, 1.f}) {
             const float e0 = s * (k.half - Track::KERB), e1 = s * (q.half - Track::KERB);
-            Strip c4[4];
-            const int m = strips(k, q, s, c4);
-            for (int j = 0; j < m; j++) strip(c4[j].a0, c4[j].b0, c4[j].a1, c4[j].b1, 0, rgba(k.curls() && j & 1 ? mix(a, th.accent, .05f) : a));
-            // The edge: a bright core with a wide dim band beside it, so that it glows without any blending
+            // The edge: light that swells towards the wall, so that it glows without any blending
             const uint32_t c = s < 0 ? left : right;
             const bool open = k.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R);
             const float out = s < 0 ? k.outL : k.outR, out1 = s < 0 ? q.outL : q.outR;
             const bool door = k.flags & (s < 0 ? TF_DOOR_L : TF_DOOR_R);  // no wall here, but the way to a backdoor
-            strip(e0, e0 + s * 26, e1, e1 + s * 26, 0, door ? rgba(a) : lit(mix(c, a, i & 1 ? .62f : .7f)));
-            strip(e0 + s * 26, s * k.half, e1 + s * 26, s * q.half, 0, door ? lit(mix(0x5dff6a, a, .35f)) : lit(open && i & 1 ? mix(c, 0xffffff, .6f) : c));
+            if (door) {
+                b.quad(S(k, e0), S(k, s * k.half), S(q, s * q.half), S(q, e1), up, rgba(a));
+                b.layer = 1;
+                b.quad(S(k, e0 + s * 26), S(k, s * k.half), S(q, s * q.half), S(q, e1 + s * 26), up, lit(mix(0x5dff6a, a, .35f)));
+                b.layer = 0;
+            } else {
+                const uint32_t bright = open ? mix(c, 0xffffff, .4f) : c;
+                b.fade(S(k, e0), S(q, e1), S(q, s * q.half), S(k, s * k.half), up, mix(bright, a, .85f), bright);
+            }
             const float o0 = s * (k.half + out), o1 = s * (q.half + out1);
             if (out > 1 || out1 > 1) {  // slow ground: sludge, in blotches
                 const int N = std::max(3, int(fmaxf(out, out1) / 190));
                 auto lump = [&](int i, int j) { return j == 0 || j == N ? 0 : 3 + 13 * float((t.wrap(i) * 2654435761u ^ j * 40503u) >> 9 & 255) / 255; };
                 for (int j = 0; j < N; j++) {
                     const float a0 = lerpf(s * k.half, o0, float(j) / N), b0 = lerpf(s * k.half, o0, float(j + 1) / N), a1 = lerpf(s * q.half, o1, float(j) / N), b1 = lerpf(s * q.half, o1, float(j + 1) / N);
-                    b.quad(S(k, a0, lump(i, j)), S(k, b0, lump(i, j + 1)), S(q, b1, lump(i + 1, j + 1)), S(q, a1, lump(i + 1, j)), up, sludge(i, j));
+                    b.quad(S(k, a0, lump(i, j)), S(k, b0, lump(i, j + 1)), S(q, b1, lump(to, j + 1)), S(q, a1, lump(to, j)), up, sludge(i, j));
                 }
             }
             // The wall: clear at the foot, a rail of light on top
@@ -344,32 +454,35 @@ struct Builder {
             } else if (!open) {
                 b.fade(P(k, o0, h0), P(q, o1, h1), P(q, o1, h1 + H * .8f), P(k, o0, h0 + H * .8f), in, mix(c, CONCRETE, .82f), mix(c, CONCRETE, .5f));
                 b.quad(P(k, o0, h0 + H * .8f), P(q, o1, h1 + H * .8f), P(q, o1, h1 + H), P(k, o0, h0 + H), in, lit(c));
-                b.quad(P(k, o0, h0 + H), P(q, o1, h1 + H), P(q, o1 + s * W, h1 + H), P(k, o0 + s * W, h0 + H), up, lit(mix(c, 0xffffff, .55f)));
+                if (!rough) b.quad(P(k, o0, h0 + H), P(q, o1, h1 + H), P(q, o1 + s * W, h1 + H), P(k, o0 + s * W, h0 + H), up, lit(mix(c, 0xffffff, .55f)));
                 b.quad(P(k, o0 + s * W, sink0), P(q, o1 + s * W, sink1), P(q, o1 + s * W, h1 + H), P(k, o0 + s * W, h0 + H), away, rgba(mix(c, CONCRETE, .84f)));
             } else {
                 b.quad(P(k, o0, h0), P(q, o1, h1), P(q, o1 + s * W, h1 - 24), P(k, o0 + s * W, h0 - 24), away + up, lit(mix(c, 0xffffff, .3f)));
                 b.quad(P(k, o0 + s * W, h0 - 24), P(q, o1 + s * W, h1 - 24), P(q, o1 + s * W, sink1), P(k, o0 + s * W, sink0), away, rgba(mix(c, CONCRETE, .8f)));
             }
-            if (door) continue;
-            b.layer = 1;
-            b.quad(P(k, o0 + s * W, sink0 + 26), P(q, o1 + s * W, sink1 + 26), P(q, o1 + s * W, sink1 + 12), P(k, o0 + s * W, sink0 + 12), away, lit(mix(c, CONCRETE, .25f)));
-            b.layer = 0;
         }
         // Underneath, with a spine of light, for whoever looks up at it
         const float l0 = -k.half - k.outL - W, l1 = -q.half - q.outL - W, r0 = k.half + k.outR + W, r1 = q.half + q.outR + W;
         b.quad(P(k, l0, -DEEP), P(k, r0, -DEEP), P(q, r1, -DEEP), P(q, l1, -DEEP), -up, rgba(mix(CONCRETE, th.cold, .12f)));
-        if (i % 4 < 2) {
+        if (i % 6 < 3) {
             b.layer = 1;
             b.quad(P(k, -40, -DEEP - 1), P(k, 40, -DEEP - 1), P(q, 40, -DEEP - 1), P(q, -40, -DEEP - 1), -up, lit(mix(th.accent, CONCRETE, .45f)));
             b.layer = 0;
         }
-        if (i % 4 < 2) patch(k.s, k.s + t.length / n, -9, 9, lit(mix(th.accent, a, .35f)));
+    }
+    // What belongs to one sample of it
+    void onStretch(int i, const Sample& k) {
+        constexpr float DEEP = 70;
+        const uint32_t a = i / 6 & 1 ? th.road2 : th.road;
+        bool clear = true;  // of the arrows in front of a bend
+        for (const Bend& q : bends) for (int j = 0; j < 3; j++) clear &= std::abs(int(remainderf(float(i - (q.from - 13 + j * 4)), float(n)))) > 1;
+        if (i % 4 == 0 && clear && t.sample[t.wrap(i + 1)].flags == k.flags) patch(k.s, k.s + 2 * t.length / n, -9, 9, lit(mix(th.accent, a, .35f)));
         if (i % 6 == 0)  // a thread of light straight across
             for (float s : {-1.f, 1.f}) patch(k.s, k.s + 8, i % 4 < 2 ? s * 9 : 0, s * (k.half - Track::KERB), lit(mix(s < 0 ? left : right, a, .66f)));
         // Hoops of light where the road grips the car
         if ((k.flags & TF_MAG && i % 9 == 0) || (k.flags & TF_TUNNEL && i % 6 == 0)) {
             const float R = k.half + 170;
-            const int N = 12;
+            const int N = rough ? 7 : 12;
             const V3 along = k.f * 26;
             for (int j = 0; j < N; j++) {
                 const float a0 = float(M_PI) * j / N, a1 = float(M_PI) * (j + 1) / N;
@@ -447,24 +560,26 @@ struct Builder {
         };
         if (f.kind == FT_DASH) {
             plate(10, rgba(0x2a1048), lit(0xc03a86));
-            b.layer = 1;
-            for (int j = 0; j < 3; j++) vee(22 + (L - 60) * j / 3, L * .15f, L * .15f, f.w * .8f, 12, lit(j & 1 ? 0xff4fa8 : 0xffd21f));
+            b.layer = 3;  // well clear of the plate, which only follows a twisted road in steps
+            for (int j = 0; j < 3; j++) vee(22 + (L - 60) * j / 3, L * .15f, L * .15f, f.w * .8f, 18, lit(j & 1 ? 0xff4fa8 : 0xffd21f));
             b.layer = 0;
         } else if (f.kind == FT_KICK) {  // a springboard, that rises towards the end
             const float W = f.w, H = 58;
             auto T = [&](float q, float y, float z = 0) { return at(L * q, y, 2 + H * q * q + z); };
             for (int i = 0; i < 3; i++) {
                 const float a = i / 3.f, c = (i + 1) / 3.f;
-                b.quad(T(a, -W), T(a, W), T(c, W), T(c, -W), up(0) - norm(at(L, 0, 0) - at(0, 0, 0)) * .15f, rgba(i & 1 ? 0x0f4a52 : 0x0b3a44));
-                for (float e : {-1.f, 1.f}) {
-                    b.quad(at(L * a, e * W, 0), at(L * c, e * W, 0), T(c, e * W), T(a, e * W), norm(at(0, W, 0) - at(0, 0, 0)) * e, rgba(0x08242c));
-                    b.layer = 1;
-                    b.quad(T(a, e * W, 1), T(a, e * (W - 16), 1), T(c, e * (W - 16), 1), T(c, e * W, 1), up(0), lit(0x5cffe0));
+                for (float e : {-1.f, 1.f}) {  // each half on its own, as the road under it bends. What is painted lies on the half, not on the road
+                    const V3 in0 = T(a, 0), out0 = T(a, e * W), in1 = T(c, 0), out1 = T(c, e * W);
+                    const V3 n = norm(cross(in1 - in0, out0 - in0)) * e;
+                    auto on = [&](float q, float y) { return lerp(lerp(in0, out0, y), lerp(in1, out1, y), q) + n * 7; };
+                    b.quad(in0, out0, out1, in1, n, rgba(i & 1 ? 0x0f4a52 : 0x0b3a44));
+                    b.quad(at(L * a, e * W, 0), at(L * c, e * W, 0), out1, out0, norm(at(0, W, 0) - at(0, 0, 0)) * e, rgba(0x08242c));
+                    b.layer = 2;
+                    const float in = 1 - 16 / W;
+                    b.quad(on(0, 1), on(0, in), on(1, in), on(1, 1), n, lit(0x5cffe0));
+                    b.quad(on(.12f, .72f), on(.45f, .72f), on(.96f, 0), on(.63f, 0), n, lit(i == 2 ? 0xffffff : 0x5cffe0));
                     b.layer = 0;
                 }
-                b.layer = 1;
-                for (float e : {-1.f, 1.f}) b.quad(T(a + .04f, e * W * .72f, 2), T(a + .15f, e * W * .72f, 2), T(a + .32f, 0, 2), T(a + .21f, 0, 2), up(0), lit(i == 2 ? 0xffffff : 0x5cffe0));
-                b.layer = 0;
             }
             b.quad(at(L, -W, 0), at(L, W, 0), T(1, W), T(1, -W), at(L, 0, 0) - at(0, 0, 0), lit(0x2a9a8a));
         } else if (f.kind == FT_BELT) {  // a moving floor. Its arrows run over it, see render.cpp
@@ -475,8 +590,8 @@ struct Builder {
             plate(10, rgba(0x0b2a2e), lit(0x3aa87a));
             b.layer = 1;
             for (float e : {-1.f, 1.f})
-                for (int j = 0; j < 5; j++) flat(16 + (L - 32) * (j + .12f) / 5, 16 + (L - 32) * (j + 1) / 5, fminf(e * f.w * .42f, e * f.w * .84f), fmaxf(e * f.w * .42f, e * f.w * .84f), 11.5f, lit(0x1c6b58));  // its cells, which the renderer lights one after another
-            auto Z = [&](float q, float x) { return at(L * q, f.w * x, 12); };
+                for (int j = 0; j < 5; j++) flat(16 + (L - 32) * (j + .12f) / 5, 16 + (L - 32) * (j + 1) / 5, fminf(e * f.w * .42f, e * f.w * .84f), fmaxf(e * f.w * .42f, e * f.w * .84f), 15, lit(0x1c6b58));  // its cells, which the renderer lights one after another
+            auto Z = [&](float q, float x) { return at(L * q, f.w * x, 17); };
             b.tri(Z(.92f, .16f), Z(.42f, -.3f), Z(.5f, .08f), up(L / 2), lit(0xe9fff4));
             b.tri(Z(.08f, -.16f), Z(.58f, .3f), Z(.5f, -.08f), up(L / 2), lit(0xe9fff4));
             b.layer = 0;
@@ -519,24 +634,22 @@ struct Builder {
                 }
             }
         } else if (f.kind == FT_RAMP) {
-            auto T = [&](float q, float lat, float up) { return lerp(S(k0, lat), S(k1, lat, f.h), q) + k0.u * up; };
-            const float l = f.lat - f.w, r = f.lat + f.w;
-            b.quad(T(0, l, 0), T(0, r, 0), T(1, r, 0), T(1, l, 0), k0.u, rgba(0x2358e0));
+            const Track::Wedge g = t.ramp(f);
+            const float W = f.w, SINK = 30;  // its sides reach into the road, which may bulge between its ends
+            auto T = [&](float q, float y, float up) { return lerp(g.foot[0], g.foot[1], .5f + y / (2 * W)) + g.rise * q + k0.u * up - w.origin; };  // on its top
+            auto low = [&](V3 p) { return p - k0.u * SINK - w.origin; };
+            b.quad(T(0, -W, 0), T(0, W, 0), T(1, W, 0), T(1, -W, 0), k0.u, rgba(0x2358e0));
             b.layer = 1;
             for (int j = 0; j < 3; j++) {
                 const float q0 = .1f + j * .25f, q1 = q0 + .11f, tip = q0 + .27f;
-                for (float s : {-1.f, 1.f}) b.quad(T(q0, f.lat + s * f.w * .5f, 4), T(q1, f.lat + s * f.w * .5f, 4), T(tip, f.lat, 4), T(tip - .11f, f.lat, 4), k0.u, lit(j == 2 ? 0xffffff : 0x55e6ff));
+                for (float s : {-1.f, 1.f}) b.quad(T(q0, s * W * .5f, 3), T(q1, s * W * .5f, 3), T(tip, 0, 3), T(tip - .11f, 0, 3), k0.u, lit(j == 2 ? 0xffffff : 0x55e6ff));
             }
-            for (float s : {-1.f, 1.f}) {
-                const float e = f.lat + s * f.w;
-                b.layer = 1;
-                b.quad(T(0, e, 5), T(0, e - s * 16, 5), T(1, e - s * 16, 5), T(1, e, 5), k0.u, lit(0xffa83d));
-                b.layer = 0;
-                b.tri(S(k0, e), S(k1, e), T(1, e, 0), k0.r * s, rgba(0x1b43ae));
-            }
-            b.quad(S(k1, l), S(k1, r), T(1, r, 0), T(1, l, 0), k1.f, rgba(0x1a1642));
+            for (float s : {-1.f, 1.f}) b.quad(T(0, s * W, 3), T(0, s * (W - 16), 3), T(1, s * (W - 16), 3), T(1, s * W, 3), k0.u, lit(0xffa83d));
+            b.layer = 0;
+            for (int e = 0; e < 2; e++) b.quad(low(g.foot[e]), low(g.end[e]), g.top[e] - w.origin, g.foot[e] - w.origin, k0.r * (e ? 1.f : -1.f), rgba(0x1b43ae));
+            b.quad(low(g.end[0]), low(g.end[1]), T(1, W, 0), T(1, -W, 0), k1.f, rgba(0x1a1642));
             b.layer = 1;
-            b.quad(T(1, l, -26), T(1, r, -26), T(1, r, -4), T(1, l, -4), k1.f, lit(0xffa83d));
+            b.quad(T(1, -W, -26) + k1.f * 2, T(1, W, -26) + k1.f * 2, T(1, W, -4) + k1.f * 2, T(1, -W, -4) + k1.f * 2, k1.f, lit(0xffa83d));
             b.layer = 0;
         }
     }
@@ -596,6 +709,7 @@ struct Builder {
         b.quad(A(48), Z(48), Z(62), A(62), in, lit(light));
         b.quad(A(62), Z(62), Z(62, -8), A(62, -8), u, lit(mix(light, 0xffffff, .3f)));
         b.quad(A(-DEEP2, -8), Z(-DEEP2, -8), Z(62, -8), A(62, -8), -in, rgba(body));
+        if (rough) return;
         b.layer = 1;
         b.quad(A(1, 4), Z(1, 4), Z(1, 22), A(1, 22), u, lit(light));
         b.layer = 0;
@@ -604,22 +718,25 @@ struct Builder {
     void lane(const Cut& c, int from, int to) {
         const uint32_t dark = c.route ? mix(th.road2, th.accent, .1f) : mix(th.road, 0x04140a, .6f), light = c.route ? routeLight() : mix(0x5dff6a, dark, .4f);  // a backdoor is to be found rather than seen
         const uint32_t body = mix(dark, light, .14f);
+        way = int(&c - t.cuts.data());
+        const Joints& cut = piece(way);
+        const float step = c.step();
         for (int i = from; i < to; i++) {
-            const Sample &k = c.sample[i], &q = c.sample[i + 1];
-            const float W = k.half, V = q.half;
-            b.quad(P(k, -W, 0), P(k, W, 0), P(q, V, 0), P(q, -V, 0), k.u, rgba(i & 1 ? dark : mix(dark, light, .07f)));
-            b.quad(P(k, -W, -DEEP2), P(k, W, -DEEP2), P(q, V, -DEEP2), P(q, -V, -DEEP2), -k.u, rgba(mix(dark, 0, .3f)));
-            for (float s : {-1.f, 1.f}) lengthOfRail(P(k, s * W, 0), P(q, s * V, 0), k.u, k.r * -s, body, light);
-            b.layer = 1;
-            if (!c.route) { for (int j = 0; j < 3; j++) if ((i * 5 + j * 3) % 7 < 3) { const float y = -130.f + j * 110; b.quad(P(k, y, 1), P(k, y + 34, 1), lerp(P(k, y + 34, 1), P(q, y + 34, 1), .5f), lerp(P(k, y, 1), P(q, y, 1), .5f), k.u, lit(mix(light, dark, .45f))); } }  // lines of code
-            else {
-                if (i % 3 == 0) for (float e : {-1.f, 1.f}) {  // arrows all the way along it, which say that this is a way
-                    const V3 f = k.f * 70;
-                    b.quad(P(k, e * 190, 1), P(k, e * 190, 1) + f, P(k, 0, 1) + f * 2.2f, P(k, 0, 1) + f * 1.2f, k.u, lit(mix(light, dark, .5f)));
-                }
-                b.quad(P(k, -30, -DEEP2 - 1), P(k, 30, -DEEP2 - 1), P(q, 30, -DEEP2 - 1), P(q, -30, -DEEP2 - 1), -k.u, lit(mix(light, CONCRETE, .4f)));
+            const Sample& k = c.sample[i];
+            const float W = k.half;
+            if (i == from || cut.begin[i] == i) {
+                const Sample& q = c.sample[std::min(to, cut.begin[i] + cut.size[i])];
+                const float V = q.half;
+                b.quad(P(k, -W, 0), P(k, W, 0), P(q, V, 0), P(q, -V, 0), k.u, rgba(i / STRIPE & 1 ? dark : mix(dark, light, .07f)));
+                b.quad(P(k, -W, -DEEP2), P(k, W, -DEEP2), P(q, V, -DEEP2), P(q, -V, -DEEP2), -k.u, rgba(mix(dark, 0, .3f)));
+                for (float s : {-1.f, 1.f}) lengthOfRail(P(k, s * W, 0), P(q, s * V, 0), k.u, k.r * -s, body, light);
+                b.layer = 1;
+                if (c.route) b.quad(P(k, -30, -DEEP2 - 1), P(k, 30, -DEEP2 - 1), P(q, 30, -DEEP2 - 1), P(q, -30, -DEEP2 - 1), -k.u, lit(mix(light, CONCRETE, .4f)));
+                b.layer = 0;
             }
-            b.layer = 0;
+            if (!c.route) { for (int j = 0; j < 3; j++) if ((i * 5 + j * 3) % 7 < 3) { const float y = -130.f + j * 110; patch(i * step, (i + .5f) * step, y, y + 34, lit(mix(light, dark, .45f))); } }  // lines of code
+            else if (i % STRIPE == 0 && i + STRIPE < to)  // arrows all the way along it, which say that this is a way
+                for (float e : {-1.f, 1.f}) paint({{i * step, e * 190}, {i * step + 70, e * 190}, {i * step + 154, 0}, {i * step + 84, 0}}, lit(mix(light, dark, .5f)));
             if (k.flags & TF_MAG && i % 8 == 0) {  // hoops where it grips the car
                 const int N = 10;
                 const float H = W + 110;
@@ -642,7 +759,9 @@ struct Builder {
                 for (int j = 0; j < C; j++) {
                     const V3 p[4] = {m.at(r, j) + o, m.at(r, j + 1) + o, m.at(r + 1, j + 1) + o, m.at(r + 1, j) + o};
                     b.quad(p[0], p[1], p[2], p[3], u, rgba(r & 1 ? dark : mix(dark, light, .07f)));
-                    b.quad(p[0] - u * DEEP2, p[1] - u * DEEP2, p[2] - u * DEEP2, p[3] - u * DEEP2, -u, rgba(mix(dark, 0, .3f)));
+                    if (r % 3 || j % 4) continue;  // the underside is rougher
+                    const int r1 = r + 3 > Cut::Mouth::ROWS - 1 ? Cut::Mouth::ROWS : r + 3, j1 = std::min(j + 4, C);
+                    b.quad(m.at(r, j) + o - u * DEEP2, m.at(r, j1) + o - u * DEEP2, m.at(r1, j1) + o - u * DEEP2, m.at(r1, j) + o - u * DEEP2, -u, rgba(mix(dark, 0, .3f)));
                 }
                 const V3 across = norm(m.at(r, C) - m.at(r, 0));
                 for (int j : {0, C}) {
@@ -1006,7 +1125,6 @@ struct Builder {
         }
         b.layer = 1;
         const float t0 = 12 / W, t1 = 12 / H;
-        w.lamps.push_back({o + w.origin + in * 20.f, W * 1.25f, light, 95});
         for (float e : {-1.f, 1.f}) {
             b.quad(Q(-1, e, 2), Q(1, e, 2), Q(1, e * (1 - t1), 2), Q(-1, e * (1 - t1), 2), in, lit(light));
             b.quad(Q(e, -1, 2), Q(e, 1, 2), Q(e * (1 - t0), 1, 2), Q(e * (1 - t0), -1, 2), in, lit(light));
@@ -1220,7 +1338,6 @@ struct Builder {
                 }
             }
         }
-        for (float e : {-1.f, 1.f}) w.lamps.push_back({f.at(-40, e * Y, H * .75f) + w.origin, 420, mix(th.accent, e < 0 ? left & 0xffffff : right & 0xffffff, .5f), 70});
         return true;
     }
     float apart(float a, float c) const { float d = c - a; if (d > t.length / 2) d -= t.length; if (d < -t.length / 2) d += t.length; return d; }
@@ -1551,7 +1668,7 @@ struct Builder {
                 if (l.cell == c) { any = true; building(l.p, l.size, l.high, ground, rnd, KIND[t.id]); }
             if (!any) continue;
             for (const SV& p : b.out) { lo = {fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)}; hi = {fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z)}; }
-            w.city.push_back(Chunk{(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, w.pack.add(b, b.end(), true)});
+            w.city.push_back(Chunk{(lo + hi) * .5f + w.origin, len(hi - lo) * .5f, {{w.pack.add(b, b.end(), true)}}});
         }
         // Far below: the grid
         b.out.clear();
@@ -1559,8 +1676,8 @@ struct Builder {
         const uint32_t far = mix(0x02030a, th.cold, .13f), line = mix(th.cold, th.left, .35f);
         const float G = 30000, STEP = 2500;
         for (float x = -G; x <= G; x += STEP)
-            for (int j = 0; j < 8; j++) {
-                const float y0 = -G + 2 * G * j / 8, y1 = y0 + 2 * G / 8;
+            for (int j = 0; j < 4; j++) {
+                const float y0 = -G + 2 * G * j / 4, y1 = y0 + 2 * G / 4;
                 auto fadeAt = [&](float y) { return mix(line, far, clampf(sqrtf(x * x + y * y) / 24000, .1f, 1)); };
                 const float W = 26;
                 b.fade({x - W, y0, ground}, {x + W, y0, ground}, {x + W, y1, ground}, {x - W, y1, ground}, {0, 0, 1}, fadeAt(y0), fadeAt(y1));
@@ -1571,9 +1688,8 @@ struct Builder {
         w.ground = w.pack.add(b, b.end(), true);
     }
 };
-// A stretch of the model that is drawn or left out as one. Its thinnest triangles go to the end, see Chunk
-Chunk chunk(World& w, MeshBuilder& b, const Mesh& m, V3 centre, float radius) {
-    Chunk c{centre, radius};
+// Moves a stretch of the model in. Its thinnest triangles go to the end, see Chunk
+void grade(World& w, MeshBuilder& b, const Mesh& m, Chunk::Version& out) {
     std::vector<SV> in(b.out.begin() + m.first, b.out.begin() + m.first + m.count);
     std::vector<uint8_t> grade(m.count / 3);  // how many of the limits it is thinner than
     for (size_t i = 0; i < grade.size(); i++) {
@@ -1585,10 +1701,9 @@ Chunk chunk(World& w, MeshBuilder& b, const Mesh& m, V3 centre, float radius) {
     size_t to = m.first;
     for (int g = 0; g <= Chunk::FINE; g++) {  // THIN grows, so what is thinner than the first limit has all of them, and comes last
         for (size_t i = 0; i < grade.size(); i++) if (grade[i] == g) for (int k = 0; k < 3; k++) b.out[to++] = in[i * 3 + k];
-        if (g < Chunk::FINE) c.upTo[Chunk::FINE - 1 - g] = int(to) - m.first;
+        if (g < Chunk::FINE) out.upTo[Chunk::FINE - 1 - g] = int(to) - m.first;
     }
-    c.mesh = w.pack.add(b, m, true);
-    return c;
+    out.mesh = w.pack.add(b, m, true);
 }
 }  // namespace
 
@@ -1597,48 +1712,50 @@ void buildWorld(const Track& t, World& w) {
     w.origin = {(t.lo.x + t.hi.x) / 2, (t.lo.y + t.hi.y) / 2, t.lo.z};
     Builder k(t, w);
     MeshBuilder& b = k.b;
-    constexpr int LONG = 12;  // samples to a chunk
-    for (int from = 0; from < t.n(); from += LONG) {
-        b.out.clear();
-        b.begin(1);
-        const int to = std::min(from + LONG, t.n());
-        V3 c;
-        for (int i = from; i < to; i++) { k.segment(i); c += t.sample[i].pos * (1.f / (to - from)); }
-        for (const Feature& f : t.features) { const int i = int(f.s / t.length * t.n()); if (f.way < 0 && i >= from && i < to && !k.loose(f)) k.furniture(f); }
-        k.signs(from, to);
-        for (const Hazard& z : t.hazards) { const int i = int(z.s / t.length * t.n()); if (z.way < 0 && i >= from && i < to) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); } }
-        if (from == 0) k.startLine();
-        const Mesh m = b.end();
-        if (!m.count) continue;
-        float r = 0;
-        for (const SV& p : b.out) r = fmaxf(r, len(V3(p.x, p.y, p.z) + w.origin - c));
-        w.road.push_back(chunk(w, b, m, c, r));
-    }
-    for (size_t c = 0; c < t.cuts.size(); c++) {
-        const Cut& q = t.cuts[c];
-        auto done = [&] {
+    // Builds something for close by, and once more for far away
+    auto chunk = [&](auto fill) {
+        Chunk c;
+        for (k.rough = 0; k.rough < 2; k.rough++) {
+            b.out.clear(); b.begin(1);
+            fill();
             const Mesh m = b.end();
             if (!m.count) return;
-            V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
-            for (const SV& p : b.out) { lo = {fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)}; hi = {fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z)}; }
-            w.road.push_back(chunk(w, b, m, (lo + hi) * .5f + w.origin, len(hi - lo) * .5f));
-        };
-        b.out.clear(); b.begin(1);
-        k.mouths(q);
-        done();
-        const int first = q.mouth[0].join, last = q.mouth[1].join;
-        for (int from = first; from < last; from += 20) {
-            b.out.clear(); b.begin(1);
-            const int to = std::min(from + 20, last);
-            k.lane(q, from, to);
-            auto here = [&](float s) { const int i = int(s / q.step()); return i >= from && i < to; };
-            for (const Feature& f : t.features) if (f.way == int(c) && here(f.s) && !k.loose(f)) k.furniture(f);
-            k.way = int(c);
-            for (const Hazard& z : t.hazards) if (z.way == int(c) && here(z.s)) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); }
-            k.way = -1;
-            done();
+            if (!k.rough) {
+                V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+                for (const SV& p : b.out) { lo = {fminf(lo.x, p.x), fminf(lo.y, p.y), fminf(lo.z, p.z)}; hi = {fmaxf(hi.x, p.x), fmaxf(hi.y, p.y), fmaxf(hi.z, p.z)}; }
+                c.centre = (lo + hi) * .5f + w.origin;
+                for (const SV& p : b.out) c.radius = fmaxf(c.radius, len(V3(p.x, p.y, p.z) + w.origin - c.centre));
+            }
+            grade(w, b, m, c.version[k.rough]);
+        }
+        w.road.push_back(c);
+    };
+    auto stands = [&](int way, int from, int to) {  // what belongs to a stretch of a way
+        const float step = way < 0 ? t.length / t.n() : t.cuts[way].step();
+        auto here = [&](int on, float s) { const int i = int(s / step); return on == way && i >= from && i < to; };
+        for (const Feature& f : t.features) if (here(f.way, f.s) && !k.loose(f)) k.furniture(f);
+        k.way = way;
+        for (const Hazard& z : t.hazards) if (here(z.way, z.s)) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); }
+        k.way = -1;
+    };
+    constexpr int LONG = Builder::LONG, LONG2 = Builder::LONG2;
+    for (int from = 0; from < t.n(); from += LONG)
+        chunk([&] {
+            const int to = std::min(from + LONG, t.n());
+            for (int i = from; i < to; i++) k.segment(i);
+            stands(-1, from, to);
+            k.signs(from, to);
+            if (from == 0) k.startLine();
+        });
+    for (size_t c = 0; c < t.cuts.size(); c++) {
+        const Cut& q = t.cuts[c];
+        chunk([&] { k.mouths(q); });
+        for (int from = q.mouth[0].join, to; from < q.mouth[1].join; from = to) {
+            to = std::min((from / LONG2 + 1) * LONG2, q.mouth[1].join);
+            chunk([&] { k.lane(q, from, to); stands(int(c), from, to); });
         }
     }
+    k.rough = 0;
     for (const Feature& f : t.features) {  // the pads that move, each round its own beginning
         w.features.push_back({});
         if (!k.loose(f)) continue;
