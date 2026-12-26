@@ -57,7 +57,7 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate. Three or four players run at 30."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
-                       PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars.")};
+                       PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars."), PICK("CRT screen", S_TUBE, OFF_ON, "Faint lines across the picture, like an old arcade screen.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 200, 500, 10, "%.0f"),
                         SLIDE("Height", S_CAM_HEIGHT, 60, 260, 10, "%.0f"), PICK("Camera shake", S_CAM_SHAKE, OFF_ON), DO("Reset camera", AC_RESET_CAM)};
 const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), DO("CONTROLLERS", AC_PADS, "Everything that is connected, and who plays with it"), PICK("Automatic throttle", S_AUTO_GAS, WHO, "Drives forward by itself. Hold brake to slow down."),

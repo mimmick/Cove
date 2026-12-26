@@ -17,7 +17,7 @@ const ItemInfo ITEMS[IT_COUNT] = {
 
 namespace {
 constexpr float DT = TICK_DT, CAR = 95;
-constexpr float EVEN[3] = {.92f, .98f, 1.01f};  // how fast bots are, by difficulty
+constexpr float EVEN[3] = {.905f, .97f, 1.f};  // how fast bots are, by difficulty
 //                      first, then the next quarter, the middle, the back and the very last
 constexpr uint8_t ODDS[IT_COUNT][5] = {{0, 0, 0, 0, 0},
                                        {28, 26, 20, 8, 0},
@@ -44,6 +44,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
     cars = n; speedClass = cls; skill = botSkill; trial = timeTrial;
     running = false;
     clock = -9;
+    phase = Turnover();
     ticks = 0;
     rng = seed | 1;
     for (int i = 0; i < MAX_CARS; i++) racer[i].human = i < n && human[i];
@@ -145,7 +146,7 @@ void Race::use(int i, bool back, RaceEvents& ev) {
     Kart& k = physics::kart(i);
     if (r.item == IT_NONE || k.gone > 0 || k.ride > 0 || k.spin > 0 || r.done) return;
     const ItemKind it = r.item;
-    if (k.at.cut >= 0 && (it == IT_DISC || it == IT_SEEKER || it == IT_GLITCH || it == IT_PURGE)) return;  // these run on the road, not in a backdoor
+    if (k.at.cut >= 0 && (it == IT_DISC || it == IT_SEEKER || it == IT_GLITCH || it == IT_PURGE)) return;  // these run on the road, not on another way
     const float going = fmaxf(0, dot(k.vel, track.road(k.at).f));
     const float side = going > 100 ? dot(k.rot.f, track.road(k.at).r) : 0;
     ev.add(FX_USE, i, k.pos, it);
@@ -319,30 +320,31 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
     o.s = z.s; o.lat = z.lat; o.h = 0;
     const float turns = (t + z.phase) * 2 * float(M_PI) / z.period, x = fmodf(t + z.phase + 100 * z.period, z.period) / z.period;
     switch (z.kind) {
-    case HZ_TANKER: {
-        float x = fmodf(z.phase + (t + 60) * TEMPO * z.period, z.run);
-        if (x < 0) x += z.run;
-        const float way = z.period < 0 ? -1.f : 1.f;
-        // All of its parts fade together, and are gone before one of them jumps back to the start
-        const float first = way > 0 ? x : z.run - x, last = first - (z.parts() - 1) * z.apart() - (z.look == LK_COURIER ? 430 : 0);
-        o.h = smooth(clampf(fminf(last, z.run - first) / z.fade(), 0, 1));
-        x -= part * z.apart() * way;
-        o.s = track.wrapS(z.s + clampf(x, 0, z.run));
-        const Sample k = track.at(o.s);
-        o.lat = z.lat * k.half;
-        o.rot = {k.f * way, k.r * way, k.u};
-        o.pos = track.surface(k, o.lat);
-        if (z.look == LK_RAMP) {  // long and stiff: both of its ends touch the road, so that nothing catches on the foot of the ramp
-            const Sample a = track.at(o.s + Hazard::UP * way), b = track.at(o.s + Hazard::END * way);
-            const V3 back = track.surface(a, z.lat * a.half), front = track.surface(b, z.lat * b.half);
+    case HZ_TANKER: {  // all the way round, lap after lap
+        const bool against = z.period < 0;
+        const float way = against ? -1.f : 1.f;
+        o.h = 1;
+        o.s = track.wrapS(z.s + t * TEMPO * z.period - part * z.apart() * way);
+        auto rail = [&](float s, Sample& k) { k = track.at(s); const Track::Rail r = track.lane(against, s); return track.surface(k, r.lat) + k.u * r.up; };
+        Sample k;
+        o.pos = rail(o.s, k);
+        o.lat = track.lane(against, o.s).lat;
+        o.rot.u = track.normal(k, o.lat);
+        Sample a, b;
+        if (z.look != LK_RAMP) {
+            o.rot.r = norm(cross(o.rot.u, rail(o.s + 120 * way, b) - rail(o.s - 120 * way, a)));
+            o.rot.f = cross(o.rot.r, o.rot.u);
+        } else {  // long and stiff: both of its ends touch the road, so that nothing catches on the foot of the ramp
+            const V3 back = rail(o.s + Hazard::UP * way, a), front = rail(o.s + Hazard::END * way, b);
             o.rot.f = norm(front - back);
-            o.rot.r = norm(cross(a.u + b.u, o.rot.f));
+            o.rot.r = norm(cross(track.normal(a, o.lat) + track.normal(b, o.lat), o.rot.f));
             o.rot.u = cross(o.rot.f, o.rot.r);
             o.pos = back - o.rot.f * Hazard::UP;
         }
         return o;
     }
     case HZ_SWEEPER: case HZ_FIREWALL: o.lat += sinf(turns) * z.w; break;
+    case HZ_SLIDER: o.lat += sinf(turns) * z.w; o.h = 1; break;
     case HZ_PRESS: o.h = x < .5f ? 1 : x < .54f ? 1 - (x - .5f) / .04f : x < .72f ? 0 : smooth((x - .72f) / .28f); break;  // hangs, slams, stands and lifts
     case HZ_WORM: { const float a = turns - part * .40f; o.lat += sinf(a) * z.w; o.s = track.wrapS(z.s + sinf(a * 2) * z.len); break; }  // a figure of eight
     case HZ_CORRUPT: o.h = x < .08f ? x / .08f : x < .55f ? 1 : x < .6f ? (.6f - x) / .05f : 0; break;
@@ -354,67 +356,74 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
     }
     default: break;
     }
-    const Sample k = track.at(o.s);
+    const Sample k = track.on(z.way, o.s);
     o.rot = {k.f, k.r, k.u};
+    if (z.kind == HZ_RING) { o.rot.r = turn(k.r, k.f, turns); o.rot.u = cross(k.f, o.rot.r); o.pos = k.pos; return o; }
     if (z.kind == HZ_ROTOR) { o.rot.f = turn(k.f, k.u, turns); o.rot.r = cross(k.u, o.rot.f); }
-    if (k.bowl > 0) { o.rot.u = track.normal(k, o.lat); o.rot.r = cross(o.rot.u, k.f); }
+    if (k.bowl > 0) { o.rot.u = track.normal(k, o.lat); o.rot.f = norm(o.rot.f - o.rot.u * dot(o.rot.f, o.rot.u)); o.rot.r = cross(o.rot.u, o.rot.f); }
     o.pos = track.surface(k, o.lat);
     return o;
 }
 
-V3 Race::riding(const Cube& c, float t, float& there) const {
+V3 Race::riding(const Cube& c, float t) const {
     const Danger d = danger(track.hazards[c.on], t);
-    there = d.h;
     return d.pos + d.rot.f * c.off.x + d.rot.r * c.off.y + d.rot.u * c.off.z;
 }
 
 void Race::haul() {
     int n = 0;
     for (const Hazard& z : track.hazards) {
-        if (z.kind != HZ_TANKER || z.look != LK_RAMP) continue;
+        if (z.kind != HZ_SLIDER && (z.kind != HZ_TANKER || z.look != LK_RAMP)) continue;
         const Danger d = danger(z, clock - REAL_DT);
-        physics::carrier(n++, d.pos, d.rot, d.rot.f * fabsf(z.period), d.h > Hazard::THERE);
+        const float turn = 2 * float(M_PI) / z.period;
+        physics::carrier(n++, d.pos, d.rot, z.kind == HZ_SLIDER ? d.rot.r * (cosf((clock - REAL_DT + z.phase) * turn) * turn * z.w / TEMPO) : d.rot.f * fabsf(z.period), true);
     }
-    auto move = [&](std::vector<Cube>& all, float* wait) {
-        for (size_t c = 0; c < all.size(); c++) {
-            Cube& q = all[c];
+    traffic.clear();
+    first.resize(track.hazards.size());
+    for (size_t j = 0; j < track.hazards.size(); j++) {
+        const Hazard& z = track.hazards[j];
+        first[j] = int(traffic.size());
+        if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) for (int part = 0; part < z.parts(); part++) traffic.push_back(danger(z, clock, part));
+    }
+    auto move = [&](std::vector<Cube>& all) {
+        for (Cube& q : all) {
             if (q.on < 0) continue;
-            float there;
             const Hazard& z = track.hazards[q.on];
-            q.pos = riding(q, clock, there);
-            const Danger d = danger(z, clock);
+            const Danger& d = traffic[first[q.on]];
+            q.pos = d.pos + d.rot.f * q.off.x + d.rot.r * q.off.y + d.rot.u * q.off.z;
             q.up = d.rot.u;
             q.s = track.wrapS(d.s + q.off.x * (z.period < 0 ? -1 : 1));
             q.lat = d.lat;
-            if (there < Hazard::THERE) wait[c] = fmaxf(wait[c], .3f);  // nothing to pick up from a ghost
         }
     };
-    move(track.cubes, cubeWait);
-    move(track.data, dataWait);
+    move(track.cubes);
+    move(track.data);
 }
 
 void Race::dangers(RaceEvents& ev) {
     for (size_t n = 0; n < track.hazards.size(); n++) {
         const Hazard& z = track.hazards[n];
         const int by = -2 - z.kind;
+        if (z.kind == HZ_RING || there(z) < Hazard::THERE) continue;
         if (z.kind == HZ_TROJAN && lure[n % 64] > 0) { lure[n % 64] -= REAL_DT; continue; }
         for (int part = 0; part < z.parts(); part++) {
-            const Danger d = danger(z, clock, part);
+            const bool moving = z.kind == HZ_TANKER || z.kind == HZ_SLIDER;
+            const Danger d = moving ? traffic[first[n] + part] : danger(z, clock, part);
             if (z.kind == HZ_PRESS && d.h <= 0 && danger(z, clock - REAL_DT).h > 0) ev.add(FX_SLAM, -1, d.pos);
             if (z.kind == HZ_POPUP && d.h > 0 && danger(z, clock - REAL_DT, part).h <= 0) ev.add(FX_POPUP, -1, d.pos);
             for (int i = 0; i < cars; i++) {
                 Kart& k = physics::kart(i);
                 if (k.gone > 0 || k.ride > 0) continue;
                 if (z.kind == HZ_CORRUPT) {  // it lies along the road, bends and all
-                    const float in = distance(track, z.s, k.at.s);
-                    if (d.h < .9f || !k.onGround || k.at.cut >= 0 || in < 0 || in > z.len || fabsf(k.at.lat - z.lat) > z.w || k.safe > 0 || k.charge > 0 || racer[i].done) continue;
+                    const float in = -track.ahead(k.at, z.way, z.s);
+                    if (d.h < .9f || !k.onGround || in < 0 || in > z.len || fabsf(k.at.lat - z.lat) > z.w || k.safe > 0 || k.charge > 0 || racer[i].done) continue;
                     if (racer[i].shield > 0) { hit(i, by, false, IT_NONE, ev); continue; }
                     if (k.virus <= 0) ev.add(FX_VIRUS, i, k.pos, IT_NONE, by);
                     k.virus = 1.4f;
                     continue;
                 }
                 const V3 q = k.pos - d.pos;
-                if (z.kind == HZ_TANKER && dot(q, q) > 900 * 900) continue;
+                if (moving && dot(q, q) > 900 * 900) continue;
                 const float along = dot(q, d.rot.f), across = dot(q, d.rot.r), up = dot(q, d.rot.u);
                 if (z.kind == HZ_ROTOR) {
                     const float r = sqrtf(along * along + across * across);
@@ -422,15 +431,14 @@ void Race::dangers(RaceEvents& ev) {
                     hit(i, by, false, IT_NONE, ev);
                     continue;
                 }
-                if (z.kind == HZ_TANKER) {
-                    if (d.h < Hazard::THERE) continue;
+                if (moving) {
                     // A car carrier is solid ground, see physics.cpp. Only its front hurts
-                    const float a = z.len + 60, b = z.w + 42, ox = b - fabsf(across), oa = a - fabsf(along);
+                    const float a = z.len + 60, b = (z.kind == HZ_SLIDER ? BUILDS[LK_RAMP].w : z.w) + 42, ox = b - fabsf(across), oa = a - fabsf(along);
                     if (ox < 0 || oa < 0 || up > z.h + 20 || up < -60) continue;
-                    if (z.look == LK_RAMP && (along < z.len - 60 || up > Hazard::DECK - 40)) continue;
+                    if ((z.look == LK_RAMP || z.kind == HZ_SLIDER) && (along < z.len - 60 || up > Hazard::DECK - 40)) continue;
                     const bool beside = ox < oa;
                     const V3 out = beside ? d.rot.r * (across < 0 ? -1.f : 1.f) : d.rot.f * (along < 0 ? -1.f : 1.f);
-                    const float in = -dot(k.vel - d.rot.f * fabsf(z.period), out);  // how fast they meet
+                    const float in = -dot(k.vel - (z.kind == HZ_SLIDER ? V3() : d.rot.f * fabsf(z.period)), out);  // how fast they meet
                     if (beside && in < 420) {  // a scrape along its side costs nothing but paint
                         if (in > 60 && racer[i].clash <= 0) { ev.add(FX_SCRAPE, i, k.pos - out * 40.f); racer[i].clash = .22f; }
                         if (in > -60) physics::deflect(i, k.vel + out * (in + 140));
@@ -527,6 +535,7 @@ void Race::finish() {
 void Race::tick(KartInput* in, RaceEvents& ev) {
     ticks++;
     clock += REAL_DT;
+    phase.age += REAL_DT;
     if (!running && clock >= 0) {
         running = true;
         physics::hold(false);
@@ -582,6 +591,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
         }
     }
     haul();
+    physics::now(clock, phase);
     physics::tick(in, ev);
 
     // Boxes
@@ -637,6 +647,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             }
             r.lapStart = r.lap ? clock : 0;
             r.lap = uint8_t(lap);
+            if (lap > phase.lap + 1 && lap <= LAPS) { phase = {lap - 1, 0}; ev.add(FX_SHIFT, -1, k.pos); }  // the track changes for everybody
             if (lap > LAPS) {
                 r.lap = LAPS;
                 r.time = clock;
@@ -656,4 +667,5 @@ void Race::copy(Snapshot& s) const {
     for (int i = 0; i < cars; i++) s.kart[i] = physics::kart(i);
     for (int i = 0; i < MAX_SHOTS; i++) s.shot[i] = shots[i].pos;
     s.clock = clock;
+    s.phase = phase;
 }

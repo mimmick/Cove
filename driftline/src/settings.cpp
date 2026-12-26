@@ -7,17 +7,17 @@ Settings cfg;
 Records records;
 static char path[512], recordPath[512];
 constexpr uint32_t magic(int count, int version = 3) { return 0x444c0000 + version + (count << 8); }  // it goes up when the buttons change
-constexpr uint32_t RECORD_MAGIC = 0x444c5204, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
+constexpr uint32_t RECORD_MAGIC = 0x444c5205, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
 constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
 void Settings::defaults() {
     const float d[S_COUNT] = {
         1, 8, 1, 2, 0, 1,        // v-sync on, unlimited, 720p, 4x, no counter, nameplates
-        88, 330, 140, 1,         // camera
+        84, 415, 168, 1,         // camera
         1, .12f, 1, 1,           // sticks. Automatic throttle and steering help for the TV remote only
         80, 55, 100, 65,
         1, 1, 0, 0, 0, 6, 0,     // the second speed class, with the first light cycle
-        0, 0, 1,                 // button tips when they are useful
+        0, 0, 1, 1,              // button tips when they are useful, and the look of an old screen
     };
     memcpy(v, d, sizeof v);
     defaultBinds();
@@ -56,8 +56,12 @@ void Settings::load(const char* dir) {
     if (!got) return;
     for (float x : t.v) if (!(std::isfinite(x) && fabsf(x) < 1000)) return;
     static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, 4}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
-        {S_MIRROR, 2}, {S_CUP, 2}, {S_TRACK, 8}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}};
+        {S_MIRROR, 2}, {S_CUP, 2}, {S_TRACK, 8}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}};
     for (auto& l : LIMITS) if (t.i(l.s) < 0 || t.i(l.s) >= l.n) return;
+    if (n < S_COUNT) {  // the camera moved back in 2.0: whoever never touched it gets the new one
+        static constexpr float WAS[3] = {88, 330, 140};
+        for (int k = 0; k < 3; k++) if (t.v[S_FOV + k] == WAS[k]) t.v[S_FOV + k] = v[S_FOV + k];
+    }
     *this = t;
 }
 

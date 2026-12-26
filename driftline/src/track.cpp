@@ -22,43 +22,64 @@ const Theme THEMES[NUM_TRACKS] = {
     {0x35206a, 0xb03a1c, 0x020104, 0x18102e, 0x20163c, 0x0c0818, 0xff7a1a, 0xe9fbff, 0xff4fa8, 3, 0, -7, 2}};
 
 namespace {
-constexpr float M = 100;  // knots are written in units of 100 uu
-struct Knot {
-    float x, y, z, w;
-    float tilt = 0, bowlH = 0, liftH = 0, l = 0, r = 0, ring = 0, side = 0;
+constexpr float M = 100;  // tracks are written in units of 100 uu
+struct Knot {  // a corner of the way round, seen from above, and how wide a circle rounds it off. Without one the way runs straight through
+    float x, y, z, bend, w;
+    float tilt = 999, bowlH = 0, l = 0, r = 0, ring = 0, side = 0;
     uint8_t flags = 0;
-    Knot(float a, float b, float c = 0, float width = 8) : x(a), y(b), z(c), w(width) {}
-    Knot& roll(float deg) { tilt = deg; return *this; }        // right side down
+    Knot(float a, float b, float c = 0, float radius = 0, float width = 13.5f) : x(a), y(b), z(c), bend(radius), w(width) {}
+    Knot& roll(float deg) { tilt = deg; return *this; }        // right side down. Left alone, a corner banks a little by itself
     Knot& bowl(float h) { bowlH = h; return *this; }
-    Knot& lift(float h) { liftH = h; flags |= TF_SPLIT; return *this; }
     Knot& rough(float left, float right) { l = left; r = right; return *this; }
     Knot& is(int f) { flags |= uint8_t(f); return *this; }      // from here to the next knot
     Knot& loop(float radius, float shift) { ring = radius; side = shift; flags |= TF_MAG; return *this; }  // and comes out `shift` to the right
 };
-struct Put { FeatureKind kind; float at, lat, w, len, h; };     // at: a knot, and how far towards the next
-struct Risk { HazardKind kind; float at, lat, w, len, h, period, phase; };
-struct Back { float from, to; int side; };
+// at: a knot, and how far towards the next. On another way than the road (`way`) it is how far along that, 0 to 1
+struct Put {
+    FeatureKind kind; float at, lat, w, len, h;
+    int way; float swing = 0, period = 1, other = 0; int laps = 7;
+    bool outer = false, box = false; int bend = -1;
+    Put& slide(float by, float seconds) { swing = by; period = seconds; return *this; }
+    Put& swap(float by) { other = by; return *this; }           // where else it is in the second lap
+    Put& in(int which) { laps = which; return *this; }          // only in these laps: 1 the first, 2 the second, 4 the third, or a sum of them
+};
+struct Risk { HazardKind kind; float at, lat, w, len, h, period, phase; int way; int laps = 7; Risk& in(int which) { laps = which; return *this; } };
+struct Node { float at, lat, up = 0, roll = 0; };               // where another way passes, measured from the middle of the road at that place
+struct Way { float from, to; int side; float half; std::vector<Node> node; int laps; };
 struct Plan {
-    float size = 1;                                         // of the whole plan, seen from above
     std::vector<Knot> k;
     std::vector<Put> f;
     std::vector<Risk> z;
-    std::vector<Back> c;
-    void backdoor(float from, float to, int side) { c.push_back({from, to, side}); }  // side: 1 is right
-    void dash(float at, float lat = 0, float w = 2) { f.push_back({FT_DASH, at, lat, w, 3.6f, 0}); }
-    void cubes(float at, float lat = 0, float w = 5) { f.push_back({FT_CUBES, at, lat, w, 0, 0}); }
-    void ramp(float at, float lat = 0, float w = 3, float len = 9, float h = 2) { f.push_back({FT_RAMP, at, lat, w, len, h}); }
-    void charge(float at, float lat = 0, float w = 2.2f) { f.push_back({FT_CHARGE, at, lat, w, 10, 0}); }
-    void sludge(float at, float lat, float w = 3.4f, float len = 13) { f.push_back({FT_SLUDGE, at, lat, w, len, 0}); }
-    void chamber(float at, float lat = 0, float w = 3, float len = 20) { f.push_back({FT_CHAMBER, at, lat, w, len, 0}); }
-    void press(float at, float lat, float w, float period, float phase) { z.push_back({HZ_PRESS, at, lat, w, 4, 7, period, phase}); }
-    void sweeper(float at, float w, float period, float phase) { z.push_back({HZ_SWEEPER, at, 0, w, 1.3f, 1.3f, period, phase}); }
-    void firewall(float at, float swing, float period, float phase) { z.push_back({HZ_FIREWALL, at, 0, swing, .4f, 2.6f, period, phase}); }
-    void worm(float at, float swing, float period, float phase) { z.push_back({HZ_WORM, at, 0, swing, 3.4f, .6f, period, phase}); }
-    void corrupt(float at, float lat, float w, float len, float period, float phase) { z.push_back({HZ_CORRUPT, at, lat, w, len, 0, period, phase}); }
-    void popup(float at, float period, float phase) { z.push_back({HZ_POPUP, at, 0, 2.3f, .5f, 2.6f, period, phase}); }
-    void trojan(float at, float lat) { z.push_back({HZ_TROJAN, at, lat, .5f, .5f, .8f, 4, 0}); }
-    void rotor(float at, float r, float period, float lat = 0) { z.push_back({HZ_ROTOR, at, lat, r, 1.25f, 1.2f, period, 0}); }  // period below 0: the other way round
+    std::vector<Way> c;
+    int way = -1;                                           // what follows is put here
+    void road() { way = -1; }
+    void backdoor(float from, float to, int side, int laps = 7) { c.push_back({from, to, side, 2.7f, {}, laps}); way = int(c.size()) - 1; }  // side: 1 is right
+    void route(float from, float to, int side, std::vector<Node> n, int laps = 7, float half = 7.5f) { c.push_back({from, to, side, half, std::move(n), laps}); way = int(c.size()) - 1; }
+    Put& put(FeatureKind kind, float at, float lat, float w, float len, float h) { f.push_back({kind, at, lat, w, len, h, way}); return f.back(); }
+    Risk& risk(HazardKind kind, float at, float lat, float w, float len, float h, float period, float phase) { z.push_back({kind, at, lat, w, len, h, period, phase, way}); return z.back(); }
+    Put& dash(float at, float lat = 0, float w = 2.4f) { return put(FT_DASH, at, lat, w, 3.6f, 0); }
+    // Pads on the outside of the bend that comes next, along the outside of a bend, and from side to side down a straight
+    Put& outer(float at, float lat = 6, float w = 2.4f) { Put& o = dash(at, lat, w); o.outer = true; return o; }
+    void arc(float mid, float reach, int n, float lat) { for (int j = 0; j < n; j++) outer(mid + reach * (2.f * j / (n - 1) - 1), lat, 2).bend = int(floorf(mid + .5f)); }
+    void zigzag(float from, float to, int n, float lat) { for (int j = 0; j < n; j++) dash(lerpf(from, to, float(j) / (n - 1)), j & 1 ? lat : -lat, 2); }
+    Put& cubes(float at, float lat = 0, float w = 7) { return put(FT_CUBES, at, lat, w, 0, 0); }
+    Put& ramp(float at, float lat = 0, float w = 3.4f, float len = 9, float h = 2) { return put(FT_RAMP, at, lat, w, len, h); }
+    Put& charge(float at, float lat = 0, float w = 2.6f) { return put(FT_CHARGE, at, lat, w, 10, 0); }
+    Put& sludge(float at, float lat, float w = 4, float len = 14) { return put(FT_SLUDGE, at, lat, w, len, 0); }
+    Put& chamber(float at, float lat = 0, float w = 3.2f, float len = 20) { return put(FT_CHAMBER, at, lat, w, len, 0); }
+    void kicks(float at, bool boxes = false) { const bool left = f.size() & 1; kick(at, -1, boxes && left); kick(at, 1, boxes && !left); }  // one on each edge
+    Put& kick(float at, float edge, bool box = false) { Put& o = put(FT_KICK, at, edge, 1.7f, 5, 0); o.box = box; return o; }  // and a Mystery Box up where it throws a car
+    Put& belt(float at, float lat, float w, float len, float speed) { return put(FT_BELT, at, lat, w, len, speed); }
+    Risk& press(float at, float lat, float w, float period, float phase) { return risk(HZ_PRESS, at, lat, w, 4, 7, period, phase); }
+    Risk& sweeper(float at, float w, float period, float phase) { return risk(HZ_SWEEPER, at, 0, w, 1.3f, 1.3f, period, phase); }
+    Risk& firewall(float at, float swing, float period, float phase) { return risk(HZ_FIREWALL, at, 0, swing, .4f, 2.6f, period, phase); }
+    Risk& worm(float at, float swing, float period, float phase) { return risk(HZ_WORM, at, 0, swing, 3.4f, .6f, period, phase); }
+    Risk& corrupt(float at, float lat, float w, float len, float period, float phase) { return risk(HZ_CORRUPT, at, lat, w, len, 0, period, phase); }
+    Risk& popup(float at, float period, float phase) { return risk(HZ_POPUP, at, 0, 2.3f, .5f, 2.6f, period, phase); }
+    Risk& trojan(float at, float lat) { return risk(HZ_TROJAN, at, lat, .5f, .5f, .8f, 4, 0); }
+    Risk& rotor(float at, float r, float period, float lat = 0) { return risk(HZ_ROTOR, at, lat, r, 1.25f, 1.2f, period, 0); }  // period below 0: the other way round
+    Risk& slider(float at, float swing, float period, float phase) { return risk(HZ_SLIDER, at, 0, swing, 5.2f, 1.15f, period, phase); }
+    void ring(float at, float period) { risk(HZ_RING, at, 0, 0, 1.2f, 0, period, 0); }
 };
 
 Plan plan(int id) {
@@ -66,86 +87,147 @@ Plan plan(int id) {
     auto& k = p.k;
     using K = Knot;
     switch (id) {
-    case 0:  // Bitstream Speedway
-        k = {K(0, 0, 0, 12), K(66, 0, 0, 11), K(110, 14, 1, 10).roll(12), K(118, 56, 3, 10).roll(12), K(88, 86, 6, 10), K(94, 124, 8, 10).roll(8), K(60, 148, 11, 10).roll(14), K(30, 116, 13, 10).roll(10),
-             K(38, 74, 15, 10), K(40, 32, 15, 12).lift(0), K(40, -12, 15, 12).lift(3), K(34, -54, 14, 10), K(2, -84, 12, 10).roll(-12).rough(10, 0), K(-60, -88, 9, 10), K(-124, -72, 5, 11), K(-190, -90, 2, 10), K(-240, -74, 0, 10).roll(-12), K(-250, -28, 0, 10).roll(-12).rough(8, 0), K(-206, 0, 0, 12)};
-        p.cubes(.8f, 0, 6); p.dash(1.3f, 0, 3); p.corrupt(3.55f, -3, 3.5f, 6, 5, 0); p.backdoor(4.6f, 7.15f, 1); p.cubes(5.4f); p.charge(7.55f, -3); p.ramp(9.4f, -6, 3, 9, 2.2f); p.dash(9.55f, 6, 2.5f);
-        p.cubes(11.5f); p.trojan(11.5f, 7); p.dash(12.75f); p.sludge(13.9f, 5); p.ramp(14.45f, 0, 4); p.cubes(15.6f); p.chamber(17.75f, -4); p.dash(18.45f, 4, 3);
-        p.rotor(8.2f, 7.4f, 8.5f); p.press(13.25f, 4.5f, 3.6f, 3.6f, 0);
+    case 0:  // Bitstream Speedway. The drift school: three half-turns that are one long drift each, wide straights between them, and nothing nasty
+        k = {K(0, 0, 0, 0, 15), K(130, 0, 0, 0, 14.5f), K(250, 0, 0, 46).bowl(4), K(250, 100, 2, 46).bowl(4), K(110, 104, 4, 0), K(-25, 108, 6, 42), K(-25, 200, 9, 42), K(95, 204, 10, 0), K(235, 204, 9, 44).bowl(4), K(235, 298, 6, 44).bowl(4), K(80, 300, 5, 0, 14.5f), K(-130, 300, 3, 0, 14.5f), K(-290, 300, 2, 62), K(-290, 150, 1, 0), K(-290, 0, 0, 62), K(-180, 0, 0, 0, 14.5f), K(-90, 0, 0, 0, 15)};
+        // Paths: an upper deck round the second half-turn, and a lane beside the back straight that opens after the first lap
+        p.route(4.15f, 6.95f, 1, {{4.45f, 25, 1}, {5, 29, 9}, {6, 29, 9}, {6.62f, 25, 1}}); p.dash(.3f); p.cubes(.5f); p.dash(.68f, 0, 3);
+        p.route(9.8f, 11.75f, -1, {{10.12f, -25, 0}, {10.4f, -40, 2}, {10.75f, -25, 4}, {11.1f, -40, 2}, {11.4f, -25, 0}}, 6); p.dash(.25f); p.dash(.5f, 0, 3); p.dash(.75f);
+        p.road();
+        // Jumps: boxes over the rims of the banked turns, and one plain ramp
+        p.kicks(2.5f, true); p.kicks(8.5f, true); p.ramp(13.05f, 0, 4.4f); p.ring(4.05f, 14); p.ring(10.5f, -14);
+        // Pads: outside before every turn, a zigzag down each straight, one that slides
+        p.zigzag(1.05f, 1.45f, 4, 6); p.outer(1.8f, 8); p.arc(3, .2f, 3, 6); p.outer(4.6f, 7); p.arc(5.5f, .55f, 5, 7); p.dash(7.2f, 0, 3).slide(7, 5); p.outer(7.62f, 8); p.zigzag(10.2f, 10.8f, 4, 6); p.outer(11.65f, 8); p.arc(14, .3f, 3, 7); p.dash(15.5f, 0, 3).slide(7, 6);
+        // Items, and the only two things in the way
+        p.cubes(.7f); p.cubes(3.7f); p.cubes(6.6f); p.cubes(9.6f); p.cubes(12.5f); p.charge(7.35f, 7); p.chamber(11.25f, 0, 3.4f); p.corrupt(1.55f, 5, 4, 6, 5, 0).in(5); p.sludge(13.5f, 6);
         break;
-    case 1:  // Prism Harbor
-        k = {K(0, 0, 0, 10), K(56, 0, 0, 10), K(102, 6, 1, 10).roll(8), K(124, 40, 0, 9), K(116, 78, 1, 9).roll(8), K(86, 98, 4, 9).roll(12), K(56, 82, 8, 9).roll(12), K(56, 48, 12, 9).roll(12), K(88, 34, 15, 9), K(128, 36, 16, 9), K(168, 44, 13, 9).roll(10), K(188, 84, 8, 9).roll(12), K(170, 126, 3, 9).roll(12), K(128, 142, 0, 11),
-             K(96, 142, 0, 12).lift(0), K(56, 142, 2, 12).lift(5), K(14, 142, 2, 12).lift(4), K(-24, 142, 0, 12), K(-90, 142, 0, 12), K(-164, 142, 0, 11), K(-208, 128, 2, 9).roll(30).is(TF_MAG), K(-232, 88, 4, 9).roll(75).is(TF_MAG), K(-228, 42, 4, 9).roll(70).is(TF_MAG), K(-198, 8, 2, 9).roll(25).is(TF_MAG), K(-152, 0, 2, 10), K(-104, -28, 5, 10).roll(6), K(-52, -2, 1, 10)};
-        p.cubes(.8f); p.ramp(2.4f, 0, 4); p.backdoor(4.05f, 7.2f, 1); p.cubes(8.3f); p.dash(9.5f); p.worm(12.45f, 6, 4.4f, 0); p.ramp(14.4f, 6, 3, 9, 2.2f); p.charge(14.45f, -6, 2.5f);
-        p.dash(17.25f, 0, 3); p.cubes(17.8f, 0, 6); p.dash(18.6f, 0, 3); p.chamber(19.4f); p.cubes(24.05f); p.sludge(25.0f, 4); p.dash(26.5f, -4);
-        p.rotor(12.97f, 8.4f, -8); p.press(18.04f, -5.4f, 4, 3.2f, 0); p.press(18.33f, 5.4f, 4, 3.2f, 1.6f);
+    case 1:  // Prism Harbor. Water: currents that carry you, ferries that cross the pier, and serpents in the way
+        k = {K(0, 0, 0, 0, 14), K(110, 0, 1, 0), K(190, 0, 2, 38), K(196, 82, 6, 38), K(118, 84, 10, 38), K(116, 4, 18, 38), K(194, -60, 20, 34), K(270, -40, 18, 32), K(285, 60, 13, 40).bowl(4.5f), K(245, 150, 8, 40).bowl(5), K(285, 240, 3, 40).bowl(4.5f), K(200, 290, 0, 44), K(80, 290, 0, 0, 15), K(-60, 290, 0, 0, 15), K(-180, 290, 0, 42),
+             K(-200, 200, 3, 36).rough(0, 8), K(-110, 170, 6, 36), K(-100, 80, 9, 38), K(-190, 70, 10, 34), K(-215, 150, 8, 30), K(-290, 140, 5, 36), K(-300, 0, 1, 46).bowl(4), K(-160, 0, 0, 0)};
+        // Paths: a breakwater beside the pier, which leans and sways, and a channel under the cliff
+        p.route(11.5f, 14.2f, -1, {{11.85f, -25, 0}, {12.2f, -42, -2, 25}, {12.6f, -26, 2, 60}, {13, -44, 0, 25}, {13.5f, -25, 0}}, 5); p.dash(.35f); p.ramp(.52f, 0, 3.4f); p.cubes(.7f); p.belt(.8f, 0, 4, 20, 700);
+        p.backdoor(15.5f, 16.5f, -1);
+        p.road();
+        // Jumps: a wave to start with, and the walls of the slide
+        p.ramp(1.4f, 0, 4.4f); p.kicks(9, true); p.kicks(9.55f); p.kicks(10.3f, true); p.kicks(21.35f, true); p.ramp(15.35f, -6, 3.2f);
+        // Pads: along the spiral, then the current does the work
+        p.outer(1.8f, 8); p.arc(3.5f, .5f, 4, 6); p.outer(5.62f, 7); p.dash(6.5f).slide(6, 5); p.belt(8.45f, 0, 5.5f, 34, 800); p.belt(9.8f, 0, 5.5f, 30, 800); p.dash(11.55f, 0, 3).swap(-8); p.zigzag(12.15f, 12.45f, 3, 6); p.outer(14.55f, 7); p.arc(18.5f, .5f, 4, 6); p.outer(20.5f, 7); p.zigzag(22.45f, 22.8f, 3, 6); p.belt(16.55f, -6, 4, 24, 700).swap(1); p.belt(16.55f, 6, 4, 24, -500).swap(1);
+        // Items
+        p.cubes(.7f); p.cubes(5.35f); p.cubes(11.3f); p.cubes(15.62f, 5, 5); p.cubes(19.5f); p.charge(17.6f, 5); p.chamber(13.35f, 0);
+        // Hazards: ferries and serpents
+        p.slider(12.75f, 6, 7, 1); p.worm(12.02f, 7, 4.4f, 0); p.worm(22.15f, 7, 5, 1); p.sludge(19.62f, 5);
         break;
-    case 2:  // Relay Canyon
-        p.size = .96f;
-        k = {K(0, 0, 0, 12), K(66, 0, 0, 11), K(98, 0, 5, 10), K(118, 0, 9, 10).is(TF_GAP), K(147, 0, 4, 12), K(182, 14, 3, 9).roll(14), K(192, 58, 2, 9).roll(8), K(196, 96, 3, 9).roll(10), K(168, 126, 4, 9).roll(14), K(128, 114, 6, 9).roll(8),
-             K(110, 82, 9, 9).rough(9, 0), K(78, 72, 12, 9).roll(-8), K(48, 88, 14, 9), K(22, 62, 15, 9).roll(10), K(38, 28, 16, 12).lift(0), K(38, -10, 17, 12).lift(3), K(44, -50, 18, 9).roll(-8).rough(12, 0), K(14, -80, 19, 9).roll(-10), K(-14, -84, 20, 10).is(TF_GAP), K(-41, -86, 12, 13), K(-90, -86, 8, 12), K(-160, -88, 7, 11), K(-214, -94, 6, 9).roll(-12).is(TF_MAG), K(-254, -80, 6, 9).roll(-50).is(TF_MAG), K(-264, -44, 7, 9).roll(-75).is(TF_MAG), K(-238, -16, 8, 9).roll(-42).is(TF_MAG),
-             K(-206, -4, 10, 9), K(-178, -2, 12, 10).is(TF_GAP), K(-151, 0, 5, 12), K(-116, 0, 0, 12), K(-60, 0, 0, 12)};
-        p.cubes(.75f, 0, 6); p.dash(2.3f, 0, 6.5f); p.cubes(5.5f); p.backdoor(6.1f, 8.5f, 1); p.popup(7.95f, 4, 0); p.charge(9.45f, 3); p.cubes(12.4f); p.ramp(14.4f, -6, 3, 9, 2.2f); p.dash(14.6f, 6, 2.5f); p.dash(17.35f, 0, 6.5f);
-        p.cubes(20.1f, 0, 6); p.firewall(20.85f, 4.5f, 4.4f, 0); p.dash(21.45f, 0, 3); p.dash(26.45f, 0, 6.5f); p.chamber(29.2f, 0, 3.4f);
-        p.rotor(20.48f, 8.8f, 7.5f); p.press(21.1f, -4.8f, 3.8f, 3.2f, .4f);
+    case 2:  // Relay Canyon. Leaps: three gaps that everybody has to clear, walls of rock on both sides, and ground that falls to pieces
+        k = {K(0, 0, 0, 0, 15), K(110, 0, 0, 0), K(170, 0, 4, 0).is(TF_GAP), K(197, 0, 0, 0, 15), K(290, 0, 2, 40), K(285, -85, 4, 40), K(180, -80, 7, 32), K(175, -160, 9, 32), K(260, -170, 12, 34), K(290, -260, 14, 42).bowl(5), K(180, -290, 15, 40).bowl(4), K(130, -215, 16, 32), K(60, -215, 17, 32), K(20, -290, 17, 34),
+             K(-55, -290, 18, 0).is(TF_GAP), K(-81, -290, 14, 0, 15), K(-175, -290, 9, 44).rough(9, 0), K(-190, -190, 10, 40), K(-90, -170, 13, 34), K(-80, -85, 14, 34), K(-160, -70, 16, 0).is(TF_GAP), K(-186, -70, 12, 0, 15), K(-290, -70, 6, 34).bowl(4), K(-290, 0, 3, 34).bowl(4), K(-190, 0, 1, 0, 14)};
+        // Paths: a high road over the switchbacks, and a crack in the rock
+        p.route(4.55f, 8.35f, 1, {{4.95f, 25, 1}, {5.5f, 26, 11}, {6, 0, 12}, {6.45f, 6, 12}, {6.95f, 25, 8}, {7.8f, 25, 1}}, 5); p.dash(.3f); p.cubes(.45f); p.ramp(.56f, 0, 3.6f); p.dash(.75f);
+        p.backdoor(16.4f, 17.55f, -1);
+        p.road();
+        // Jumps: every gap has a pad over the whole road, a straight before it and a wide landing. More ramps in between
+        p.dash(1.6f, 0, 9); p.dash(13.65f, 0, 9); p.dash(19.72f, 0, 9); p.kicks(9.3f, true); p.kicks(9.7f, true); p.kicks(22.5f, true); p.ramp(18.5f, 0, 4.4f); p.ramp(11.55f, 6, 3.4f);
+        // Pads
+        p.outer(3.68f, 8); p.dash(5.5f).slide(6, 4.5f); p.arc(7, .2f, 3, 6); p.outer(8.62f, 7); p.outer(10.68f, 7); p.dash(11.55f, -6); p.outer(12.55f, 7); p.arc(17, .22f, 3, 6); p.outer(21.65f, 7); p.zigzag(23.65f, 24.05f, 4, 6);
+        // Items
+        p.cubes(.62f); p.cubes(4.42f); p.cubes(8.42f); p.cubes(12.15f); p.cubes(15.4f); p.cubes(21.3f); p.charge(10.45f, 5); p.chamber(24.55f);
+        // Hazards: broken ground, and shards that shoot up out of it
+        p.corrupt(3.55f, -5, 5, 7, 4.4f, 0); p.popup(6.52f, 4, 0); p.corrupt(16.15f, 5, 5, 7, 4.4f, 1.5f); p.popup(17.6f, 4, 1); p.corrupt(24.2f, 0, 5, 7, 4.8f, 0).in(6); p.sludge(10.35f, -6);
         break;
-    case 3:  // Skyline Exchange: crosses over itself
-        k = {K(0, 0, 0, 12), K(60, 0, 0, 12), K(108, -6, 0, 11), K(142, 14, 2, 10).roll(12).rough(0, 12), K(136, 54, 5, 10), K(164, 84, 8, 10).roll(-8), K(140, 120, 11, 10).roll(14), K(100, 110, 13, 10).roll(10), K(82, 74, 15, 10).rough(0, 5), K(50, 74, 16, 10), K(28, 52, 16, 10).roll(-8), K(44, 22, 16, 12).lift(0), K(40, -14, 16, 12).lift(3), K(26, -48, 16, 10).roll(6),
-             K(-10, -78, 15, 10).roll(8), K(-60, -84, 13, 12), K(-120, -84, 10, 12), K(-180, -86, 9, 10).roll(-25).is(TF_MAG), K(-224, -72, 9, 9).roll(-85).is(TF_MAG), K(-250, -34, 7, 9).roll(-90).is(TF_MAG), K(-250, 14, 4, 9).roll(-50).is(TF_MAG), K(-222, 40, 1, 10).roll(-16), K(-186, 28, 0, 10), K(-150, 4, 0, 11), K(-104, 0, 0, 12)};
-        p.cubes(.85f, 0, 6); p.dash(1.5f, 0, 3); p.ramp(3.05f, 0, 4); p.backdoor(3.6f, 7.2f, 1); p.cubes(5.4f); p.charge(8.5f, -3); p.ramp(11.4f, 6, 3, 9, 2.2f); p.dash(11.5f, -6, 2.5f);
-        p.cubes(14.5f); p.dash(15.3f, 0, 3); p.dash(16.4f, 0, 3); p.cubes(20.6f); p.sludge(21.45f, 5); p.chamber(23.5f, 0, 3.4f);
-        p.press(13.85f, -4.6f, 3.6f, 3.4f, 0); p.rotor(15.92f, 9, 8);
+    case 3:  // Skyline Exchange. Traffic: the busiest road in the city, which crosses over itself, with walls to ride on to get past
+        k = {K(0, 0, 0, 0, 15), K(140, 0, 0, 0, 14), K(255, 0, 1, 46), K(262, 105, 4, 46), K(150, 105, 12, 40), K(130, -90, 14, 36), K(205, -115, 13, 36), K(212, -210, 11, 44).rough(8, 0), K(90, -215, 9, 0, 14), K(0, -215, 9, 34), K(-20, -130, 11, 34), K(-100, -125, 13, 34), K(-112, -215, 13, 36), K(-240, -215, 12, 44).roll(-68).is(TF_MAG), K(-245, -110, 12, 44).roll(-62).is(TF_MAG),
+             K(-165, -60, 13, 36), K(-150, 95, 13, 44), K(-262, 105, 6, 44), K(-272, 0, 0, 44).bowl(4.5f), K(-140, 0, 0, 0, 14)};
+        // Paths: a flyover above the narrow streets, a wall to ride on, and an alley
+        p.route(7.12f, 12.42f, 1, {{7.45f, 25, 1}, {8, 25, 11}, {8.6f, 0, 12}, {10.9f, 0, 12}, {11.4f, 25, 10}, {12, 25, 1}}); p.dash(.22f); p.cubes(.35f); p.ramp(.47f, 0, 3.6f); p.dash(.6f, 0, 3); p.dash(.8f);
+        p.route(15.15f, 17.05f, -1, {{15.45f, -25, 0}, {15.8f, -26, 5, 60}, {16.2f, -26, 5, 60}, {16.65f, -25, 0}}, 6); p.dash(.4f); p.dash(.62f);
+        p.backdoor(4.5f, 5.55f, 1);
+        p.road();
+        // Jumps
+        p.ramp(4.3f, 0, 4.4f); p.kicks(17.72f, true); p.kicks(18.2f); p.ramp(15.6f, 5, 3.4f); p.ring(2.55f, 12);
+        // Pads
+        p.dash(1.2f, -6, 3).swap(12); p.outer(1.72f, 8); p.arc(2.5f, .42f, 4, 7); p.outer(5.45f); p.outer(6.7f, 7); p.zigzag(8.1f, 8.5f, 4, 6); p.arc(10, .2f, 3, 6); p.dash(12.5f, 0, 3); p.dash(13.5f, 0, 3); p.outer(14.62f, 6); p.outer(16.52f, 7); p.zigzag(19.1f, 19.5f, 4, 6);
+        // Items
+        p.cubes(.7f); p.cubes(3.5f); p.cubes(7.4f); p.cubes(10.5f); p.cubes(15.05f, 0, 5); p.cubes(18.62f); p.charge(8.75f); p.chamber(19.75f, 0, 3.6f);
+        // Hazards: only one that is not on wheels. The rest is traffic, twice as much as anywhere else
+        p.slider(19.32f, 7, 6, 0); p.firewall(6.42f, 6, 4.4f, 0).in(6);
         break;
-    case 4:  // Voltage Foundry
-        k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(86, 14, 0, 9).roll(10), K(86, 50, 0, 9).rough(0, 6), K(112, 74, 0, 9).roll(-8), K(100, 108, 0, 9).roll(12), K(64, 114, 0, 11), K(34, 110, 0, 12).lift(0), K(0, 110, 0, 12).lift(3), K(-34, 110, 0, 12).lift(0), K(-90, 110, 0, 12), K(-160, 110, 0, 11), K(-196, 92, 2, 9).roll(12).rough(0, 11), K(-196, 52, 6, 9).roll(14).rough(0, 11), K(-158, 38, 10, 9).roll(14).rough(0, 11), K(-134, 66, 14, 9).roll(10),
-             K(-138, 108, 15, 9), K(-134, 148, 12, 9), K(-164, 172, 8, 9).roll(8), K(-206, 172, 6, 9).roll(40).is(TF_MAG), K(-246, 152, 6, 9).roll(80).is(TF_MAG), K(-256, 110, 4, 9).roll(50).is(TF_MAG), K(-252, 64, 1, 9).roll(10), K(-230, 18, 0, 9).roll(14), K(-180, 0, 0, 11), K(-110, 0, 0, 12), K(-50, 0, 0, 12)};
-        p.cubes(.85f); p.backdoor(3.2f, 5.95f, 1); p.cubes(4.5f); p.press(6.3f, -5, 4, 3, 0); p.press(6.62f, 5, 4, 3, 1.5f); p.charge(8.3f, -6, 2.5f); p.ramp(8.3f, 6, 3, 9, 2.2f);
-        p.dash(9.6f, 0, 3); p.cubes(10.2f, 0, 6); p.dash(10.8f, 0, 3); p.sweeper(14.65f, 6, 3.6f, 0); p.ramp(16.4f, 0, 4); p.cubes(17.5f); p.dash(22.4f); p.chamber(24.45f, 0, 3.4f); p.dash(25.5f, 0, 3);
-        p.rotor(10.47f, 8.8f, 7);
+    case 4:  // Voltage Foundry. The assembly line: floors that run with you and against you, presses, and bombs on their way to the furnace
+        k = {K(0, 0, 0, 0, 15), K(100, 0, 0, 0), K(170, 0, 0, 34), K(175, 75, 0, 34), K(255, 85, 1, 34), K(280, 180, 3, 40), K(200, 230, 4, 36), K(210, 310, 4, 34), K(110, 320, 3, 40), K(60, 240, 2, 38), K(-60, 240, 1, 0, 14), K(-190, 240, 0, 42).rough(0, 7), K(-200, 140, 4, 42), K(-105, 135, 8, 42), K(-100, 232, 13, 42), K(-190, 330, 14, 40),
+             K(-290, 320, 11, 44).bowl(5), K(-290, 210, 8, 0).bowl(5), K(-290, 100, 5, 0).bowl(5), K(-290, 0, 1, 44).bowl(4), K(-180, 0, 0, 0, 14)};
+        // Paths: a gantry over the first bends, and a hatch in the spiral that opens after the first lap
+        p.route(1.5f, 7.9f, -1, {{1.95f, -25, 1}, {2.55f, -26, 11}, {3.1f, 0, 12}, {6, 0, 12}, {6.55f, -25, 11}, {7.4f, -25, 1}}); p.dash(.2f); p.belt(.36f, 0, 4.4f, 30, 750); p.cubes(.5f); p.press(.6f, 0, 3, 3, 0); p.dash(.68f); p.belt(.8f, 0, 4.4f, 24, 750);
+        p.backdoor(12.5f, 13.55f, 1, 6);
+        p.road();
+        // Jumps
+        p.kicks(16.45f, true); p.kicks(17.35f); p.kicks(18.2f, true); p.ramp(4.5f, 0, 4); p.ramp(14.5f, 0, 4.4f);
+        // Moving floors: three lanes, one with the race and two against it, which all turn round for the second lap
+        p.belt(1.15f, 0, 4, 30, 750).swap(1); p.belt(1.15f, 8.4f, 4, 30, -500).swap(1); p.belt(1.15f, -8.4f, 4, 30, -500).swap(1); p.belt(9.98f, 0, 5, 26, 800); p.belt(9.98f, -9, 3.6f, 26, -500); p.belt(9.98f, 9, 3.6f, 26, -500); p.belt(17.7f, 0, 5, 30, 800);
+        // Pads
+        p.outer(2.6f); p.outer(4.72f, 7); p.arc(7, .22f, 3, 6); p.outer(8.55f, 7); p.outer(10.88f, 8); p.arc(12.5f, .55f, 5, 6); p.dash(15.5f, 0, 3).slide(6, 4); p.zigzag(20.05f, 20.45f, 4, 6);
+        // Items
+        p.cubes(.6f); p.cubes(3.6f); p.cubes(8.35f); p.cubes(11.5f); p.cubes(15.65f); p.cubes(18.7f); p.charge(6.5f, -5); p.chamber(19.65f, 0, 3.6f);
+        // Hazards: presses in pairs, one up while the other is down, and logic bombs
+        p.press(5.5f, 0, 4, 3, 0); p.press(9.5f, -5.2f, 4, 3, 0); p.press(9.66f, 5.2f, 4, 3, 1.5f); p.sweeper(10.42f, 8, 3.6f, 0); p.sweeper(14.12f, 7, 3.6f, 1); p.press(20.62f, -5.2f, 4, 3, 0); p.press(20.7f, 5.2f, 4, 3, 1.5f);
         break;
-    case 5:  // Ghost Sector: half-pipes
-        k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(90, 10, -4, 11).bowl(3), K(108, 48, -8, 11).bowl(5).is(TF_MAG), K(86, 82, -8, 11).bowl(5).is(TF_MAG), K(46, 98, -7, 10).bowl(3), K(12, 118, -5, 9), K(4, 156, -1, 9).roll(-12), K(38, 180, 3, 9).roll(-12).rough(0, 6), K(70, 156, 7, 9).roll(-12), K(56, 118, 9, 9), K(20, 88, 10, 9), K(-22, 84, 9, 9).rough(14, 0), K(-52, 110, 7, 9).roll(-8).rough(7, 0),
-             K(-56, 148, 5, 9), K(-90, 172, 3, 10).roll(10), K(-140, 172, 1, 12).is(TF_OPEN_L), K(-210, 172, -1, 12).is(TF_OPEN_L), K(-256, 156, -3, 11).bowl(4), K(-280, 112, -6, 11).bowl(5).is(TF_MAG), K(-278, 62, -6, 11).bowl(5).is(TF_MAG), K(-250, 18, -4, 11).bowl(3), K(-206, 0, -1, 12), K(-164, 0, 0, 12).lift(0), K(-116, 0, 0, 12).lift(3), K(-66, 0, 0, 12)};
-        p.cubes(.85f); p.dash(2.6f, 8, 2); p.dash(4.5f, -8, 2); p.cubes(5.4f); p.trojan(5.4f, 7); p.backdoor(6.9f, 9.7f, -1); p.ramp(10.4f, 0, 4); p.cubes(12.5f); p.trojan(12.5f, -7); p.sludge(13.95f, -4);
-        p.dash(15.5f, 0, 3); p.corrupt(16.3f, 0, 4, 6, 4.4f, 0); p.dash(17.4f, 0, 3); p.cubes(18.5f); p.dash(20.5f, -8, 2); p.chamber(22.2f); p.charge(23.55f, -6, 2.5f); p.ramp(23.55f, 6, 3, 9, 2.2f);
-        p.rotor(10.83f, 6.6f, 7);
+    case 5:  // Ghost Sector. Half-pipes in the dark: one trick after another off the rims, boxes that lie, and a pier with one open edge
+        k = {K(0, 0, 0, 0, 14), K(110, 0, -2, 0).bowl(2), K(220, 0, -6, 46).bowl(6), K(230, -110, -9, 46).bowl(6), K(110, -120, -10, 36).bowl(4), K(110, -205, -8, 36), K(220, -215, -5, 38), K(215, -310, 0, 42).bowl(5), K(95, -310, 4, 40).bowl(5), K(70, -220, 7, 34), K(0, -200, 8, 34), K(-20, -290, 9, 36), K(-120, -300, 7, 0, 14).is(TF_OPEN_R), K(-230, -300, 4, 44).is(TF_OPEN_R), K(-250, -190, 0, 44).rough(8, 0),
+             K(-130, -170, -4, 36), K(-120, -90, -6, 34).bowl(3), K(-200, -85, -6, 30).bowl(6), K(-290, -85, -4, 38).bowl(6), K(-295, 0, -2, 40).bowl(5), K(-190, 0, 0, 0, 14)};
+        // Paths: a balcony round the outside of the second bowl, on its side, and a hole in the fence
+        p.route(5.25f, 8.85f, 1, {{5.65f, 25, 0}, {6.2f, 29, 6, -60}, {7, 29, 6, -60}, {7.6f, 25, 3, 0}, {8.3f, 25, 0}}); p.dash(.25f); p.dash(.4f); p.cubes(.58f); p.ramp(.7f, 0, 3.4f); p.dash(.85f);
+        p.backdoor(13.4f, 14.5f, -1, 5);
+        p.road();
+        // Jumps: rims, rims and more rims, half of them with a box above
+        p.kicks(1.85f, true); p.kicks(2.35f); p.kicks(2.8f, true); p.kicks(3.35f); p.kicks(7.2f, true); p.kicks(7.7f); p.kicks(16.6f, true); p.kicks(17.35f); p.kicks(18.1f, true); p.kicks(18.75f); p.ramp(10.5f, 0, 4.4f);
+        // Pads: low in the bowls, to climb from
+        p.zigzag(.95f, 1.35f, 3, 6); p.dash(2.58f, 0, 3); p.dash(3.6f, 0, 3); p.outer(4.62f, 6); p.dash(5.5f, 5).swap(-10); p.outer(6.62f, 7); p.dash(7.45f, 0, 3); p.arc(10, .24f, 3, 6); p.outer(11.6f, 6); p.dash(12.3f, 0, 3).slide(5, 5); p.outer(14.62f, 7); p.dash(17.7f, 0, 3); p.zigzag(20.4f, 20.75f, 3, 6);
+        // Items. One in each set may be a trojan
+        p.cubes(.7f); p.cubes(4.4f); p.trojan(4.4f, 9.5f); p.cubes(8.5f); p.trojan(8.5f, -9.5f); p.cubes(11.42f); p.cubes(14.85f); p.trojan(14.85f, 9.5f); p.cubes(19.4f); p.trojan(19.4f, 0); p.charge(15.5f, 5); p.chamber(19.8f);
+        // Hazards: broken sectors, some of them only in some laps
+        p.corrupt(6.35f, 0, 5, 7, 4.4f, 0).in(5); p.corrupt(9.5f, -5, 5, 7, 4.4f, 2).in(6); p.corrupt(12.62f, 5, 5, 7, 4.4f, 1); p.corrupt(20.15f, 0, 5, 7, 4.4f, 0); p.sludge(15.5f, -6);
         break;
-    case 6:  // Helix Tower: up the helix, along the ceiling, and a long way down
-        p.size = .92f;
-        k = {K(0, 0, 0, 11), K(52, 0, 0, 10), K(92, 10, 1, 9).roll(12).rough(0, 12), K(112, 46, 5, 9).roll(16), K(92, 82, 9, 9).roll(16), K(52, 86, 13, 9).roll(16), K(30, 54, 17, 9).roll(16), K(54, 22, 21, 9).roll(16), K(94, 28, 25, 9).roll(10), K(120, 62, 29, 9).roll(8), K(124, 108, 33, 9).roll(10), K(104, 148, 35, 9).roll(40).is(TF_MAG),
-             K(62, 166, 36, 9).roll(110).is(TF_MAG), K(16, 166, 36, 10).roll(180).is(TF_MAG), K(-60, 162, 36, 11).roll(180).is(TF_MAG), K(-140, 162, 36, 10).roll(180).is(TF_MAG), K(-188, 158, 36, 9).roll(168).is(TF_MAG), K(-230, 146, 36, 9).roll(115).is(TF_MAG), K(-256, 110, 35, 10).roll(52).is(TF_MAG),
-             K(-263, 76, 34, 10).roll(12).is(TF_MAG), K(-265, 44, 33, 11).is(TF_GAP), K(-266, 13, 26, 13), K(-268, -36, 20, 11), K(-246, -68, 16, 9).roll(12), K(-206, -62, 10, 9).roll(8), K(-184, -26, 5, 9).roll(-8), K(-146, 0, 1, 11), K(-104, 0, 0, 12).lift(0), K(-60, 0, 0, 12).lift(3)};
-        p.cubes(.85f); p.charge(3.4f, 3); p.cubes(5.5f); p.ramp(8.4f, 0, 4); p.firewall(9.55f, 4.5f, 4, 0); p.cubes(10.4f); p.chamber(13.35f, 0, 3.4f); p.dash(14.3f, 0, 3); p.cubes(14.8f); p.dash(15.4f, 0, 3);
-        p.dash(19.45f, 0, 7); p.cubes(21.6f); p.backdoor(22.15f, 24.5f, 1); p.dash(26.4f, 0, 3); p.ramp(27.45f, 6, 3, 9, 2.2f); p.dash(27.6f, -6, 2.5f);  // the chamber hangs upside down from the roof
-        p.press(8.93f, -4.2f, 3.4f, 3, 0); p.press(9.22f, 4.2f, 3.4f, 3, 1.5f); p.rotor(25.53f, 7.4f, -7);
+    case 6:  // Helix Tower. The climb: one endless drift up the spiral, the ceiling, a leap off the top and a corkscrew all the way down
+        k = {K(0, 0, 0, 0, 14), K(110, 0, 0, 0), K(200, 0, 2, 42).rough(0, 6), K(200, 95, 7, 42), K(105, 95, 12, 42), K(105, 0, 18, 42), K(200, 0, 25, 42), K(200, 100, 30, 40), K(120, 180, 33, 40), K(140, 280, 35, 46).roll(55).is(TF_MAG), K(20, 300, 36, 0).roll(180).is(TF_MAG), K(-120, 300, 36, 0).roll(180).is(TF_MAG), K(-260, 290, 35, 46).roll(75).is(TF_MAG),
+             K(-270, 185, 34, 0).roll(0), K(-272, 145, 34, 0).is(TF_GAP), K(-273, 112, 27, 0, 15), K(-275, 45, 24, 38).bowl(4), K(-185, 45, 21, 36).bowl(4), K(-170, 135, 18, 36), K(-90, 140, 16, 34), K(-75, 40, 15, 34), K(-165, -70, 9, 42), K(-285, -70, 4, 32).bowl(4), K(-285, 0, 0, 32).bowl(3), K(-180, 0, 0, 0, 14)};
+        // Paths: a wall round the first bend at the bottom of the leap, and an outer stair that opens after the first lap
+        p.route(15.25f, 17.75f, -1, {{15.6f, -25, 0}, {16.05f, -29, 6, 60}, {16.8f, -29, 6, 60}, {17.35f, -25, 0}}); p.dash(.2f, 0, 3); p.dash(.36f, 0, 3); p.dash(.52f, 0, 3); p.dash(.68f, 0, 3);
+        p.route(17.85f, 20.75f, 1, {{18.2f, 25, 1}, {18.8f, 29, 7}, {19.5f, 29, 7}, {20.25f, 25, 1}}, 6); p.dash(.3f); p.cubes(.45f); p.ramp(.6f, 0, 3.4f); p.dash(.75f);
+        p.road();
+        // Jumps: off the top, with a pad over the whole road, and off the rims further down
+        p.dash(13.45f, 0, 9); p.kicks(16, true); p.kicks(16.5f); p.kicks(22.5f, true); p.ramp(20.95f, 0, 4.2f); p.ramp(7.35f, 0, 4.2f); p.ring(10.5f, 10); p.ring(11.35f, -10);
+        // Pads: an arc on every floor of the spiral
+        p.outer(1.68f, 8); p.arc(3, .3f, 3, 7); p.arc(4.5f, .3f, 3, 6); p.arc(6, .3f, 3, 7); p.outer(7.68f, 7); p.dash(8.5f).slide(6, 4); p.dash(9.55f, 0, 3); p.zigzag(10.85f, 11.2f, 4, 5); p.arc(18.5f, .4f, 4, 6); p.outer(20.6f, 7); p.zigzag(23.55f, 23.9f, 3, 6); p.dash(24.5f, 0, 3).swap(7);
+        // Items
+        p.cubes(.7f); p.cubes(4.85f); p.cubes(8.3f); p.cubes(10.25f); p.cubes(12.55f, 0, 5); p.cubes(17.62f); p.cubes(21.4f); p.charge(5.5f, 5); p.chamber(10.6f, 0, 3.6f);
+        // Hazards: the hands of the clock at every level, and a gate
+        p.rotor(1.4f, 8.4f, 8); p.firewall(6.6f, 6, 4, 0).in(5); p.rotor(11.6f, 7.6f, -8); p.rotor(20.45f, 7.6f, 7);
         break;
-    default:  // Eclipse Core
-        p.size = .92f;
-        k = {K(0, 0, 0, 11), K(70, 0, 0, 11), K(150, 0, 0, 9), K(190, 0, 0, 8).loop(26, 20), K(240, 22, 0, 9).is(TF_OPEN_L), K(278, 42, 3, 9).roll(14).is(TF_OPEN_L), K(290, 84, 8, 9).roll(10), K(262, 116, 13, 9).roll(14), K(216, 112, 17, 10), K(176, 102, 18, 11).is(TF_OPEN_L | TF_OPEN_R), K(110, 98, 19, 11), K(72, 94, 20, 9).is(TF_MAG),
-             K(36, 82, 22, 9).roll(50).is(TF_MAG), K(8, 50, 24, 9).roll(120).is(TF_MAG), K(-20, 12, 25, 9).roll(180).is(TF_MAG), K(-44, -26, 26, 9).roll(180).is(TF_MAG), K(-82, -50, 27, 9).roll(180).is(TF_MAG), K(-124, -52, 28, 9).roll(200).is(TF_MAG), K(-154, -24, 29, 9).roll(270).is(TF_MAG), K(-150, 14, 30, 9).roll(340).is(TF_MAG),
-             K(-142, 44, 30, 9).roll(360).is(TF_GAP), K(-135, 70, 22, 12).roll(360), K(-140, 114, 19, 10).roll(360), K(-118, 144, 14, 9).roll(348).rough(11, 0), K(-88, 132, 10, 9).roll(352).rough(9, 0), K(-76, 96, 7, 9).roll(360).rough(5, 0), K(-88, 60, 4, 12).roll(360).lift(0), K(-68, 26, 2, 12).roll(364).lift(3), K(-34, 4, 0, 10).roll(360)};
-        p.cubes(.85f); p.dash(1.6f, 0, 3); p.dash(2.45f, 0, 4); p.backdoor(5.5f, 7.6f, 1); p.cubes(6.5f); p.sweeper(8.3f, 6, 3.6f, 0); p.dash(9.2f, 0, 3); p.dash(10.2f, 0, 3); p.cubes(10.7f, 0, 4);
-        p.chamber(14.35f, 0, 3.2f); p.cubes(16.5f, 0, 4); p.dash(19.45f, 0, 6.5f); p.corrupt(21.55f, 0, 4, 6, 4.4f, 0); p.cubes(22.5f); p.trojan(22.5f, -7); p.ramp(26.4f, 6, 3, 9, 2.2f); p.charge(26.4f, -6, 2.5f);
-        p.rotor(1.22f, 7.8f, 6.5f); p.press(1.95f, 4.2f, 3.4f, 3, 0);
+    default:  // Eclipse Core. The last one: a loop, waves of half-pipe, a bare bridge, a corkscrew over the void, and pieces of the sun on the road
+        k = {K(0, 0, 0, 0, 14), K(140, 0, 0, 0, 12).loop(29, 27), K(225, 27, 0, 46), K(290, 95, 4, 44).bowl(5), K(230, 180, 9, 42).bowl(5), K(270, 280, 13, 44), K(160, 310, 16, 44), K(110, 210, 18, 40), K(10, 210, 20, 40).is(TF_OPEN_L | TF_OPEN_R), K(-10, 310, 22, 42), K(-110, 300, 24, 42), K(-150, 210, 26, 44), K(-250, 200, 28, 46), K(-260, 90, 28, 46).roll(20).is(TF_MAG), K(-140, 85, 28, 0).roll(180).is(TF_MAG), K(-70, 85, 28, 0).roll(180).is(TF_MAG),
+             K(60, 85, 18, 36).roll(372), K(60, 165, 14, 36), K(10, 165, 15, 0).is(TF_GAP), K(-17, 165, 11, 0, 15), K(-160, 115, 6, 36), K(-285, 60, 3, 40).bowl(5), K(-275, 0, 0, 30).bowl(4), K(-120, 0, 0, 0, 14)};
+        // Paths: a wall outside the last wave, and a crown above the bridges
+        p.route(4.72f, 6.8f, -1, {{5.02f, -25, 0}, {5.4f, -26, 5, 60}, {5.9f, -26, 5, 60}, {6.35f, -25, 0}}, 5); p.dash(.25f); p.dash(.45f); p.dash(.65f);
+        p.route(7.5f, 11.97f, 1, {{7.88f, 25, 1}, {8.4f, 25, 11}, {8.95f, 0, 12}, {10.45f, 0, 12}, {11, 25, 10}, {11.6f, 25, 1}}); p.dash(.2f); p.cubes(.34f); p.dash(.5f, 0, 3); p.ramp(.6f, 0, 3.6f); p.dash(.8f);
+        p.road();
+        // Jumps
+        p.kicks(2.62f); p.kicks(3.2f, true); p.kicks(3.8f); p.kicks(4.35f, true); p.dash(17.5f, 0, 9); p.kicks(21.3f, true); p.ramp(20.4f, 0, 4.4f);
+        // Pads
+        p.dash(.7f, 0, 3); p.dash(1.55f, 0, 3); p.outer(2.42f, 8); p.dash(3.5f, 0, 3).slide(6, 4); p.arc(6, .22f, 3, 6); p.outer(7.6f, 7); p.dash(8.35f, 0, 3); p.dash(9.5f, 5).swap(-10); p.arc(11, .2f, 3, 6); p.outer(12.7f, 7); p.arc(16.5f, .35f, 4, 6); p.outer(20.68f, 7); p.zigzag(22.6f, 22.9f, 3, 6); p.dash(23.6f, 0, 3).swap(7);
+        // Items
+        p.cubes(.45f); p.cubes(2.2f); p.cubes(4.62f); p.cubes(7.35f); p.cubes(10.5f); p.cubes(13.35f); p.cubes(17.62f, 0, 5); p.cubes(20.2f); p.charge(12.45f, 5); p.chamber(14.35f, 0, 3.4f); p.ring(14.7f, 9); p.ring(8.6f, -11);
+        // Hazards: flares that sweep across, and the arms of the core
+        p.sweeper(6.55f, 8, 3.6f, 0); p.sweeper(12.2f, 8, 3.8f, 1); p.rotor(22.35f, 8, 6.5f); p.sweeper(23.25f, 8, 3.4f, 0); p.corrupt(19.5f, 0, 5, 7, 4.4f, 0);
         break;
     }
     return p;
 }
 
-struct Raw { V3 p, u, r; float half, l, r2, bowl, lift, knot; uint8_t flags; };
+struct Raw { V3 p, u, r; float half, l, r2, bowl, knot; uint8_t flags; };
 }  // namespace
-
-float Track::spine(const Sample& k) { return k.flags & TF_SPLIT ? 1 : 0; }
 
 float Track::height(const Sample& k, float lat) {
     const float t = clampf((fabsf(lat) / k.half - .35f) / .65f, 0, 1.4f);
-    float h = k.bowl * t * t;
-    if (k.lift > 0) h += k.lift * clampf((lat - SPINE + 2) / 2, 0, 1);
-    return h;
+    return k.bowl * t * t;
 }
 V3 Track::normal(const Sample& k, float lat) const {
     const float d = 30, a = height(k, lat - d), b = height(k, lat + d);
-    if (fabsf(b - a) > 100) return k.u;
     return norm(k.u * (2 * d) - k.r * (b - a));
 }
 
@@ -155,38 +237,82 @@ void Track::build(int which, bool flip) {
     const Plan pl = plan(id);
     const int N = int(pl.k.size());
     const float side = flip ? -1.f : 1.f;
-    struct End { V3 in, out, dir; };  // a loop comes out somewhere else than it goes in
+    const float D = float(M_PI) / 180;
+    // First the way round as seen from above: straights, and arcs that touch them. A loop comes out beside where it goes in
+    struct End { V3 in, out, f0, f1; float cut, turn; };
     std::vector<End> e(N);
-    for (int i = 0; i < N; i++) e[i].in = e[i].out = V3(pl.k[i].x * pl.size, pl.k[i].y * side * pl.size, pl.k[i].z) * M;
-    for (int pass = 0; pass < 3; pass++)
-        for (int i = 0; i < N; i++) {
-            const V3 a = e[(i + N - 1) % N].out, b = e[(i + 1) % N].in, d0 = e[i].in - a, d1 = b - e[i].out;
-            const float l0 = len(d0), l1 = len(d1);
-            e[i].dir = norm(d0 * (l1 / l0) + d1 * (l0 / l1));  // the nearer neighbour counts for more
-            if (pl.k[i].ring > 0) {
-                e[i].dir = norm(flat(e[i].dir));
-                e[i].out = e[i].in + cross(V3(0, 0, 1), e[i].dir) * (pl.k[i].side * side * M);
-            }
-        }
-    // A jump is a straight line from lip to landing, off a lip that points up a little
+    for (int i = 0; i < N; i++) e[i].in = e[i].out = V3(pl.k[i].x, pl.k[i].y * side, 0) * M;
     for (int i = 0; i < N; i++)
-        if (pl.k[i].flags & TF_GAP) {
-            const V3 way = norm(flat(e[(i + 1) % N].in - e[i].out));
-            e[i].dir = norm(way + V3(0, 0, .2f));
-            e[(i + 1) % N].dir = norm(way - V3(0, 0, .16f));
+        if (pl.k[i].ring > 0) e[i].out = e[i].in + cross(V3(0, 0, 1), norm(e[i].in - e[(i + N - 1) % N].out)) * (pl.k[i].side * side * M);
+    for (int i = 0; i < N; i++) {
+        e[i].f0 = norm(e[i].in - e[(i + N - 1) % N].out);
+        e[i].f1 = norm(e[(i + 1) % N].in - e[i].out);
+        e[i].turn = pl.k[i].ring > 0 ? 0 : atan2f(cross(e[i].f0, e[i].f1).z, dot(e[i].f0, e[i].f1));
+        e[i].cut = pl.k[i].bend * M * tanf(fabsf(e[i].turn) / 2);  // where its arc begins and ends
+    }
+    struct Dot { V3 p; float knot; };
+    std::vector<Dot> way;
+    for (int i = 0; i < N; i++) {  // from the middle of one corner to the middle of the next
+        const int j = (i + 1) % N;
+        const float r0 = pl.k[i].bend * M, r1 = pl.k[j].bend * M, a0 = fabsf(e[i].turn) / 2 * r0, a1 = fabsf(e[j].turn) / 2 * r1;
+        const float straight = fmaxf(0, len(e[j].in - e[i].out) - e[i].cut - e[j].cut), all = a0 + straight + a1;
+        const int steps = int(all / 40) + 2;
+        auto arc = [&](const End& c, V3 at, V3 f, float r, float s, float way) {  // s along an arc that begins at a place in a direction. way: 1 forwards
+            const float sign = c.turn < 0 ? -1.f : 1.f, a = s / r;
+            return at + f * (way * r * sinf(a)) + cross(V3(0, 0, 1), f) * (sign * r * (1 - cosf(a)));
+        };
+        for (int q = 0; q < steps; q++) {
+            const float s = all * q / steps;
+            V3 p;
+            if (s < a0) p = arc(e[i], e[i].out + e[i].f1 * e[i].cut, e[i].f1, r0, a0 - s, -1);
+            else if (s <= a0 + straight) p = e[i].out + e[i].f1 * (e[i].cut + s - a0);
+            else p = arc(e[j], e[j].in - e[j].f0 * e[j].cut, e[j].f0, r1, s - a0 - straight, 1);
+            way.push_back({p, i + float(q) / steps});
         }
-    // A dense chain of points first
-    std::vector<Raw> raw;
+    }
+    // Then smoother: a bend begins little by little
+    const int W = int(way.size());
+    for (int pass = 0; pass < 2; pass++) {
+        std::vector<Dot> from = way;
+        for (int i = 0; i < W; i++) {
+            V3 sum;
+            bool whole = true;
+            for (int j = -7; j <= 7; j++) { const V3 p = from[(i + j + W) % W].p; whole &= len(p - from[i].p) < 700; sum += p; }
+            if (whole) way[i].p = sum * (1 / 15.f);
+        }
+    }
+    // How high it is: a smooth line through the corners' heights. A jump is a straight line from lip to landing, off a lip that points up a little
+    std::vector<int> begin(N + 1, W);
+    for (int i = W - 1; i >= 0; i--) begin[int(way[i].knot)] = i;
+    std::vector<float> run(1, 0.f), slope(N), arrive(N);
+    for (int i = 0; i < W; i++) { const float d = len(way[(i + 1) % W].p - way[i].p); run.push_back(run[i] + (d > 700 ? 0 : d)); }
+    auto between = [&](int i) { return run[begin[i + 1]] - run[begin[i]]; };
+    for (int i = 0; i < N; i++) {
+        const int a = (i + N - 1) % N, b = (i + 1) % N;
+        const float l0 = between(a), l1 = between(i), s0 = (pl.k[i].z - pl.k[a].z) * M / l0, s1 = (pl.k[b].z - pl.k[i].z) * M / l1;
+        slope[i] = s0 * s1 <= 0 ? 0 : 2 * s0 * s1 / (s0 + s1);  // never beyond either of them
+        arrive[i] = slope[i];
+    }
+    for (int i = 0; i < N; i++)
+        if (pl.k[i].flags & TF_GAP) { slope[i] = arrive[i] = .2f; slope[(i + 1) % N] = arrive[(i + 1) % N] = -.16f; }
+    float turned = 0;  // whole turns that the road has made about itself
+    std::vector<float> tilt(N);
+    for (int i = 0; i < N; i++) {
+        if (pl.k[i].tilt < 900) { tilt[i] = pl.k[i].tilt; turned = 360 * floorf(tilt[i] / 360 + .5f); continue; }
+        const float bank = pl.k[i].bowlH > 0 || pl.k[i].bend <= 0 ? 0 : fminf(13, fabsf(e[i].turn) / D * .2f) * (e[i].turn * side < 0 ? -1.f : 1.f);
+        tilt[i] = turned + bank;
+    }
     auto frame = [](V3 f, float roll) {
         const V3 r = norm(cross(V3(0, 0, 1), f)), u = cross(f, r);
         const float c = cosf(roll), s = sinf(roll);
         return std::make_pair(u * c + r * s, r * c - u * s);
     };
-    const float D = float(M_PI) / 180;
-    for (int i = 0; i < N; i++) {
-        const Knot &a = pl.k[i], &b = pl.k[(i + 1) % N];
-        auto put = [&](V3 p, V3 u, V3 r, float t, float from) {
-            const float q = smooth(t);
+    std::vector<Raw> raw;
+    for (int w = 0; w < W; w++) {
+        const int i = int(way[w].knot), n = (i + 1) % N;
+        const Knot &a = pl.k[i], &b = pl.k[n];
+        const float l = between(i), t = (run[w] - run[begin[i]]) / l, t2 = t * t, t3 = t2 * t, q = smooth(t);
+        auto put = [&](V3 p, V3 u, V3 r, float at) {
             Raw o;
             o.p = p; o.u = u; o.r = r;
             o.half = lerpf(a.w, b.w, q) * M;
@@ -194,36 +320,32 @@ void Track::build(int which, bool flip) {
             o.r2 = lerpf(a.r, b.r, q) * M;
             if (flip) std::swap(o.l, o.r2);
             o.bowl = lerpf(a.bowlH, b.bowlH, q) * M;
-            o.lift = lerpf(a.liftH, b.liftH, q) * M;
             o.flags = a.flags;
-            o.knot = i + from;
+            o.knot = at;
             raw.push_back(o);
         };
-        if (a.ring > 0) {
-            const V3 f = e[i].dir, z(0, 0, 1), off = e[i].out - e[i].in;
+        if (w == begin[i] && a.ring > 0) {
+            const V3 f = e[i].f0, z(0, 0, 1), off = e[i].out - e[i].in, from = e[i].in + z * (a.z * M);
             const float R = a.ring * M;
             const V3 r = cross(z, f);
             for (int j = 0; j < 90; j++) {
                 const float t = j / 90.f, q = t * 2 * float(M_PI);
                 // Rounder at the top than at the bottom would be kinder still, but a circle is easy to read from afar
-                put(e[i].in + f * (R * sinf(q)) + z * (R * (1 - cosf(q))) + off * smooth(t), z * cosf(q) - f * sinf(q), r, 0, 0);
+                put(from + f * (R * sinf(q)) + z * (R * (1 - cosf(q))) + off * smooth(t), z * cosf(q) - f * sinf(q), r, float(i));
             }
         }
-        const V3 p0 = e[i].out, p1 = e[(i + 1) % N].in, m0 = e[i].dir * len(p1 - p0), m1 = e[(i + 1) % N].dir * len(p1 - p0);
-        const int steps = int(len(p1 - p0) / 40) + 2;
-        float r0 = a.tilt, r1 = b.tilt;
-        if (i == N - 1 && r0 > 180) r1 += 360;
-        for (int j = 0; j < steps; j++) {
-            const float t = float(j) / steps, t2 = t * t, t3 = t2 * t;
-            const V3 p = p0 * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + p1 * (3 * t2 - 2 * t3) + m1 * (t3 - t2);
-            const V3 d = p0 * (6 * t2 - 6 * t) + m0 * (3 * t2 - 4 * t + 1) + p1 * (6 * t - 6 * t2) + m1 * (3 * t2 - 2 * t);
-            const auto [u, r] = frame(norm(d), lerpf(r0, r1, smooth(t)) * D * side);
-            put(p, u, r, t, t);
-        }
+        V3 p = way[w].p, f = way[(w + 1) % W].p - way[(w + W - 1) % W].p;
+        if (len(f) > 900) f = e[i].f1;
+        p.z = a.z * M * (2 * t3 - 3 * t2 + 1) + slope[i] * l * (t3 - 2 * t2 + t) + b.z * M * (3 * t2 - 2 * t3) + arrive[n] * l * (t3 - t2);
+        const float up = (a.z * M * (6 * t2 - 6 * t) + b.z * M * (6 * t - 6 * t2)) / l + slope[i] * (3 * t2 - 4 * t + 1) + arrive[n] * (3 * t2 - 2 * t);
+        const float r1 = n ? tilt[n] : tilt[n] + turned;
+        const auto [u, r] = frame(norm(norm(flat(f)) + V3(0, 0, up)), lerpf(tilt[i], r1, q) * D * side);
+        put(p, u, r, way[w].knot);
     }
     // Then evenly spaced samples along it
     const int R = int(raw.size());
-    std::vector<float> run(R + 1, 0.f), knotAt(R + 1);
+    std::vector<float> knotAt(R + 1);
+    run.assign(R + 1, 0.f);
     for (int i = 0; i < R; i++) { run[i + 1] = run[i] + len(raw[(i + 1) % R].p - raw[i].p); knotAt[i] = raw[i].knot; }
     knotAt[R] = float(N);
     length = run[R];
@@ -239,7 +361,7 @@ void Track::build(int which, bool flip) {
         k.u = norm(lerp(a.u, b.u, t));
         k.r = norm(lerp(a.r, b.r, t));
         k.half = lerpf(a.half, b.half, t); k.outL = lerpf(a.l, b.l, t); k.outR = lerpf(a.r2, b.r2, t);
-        k.bowl = lerpf(a.bowl, b.bowl, t); k.lift = lerpf(a.lift, b.lift, t);
+        k.bowl = lerpf(a.bowl, b.bowl, t);
         k.flags = a.flags;
         if (flip) k.flags = uint8_t((k.flags & ~(TF_OPEN_L | TF_OPEN_R)) | (k.flags & TF_OPEN_L ? TF_OPEN_R : 0) | (k.flags & TF_OPEN_R ? TF_OPEN_L : 0));
         k.s = s;
@@ -249,7 +371,6 @@ void Track::build(int which, bool flip) {
         k.f = norm(sample[wrap(i + 1)].pos - sample[wrap(i - 1)].pos);
         k.u = norm(k.u - k.f * dot(k.u, k.f));
         k.r = cross(k.u, k.f);
-        // Mirroring keeps the high road on the same drawn side, so it moves with everything else
         if (k.outL < 60) k.outL = 0;
         if (k.outR < 60) k.outR = 0;
     }
@@ -280,31 +401,100 @@ void Track::build(int which, bool flip) {
     }
 
     auto place = [&](float at) {
+        at -= N * floorf(at / N);
         const int j = int(std::lower_bound(knotAt.begin(), knotAt.end(), at) - knotAt.begin());
         return wrapS(run[std::min(j, R)]);
     };
     features.clear(); hazards.clear(); cubes.clear(); cuts.clear();
-    int rows = 0;
-    for (const Put& f : pl.f) {
-        Feature o{f.kind, place(f.at), f.lat * side * M, f.w * M, f.len * M, f.h * M};
-        if (f.kind != FT_CUBES) { features.push_back(o); continue; }
-        const int row = rows++ % 3 ? 2 : 3;
-        for (int i = 0; i < row; i++) {
-            const Sample k = at(o.s);
-            const float lat = o.lat + o.w * (2.f * i / (row - 1) - 1) * (row == 2 ? .6f : 1.f);
-            cubes.push_back({o.s, lat, surface(k, lat) + normal(k, lat) * 85, normal(k, lat)});
-        }
-    }
-    for (const Risk& z : pl.z) hazards.push_back({z.kind, place(z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.period, z.phase});
-
-    for (const Back& c : pl.c)  // no slow ground in front of a way in or out
+    for (const Way& c : pl.c)  // no slow ground in front of a way in or out
         for (float s : {place(c.from), place(c.to)})
             for (Sample& k : sample) {
                 float d = k.s - s;
                 d -= length * floorf(d / length + .5f);
-                (c.side * int(side) < 0 ? k.outL : k.outR) *= smooth(clampf((fabsf(d) - 1300) / 900, 0, 1));
+                (c.side * int(side) < 0 ? k.outL : k.outR) *= smooth(clampf((fabsf(d) - 1300 - c.half * 200) / 900, 0, 1));
             }
-    for (const Back& c : pl.c) { Cut o{place(c.from), place(c.to), int8_t(c.side * int(side))}; open(o); cuts.push_back(std::move(o)); }
+    for (const Way& c : pl.c) {
+        Cut o;
+        o.from = place(c.from); o.to = place(c.to); o.side = int8_t(c.side * int(side)); o.laps = uint8_t(c.laps);
+        o.route = !c.node.empty();
+        o.half = c.half * M;
+        const Sample a = at(o.from), b = at(o.to);
+        const float out = o.side;
+        std::vector<V3> p;
+        std::vector<int> near;
+        std::vector<float> roll;
+        if (!o.route) {  // a backdoor goes straight through whatever is between
+            const float slant = .72f, merge = .52f;  // radians between the two ways
+            const V3 p0 = surface(a, out * (a.half - o.half - 70)), p1 = surface(b, out * (b.half - o.half - 70));
+            const float far = len(p1 - p0) * 1.05f;
+            const V3 m0 = (a.f * cosf(slant) + a.r * (out * sinf(slant))) * far, m1 = (b.f * cosf(merge) - b.r * (out * sinf(merge))) * far;
+            for (int i = 0; i <= 400; i++) {
+                const float t = i / 400.f, t2 = t * t, t3 = t2 * t;
+                p.push_back(p0 * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + p1 * (3 * t2 - 2 * t3) + m1 * (t3 - t2));
+                near.push_back(wrap(int((t < .5f ? o.from : o.to) / length * n())));
+                roll.push_back(0);
+            }
+        } else {  // a route follows the road, at its own distance from it
+            struct Stop { float s, lat, up, roll; };
+            std::vector<Stop> stop{{0, out * (a.half - o.half - 70), 0, 0}};
+            const float all = wrapS(o.to - o.from);
+            for (const Node& q : c.node) stop.push_back({wrapS(place(q.at) - o.from), q.lat * side * M, q.up * M, q.roll * side * D});
+            stop.push_back({all, out * (b.half - o.half - 70), 0, 0});
+            const int S = int(all / 60);
+            size_t j = 0;
+            for (int i = 0; i <= S; i++) {
+                const float s = all * i / S;
+                while (j + 2 < stop.size() && stop[j + 1].s < s) j++;
+                const Stop &x = stop[j], &y = stop[j + 1];
+                const float t = (s - x.s) / (y.s - x.s), q = smooth(t), soft = lerpf(t, q, .75f);
+                const Sample k = at(o.from + s);
+                p.push_back(k.pos + norm(cross(V3(0, 0, 1), k.f)) * lerpf(x.lat, y.lat, soft) + V3(0, 0, lerpf(x.up, y.up, q)));
+                near.push_back(wrap(int(k.s / length * n())));
+                roll.push_back(lerpf(x.roll, y.roll, q));
+            }
+            for (int pass = 0; pass < 60; pass++) {
+                const std::vector<V3> was = p;
+                for (int i = 2; i + 2 <= S; i++) p[i] = (was[i - 2] + was[i - 1] + was[i] + was[i + 1] + was[i + 2]) * .2f;
+            }
+        }
+        open(o, p, near, roll);
+        if (o.route) { const float road = o.to - o.from; o.quick = clampf(o.length / (road < 0 ? road + length : road) * 1.05f, 1, 1.4f); }
+        cuts.push_back(std::move(o));
+    }
+    auto spot = [&](int way, float at) {  // on a route: from where it has left the road to where it meets it again
+        return way < 0 ? place(at) : lerpf(float(cuts[way].in), float(cuts[way].out), at) * cuts[way].step();
+    };
+    int rows = 0;
+    for (const Put& f : pl.f) {
+        Feature o{f.kind, spot(f.way, f.at), f.lat * side * M, f.w * M, f.len * M, f.kind == FT_BELT ? f.h : f.h * M};
+        o.way = int8_t(f.way); o.laps = uint8_t(f.laps); o.swing = f.swing * M; o.period = f.period; o.other = f.other * side * M;
+        const Sample k = on(o.way, o.s);
+        if (f.outer) {
+            int j = f.bend >= 0 ? f.bend % N : int(ceilf(f.at)) % N;
+            while (f.bend < 0 && fabsf(e[j].turn) < .3f) j = (j + 1) % N;
+            o.lat = (e[j].turn > 0 ? -1.f : 1.f) * f.lat * M;
+        }
+        if (f.kind == FT_KICK) o.lat = f.lat * side * (k.half - 260);
+        if (f.kind != FT_CUBES) features.push_back(o);
+        if (f.box) {
+            const Sample q = on(o.way, o.s + 760);
+            const float lat = o.lat * (1 - 110 / fabsf(o.lat));
+            cubes.push_back({q.s, lat, surface(q, lat) + q.u * 215, q.u});
+        }
+        if (f.kind != FT_CUBES) continue;
+        const int row = f.way >= 0 ? 2 : rows++ % 3 ? 2 : 3;
+        for (int i = 0; i < row; i++) {
+            const float wide = f.way >= 0 ? 260 : o.w, lat = o.lat + wide * (2.f * i / (row - 1) - 1) * (row == 2 && f.way < 0 ? .6f : 1.f);
+            Cube c{k.s, lat, surface(k, lat) + normal(k, lat) * 85, normal(k, lat)};
+            c.way = o.way;
+            cubes.push_back(c);
+        }
+    }
+    for (const Risk& z : pl.z) {
+        Hazard o{z.kind, spot(z.way, z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.period, z.phase};
+        o.way = int8_t(z.way); o.laps = uint8_t(z.laps);
+        hazards.push_back(o);
+    }
 
     // The line: a band pulled tight between the edges, so that it cuts every corner
     std::vector<float> lat(count, 0.f), room(count);
@@ -314,7 +504,7 @@ void Track::build(int which, bool flip) {
             const Sample &a = sample[wrap(i - 3)], &b = sample[wrap(i + 3)], &k = sample[i];
             const V3 mid = (a.pos + a.r * lat[wrap(i - 3)] + b.pos + b.r * lat[wrap(i + 3)]) * .5f;
             float to = dot(mid - k.pos, k.r);
-            if (k.flags & (TF_SPLIT | TF_GAP)) to *= .9f;
+            if (k.flags & TF_GAP) to *= .9f;
             lat[i] = clampf(lerpf(lat[i], to, .8f), -room[i], room[i]);
         }
     for (int i = 0; i < count; i++) {
@@ -328,41 +518,38 @@ void Track::build(int which, bool flip) {
     traffic();
 }
 
-void Track::open(Cut& c) {
+void Track::open(Cut& c, const std::vector<V3>& p, const std::vector<int>& near, const std::vector<float>& roll) {
     const Sample a = at(c.from), b = at(c.to);
-    c.half = 270;
-    const float out = c.side, slant = .72f, merge = .52f;  // radians between the two ways
-    const V3 p0 = surface(a, out * (a.half - c.half - 70)), p1 = surface(b, out * (b.half - c.half - 70));
-    const float far = len(p1 - p0) * 1.05f;
-    const V3 m0 = (a.f * cosf(slant) + a.r * (out * sinf(slant))) * far, m1 = (b.f * cosf(merge) - b.r * (out * sinf(merge))) * far;
-    std::vector<V3> p;
-    for (int i = 0; i <= 400; i++) {
-        const float t = i / 400.f, t2 = t * t, t3 = t2 * t;
-        p.push_back(p0 * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + p1 * (3 * t2 - 2 * t3) + m1 * (t3 - t2));
-    }
-    for (int i = 0; i < 400; i++) c.length += len(p[i + 1] - p[i]);
+    const float out = c.side;
+    const int P = int(p.size()) - 1;
+    for (int i = 0; i < P; i++) c.length += len(p[i + 1] - p[i]);
     const int N = int(c.length / 120) + 1;
     c.sample.resize(N);
+    std::vector<int> mark(N);  // the road's sample beside each of its own
     float run = 0;
     for (int i = 0, j = 0; i < N; i++) {
         const float s = c.length * i / (N - 1);
-        while (j < 399 && run + len(p[j + 1] - p[j]) < s) { run += len(p[j + 1] - p[j]); j++; }
+        while (j < P - 1 && run + len(p[j + 1] - p[j]) < s) { run += len(p[j + 1] - p[j]); j++; }
         Sample& k = c.sample[i];
         k = Sample{};
         k.pos = lerp(p[j], p[j + 1], clampf((s - run) / len(p[j + 1] - p[j]), 0, 1));
         k.half = c.half;
+        mark[i] = near[j];
         const float t = i / float(N - 1);
-        k.u = norm(lerp(a.u, b.u, smooth(t)));
+        const V3 f = norm(p[j + 1] - p[j]), r0 = norm(cross(V3(0, 0, 1), f));
+        k.u = c.route ? cross(f, r0) * cosf(roll[j]) + r0 * sinf(roll[j]) : norm(lerp(a.u, b.u, smooth(t)));
+        if (fabsf(roll[j]) > .4f) k.flags |= TF_MAG;
         // Where it still runs over the road it lies just beneath it
-        const Place q = locate(k.pos, wrap(int((t < .5f ? c.from : c.to) / length * n())));
+        const Place q = locate(k.pos, mark[i]);
         const Sample main = at(q.s);
-        const float beyond = q.lat * out - main.half, on = 1 - smooth(clampf(beyond / 700, 0, 1));
+        const float beyond = q.lat * out - main.half, end = fminf(s, c.length - s);
+        const float on = (1 - smooth(clampf(beyond / (c.route ? 1700 : 700), 0, 1))) * (c.route ? 1 - smooth((end - 4200) / 1400) : 1);
         k.pos += main.u * ((q.up + 4) * -on);
         k.u = norm(lerp(k.u, main.u, on));
     }
     auto edge = [&](int i, float e, bool start, float& s) {  // how far beyond the road's edge one rim of it is
         const Sample& k = c.sample[i];
-        const Place q = locate(k.pos + k.r * (e * k.half), wrap(int((start ? c.from : c.to) / length * n())));
+        const Place q = locate(k.pos + k.r * (e * k.half), mark[i]);
         const Sample main = at(q.s);
         s = q.s;
         return q.lat * out - main.half - (out < 0 ? main.outL : main.outR);
@@ -434,7 +621,7 @@ void Track::mouth(Cut& c, bool in) {
     for (int e = 0; e < 2; e++)
         for (int& i = start[e]; i < N / 2; i++) {  // the first place on the rim that is well away from the road and from the wall's end
             const V3 p = rim(e, i);
-            const Place q = locate(p, wrap(base));
+            const Place q = locate(p, wrap(base + int(dot(p - sample[wrap(base)].pos, sample[wrap(base)].f) / (length / n()))));
             const Sample k = at(q.s);
             if (q.lat * c.side - k.half - (c.side < 0 ? k.outL : k.outR) > 70 && dot(p - end[e], cut(i).f) * (in ? 1 : -1) > 70) break;
         }
@@ -460,7 +647,7 @@ void Track::mouth(Cut& c, bool in) {
             const float t = float(j) / C;
             V3 p = lerp(side[0][r], side[1][r], t) + (foot(m.first + j) - lerp(end[0], end[1], t)) * (1 - float(r) / Cut::Mouth::ROWS);
             // It leaves the road level with it, and comes up or down to the backdoor little by little
-            const Place q = locate(p, wrap(base));
+            const Place q = locate(p, wrap(base + int(dot(p - sample[wrap(base)].pos, sample[wrap(base)].f) / (length / n()))));
             const Sample k = at(q.s);
             const float edge = height(k, c.side * (k.half + (c.side < 0 ? k.outL : k.outR)));
             p += k.u * ((edge - dot(p - k.pos, k.u)) * (1 - smooth(float(r) / Cut::Mouth::ROWS)));
@@ -471,18 +658,23 @@ void Track::mouth(Cut& c, bool in) {
 Sample Track::road(const Place& p, float ahead, int door) const {
     int c = p.cut;
     float x = 0;
-    if (c >= 0) x = p.j * (cuts[c].length / (cuts[c].sample.size() - 1)) + ahead;
+    if (c >= 0) x = p.d + ahead;
     else if (door >= 0) {
         float d = cuts[door].from - p.s;
         d -= length * floorf(d / length + .5f);
-        x = ahead - d + cuts[door].in * (cuts[door].length / (cuts[door].sample.size() - 1));
+        x = ahead - d + cuts[door].in * cuts[door].step();
         if (x > 0) c = door;
     }
     if (c < 0) return at(p.s + ahead);
     const Cut& k = cuts[c];
-    const float step = k.length / (k.sample.size() - 1), end = k.out * step;
-    if (x > end) return at(k.to + x - end);
-    const float q = clampf(x / step, 0, float(k.sample.size() - 1));
+    const float end = k.out * k.step();
+    return x > end ? at(k.to + x - end) : on(c, x);
+}
+
+Sample Track::on(int way, float s) const {
+    if (way < 0) return at(s);
+    const Cut& k = cuts[way];
+    const float q = clampf(s / k.step(), 0, float(k.sample.size() - 1));
     const int i = std::min(int(q), int(k.sample.size()) - 2);
     const Sample &a = k.sample[i], &b = k.sample[i + 1];
     const float t = q - i;
@@ -496,18 +688,27 @@ Sample Track::road(const Place& p, float ahead, int door) const {
     return o;
 }
 
+float Track::ahead(const Place& p, int way, float s) const {
+    if (p.cut != way) return 1e9f;
+    if (way >= 0) return s - p.d;
+    const float d = s - p.s;
+    return d - length * floorf(d / length + .5f);
+}
+
 Track::Place Track::locate(V3 p, const Place& was) const {
     auto inside = [&](int c) {
         const Cut& k = cuts[c];
         int best = 0;
         float d = 1e18f;
-        for (size_t i = 0; i < k.sample.size(); i++) { const V3 q = p - k.sample[i].pos; if (dot(q, q) < d) { d = dot(q, q); best = int(i); } }
+        const int from = was.cut == c ? std::max(0, was.j - 8) : 0, to = was.cut == c ? std::min(int(k.sample.size()), was.j + 9) : int(k.sample.size());
+        for (int i = from; i < to; i++) { const V3 q = p - k.sample[i].pos; if (dot(q, q) < d) { d = dot(q, q); best = i; } }
         const Sample& e = k.sample[best];
         const V3 q = p - e.pos;
         Place o;
         o.s = e.s; o.i = int(o.s / length * n()) % n();
         o.lat = dot(q, e.r); o.up = dot(q, e.u);
         o.cut = int8_t(c); o.j = int16_t(best);
+        o.d = clampf(best * k.step() + clampf(dot(q, e.f), -k.step(), k.step()), 0, k.length);
         return o;
     };
     if (was.cut >= 0) {
@@ -530,98 +731,131 @@ Track::Place Track::locate(V3 p, const Place& was) const {
     return o;
 }
 
-// Wherever the road is open for long enough and nothing else moves on it, the city's machines use it too: in the
-// direction of the race on the right of the dotted line, and against it on the left. Some of them carry something.
+// The city's machines drive all the way round, in the direction of the race on the right and against it on the left.
+// They float on two rails, which lead past whatever stands on the road, over it, and round every loop.
 void Track::traffic() {
-    std::vector<uint8_t> free(n());
-    for (int i = 0; i < n(); i++) {
-        const Sample& k = sample[i];
-        free[i] = !(k.flags & (TF_GAP | TF_MAG | TF_SPLIT)) && k.u.z > .75f && k.bowl < 30 && fabsf(k.bend) < 1 / 2300.f && fabsf(k.f.z) < .45f;
-    }
-    auto close = [&](float from, float to) { for (int i = 0; i < n(); i++) { float d = sample[i].s - from; d -= length * floorf(d / length); if (d < to - from) free[i] = 0; } };
-    close(-2600, 2600);  // the grid
-    for (const Feature& f : features) {
-        if (f.kind == FT_RAMP) close(f.s - 300, f.s + 2200);
-        if (f.kind == FT_CHAMBER) close(f.s - 300, f.s + f.len + 300);
-    }
-    for (int i = 0; i < n(); i++) if (sample[i].flags & TF_GAP) close(sample[i].s - 200, sample[i].s + 2600);  // where cars come down
-    for (const Cut& c : cuts) close(c.to - 900, c.to + 900);                                                  // and where they come out
-    for (const Hazard& z : hazards) close(z.s - 1300, z.s + 1300 + (z.kind == HZ_CORRUPT ? z.len : 0));
-    // Which one comes next, on the right and on the left
-    static constexpr Look WITH[6] = {LK_RAMP, LK_COURIER, LK_TRAIN, LK_RAMP, LK_SERVER, LK_RIG}, AGAINST[5] = {LK_TRAIN, LK_COURIER, LK_RIG, LK_COURIER, LK_SERVER};
-    int with = id, against = id, carriers = 0, load = id;
-    for (int i = 0, run = 0; i < n(); i++) {
-        if (free[i]) run++;
-        if (run && (!free[i] || i == n() - 1)) {
-            const float from = sample[wrap(i - run)].s + 200, len = run * length / n() - 400;
-            run = 0;
-            if (len < 6500) continue;
-            const int each = clampf(floorf(len / 5600), 1, 3);
-            for (int j = 0; j < each * 2; j++) {
-                Look look = j & 1 ? AGAINST[against++ % 5] : WITH[with++ % 6];
-                if (look == LK_RAMP && carriers == CARRIERS) look = LK_RIG;
-                carriers += look == LK_RAMP;
-                const Build& b = BUILDS[look];
-                const float phase = len * (j / 2 + (j & 1 ? .5f : .1f)) / each;
-                hazards.push_back({HZ_TANKER, from, j & 1 ? -.5f : .5f, b.w, b.len, b.h, j & 1 ? -620.f : 760.f, phase, look, len});
-                const int8_t on = int8_t(hazards.size() - 1);
-                auto carry = [&](std::vector<Cube>& to, V3 off) { Cube c{from, 0, {}, {0, 0, 1}}; c.on = on; c.off = off; to.push_back(c); };
-                if (look == LK_RAMP) {
-                    if (load++ % 3) for (float x : {-20.f, 190.f}) carry(data, {x, 0, Hazard::DECK + 55});
-                    else carry(cubes, {110, 0, Hazard::DECK + 85});
-                }
-                if (look == LK_COURIER) carry(cubes, {-430, 0, 85});  // behind it, whichever way it goes
+    const float step = length / n();
+    for (int against = 0; against < 2; against++) {
+        std::vector<Rail>& to = rail[against];
+        const float side = against ? -1.f : 1.f;
+        to.resize(n());
+        for (int i = 0; i < n(); i++) to[i] = {side * sample[i].half * .5f, 0};
+        std::vector<Rail> want = to;
+        auto past = [&](float from, float len, float lat, float w, float up) {  // round something, if there is room, or else over it
+            const int a = int((from - 1500) / step), b = int((from + len + 1500) / step);
+            const Sample k = at(from);
+            const float edge = side * (k.half - 210);
+            const bool clear = fabsf(want[wrap((a + b) / 2)].lat - lat) > w + 230, room = fabsf(edge - lat) > w + 215;
+            if (clear) return;
+            for (int i = a; i <= b; i++) { Rail& r = want[wrap(i)]; if (room) r.lat = side * fmaxf(r.lat * side, edge * side); else r.up = fmaxf(r.up, up); }
+        };
+        for (const Feature& f : features) {
+            if (f.way >= 0) continue;
+            if (f.kind == FT_RAMP) past(f.s, f.len, f.lat, f.w, 330);
+            if (f.kind == FT_CHAMBER) past(f.s, f.len, f.lat, f.w + 130, 520);
+        }
+        for (const Hazard& z : hazards) {
+            if (z.way >= 0) continue;
+            switch (z.kind) {
+            case HZ_ROTOR: past(z.s - z.w, 2 * z.w, z.lat, 1e4f, 320); break;
+            case HZ_SWEEPER: past(z.s, 0, 0, 1e4f, 340); break;
+            case HZ_WORM: past(z.s - z.len, 2 * z.len, 0, 1e4f, 320); break;
+            case HZ_POPUP: past(z.s, 0, 0, 1e4f, 350); break;
+            case HZ_SLIDER: past(z.s - z.len, 2 * z.len, 0, 1e4f, 330); break;
+            case HZ_TROJAN: past(z.s, 0, z.lat, 80, 290); break;
+            case HZ_PRESS: past(z.s, 0, z.lat, z.w, 1330); break;
+            default: break;
             }
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            to = want;
+            for (int i = 0; i < n(); i++) { Rail sum{0, 0}; for (int j = -4; j <= 4; j++) { const Rail& q = to[wrap(i + j)]; sum.lat += q.lat / 9; sum.up += q.up / 9; } want[i] = sum; }
+        }
+        to = want;
+    }
+    static constexpr Look WITH[6] = {LK_RAMP, LK_COURIER, LK_TRAIN, LK_RAMP, LK_SERVER, LK_RIG}, AGAINST[5] = {LK_TRAIN, LK_COURIER, LK_RIG, LK_COURIER, LK_SERVER};
+    int room = CARRIERS, load = id;
+    for (const Hazard& z : hazards) room -= z.kind == HZ_SLIDER;
+    const float clear = 9000;  // nothing is near the grid when the race starts
+    for (int against = 0; against < 2; against++) {
+        static constexpr int COUNT[8] = {6, 5, 4, 11, 6, 3, 4, 4}, MEET[8] = {5, 4, 3, 9, 5, 3, 3, 3};  // Skyline Exchange is all about it
+        const int count = (against ? MEET : COUNT)[id];
+        for (int j = 0; j < count; j++) {
+            Look look = against ? AGAINST[(j + id) % 5] : WITH[(j + id) % 6];
+            if (look == LK_RAMP && room-- <= 0) look = LK_RIG;
+            const Build& b = BUILDS[look];
+            const float s = clear + (length - 2 * clear) * (j + (against ? .5f : 0)) / count;
+            hazards.push_back({HZ_TANKER, s, 0, b.w, b.len, b.h, against ? -620.f : 760.f, 0, look});
+            const int8_t on = int8_t(hazards.size() - 1);
+            auto carry = [&](std::vector<Cube>& to, V3 off) { Cube c{s, 0, {}, {0, 0, 1}}; c.on = on; c.off = off; to.push_back(c); };
+            if (look == LK_RAMP) {
+                if (load++ % 3) for (float x : {-20.f, 190.f}) carry(data, {x, 0, Hazard::DECK + 55});
+                else carry(cubes, {110, 0, Hazard::DECK + 85});
+            }
+            if (look == LK_COURIER) carry(cubes, {-430, 0, 85});  // behind it, whichever way it goes
         }
     }
 }
 
+Track::Rail Track::lane(bool against, float s) const {
+    const float x = wrapS(s) / length * n();
+    const int i = int(x) % n();
+    const Rail &a = rail[against][i], &b = rail[against][wrap(i + 1)];
+    return {lerpf(a.lat, b.lat, x - int(x)), lerpf(a.up, b.up, x - int(x))};
+}
+
 // Modules stand side by side in short strips across the road, far apart. A strip hangs over every other ramp and
-// every gap, and one waits in every backdoor.
+// every gap, some ride on the sliders, and more wait along every other way.
 void Track::scatter() {
     constexpr float APART = 200;
     data.clear();
-    auto put = [&](float s, float lat, float up) {
+    auto put = [&](int way, float s, float lat, float up) {
         if (data.size() >= MAX_DATA) return;
-        const Sample k = at(s);
-        const float room = k.half - (k.flags & (TF_OPEN_L | TF_OPEN_R) ? 330 : 150);
+        const Sample k = on(way, s);
+        const float room = k.half - (k.flags & (TF_OPEN_L | TF_OPEN_R) ? 330 : 100);
         lat = clampf(lat, -room, room);
         const V3 u = normal(k, lat);
-        data.push_back({wrapS(s), lat, surface(k, lat) + u * up, u});
+        Cube c{k.s, lat, surface(k, lat) + u * up, u};
+        c.way = int8_t(way);
+        data.push_back(c);
     };
-    auto strip = [&](float s, float mid, float up, int count) { for (int j = 0; j < count; j++) put(s, mid + (j - (count - 1) * .5f) * APART, up); };
+    auto strip = [&](int way, float s, float mid, float up, int count) { for (int j = 0; j < count; j++) put(way, s, mid + (j - (count - 1) * .5f) * APART, up); };
+    for (size_t c = 0; c < cuts.size(); c++) {  // the pay for finding it
+        const Cut& q = cuts[c];
+        const int rows = q.route ? int(clampf((q.out - q.in) * q.step() / 9000, 1, 3)) : 1;
+        for (int j = 0; j < rows; j++) {
+            float s = lerpf(float(q.in), float(q.out), (j + .5f) / rows) * q.step();
+            for (const Feature& f : features) if (f.way == int(c) && fabsf(f.s + f.len / 2 - s) < f.len / 2 + 500) s = f.s + f.len + 700;
+            strip(int(c), s, 0, 55, q.route ? 4 : 3);
+        }
+    }
     int ramps = 0;
     for (const Feature& f : features)
-        if (f.kind == FT_RAMP && ramps++ % 2 == 0) {  // where a car that leaves it at an ordinary speed is after a moment
+        if (f.kind == FT_RAMP && f.way < 0 && ramps++ % 2 == 0) {  // where a car that leaves it at an ordinary speed is after a moment
             const float go = 1700, rise = go * f.h / f.len, t = .32f;
-            strip(f.s + f.len + go * t, f.lat, f.h + rise * t - 325 * t * t + 30, 3);
+            strip(-1, f.s + f.len + go * t, f.lat, f.h + rise * t - 325 * t * t + 30, 3);
         }
     for (int i = 0; i < n(); i++)
         if (sample[i].flags & TF_GAP && !(sample[wrap(i - 1)].flags & TF_GAP)) {
             int e = i;
             while (sample[wrap(e)].flags & TF_GAP) e++;
-            strip(sample[i].s + (e - i) * length / n() * .5f, 0, 110, 3);
+            strip(-1, sample[i].s + (e - i) * length / n() * .5f, 0, 110, 3);
         }
+    for (size_t j = 0; j < hazards.size(); j++)
+        if (hazards[j].kind == HZ_SLIDER)
+            for (float y : {-90.f, 90.f}) if (data.size() < MAX_DATA) { Cube c{hazards[j].s, 0, {}, {0, 0, 1}}; c.on = int8_t(j); c.off = {130, y, Hazard::DECK + 55}; data.push_back(c); }
     auto clear = [&](float from, float to) {
         for (float s = from; s < to; s += STEP) if (at(s).flags & TF_GAP) return false;
         auto hits = [&](float s, float l) { float d = s - from; d -= length * floorf(d / length + .5f); return d < to - from && d + l > 0; };
-        for (const Feature& f : features) if (hits(f.s - 200, f.len + (f.kind == FT_RAMP ? 1100 : 400))) return false;
-        for (const Hazard& z : hazards) if (z.kind != HZ_TANKER && hits(z.s - 500 - (z.kind == HZ_ROTOR ? z.w : 0), 1000 + (z.kind == HZ_CORRUPT ? z.len : z.kind == HZ_ROTOR ? 2 * z.w : 0))) return false;
-        for (const Cube& c : cubes) if (hits(c.s - 350, 700)) return false;
+        for (const Feature& f : features) if (f.way < 0 && hits(f.s - 200, f.len + (f.kind == FT_RAMP ? 1100 : 400))) return false;
+        for (const Hazard& z : hazards) if (z.way < 0 && hits(z.s - 500 - (z.kind == HZ_ROTOR ? z.w : z.kind == HZ_SLIDER ? z.len : 0), 1000 + (z.kind == HZ_CORRUPT ? z.len : z.kind == HZ_ROTOR ? 2 * z.w : z.kind == HZ_SLIDER ? 2 * z.len : 0))) return false;
+        for (const Cube& c : cubes) if (c.way < 0 && hits(c.s - 350, 700)) return false;
         return true;
     };
-    for (const Cut& c : cuts)  // the pay for finding it
-        for (int j = -1; j <= 1 && data.size() < MAX_DATA; j++) {
-            const Sample& k = c.sample[(c.in + c.out) / 2];
-            data.push_back({k.s, 1e5f, k.pos + k.r * (j * 150.f) + k.u * 55, k.u});
-        }
-    int side = mirror ? -1 : 1;
     for (float s = 2400; s < length - 2600;) {
         if (!clear(s - 60, s + 60)) { s += 200; continue; }
-        const Sample k = at(s);
-        if (k.flags & TF_SPLIT) strip(s, k.half * .5f * side, 55, 3), side = -side;  // on one of the two ways
-        else strip(s, k.line * .5f, 55, 4);
-        s += 16000;  // far apart: they are something to steer for, not a carpet
+        strip(-1, s, at(s).line * .5f, 55, 4);
+        s += 15000;  // far apart: they are something to steer for, not a carpet
     }
 }
 
@@ -636,7 +870,7 @@ Sample Track::at(float s) const {
     o.u = norm(lerp(a.u, b.u, t));
     o.r = cross(o.u, o.f);
     o.half = lerpf(a.half, b.half, t); o.outL = lerpf(a.outL, b.outL, t); o.outR = lerpf(a.outR, b.outR, t);
-    o.bowl = lerpf(a.bowl, b.bowl, t); o.lift = lerpf(a.lift, b.lift, t);
+    o.bowl = lerpf(a.bowl, b.bowl, t);
     o.line = lerpf(a.line, b.line, t); o.bend = lerpf(a.bend, b.bend, t);
     o.s = wrapS(s);
     return o;
@@ -671,18 +905,10 @@ int Track::columns(const Sample& k, float* lat, float* h) {
     put(-k.half - k.outL);
     put(-k.half);
     put(-k.half + KERB);
-    put(-k.half * .72f);
-    put(-k.half * .46f);
-    put(-SPINE);
-    put(-10);
-    put(10);
-    put(SPINE);
-    put(k.half * .46f);
-    put(k.half * .72f);
+    for (float x : {-.76f, -.56f, -.36f, 0.f, .36f, .56f, .76f}) put(k.half * x);
     put(k.half - KERB);
     put(k.half);
     put(k.half + k.outR);
-    if (k.lift > 0) { h[8] = k.bowl * 0 + k.lift; h[6] = h[7] = 0; }
     return c;
 }
 
@@ -694,7 +920,7 @@ void Track::collision(TrackMesh& m) const {
     std::vector<Tri> solid;  // what is not ground
     auto vert = [&](V3 p) { m.verts.push_back(p); return uint16_t(m.verts.size() - 1); };
     auto quad = [&](uint16_t a, uint16_t b, uint16_t c, uint16_t d) { m.tris.push_back({a, b, c}); m.tris.push_back({a, c, d}); };
-    constexpr int V = COLS + 4;  // the road, two wall tops and the barrier's
+    constexpr int V = COLS + 2;  // the road and two wall tops
     const int N = n();
     for (const Sample& k : sample) {
         float lat[COLS], h[COLS];
@@ -702,17 +928,13 @@ void Track::collision(TrackMesh& m) const {
         for (int c = 0; c < COLS; c++) vert(k.pos + k.r * lat[c] + k.u * h[c]);
         vert(k.pos + k.r * lat[0] + k.u * (h[0] + CATCH));
         vert(k.pos + k.r * lat[COLS - 1] + k.u * (h[COLS - 1] + CATCH));
-        vert(k.pos + k.u * (k.lift + 130) - k.r * 12);
-        vert(k.pos + k.u * (k.lift + 130) + k.r * 12);
     }
     for (int i = 0; i < N; i++) {
         const Sample &k = sample[i], &q = sample[wrap(i + 1)];
         if (k.flags & TF_GAP) continue;
         const int a = i * V, b = wrap(i + 1) * V;
         auto strip = [&](int x, int y) { quad(uint16_t(a + x), uint16_t(a + y), uint16_t(b + y), uint16_t(b + x)); };
-        const bool split = k.flags & TF_SPLIT;
         for (int c = 0; c + 1 < COLS; c++) {
-            if (split && c >= 5 && c < 8) continue;
             if (c == 0 && k.outL + q.outL < 1) continue;
             if (c == COLS - 2 && k.outR + q.outR < 1) continue;
             strip(c, c + 1);
@@ -724,23 +946,6 @@ void Track::collision(TrackMesh& m) const {
         };
         if (!(k.flags & (TF_OPEN_L | TF_DOOR_L))) wall(COLS, 0);
         if (!(k.flags & (TF_OPEN_R | TF_DOOR_R))) wall(COLS - 1, COLS + 1);
-        if (split) {
-            const size_t from = m.tris.size();
-            strip(5, COLS + 2); strip(COLS + 2, COLS + 3); strip(COLS + 3, 8);
-            solid.insert(solid.end(), m.tris.begin() + from, m.tris.end());
-            m.tris.resize(from);
-            auto cap = [&](int at) {  // the ends slope, so that a car glances off
-                const Sample& e = sample[wrap(at)];
-                const int o = wrap(at) * V;
-                const V3 tip = e.pos + e.f * (at == i ? -420.f : 420.f);
-                const uint16_t t = vert(tip);
-                solid.push_back({uint16_t(o + 5), t, uint16_t(o + COLS + 2)});
-                solid.push_back({uint16_t(o + COLS + 2), t, uint16_t(o + COLS + 3)});
-                solid.push_back({uint16_t(o + COLS + 3), t, uint16_t(o + 8)});
-            };
-            if (!(sample[wrap(i - 1)].flags & TF_SPLIT)) cap(i);
-            if (!(q.flags & TF_SPLIT)) cap(i + 1);
-        }
     }
     for (const Cut& c : cuts) {
         const int base = int(m.verts.size()), from = c.mouth[0].join, to = c.mouth[1].join;
@@ -763,7 +968,7 @@ void Track::collision(TrackMesh& m) const {
     // Ramps stand on the road
     for (const Feature& f : features)
         if (f.kind == FT_RAMP) {
-            const Sample k0 = at(f.s), k1 = at(f.s + f.len);
+            const Sample k0 = on(f.way, f.s), k1 = on(f.way, f.s + f.len);
             uint16_t v[6];
             int j = 0;
             for (float q : {-1.f, 1.f}) {

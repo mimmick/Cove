@@ -158,7 +158,7 @@ void Game::advise(Player& p) {
     else if (race.clock < 9) return;  // every button is on show then
     else if (k.at.cut < 0) {
         if (!p.pad->onRemote && k.trick <= 0 && speed > 700) {  // a remote does tricks by itself
-            for (const Feature& f : t.features) if (f.kind == FT_RAMP) { const float d = Race::distance(t, k.at.s, f.s + f.len); if (d > 0 && d < speed * 1.3f && fabsf(k.at.lat - f.lat) < f.w + 40) now = TIP_TRICK; }
+            for (const Feature& f : t.features) if ((f.kind == FT_RAMP || f.kind == FT_KICK) && f.way < 0) { const float d = Race::distance(t, k.at.s, f.s + f.len); if (d > 0 && d < speed * 1.3f && fabsf(k.at.lat - f.lat) < f.w + 40) now = TIP_TRICK; }
             if (t.at(k.at.s + speed * .6f).flags & TF_GAP) now = TIP_TRICK;
         }
         if (!now && !k.onGround && k.air > .25f && !k.hover && k.boost > 15) now = TIP_HOVER;
@@ -235,11 +235,13 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
     const V3 a = P(o.x[0], o.y[0]);
     gfx::rect(a.x - 3, a.y - 8, 6, 16, rgba(C_YELLOW));
     if (!s) return;
-    for (const Cut& c : race.track.cuts) {  // the backdoor, thin and green
+    for (const Cut& c : race.track.cuts) {  // the other ways, thin. One that is shut is only a shadow
         V3 a;
-        for (int i = 0; i <= 8; i++) {
-            const V3 q = c.sample[c.in + (c.out - c.in) * i / 8].pos, b = P((q.x - mapX) * mapK, ((mirrored ? -q.y : q.y) - mapY) * mapK);
-            if (i) gfx::line(a.x, a.y, b.x, b.y, 2.5f, rgba(0x5dff6a, 200));
+        const uint32_t col = !c.open(s->phase) ? rgba(0xff5a6a, 90) : c.route ? rgba(THEMES[id].accent, 220) : rgba(0x5dff6a, 200);
+        const int N = c.route ? 18 : 8;
+        for (int i = 0; i <= N; i++) {
+            const V3 q = c.sample[c.in + (c.out - c.in) * i / N].pos, b = P((q.x - mapX) * mapK, ((mirrored ? -q.y : q.y) - mapY) * mapK);
+            if (i) gfx::line(a.x, a.y, b.x, b.y, 2.5f, col);
             a = b;
         }
     }
@@ -357,10 +359,26 @@ void Game::hud(const Snapshot& s, Player& p) {
         const float u = x + 88, w = y + 16;
         rect(u - 34, w - 32, 68, 64, rgba(C_INK, 170), -5);
         rect(u - 34, w - 35, 68, 3, edge2); rect(u - 39, w + 32, 68, 3, edge2);
-        if (next) itemIcon(next, u - 2, w, 52, reel ? 130 : 220, time);
+        // One reel for each slot that is still turning: icons ride past on a drum, brightest in the middle
+        auto drum = [&](float cx, float cy, float size) {
+            const float at = r.roll * 11, part = at - floorf(at);
+            for (int k = -1; k <= 1; k++) {
+                const float a = (k + part - .5f) * 1.15f;
+                itemIcon(ItemKind(1 + (int(floorf(at)) - k + 3 * IT_COUNT) % (IT_COUNT - 1)), cx, cy + sinf(a) * size * .62f, size * cosf(a) * .86f, int(210 * cosf(a) * cosf(a)), time);
+            }
+        };
+        const float beat = sinf(time * 4.2f), land = p.slot;
+        if (next && !reel) itemIcon(next, u - 2, w + 1.5f * sinf(time * 3 + 1), 52 * (1 + .3f * land), 220, time); else if (reel && !rolling) drum(u - 2, w, 52);
         if (r.spares > 1 && !reel) { snprintf(t, sizeof t, "x%d", r.spares); text(u + 28, w + 6, 22, white, t, 2); }
         rect(x - 52, y - 54, 104, 4, edge); rect(x - 60, y + 50, 104, 4, edge);
-        if (shown) itemIcon(shown, x - 4, y, 84 * (r.spare || reel ? 1 : pop), rolling ? 150 : 255, time);
+        if (rolling) drum(x - 4, y, 84);
+        else if (shown) {
+            // Light runs round the slot. A new item comes in from the small one, big, with a flash and a ring
+            for (int k = 0; k < 3; k++) { const float a = time * 2.4f + k * 2 * PI / 3; arc(x - 4, y, 45, 48.5f, a, a + .8f, rgba(ITEMS[shown].color, 200)); }
+            arc(x - 4, y, 0, 40 + 3 * beat, 0, 2 * PI, rgba(ITEMS[shown].color, 34 + int(14 * beat)));
+            if (land > .03f) { arc(x - 4, y, 46 + 70 * (1 - land), 52 + 70 * (1 - land), 0, 2 * PI, rgba(C_WHITE, int(230 * land))); rect(x - 52, y - 50, 104, 100, rgba(C_WHITE, int(150 * land * land)), -8); }
+            itemIcon(shown, x - 4 + 92 * land * land, y + 3 * beat + 16 * land * land, 84 * (pop + .03f * beat), 255, time);
+        }
         if (r.count > 1) { snprintf(t, sizeof t, "x%d", r.count); text(x + 40, y + 14, 32, white, t, 2); }
         if (shown && !rolling && numPlayers == 1) {
             text(x + 134, y - 48, 28, rgba(ITEMS[shown].color), ITEMS[shown].name);

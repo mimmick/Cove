@@ -20,11 +20,11 @@ int main(int argc, char** argv) {
         physics::hold(false);
         KartInput in[MAX_CARS]; KartEvents ev;
         int falls = 0, scr = 0; float lap[N] = {}; double sum = 0; int ticks = 0; float maxup = 0;
-        for (int n = 0; n < 120 * 130; n++) {
+        for (int n = 0; n < 120 * 200; n++) {
             for (int i = 0; i < N; i++) {
                 Kart& k = physics::kart(i);
                 const Sample s = t.at(k.at.s + 420 + len(k.vel) * .28f);
-                float to = s.line; if (s.flags & TF_SPLIT) to = s.half * .5f * (i & 1 ? 1 : -1);
+                const float to = s.line;
                 const V3 d = t.surface(s, to) - k.pos;
                 in[i].throttle = 1; in[i].steer = clampf(atan2f(dot(d, k.rot.r), dot(d, k.rot.f)) * 4, -1, 1);
             }

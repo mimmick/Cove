@@ -54,7 +54,7 @@ struct Racer {
     int points = 0;
 };
 enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM, FX_DATA,
-                        FX_POPUP, FX_VIRUS, FX_TROJAN, FX_CLASH, FX_STALL, FX_SCRAPE };
+                        FX_POPUP, FX_VIRUS, FX_TROJAN, FX_CLASH, FX_STALL, FX_SCRAPE, FX_SHIFT };
 struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };  // by: a car, or -2 and below for a hazard, -2 - its kind
 struct RaceEvents : KartEvents {
     Fx fx[32];
@@ -68,6 +68,7 @@ struct Snapshot {
     Kart kart[MAX_CARS];
     V3 shot[MAX_SHOTS];
     float clock = 0;              // seconds since the start, for everything that moves by itself
+    Turnover phase;                  // and what changes from lap to lap
 };
 
 class Race {
@@ -80,6 +81,7 @@ public:
     static constexpr float REV_SOME = .2f, REV_BEST = 1.25f, REV_MOST = 2.05f;
     float revs[MAX_CARS] = {};
     bool running = false;         // the countdown is over
+    Turnover phase;                  // goes by the lap that the leader is in
     float clock = 0;              // seconds since GO. Negative before it
     Racer racer[MAX_CARS];
     Shot shots[MAX_SHOTS];
@@ -104,7 +106,10 @@ public:
     // Where hazards are at a moment. h: how high a press hangs, 0 to 1
     struct Danger { V3 pos; Basis rot; float s, lat, h; };
     Danger danger(const Hazard& z, float t, int part = 0) const;  // h: how high, or how much of it there is, 0 to 1
-    V3 riding(const Cube& c, float t, float& there) const;        // where a box on the city's traffic is, and how much of it there is
+    std::vector<Danger> traffic;                                  // all parts of all the city's machines right now, and the first of each hazard's
+    std::vector<int> first;
+    V3 riding(const Cube& c, float t) const;                      // where a box on the city's traffic is
+    float there(const Hazard& z) const { return Feature::present(z.laps, phase); }
     static float distance(const Track& t, float from, float to);  // along the track, the short way round
 private:
     void use(int i, bool back, RaceEvents& ev);

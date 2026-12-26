@@ -17,7 +17,7 @@ void Bot::deal(int temper, int difficulty) {
     nature.early = around(nature.early, 110);
     nature.hug = around(nature.hug, .1f);
     skill = grade == G_BEGINNER ? 0 : grade == G_ACE ? 2 : grade == G_FAIR ? (difficulty > 0) : difficulty;
-    form = around(0, .014f);
+    form = around(0, .022f);
     if (grade == G_BEGINNER) {  // wide of the line, short timid slides, boost forgotten in the tank, late to see trouble
         nature.hug *= .45f; nature.slide *= .45f; nature.thrift = fmaxf(nature.thrift, 1) * 1.5f; nature.dare = 0; nature.nerve = 1.25f; nature.greed *= .7f; nature.spite *= .6f;
     } else if (grade == G_FAIR) {
@@ -33,48 +33,49 @@ void Bot::think(const Race& r, int me) {
     const Racer& self = r.racer[me];
     const float speed = len(k.vel);
     constexpr float DT = TICK_DT * 8;
-    if ((laneFor -= DT) < 0) { laneFor = 2 + frand() * 4; lane = (frand() * 2 - 1) * 200; }
+    if ((laneFor -= DT) < 0) { laneFor = 2 + frand() * 4; lane = (frand() * 2 - 1) * 260; }
     if (lapSeen != self.lap) {  // a new lap, and another way round it
         lapSeen = self.lap;
         dare = frand() < nature.dare * (skill == 0 ? .4f : 1);
-        side = around((me % 4 - 1.5f) * 95, 110);
-        sway = 70 + frand() * 130;
+        side = around(((me * 5 + self.lap * 3) % 8 - 3.5f) * .19f, .1f);  // its own strip of the road, from edge to edge, as a share of the width
+        sway = 90 + frand() * 200;
         waves = 3 + int(frand() * 5);
         phase = frand() * 6.28f;
     }
     itemWait -= DT;
 
     door = -1;
-    if (dare)
-        for (size_t c = 0; c < t.cuts.size(); c++) { const float d = Race::distance(t, k.at.s, t.cuts[c].from); if (d > -350 && d < 2600) door = int(c); }
-    const bool back = k.at.cut >= 0;
+    // A route is as good as the road, so everybody takes one now and then. A backdoor is for those who dare
+    if (k.at.cut < 0)
+        for (size_t c = 0; c < t.cuts.size(); c++) { if (!t.cuts[c].open(r.phase)) continue; const float d = Race::distance(t, k.at.s, t.cuts[c].from); if (d > -350 && d < 3200 && (t.cuts[c].route ? (me * 7 + self.lap * 5 + int(c) * 3) % 10 < 4 : dare)) door = int(c); }
+    const bool back = k.at.cut >= 0, wide = back && t.cuts[k.at.cut].route;
     auto way = [&](float d) { return t.road(k.at, d, door); };
     const float reach = 380 + speed * .33f;
     const Sample road = way(reach);
     // Its own version of the line. In a bend it keeps closer to it, since there the line is worth the most
-    const float loose = 1 - clampf(fabsf(road.bend) * 1300, 0, .65f);
-    float aim = way(reach + nature.early).line * nature.hug + (lane + side + sway * sinf(phase + waves * 2 * float(M_PI) * k.at.s / t.length)) * loose;
+    const float loose = 1 - clampf(fabsf(road.bend) * 900, 0, .45f), own = side * road.half;
+    float aim = way(reach + nature.early).line * nature.hug * (1 - .45f * loose) + (lane + own + sway * sinf(phase + waves * 2 * float(M_PI) * k.at.s / t.length)) * loose;
     bool open = false;
     for (float d = 0; d < 2200; d += 220) open |= (way(d).flags & (TF_OPEN_L | TF_OPEN_R)) != 0;
-    if (open) aim = road.line * .7f + (lane + side) * .35f;
-    if (road.flags & TF_SPLIT || way(reach + 700).flags & TF_SPLIT) aim = road.half * .5f * (road.flags & TF_SPLIT ? (k.at.lat > 0 ? 1.f : -1.f) : (me & 1 ? 1.f : -1.f));
+    if (open) aim = road.line * .6f + (lane + own) * .4f;
 
     // A box, or a dash panel, if it is not far off the way
     constexpr float FAR = 2400;
+    auto along = [&](const Cube& c) { return Race::distance(t, k.at.s, c.s) + k.at.d; };  // near enough on a way of its own
     float nearest = FAR;
-    if (!(road.flags & TF_SPLIT) && !back && door < 0) {
+    if ((!back || wide) && door < 0) {
         for (const Feature& f : t.features) {
-            const float d = Race::distance(t, k.at.s, f.s);
-            if (f.kind == FT_RAMP || f.kind == FT_SLUDGE || (f.kind == FT_CHARGE && k.boost > 45 + 20 * nature.greed) || d < (f.kind == FT_DASH ? 150 : -f.len) || d > (f.kind == FT_DASH ? fminf(nearest, 1500) : nearest) || fabsf(f.lat - k.at.lat) > fmaxf(d, 60) * .42f * fminf(1, .55f + .4f * nature.greed)) continue;
+            const float d = t.ahead(k.at, f.way, f.s), at = f.here(r.clock + fmaxf(d, 0) / fmaxf(speed, 500) / TEMPO, r.phase);
+            if (f.kind == FT_KICK ? d < 150 || d > 1100 || (me + int(f.s)) % 3 : f.kind == FT_RAMP || f.kind == FT_SLUDGE || f.there(r.phase) < .9f || (f.kind == FT_BELT && f.run(r.phase) < 0) || (f.kind == FT_CHARGE && k.boost > 45 + 20 * nature.greed) || d < (f.kind == FT_DASH ? 150 : -f.len) || d > (f.kind == FT_DASH ? fminf(nearest, 1500) : nearest) || fabsf(at - k.at.lat) > fmaxf(d, 60) * .36f * fminf(1, .55f + .4f * nature.greed)) continue;
             nearest = d;
-            aim = clampf(aim, f.lat - f.w * .7f, f.lat + f.w * .7f);
+            aim = clampf(aim, at - f.w * .7f, at + f.w * .7f);
         }
         if (self.spare == IT_NONE && self.roll <= 0) {
             float best = 1e9f;
             for (size_t c = 0; c < t.cubes.size(); c++) {
-                const float d = Race::distance(t, k.at.s, t.cubes[c].s);
+                const float d = t.ahead(k.at, t.cubes[c].way, t.cubes[c].way >= 0 ? along(t.cubes[c]) : t.cubes[c].s);
                 if (d < 120 || d > 1500 || r.cubeWait[c] * TEMPO > d / fmaxf(speed, 400)) continue;
-                const float off = fabsf(t.cubes[c].lat - k.at.lat - side * .8f);
+                const float off = fabsf(t.cubes[c].lat - k.at.lat - own * .5f);
                 if (off < best && off < d * .4f * fminf(1, .5f + .5f * nature.greed)) { best = off; aim = t.cubes[c].lat; }
             }
             if (best < 1e9f) nearest = 0;
@@ -83,7 +84,7 @@ void Bot::think(const Race& r, int me) {
         if (!open && nearest >= FAR && k.data < FULL_DATA * fminf(1, .45f + .5f * nature.greed) && skill > 0) {
             float best = 700 + 420 * nature.greed;
             for (size_t c = 0; c < t.data.size(); c++) {
-                const float d = Race::distance(t, k.at.s, t.data[c].s);
+                const float d = t.ahead(k.at, t.data[c].way, t.data[c].way >= 0 ? along(t.data[c]) : t.data[c].s);
                 if (d < 160 || d > best || r.dataWait[c] * TEMPO > d / fmaxf(speed, 400)) continue;
                 if (fabsf(t.data[c].lat - k.at.lat) > d * .25f || fabsf(t.data[c].lat - aim) > 160 + 260 * nature.greed) continue;
                 best = d;
@@ -92,7 +93,7 @@ void Bot::think(const Race& r, int me) {
         }
     }
     // The car ahead: into its slipstream, then out of it to pass. And whoever is beside it may get a shove
-    if (!open && !(road.flags & TF_SPLIT) && !back && door < 0)
+    if (!open && !back && door < 0)
         for (int i = 0; i < r.cars; i++) {
             if (i == me) continue;
             const Kart& o = physics::kart(i);
@@ -123,24 +124,28 @@ void Bot::think(const Race& r, int me) {
         aim = lat + (right ? wide : -wide);
         if (fabsf(aim) > road.half - 110) aim = lat - (right ? wide : -wide);
     };
-    if (!carried && !back) for (const Feature& f : t.features) if (f.kind == FT_SLUDGE) avoid(f.s + f.len * .5f, f.lat, f.w + 90, 1700 + f.len * .5f);
+    if (!carried && !back) for (const Feature& f : t.features) if (f.kind == FT_SLUDGE && f.way < 0 && f.there(r.phase) > .5f) avoid(f.s + f.len * .5f, f.lat, f.w + 90, 1700 + f.len * .5f);
     for (const Shot& q : r.shots) if (q.kind == IT_GLITCH) avoid(q.s, q.lat, 210, 1100);
     auto dodge = [&] {
         if (!back) for (size_t n = 0; n < t.hazards.size(); n++) {
             const Hazard& z = t.hazards[n];
-            if (z.kind != HZ_TANKER && z.kind != HZ_ROTOR) continue;
+            if (z.kind != HZ_TANKER && z.kind != HZ_ROTOR && z.kind != HZ_SLIDER) continue;
+            if (z.way >= 0) continue;
             const float d = Race::distance(t, k.at.s, z.s);
-            if (z.kind == HZ_TANKER) {  // the traffic: pass it on the side with more room, or up the ramp if that is straight ahead
-                if (d > 3600 || d < -z.run - 600) continue;
-                const float go = dot(k.vel, t.sample[k.at.i].f) - z.period;
+            if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) {  // the traffic: pass it on the side with more room, or up the ramp if that is straight ahead
+                if (r.first.size() <= n || fabsf(Race::distance(t, k.at.s, r.traffic[r.first[n]].s)) > 5000) continue;
+                const float moves = z.kind == HZ_SLIDER ? 0 : z.period, go = dot(k.vel, t.sample[k.at.i].f) - moves, half = z.kind == HZ_SLIDER ? BUILDS[LK_RAMP].w : z.w;
+                const bool ramp = z.kind == HZ_SLIDER || z.look == LK_RAMP;
                 for (int part = 0; part < z.parts(); part++) {
-                    const Race::Danger o = r.danger(z, r.clock, part);
+                    Race::Danger o = r.traffic[r.first[n] + part];
+                    if (z.kind == HZ_SLIDER) o = r.danger(z, r.clock + fmaxf(d, 0) / fmaxf(speed, 500) / TEMPO);
+                    else if (dot(o.pos - t.surface(t.at(o.s), o.lat), t.at(o.s).u) > 150) continue;  // it flies over whatever is there
                     const float far = Race::distance(t, k.at.s, o.s);
-                    if (o.h <= 0 || far < -z.len - 60 || far > z.len + clampf(go * 1.5f * (.6f + .4f * care), 500, 3600) || fabsf(aim - o.lat) > z.w + 165) continue;
-                    if (z.look == LK_RAMP && (k.at.up > 40 || fabsf(k.at.lat - o.lat) < (far < z.len + 250 ? 150.f : 110.f)) && speed > z.period + 150) { aim = clampf(aim, o.lat - 90, o.lat + 90); continue; }
+                    if (o.h <= 0 || far < -z.len - 60 || far > z.len + clampf(go * 1.5f * (.6f + .4f * care), 500, 3600) || fabsf(aim - o.lat) > half + 165) continue;
+                    if (ramp && (k.at.up > 40 || fabsf(k.at.lat - o.lat) < (far < z.len + 250 ? 150.f : 110.f)) && speed > moves + 150) { aim = clampf(aim, o.lat - 90, o.lat + 90); continue; }
                     const bool right = fabsf(k.at.lat - o.lat) > 60 ? k.at.lat > o.lat : o.lat < 0;
-                    aim = o.lat + (right ? 1.f : -1.f) * (z.w + 175);
-                    if (fabsf(aim) > road.half - 90) aim = o.lat - (right ? 1.f : -1.f) * (z.w + 175);
+                    aim = o.lat + (right ? 1.f : -1.f) * (half + 175);
+                    if (fabsf(aim) > road.half - 90) aim = o.lat - (right ? 1.f : -1.f) * (half + 175);
                 }
                 continue;
             }
@@ -165,10 +170,10 @@ void Bot::think(const Race& r, int me) {
         }
     };
     dodge();
-    for (size_t n = 0; n < t.hazards.size() && !back; n++) {
+    for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
-        const float d = Race::distance(t, k.at.s, z.s);
-        if (z.kind == HZ_TANKER || z.kind == HZ_ROTOR) continue;  // see dodge
+        if (z.kind == HZ_TANKER || z.kind == HZ_ROTOR || z.kind == HZ_SLIDER || z.kind == HZ_RING || z.way != k.at.cut || r.there(z) < .4f) continue;  // see dodge
+        const float d = t.ahead(k.at, z.way, z.s);
         if (d < (z.kind == HZ_CORRUPT ? -z.len : 0) || d > 1700) continue;
         const float eta = fmaxf(d, 0) / fmaxf(speed, 500) / TEMPO;  // on the race clock
         const Race::Danger o = r.danger(z, r.clock + eta);
@@ -212,6 +217,7 @@ void Bot::think(const Race& r, int me) {
             const V3 v = q.p - k.pos;
             const float a = dot(v, k.rot.f);
             if (a < 60 || a > 1000 * care) continue;
+            if (back) continue;
             const Track::Place at = t.locate(q.p, t.wrap(k.at.i + int(a / Track::STEP)));
             const bool right = k.at.lat > at.lat;
             if (right ? aim < at.lat + 110 : aim > at.lat - 110) aim = at.lat + (right ? 110 : -110);
@@ -220,8 +226,9 @@ void Bot::think(const Race& r, int me) {
     dodge();  // whoever made room for others has another look
     if (back || door >= 0) {  // to the door in the wall, and then down the middle
         const Cut& c = t.cuts[back ? k.at.cut : door];
-        if (back || road.half <= c.half + 1) aim = 0;
-        else if (Race::distance(t, k.at.s, c.from) < 1700 && Race::distance(t, k.at.s, c.from) > 0) aim = c.side * (road.half - c.half - 100);
+        if (wide) { if (!nearest || nearest >= FAR) aim = clampf(nearest ? own * .7f + lane * .3f : aim, 170 - road.half, road.half - 170); }
+        else if (back || road.half <= c.half + 1) aim = 0;
+        else if (Race::distance(t, k.at.s, c.from) < (c.route ? 2600 : 1700) && Race::distance(t, k.at.s, c.from) > 0) aim = c.side * (road.half - c.half - 100);
     }
     const float rim = road.half - (road.flags & (TF_OPEN_L | TF_OPEN_R) ? (back ? 170 : 330) : 120);
     // A slide runs wide of its line, so it keeps well clear of sludge on the inside

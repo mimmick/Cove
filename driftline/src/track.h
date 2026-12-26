@@ -1,4 +1,4 @@
-// The eight tracks. Each is a short list of knots, from which everything else is made:
+// The eight tracks. Each is a short list of corners, from which everything else is made:
 // the road, its walls, what you collide with, what you see and the line the bots drive.
 #pragma once
 #include "common.h"
@@ -11,15 +11,14 @@ enum TrackFlag : uint8_t {
     TF_GAP = 2,      // no road here
     TF_OPEN_L = 4,   // no wall on this side: you can fall off
     TF_OPEN_R = 8,
-    TF_SPLIT = 16,   // a barrier down the middle. The right half can also be raised
     TF_TUNNEL = 32,  // hoops of light over the road
-    TF_DOOR_L = 64,  // there is no wall on this side: a backdoor begins or ends
+    TF_DOOR_L = 64,  // there is no wall on this side: another way begins or ends
     TF_DOOR_R = 128,
 };
 struct Sample {
     V3 pos, f, r, u;
     float half, outL, outR;  // half the road's width, and the rough ground beyond it on each side
-    float bowl, lift;        // how far the edges curl up, and how high the right half stands
+    float bowl;              // how far the edges curl up
     float s;                 // distance from the start line
     float line, bend;        // the bots' line across the road, and how sharply it turns (1 / radius, right is positive)
     uint8_t flags;
@@ -29,10 +28,31 @@ enum FeatureKind : uint8_t {
     FT_CHARGE,   // a pad that fills the boost meter while a car is on it
     FT_CHAMBER,  // a row of magnetic coils that pulls cars through to top speed
     FT_SLUDGE,   // slow ground on the road itself. Boost carries a car over it, as over the rough ground beside the road
+    FT_KICK,     // a pad near the edge that throws a car up into the air, for a trick
+    FT_BELT,     // a moving floor. h: how fast it runs, below 0 against the race
+};
+// Some things change every time the leader starts another lap: `lap` counts from 0, `age` is how long ago that was in seconds
+struct Turnover {
+    int lap = 0;
+    float age = 99;
+    static constexpr float TURN = 1.1f;                        // how long the change takes
+    float turned() const { return smooth(age / TURN); }
 };
 struct Feature {
     FeatureKind kind;
-    float s, lat, w, len, h;  // w is half the width
+    float s, lat, w, len, h;           // w is half the width. On another way than the road, s counts from the beginning of that
+    int8_t way = -1;                   // which of the cuts it lies in
+    uint8_t laps = 7;                  // in which laps it is there: a bit for each
+    float swing = 0, period = 1;       // it slides from side to side
+    float other = 0;                   // in the second lap it lies this much further to the right
+    float here(float clock, const Turnover& p) const {            // where across the road it is just now
+        const bool now = p.lap & 1, was = p.lap > 0 && !now;
+        return lat + other * lerpf(was, now, p.turned()) + (swing ? swing * sinf(clock * 2 * float(M_PI) / period) : 0);
+    }
+    float there(const Turnover& p) const { return present(laps, p); }  // 0 to 1
+    static float present(int laps, const Turnover& p) { return lerpf(laps >> (p.lap ? p.lap - 1 : 0) & 1, laps >> p.lap & 1, p.turned()); }
+    float run(const Turnover& p) const { return other == 0 ? h : h * (1 - 2 * lerpf(p.lap > 0 && !(p.lap & 1), p.lap & 1, p.turned())); }  // a belt that turns round
+    bool moves() const { return swing != 0 || (other != 0 && kind != FT_BELT); }
 };
 enum HazardKind : uint8_t {
     HZ_TANKER,   // the city's own traffic: machines that drive along a stretch of road, on the right with the race and on the left against it
@@ -44,8 +64,10 @@ enum HazardKind : uint8_t {
     HZ_POPUP,    // three windows that spring up out of the road, one after another
     HZ_TROJAN,   // looks like a Mystery Box. It is not
     HZ_ROTOR,    // a hub with three long arms that sweep round just above the road
+    HZ_SLIDER,   // a wide ramp that rides from one side of the road to the other
+    HZ_RING,     // a broken ring that turns round the whole road. It only looks dangerous
 };
-// What the traffic looks like. It appears out of a frame of light at one end of its stretch and goes into another at the other end
+// What the traffic looks like
 enum Look : uint8_t {
     LK_TRAIN,    // an engine and two wagons
     LK_RIG,      // a tractor and its trailer
@@ -59,10 +81,10 @@ constexpr Build BUILDS[NUM_LOOKS] = {{3, 150, 105, 190, 345}, {2, 170, 115, 215,
 struct Hazard {
     HazardKind kind;
     float s, lat, w, len, h;
-    float period, phase;      // seconds. For traffic, period is its speed, below 0 if it comes towards the race, and phase how far along it starts
-    Look look = LK_TRAIN;     // and for traffic only: this, and the length of its stretch
-    float run = 0;
-    float fade() const { return fminf(2400, run * .28f); }  // how far it drives while it fades in, and again while it fades out
+    float period, phase;      // seconds. For traffic, period is its speed, below 0 if it comes towards the race, and s is where it is as the race starts
+    Look look = LK_TRAIN;
+    int8_t way = -1;          // as in Feature
+    uint8_t laps = 7;
     static constexpr float THERE = .6f;           // it is solid from this much of it on
     static constexpr int CELLS = 8, WINDOWS = 3;  // of a worm, and of a set of pop-ups
     static constexpr float GATE = 300;            // half the width of the gap in a firewall
@@ -78,13 +100,16 @@ struct Hazard {
         return off < 1.5f ? r * sinf(off) : r;
     }
 };
-struct Cube { float s, lat; V3 pos, up; int8_t on = -1; V3 off; };  // on: the traffic that carries it, off: where on it, along, across and up
+struct Cube { float s, lat; V3 pos, up; int8_t on = -1; V3 off; int8_t way = -1; };  // on: the traffic that carries it, off: where on it, along, across and up
 
-// A backdoor: a narrow way of its own between two places of the road, through a green gate in the wall.
+// Another way between two places of the road, through an opening in its wall. A backdoor is narrow and hidden behind a
+// green gate. A route is nearly a road of its own: beside the other one, above it, or on its side.
 struct Cut {
     static constexpr float FLARE = 130, FUNNEL = 1300;  // how much wider each side of it is at its ends, and how far the funnel reaches
     float from, to;               // where it leaves the road and comes back
     int8_t side;
+    bool route = false;
+    uint8_t laps = 7;             // in which laps its gate is open. Whoever is inside always gets out
     float length = 0, half = 0;
     int in = 0, out = 0;          // the samples at which it has left the road, and meets it again
     std::vector<Sample> sample;   // their s is the place on the road that they count as
@@ -99,6 +124,9 @@ struct Cut {
         V3 at(int row, int col) const { return p[row * (cols() + 1) + col]; }
     } mouth[2];                   // the way in, and the way out
     std::vector<V3> rail[2];      // its left and its right one, from wall's end to wall's end. The physics keeps cars off them
+    float step() const { return length / (sample.size() - 1); }
+    float quick = 1;              // how much faster its floor runs, which makes up for a longer way round
+    bool open(const Turnover& p) const { return laps >> p.lap & 1; }
 };
 
 struct Theme {
@@ -131,7 +159,6 @@ struct Track {
     static constexpr float STEP = 160;   // about this far between samples
     static constexpr float WALL = 90, CATCH = 900;  // how high walls look, and how high they catch a car
     static constexpr float KERB = 46;    // width of the light strip along each edge
-    static constexpr float SPINE = 45;   // half the width of a middle barrier
     int id = 0;
     bool mirror = false;
     float length = 0;
@@ -140,8 +167,13 @@ struct Track {
     std::vector<Hazard> hazards;
     std::vector<Cube> cubes;             // Mystery Boxes
     std::vector<Cube> data;              // Data Acceleration Modules
-    static constexpr int MAX_DATA = 64, CARRIERS = 6;
+    static constexpr int MAX_DATA = 96, CARRIERS = 10;
     std::vector<Cut> cuts;
+    // The two rails that the traffic runs on, with the race and against it, all the way round. They lead past
+    // whatever stands on the road, or over it
+    struct Rail { float lat, up; };
+    std::vector<Rail> rail[2];
+    Rail lane(bool against, float s) const;
     V3 lo, hi;                           // the space it takes up
 
     void build(int id, bool mirror);
@@ -150,28 +182,29 @@ struct Track {
     float wrapS(float s) const { s = fmodf(s, length); return s < 0 ? s + length : s; }
     Sample at(float s) const;                                 // between two samples
     static float height(const Sample& k, float lat);          // of the road's surface above its own frame
-    static float spine(const Sample& k);                      // how far the middle barrier has risen, 0 to 1
     V3 surface(const Sample& k, float lat) const { return k.pos + k.r * lat + k.u * height(k, lat); }
     V3 normal(const Sample& k, float lat) const;
     // Where a point is along the track. `near` is the sample it was at before, or -1 to search all of it.
     // In a backdoor, lat and up are measured from that, and s is what it counts as.
-    struct Place { int i = 0; float s = 0, lat = 0, up = 0; int8_t cut = -1; int16_t j = 0; };
+    struct Place { int i = 0; float s = 0, lat = 0, up = 0; int8_t cut = -1; int16_t j = 0; float d = 0; };  // d: how far along the cut
     Place locate(V3 p, int near) const;
     Place locate(V3 p, const Place& was) const;               // and goes in and out of backdoors
     // The road some way ahead of a place. `door` is the backdoor it means to take, or -1
     Sample road(const Place& p, float ahead = 0, int door = -1) const;
+    Sample on(int way, float s) const;                        // on the road (-1), or s along one of the cuts
+    float ahead(const Place& p, int way, float s) const;      // how far in front of a place something is, or very far if it is on another way
     void collision(TrackMesh& m) const;
     // Offsets across the road where its surface has a corner. Used by both the collision mesh and the model.
     static int columns(const Sample& k, float* lat, float* h);
-    static constexpr int COLS = 14;
+    static constexpr int COLS = 13;
     static constexpr int COILS = 6;                           // in every chamber
     V3 coil(const Feature& f, const Sample& k, float t, float grow) const {  // a point on one, from its left end to its right
         const float a = lerpf(.42f, float(M_PI) - .42f, t);
         return surface(k, f.lat) - k.r * (cosf(a) * (f.w + 90 + grow)) + k.u * (sinf(a) * (330 + grow));
     }
 private:
-    void open(Cut& c);                   // lays a backdoor and opens the walls for it
+    void open(Cut& c, const std::vector<V3>& p, const std::vector<int>& near, const std::vector<float>& roll);  // lays a cut along some points and opens the walls for it
     void mouth(Cut& c, bool in);
-    void traffic();                      // sends the city's machines onto every open stretch of road
+    void traffic();                      // lays the rails and sends the city's machines round the track
     void scatter();                      // lays out the modules, once everything else has its place
 };

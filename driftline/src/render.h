@@ -22,6 +22,8 @@ struct Sway {
     static constexpr int N = 12, TICKS = 4;  // where both of its sides just were, for ribbons of light in the faster tricks
     V3 tip[N][2];
     int head = 0, tips = 0;
+    float flair = 0;              // 1 when a trick has just been landed, then down to 0
+    float tow = 0, trail = 0;     // how far out the item behind the car is, and how it swings
     // The way it looks from outside, from the way its physics points
     Basis posed(Basis b, float leant) const {
         auto roll = [&](float a) { if (a != 0) { b.r = ::turn(b.r, b.f, a); b.u = cross(b.f, b.r); } };
@@ -81,6 +83,7 @@ bool project(const Camera& cam, V3 p, float& x, float& y);  // where a point is 
 // drawing there covers a space of W by H, whatever the real resolution is.
 void area(float x, float y, float w, float h, float W, float H);
 void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
+void tube(int alpha);               // the look of an old screen
 void vignette(uint32_t rgb, int alpha);  // darkens or colours the edges of the screen
 float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right
 float textWidth(float size, const char* s);

@@ -23,7 +23,7 @@ struct Bot {
     Grade grade = G_RIVAL;
     int skill = 1;                // 0 to 2: how well it looks ahead. From its grade and the difficulty
     float form = 0;               // a little better or worse than others of its grade today
-    float pace() const { static const float P[4] = {.86f, .94f, .985f, 1.05f}; return P[grade] + form; }
+    float pace() const { static const float P[4] = {.83f, .925f, .98f, 1.045f}; return P[grade] + form; }
     bool dare = false, cutting = false;
     int door = -1;                // the backdoor it is heading for
     float side = 0, sway = 0, waves = 0, phase = 0;  // its own way round this lap: to which side of the line, and how it winds

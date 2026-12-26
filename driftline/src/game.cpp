@@ -224,7 +224,7 @@ constexpr Stunt STUNTS[4][NUM_MOVES] = {
     {{"TRIPLE CORKSCREW", -3, 0, 1, 0, -.2f, 0}, {"TWISTED DOUBLE BACKFLIP", 1, -2, 0, 0, 0, 0}, {"SYSTEM OVERRIDE", -1, 2, 1, 0, 0, 0},
      {"HYPERDRILL", -3, 0, 0, 0, -1.2f, 0}, {"VORTEX", 0, 0, 3, -.8f, -.35f, 0}}};
 
-constexpr float STEER_BUILDS = .55f;  // seconds until a direction that is held steers as sharply as it can
+constexpr float STEER_BUILDS = .85f;  // seconds until a direction that is held steers as sharply as it can
 
 // Turns what is held down into driving. A TV remote has only keys, and many send one at a time, so
 // with one the car accelerates by itself, holds its lane when nothing is pressed, and starts a drift when
@@ -264,7 +264,7 @@ void Game::control(int p, KartInput& c) {
     else {
         const bool same = stick * me.steer > 0 && fabsf(stick) > .1f;
         me.build = clampf(me.build + (same ? REAL_DT / STEER_BUILDS : -REAL_DT / .1f), 0, 1);
-        me.steer += clampf(stick * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 9, TICK_DT * 9);
+        me.steer += clampf(stick * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 5.85f, TICK_DT * 5.85f);
     }
     c.steer = me.steer;
 
@@ -309,7 +309,7 @@ void Game::control(int p, KartInput& c) {
         return;
     }
     if (c.hop) return;  // drifting by hand
-    if (!way && k.onGround && fabsf(stick) < .15f) c.steer = clampf(bendTo(clampf(k.at.lat, -room, room)) * 1500, -.8f, .8f);
+    if (!way && k.onGround && fabsf(stick) < .15f) c.steer = clampf(bendTo(clampf(k.at.lat, -room, room)) * 2300, -.8f, .8f);
     // Tricks off a lip come by themselves
     if (pad.onRemote && !k.onGround && k.air > .05f && k.air < .12f && k.trick <= 0) c.hop = true;
 }
@@ -430,6 +430,10 @@ void Game::springs() {
             for (float* a : {&w.turn, &w.flip, &w.yaw}) { *a -= 2 * PI * roundf(*a / (2 * PI)); *a *= .94f; if (fabsf(*a) < .01f) *a = 0; }
             for (float& a : w.tilt) { a *= .94f; if (fabsf(a) < .01f) a = 0; }
         }
+        w.flair = fmaxf(0, w.flair - REAL_DT / .8f);
+        // What it holds is let out behind it, and swings out of a bend
+        w.tow += ((race.racer[i].item ? 1.f : 0.f) - w.tow) * (race.racer[i].item ? .06f : 1);
+        w.trail += (clampf(-pull * 46 - c.drift * 30, -60, 60) - w.trail) * .05f;
         // The newest place moves along with the car until it is time for the next
         const bool drawn = c.trick > 0 && c.stunt;
         if (drawn || w.tips) {
@@ -522,7 +526,7 @@ void Game::events(const RaceEvents& e) {
         if (e.bumped & bit) { audio::play(SFX_BUMP, g * .8f); jolt(i, .25f); }
         if (mine && e.tierUp & bit) audio::play(SFX_TIER, .5f + .2f * c.tier);
         if (e.kicked & bit) { audio::play(SFX_KICK, g); burst(c.pos - c.rot.f * 50, c.vel * .7f, c.rot.r, c.rot.u, 12, 420, 9, .3f, rgba(TIER[2])); }
-        if (mine && c.at.cut >= 0 && prev.kart[i].at.cut < 0) { tell(i, 0x5dff6a, "BACKDOOR FOUND"); audio::play(SFX_UPLINK, .7f); lit(i, 0x5dff6a, .4f); }
+        if (mine && c.at.cut >= 0 && prev.kart[i].at.cut < 0) { const bool route = race.track.cuts[c.at.cut].route; const uint32_t col = route ? THEMES[race.track.id].accent : 0x5dff6a; tell(i, col, route ? "OTHER ROUTE" : "BACKDOOR FOUND"); audio::play(SFX_UPLINK, .7f); lit(i, col, .4f); }
         if (e.dashed & bit) { audio::play(SFX_DASH, g); lit(i, C_YELLOW, .25f); }
         if (e.charged & bit) { audio::play(SFX_CHARGE, g * .9f); lit(i, 0x7dffb2, .25f); }
         if (e.coiled & bit) { audio::play(SFX_COIL, g); lit(i, neon, .3f); jolt(i, .2f); }
@@ -530,9 +534,11 @@ void Game::events(const RaceEvents& e) {
             for (int n = 0; n < 12; n++) emit(c.pos, c.vel * .3f + V3(rnd(), rnd(), rnd()) * 460 + c.rot.u * 420, 13, .8f, rgba(n % 3 ? C_YELLOW : C_WHITE));
         if (e.tricks & bit) { audio::play(SFX_TRICK, g); burst(c.pos, c.vel * .9f, c.rot.r, c.rot.u, 12, 380, 9, .4f, rgba(neon)); }
         if (mine && e.tricked & bit) {
-            tell(i, TIER[c.stunt], "%s  +BOOST", STUNTS[c.stunt][c.move].name);
             shock(c.pos, c.rot.u, 130.f + 40 * c.stunt, TIER[c.stunt]);
+            for (int n = 0; n < 10 + 5 * c.stunt; n++) emit(c.pos, c.vel * .92f + V3(rnd(), rnd(), rnd()) * 420 + c.rot.u * 260, 11, .55f, rgba(n % 3 ? TIER[c.stunt] : C_WHITE));
         }
+        if (e.tricked & bit) sway[i].flair = 1;  // it shows on the car itself
+        if (e.flung & bit) { audio::play(SFX_DASH, g * .8f); burst(c.pos - c.rot.u * 16, c.vel * .8f, c.rot.f, c.rot.r, 12, 330, 10, .4f, rgba(0x5cffe0)); }
         if (e.sonic & bit) {  // breaking through: a ring round the tail, a small one right in front of the eyes and none in a jump
             burst(c.pos - c.rot.f * 60, c.vel * (mine ? .9f : .6f), c.rot.r, c.rot.u, mine ? 8 : 18, mine ? 380 : 650, mine ? 7 : 13, .35f, rgba(neon));
             if (!mine || c.onGround) shock(c.pos - c.rot.f * 60, c.rot.f, mine ? 110 : 190, neon);
@@ -630,6 +636,10 @@ void Game::events(const RaceEvents& e) {
         case FX_TROJAN:
             audio::play(SFX_BOX, g);
             for (int k = 0; k < 26; k++) emit(f.at + V3(rnd(), rnd(), rnd()) * 50, V3(rnd(), rnd(), rnd()) * 700, 15, .7f, rgba(k % 4 ? 0xff2030 : 0x2a0a14));
+            break;
+        case FX_SHIFT:  // the track changes for everybody
+            audio::play(SFX_CHARGE, .8f);
+            for (int p = 0; p < numPlayers; p++) if (!race.racer[players[p].car].done) { players[p].flash = fmaxf(players[p].flash, .35f); players[p].flashColor = THEMES[race.track.id].accent; }
             break;
         case FX_LAP: if (mine) audio::play(SFX_LAP); break;
         case FX_LAST: if (mine) audio::play(SFX_FINAL); break;
@@ -741,11 +751,6 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     const float dist = cfg.v[S_CAM_DIST] * (1 + .10f * p.far) * (done ? .9f : 1), high = cfg.v[S_CAM_HEIGHT] * (done ? .7f : 1);
     const float k = p.rear > 0 || done ? 0 : tilt;
     V3 pos = c.pos - f * (dist * sqrtf(1 - k * k * .6f)) + p.up * (high - dist * k * .75f);
-    // Beside the divider of a split road it keeps to the side of the car, clear of it
-    const float lat = t.locate(pos, c.at).lat, own = c.at.lat < 0 ? -1.f : 1.f;
-    const bool divided = c.at.cut < 0 && road.flags & TF_SPLIT;
-    p.aside += ((divided ? own * fmaxf(0, Track::SPINE + 130 - lat * own) : 0) - p.aside) * ease(7);
-    pos += road.r * p.aside;
     // Never through the road, or below its edge, and over the top of a wall that it would end up in
     const Track::Place at = t.locate(pos, c.at);
     const Sample under = t.road(at);
@@ -869,6 +874,7 @@ void Game::world() {
         sc.car = p.car;
         sc.aloft = p.aloft;
         gfx::scene(sc);
+        if (cfg.on(S_TUBE)) gfx::tube(30);
         p.cam.aspect = aspect;
         if (!frozen) {
             p.flash = fmaxf(0, p.flash - frameDt * 1.6f);

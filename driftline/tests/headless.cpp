@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
         const Axis LX = AX_LX, RT = AX_RT;
         auto axis = [&](int a, float v, int dev) { key1(AXIS_FLAG | a, v, dev); };
         auto forget = [&] { for (Device& d : input.devices) d = Device(); for (int p = 0; p < 4; p++) input.assign(p, Input::NOBODY); input.driver = input.last = Input::NOBODY; input.releaseAll(); g.players[0].blocked = false; };
-        auto in = [&](int p = 0) { run(.6f);  // long enough for the steering to build up
+        auto in = [&](int p = 0) { run(1);  // long enough for the steering to build up
             return g.in[p]; };
         auto split = [&](int n, int from) {
             forget();
@@ -78,7 +78,7 @@ int main(int argc, char** argv) {
         check(in().steer > .6f && g.in[0].throttle > .9f, "a gamepad lying around does not disturb the one that drives");
         axis(LX, -1, 12); key1(BTN_A, 1, 12);
         check(in().steer > .6f && !g.in[0].boost, "a second gamepad does not steer the same car");
-        axis(LX, 0, 12); key1(BTN_A, 0, 12); axis(RT, 0, 11); axis(LX, 0, 11); run(.7f);
+        axis(LX, 0, 12); key1(BTN_A, 0, 12); axis(RT, 0, 11); axis(LX, 0, 11); run(1.1f);
         axis(RT, 1, 12); axis(LX, -1, 12);
         check(in().steer < -.6f && g.in[0].throttle > .9f && input.driver == 12, "it takes over once the first is put down");
         key1(DPAD_RIGHT, 1, 13, false);
@@ -94,14 +94,14 @@ int main(int argc, char** argv) {
         check(input.keyDown(BTN_A), "one letting go of a button does not let go of the other's"); key1(BTN_A, 0, 11);
         press(ENTER, false, 16); key1(ENTER, 1, 16, false); in(); check(input.solo.held(A_ITEM) && input.solo.onRemote, "a remote whose OK is Enter uses items"); key1(ENTER, 0, 16, false);
         // It goes away with the stick held over
-        run(.7f); axis(LX, 1, 11); axis(RT, 1, 11); in();
+        run(1.1f); axis(LX, 1, 11); axis(RT, 1, 11); in();
         input.remove(11); run(.05f);
         check(g.screen == SC_PAUSE && input.solo.idle(), "a gamepad that is switched off lets go, and the race waits");
         press(DPAD_CENTER, false, 13); check(g.screen == SC_NONE, "the remote carries on");
 
         // Four together, of every kind
         split(4, 21);
-        axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(.7f);  // steering builds up to all it has
+        axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(1.1f);  // steering builds up to all it has
         check(g.in[0].steer > .9f && g.in[1].steer < -.9f && fabsf(g.in[2].steer) < .5f && g.in[2].throttle > .9f && g.in[3].steer < 0 && g.in[3].throttle > .9f, "two gamepads, a keyboard and a remote each drive their own car");
         input.remove(22); run(.05f);
         check(g.screen == SC_PAUSE && input.gone[1] && g.numPlayers == 4, "one is switched off: the race waits for player 2"); shot("12-lost");
@@ -226,7 +226,7 @@ int main(int argc, char** argv) {
                 for (int i = 0; i < 60 * 200 && k.at.cut < 0; i++) { g.race.bots[0].dare = true; step(16666667, false); }
             }
             check(k.at.cut >= 0, "a bot finds the backdoor of %s", TRACKS[t].name);
-            run(.7f); shot(t ? "60-backdoor" : "59-backdoor");
+            run(1.1f); shot(t ? "60-backdoor" : "59-backdoor");
         }
         g.autopilot = false;
         if (what == "near") return 0;
@@ -414,8 +414,17 @@ int main(int argc, char** argv) {
                 const Hazard& z = tr.hazards[n];
                 if (z.kind != HZ_TANKER) continue;
                 const bool shoot = m == 0 && !shown[z.look][z.period < 0]++;
-                // Not where it is about to go into its frame
-                for (int i = 0; i < 60 * 40; i++) { const Race::Danger d = g.race.danger(z, g.race.clock); const float on = Race::distance(tr, z.s, d.s); if (d.h > Hazard::THERE && (z.period > 0 ? on < z.run * .45f : on > z.run * .6f)) break; for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f; step(16666667, false); }
+                // Where the road is plain for a while: no jump, no half-pipe, nothing in the way
+                auto plain = [&] {
+                    const Race::Danger d = g.race.danger(z, g.race.clock);
+                    for (float x = -1500; x < 4200; x += 300) { const Sample q = tr.at(d.s + x); if (q.flags & (TF_GAP | TF_MAG | TF_TUNNEL) || q.bowl > 0 || fabsf(q.bend) > 1 / 5000.f || q.u.z < .97f) return false; }
+                    for (const Feature& f : tr.features) if (f.way < 0 && (f.kind == FT_RAMP || f.kind == FT_KICK) && fabsf(Race::distance(tr, d.s + 1200, f.s)) < 2800) return false;
+                    for (const Hazard& o : tr.hazards) if (&o != &z && o.way < 0 && fabsf(Race::distance(tr, d.s + 1200, o.kind == HZ_TANKER ? g.race.danger(o, g.race.clock).s : o.s)) < 2800) return false;
+                    return true;
+                };
+                int waited = 0;
+                for (; waited < 60 * 90 && !plain(); waited++) { for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f; step(16666667, false); }
+                if (waited == 60 * 90) continue;
                 Kart& mine = physics::kart(0);
                 const Race::Danger d = g.race.danger(z, g.race.clock);
                 auto from = [&](float back, float lat) {
@@ -447,7 +456,7 @@ int main(int argc, char** argv) {
                     }
                     got = k.data > 4 ? 2 : g.race.racer[0].roll > 0 || g.race.racer[0].item ? 1 : 0;
                     boxes += got == 1; mods += got == 2;
-                    if (!(high > 125 && slow > 1000)) printf("     at %.3f, d.h %.2f, run %.0f, lat %.0f, up %.0f, spun %d\n", d.s / tr.length, d.h, z.run, k.at.lat, k.at.up, spun);
+                    if (!(high > 125 && slow > 1000)) printf("     at %.3f, d.h %.2f, lat %.0f, up %.0f, spun %d\n", d.s / tr.length, d.h, k.at.lat, k.at.up, spun);
                     check(high > 125 && high < 330 && !spun && slow > 1000 && got && air > .1f, "%s%s, carrier %d: %.0f high on it, no slower than %.0f, %.2f s in the air, brings %s", TRACKS[t].name, m ? " mirrored" : "", int(n), high, slow, air, got == 2 ? "modules" : got ? "a box" : "nothing");
                 } else {
                     // Straight at it, then along its side
@@ -461,42 +470,24 @@ int main(int argc, char** argv) {
         g.mirror = false;
         check(crashed > tried * 8 / 10, "%d of %d times running into other machines is a crash, else a scrape", crashed, tried);
         check(boxes && mods, "%d carriers brought a box, %d modules", boxes, mods);
-        // They come and go so slowly that nobody notices, cargo and all
+        // It goes round and round and never comes or goes
         for (int t = 0; t < NUM_TRACKS; t++) {
             race(t, 1);
-            float leap = 0, least = 1; int jumps = 0;
+            float leap = 0, least = 1; int turns = 0, all = 0;
             for (const Hazard& z : g.race.track.hazards) {
                 if (z.kind != HZ_TANKER) continue;
-                for (int j = 0; j < z.parts(); j++) {
-                    Race::Danger was = g.race.danger(z, 5, j);
-                    for (int i = 1; i < 60 * 60; i++) {
-                        const Race::Danger d = g.race.danger(z, 5 + i / 60.f, j);
-                        leap = fmaxf(leap, fabsf(d.h - was.h));
-                        if (len(d.pos - was.pos) > 200) { jumps++; least = fminf(least, 1 - fmaxf(d.h, was.h)); }
-                        was = d;
-                    }
+                all++;
+                float gone = 0;
+                Race::Danger was = g.race.danger(z, 5);
+                for (int i = 1; i < 60 * 300; i++) {
+                    const Race::Danger d = g.race.danger(z, 5 + i / 60.f);
+                    leap = fmaxf(leap, len(d.pos - was.pos)); least = fminf(least, d.h);
+                    gone += fabsf(Race::distance(g.race.track, was.s, d.s));
+                    was = d;
                 }
+                turns += gone > g.race.track.length;
             }
-            check(leap < .03f && jumps && least > .99f, "%s: traffic fades by at most %.1f%% a frame, and is gone whenever it goes back to the start (%d times)", TRACKS[t].name, leap * 100, jumps);
-        }
-        race(0, 1); input.releaseAll();
-        for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f;
-        for (size_t n = 0, done = 0; n < g.race.track.hazards.size() && done < 2; n++) {
-            const Hazard& z = g.race.track.hazards[n];
-            if (z.kind != HZ_TANKER || (z.look != LK_RAMP && z.look != LK_TRAIN)) continue;
-            for (int i = 0; i < 60 * 60 && g.race.danger(z, g.race.clock).h > 0; i++) step(16666667, false);
-            for (int i = 0; i < 60 * 60 && g.race.danger(z, g.race.clock).h <= 0; i++) step(16666667, false);
-            for (int q = 0; q < 4; q++) {
-                const Race::Danger d = g.race.danger(z, g.race.clock);
-                const Sample s = g.race.track.at(d.s - 1500);
-                Kart& mine = physics::kart(0);
-                const V3 p = g.race.track.surface(s, 0) + s.u * 18;
-                mine.gone = mine.spin = 0; mine.safe = 9;
-                physics::put(0, p, Basis{s.f, s.r, s.u}, s.f * 100);
-                mine.at = g.race.track.locate(p, -1);
-                shot("9b-fade" + std::to_string(done) + "-" + std::to_string(q), .45f);
-            }
-            done++;
+            check(all && leap < 90 && least >= 1 && turns == all, "%s: %d machines, always there, never further than %.0f from one frame to the next, and %d of them go all the way round", TRACKS[t].name, all, leap, turns);
         }
         // Two items: the older one goes first
         race(0, 2);

@@ -17,8 +17,8 @@ int main(int argc, char** argv) {
             for (int at = 6; at < t.n(); at += 9) for (int side = -1; side <= 1; side += 2) {
                 const Sample& a = t.sample[at];
                 bool fits = true;  // a stretch with this wall all along, and nothing else going on
-                for (int i = -2; i < 26; i++) fits &= !(t.sample[t.wrap(at + i)].flags & ((side < 0 ? TF_OPEN_L | TF_DOOR_L : TF_OPEN_R | TF_DOOR_R) | TF_GAP | TF_SPLIT));
-                for (const Feature& f : t.features) { float d = f.s - a.s; if (d < -t.length / 2) d += t.length; if (d > -600 && d < 4600) fits &= f.kind != FT_RAMP && f.kind != FT_CHAMBER; }
+                for (int i = -2; i < 26; i++) fits &= !(t.sample[t.wrap(at + i)].flags & ((side < 0 ? TF_OPEN_L | TF_DOOR_L : TF_OPEN_R | TF_DOOR_R) | TF_GAP));
+                for (const Feature& f : t.features) { float d = f.s - a.s; if (d < -t.length / 2) d += t.length; if (d > -600 && d < 4600) fits &= f.way >= 0 || (f.kind != FT_RAMP && f.kind != FT_KICK && f.kind != FT_CHAMBER); }
                 if (!fits) continue;
                 uint8_t body = uint8_t(at % NUM_BODIES), slot = 0;
                 physics::grid(t, 1, &body, &slot, 1);

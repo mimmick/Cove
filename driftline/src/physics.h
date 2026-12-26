@@ -41,7 +41,7 @@ struct KartInput {
     bool hop = false, boost = false, item = false, back = false;
 };
 struct KartEvents {  // a bit for each car
-    uint16_t hopped = 0, landed = 0, tricked = 0, tricks = 0, kicked = 0, dashed = 0, scraped = 0, spun = 0, fell = 0, back = 0, bumped = 0, drifted = 0, tierUp = 0, sonic = 0, charged = 0, coiled = 0;
+    uint16_t hopped = 0, landed = 0, tricked = 0, tricks = 0, kicked = 0, dashed = 0, scraped = 0, spun = 0, fell = 0, back = 0, bumped = 0, drifted = 0, tierUp = 0, sonic = 0, charged = 0, coiled = 0, flung = 0;
     float hard[MAX_CARS] = {};    // how hard it hit something
 };
 struct CarShape { V3 size, offset, frontWheel, backWheel; float frontRad, backRad; };
@@ -51,14 +51,14 @@ extern const Stats STATS[NUM_BODIES];
 constexpr int FULL_DATA = 16;  // modules a car can carry. A hit knocks out half of them, a fall costs three
 // The arcs a drift can hold, as 1 / radius: with the stick pulled against it, let go, and pushed into it
 constexpr float DRIFT_WIDE = 1 / 7500.f, DRIFT_MID = 1 / 2250.f, DRIFT_TIGHT = 1 / 1020.f;
-constexpr float STEER = .88f;  // how much of the front wheels' lock a full stick uses
+constexpr float STEER = .57f;  // how much of the front wheels' lock a full stick uses
 inline float driftArc(float stick) { return stick < 0 ? lerpf(DRIFT_MID, DRIFT_WIDE, -stick) : lerpf(DRIFT_MID, DRIFT_TIGHT, stick); }
 // The tyres let go as a drift begins and bite again while it is held: it starts loose and wide, and tightens
 // over about two seconds, though never all the way. t: how long it has been held
 inline float driftBite(float t) { return .5f + .37f * smooth(clampf(t / 1.8f, 0, 1)) + .08f * clampf((t - 1.8f) / 1.4f, 0, 1); }
 // A drift of at least this many seconds, on the clock of whoever plays, gives a burst of speed as it ends. It grows until
 // a drift is DRIFT_FULL long, and the sparks change colour at these times
-constexpr float DRIFT_PAYS = 2.5f, DRIFT_MORE = 3.3f, DRIFT_FULL = 4.2f;
+constexpr float DRIFT_PAYS = 1.5f, DRIFT_MORE = 2.3f, DRIFT_FULL = 3.2f;
 inline float driftKick(float t) {  // speed at once. t as above
     const float s = t / TEMPO;
     return s < DRIFT_PAYS ? 0 : lerpf(90, 260, clampf((s - DRIFT_PAYS) / (DRIFT_FULL - DRIFT_PAYS), 0, 1));
@@ -68,12 +68,15 @@ constexpr float STUNT_TIME[4] = {.56f, .72f, .88f, 1.02f};          // how long 
 enum Move : uint8_t { MV_SIDE, MV_BACK, MV_FRONT, MV_STYLE, MV_SPIN, NUM_MOVES };  // the stick asks for one of the first three. Without it they take turns
 constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
 
+constexpr float GRID_ROW = 420, GRID_LANE = 520;  // the grid: four side by side, each a little behind the one before
+
 namespace physics {
 void prepare();                                  // sets up the engine
 void load(const Track& t);                       // swaps in another track. Slow, so it runs on the loading thread
 void grid(const Track& t, int cars, const uint8_t* bodies, const uint8_t* slots, int speedClass);
 void hold(bool on);                              // cars stand still during the countdown
 void tick(const KartInput* in, KartEvents& ev);
+void now(float clock, const Turnover& p);            // what the moving parts of the track go by
 Kart& kart(int i);
 // A car carrier among the traffic: solid, and it moves. Where it is before the next tick, and how fast it goes
 void carrier(int n, V3 pos, const Basis& b, V3 vel, bool there);

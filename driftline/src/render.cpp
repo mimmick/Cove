@@ -32,7 +32,7 @@ std::thread builder;
 GLint uBias;
 float hair = 0;
 float sx = 1, sy = 1;
-int viewW = 1, viewH = 1;
+int viewW = 1, viewH = 1, areaH = 1;
 float uiW = 1280, uiH = 720;
 
 // p.w is the layer of paint that lies on a surface: it moves a hair towards the eye, so that it never flickers through what
@@ -331,8 +331,10 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
     // The whole car turns in a spin-out, a trick or a lean. Its physics keeps facing the way it did
     Basis car = k.rot;
     if (k.spun != 0) {
-        if (k.tumble) { car.f = turn(car.f, k.rot.r, k.spun * .8f); car.u = cross(car.f, car.r); car.r = turn(car.r, k.rot.f, k.spun * .5f); car.u = turn(car.u, k.rot.f, k.spun * .5f); car = facing(car.f, car.u); }
-        else { car.f = turn(k.rot.f, k.rot.u, k.spun); car.r = turn(k.rot.r, k.rot.u, k.spun); }
+        if (k.tumble) {  // twice over its nose, with one roll about its length: both come out even
+            car.f = turn(k.rot.f, k.rot.r, k.spun * 2); car.u = cross(car.f, car.r);
+            car.r = turn(car.r, car.f, k.spun); car.u = cross(car.f, car.r);
+        } else { car.f = turn(k.rot.f, k.rot.u, k.spun * 2); car.r = turn(k.rot.r, k.rot.u, k.spun * 2); }
     }
     car = sway.posed(car, cycle ? sway.lean : sway.lean * .12f);
     Basis body = car;  // tilted by its springs, while the wheels stay on the ground
@@ -564,6 +566,32 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
         glow(at, f * 140, s * 118, n, c, int((k.drift ? 255 : 215) * near));
         disc(at + u, f * 72, s * (k.body >= FIRST_CYCLE ? 30 : 50), n, rgba(C_INK, int(130 * near)));
     }
+    // A trick: the car wears a coat of light while it turns, and when it lands well, hoops run along it and stars fly off
+    const uint32_t show = k.stunt == 3 ? rainbow(time * 9) : TIER[k.stunt];
+    if (k.trick > 0) {
+        const float in = clampf(k.trick * 6, 0, 1);
+        glow(k.pos, cam.rot.r * 190, cam.rot.u * 150, 14, show, int(105 * in));
+        for (int i = 0; i < 6; i++) {
+            const float a = time * 9 + i * 1.0472f, z = 9 + 4 * sinf(time * 21 + i * 2);
+            const V3 at = k.pos + cam.rot.r * (cosf(a) * 104) + cam.rot.u * (sinf(a) * 70), x = cam.rot.r * z, y = cam.rot.u * z;
+            dtri(at + x * 2, at + y * .4f, at - y * .4f, rgba(C_WHITE, int(240 * in))); dtri(at - x * 2, at + y * .4f, at - y * .4f, rgba(C_WHITE, int(240 * in)));
+            dtri(at + y * 2, at + x * .4f, at - x * .4f, rgba(show, int(240 * in))); dtri(at - y * 2, at + x * .4f, at - x * .4f, rgba(show, int(240 * in)));
+        }
+    }
+    if (sway.flair > .01f) {
+        const float q = 1 - sway.flair, a = sway.flair;
+        for (int i = 0; i < 3; i++) {
+            const float x = clampf(q * 1.7f - i * .22f, 0, 1);
+            if (x <= 0 || x >= 1) continue;
+            band(k.pos + k.rot.f * lerpf(110, -150, x), k.rot.r * (72 + 26 * x), k.rot.u * (58 + 26 * x), .84f, 1, 12, rgba(i == 1 ? C_WHITE : show, int(235 * sinf(x * float(M_PI)))));
+        }
+        glow(k.pos, cam.rot.r * (230 - 60 * a), cam.rot.u * (170 - 40 * a), 14, show, int(150 * a));
+        for (float e : {-1.f, 1.f}) {  // wings of light that fold away
+            const V3 root = k.pos + k.rot.r * (e * 40) - k.rot.f * 20, tip = root + k.rot.r * (e * 170 * a) + k.rot.u * (110 * a) - k.rot.f * (90 + 60 * q);
+            dtri(root + k.rot.f * 40, root - k.rot.f * 50, tip, rgba(show, int(190 * a)));
+            dtri(root + k.rot.f * 26, root - k.rot.f * 6, lerp(root, tip, .8f), rgba(C_WHITE, int(170 * a)));
+        }
+    }
     const float h = sway.hover;
     if (h > .02f) {  // hovering: rings run down from the car, inside a curtain of light, with a star under each wheel
         const V3 low = k.pos - k.rot.u * 24;
@@ -634,6 +662,34 @@ void upload(const Pack& p, Buffers& to) {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, to.i);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(p.index.size() * 2), p.index.data(), GL_STATIC_DRAW);
     boundTo = 0; boundBase = -1;
+}
+// Where something that flies is, and which way it goes
+V3 flight(const Mover& m, float time, V3& at) {
+    const int N = World::AIR;
+    float x = m.phase + time * m.speed; x = (x - floorf(x)) * N;
+    const int i = int(x) % N; const float t = x - floorf(x);
+    auto P = [&](int j) { return world.air[(i + j + N) % N]; };
+    const V3 a = P(-1), b = P(0), c = P(1), d = P(2);
+    at = (b * 2.f + (c - a) * t + (a * 2.f - b * 5.f + c * 4.f - d) * (t * t) + (b * 3.f - a - c * 3.f + d) * (t * t * t)) * .5f;
+    const V3 f = norm((c - a) + (a * 2.f - b * 5.f + c * 4.f - d) * (2 * t) + (b * 3.f - a - c * 3.f + d) * (3 * t * t));
+    at += cross(V3(0, 0, 1), f) * m.lat + V3(0, 0, m.height);
+    return m.speed < 0 ? -f : f;
+}
+// The item that a car uses next floats along behind it. One that comes in threes goes round and round
+struct Towed {
+    V3 at, x, y;
+    float size = 0;
+    int n = 1;
+    V3 each(int i, float time) const { if (n < 2) return at; const float a = time * 3 + i * 2 * float(M_PI) / n; return at + x * (cosf(a) * 34) + y * (sinf(a) * 20); }
+};
+Towed towed(const Kart& k, const Racer& r, const Sway& w, float time, int i) {
+    Towed o;
+    if (r.item == IT_NONE || k.gone > 0 || k.ride > 0 || k.charge > 0 || r.done) return o;
+    o.size = smooth(clampf(w.tow, 0, 1));
+    o.n = r.count > 1 ? r.count : 1;
+    o.x = k.rot.r; o.y = k.rot.u;
+    o.at = k.pos - k.rot.f * (112 + 30 * (1 - o.size)) + k.rot.r * w.trail + k.rot.u * (14 + 5 * sinf(time * 3.1f + i));
+    return o;
 }
 void state() {
     glUseProgram(p3);
@@ -727,7 +783,7 @@ bool gfx::hasTrack() { return ready; }
 
 void gfx::begin(int w, int h, uint32_t background) {
     viewW = w;
-    viewH = h;
+    viewH = areaH = h;
     glViewport(0, 0, w, h);
     nuv = ndv = 0;
     sx = 2.f / (uiW = 1280);
@@ -740,6 +796,7 @@ void gfx::area(float x, float y, float w, float h, float W, float H) {
     end();
     const int x0 = int(x / 1280 * viewW + .5f), x1 = int((x + w) / 1280 * viewW + .5f), y0 = int(y / 720 * viewH + .5f), y1 = int((y + h) / 720 * viewH + .5f);
     glViewport(x0, viewH - y1, x1 - x0, y1 - y0);
+    areaH = std::max(1, y1 - y0);
     sx = 2.f / (uiW = W);
     sy = 2.f / (uiH = H);
 }
@@ -780,9 +837,8 @@ void gfx::scene(const Scene& sc) {
             if (s.kart[i].gone <= 0) drawKart(s.kart[i], sc.sway[i], sc.colour[i], len(s.kart[i].pos - cam.pos), sc.time);
     for (size_t c = 0; c < t.data.size(); c++) {
         const Cube& q = t.data[c];
-        float there = 1;
-        const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
-        const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000) * there;
+        const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+        const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000);
         if (back <= 0 || !seen(at, 100)) continue;
         const Sample& k = t.sample[int(q.s / t.length * t.n()) % t.n()];
         draw(far < 3600 ? mModule : mModuleFar, at, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
@@ -799,9 +855,8 @@ void gfx::scene(const Scene& sc) {
         const float turn1 = 2 * float(M_PI);
         const int jump = int(sc.time * 9);
         auto box = [&](size_t c, const Cube& q, float wait, bool fake) {
-            float there = 1;
-            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
-            const float far = len(at - cam.pos), back = (1 - clampf(wait / .35f, 0, 1)) * arrive(far, sc.views > 1 ? 12000 : 24000) * there;
+            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+            const float far = len(at - cam.pos), back = (1 - clampf(wait / .35f, 0, 1)) * arrive(far, sc.views > 1 ? 12000 : 24000);
             if (back <= 0 || !seen(at, 150)) return;
             const V3 f = norm(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
             Basis b = facing(turn(f, q.up, sc.time * 1.1f + c * .7f), q.up);
@@ -828,6 +883,17 @@ void gfx::scene(const Scene& sc) {
             }
         glUseProgram(p3);
     }
+    if (sc.showCars)
+        for (int i = 0; i < race.cars; i++) {  // what a car holds follows it
+            const Kart& k = s.kart[i];
+            const Racer& r = race.racer[i];
+            const Towed o = towed(k, r, sc.sway[i], sc.time, i);
+            if (!o.size || len(o.at - cam.pos) > 5000 || !seen(o.at, 120)) continue;
+            const Mesh* m = r.item == IT_DISC ? &mDisc : r.item == IT_SEEKER ? &mSeeker : r.item == IT_GLITCH ? &mGlitch : r.item == IT_PURGE ? &mPurge : nullptr;
+            Basis b = k.rot;
+            if (r.item != IT_SEEKER) { b.f = turn(b.f, b.u, sc.time * 3.4f + i); b.r = cross(b.u, b.f); }
+            if (m) for (int n = 0; n < o.n; n++) draw(*m, o.each(n, sc.time), b, CAR_SCALE * .58f * o.size, 0, 0, 1, 0);
+        }
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot& q = race.shots[i];
         if (!q.kind || !seen(s.shot[i], 130)) continue;
@@ -844,83 +910,202 @@ void gfx::scene(const Scene& sc) {
         } else { b.f = turn(b.f, q.n, sc.time * 7); b.r = cross(q.n, b.f); draw(mPurge, s.shot[i], b, CAR_SCALE * 1.2f, 0, line, 1, 0); }
     }
 
-    // Traffic fades in and out at the ends of its stretch. What is see-through has to wait until all the rest is painted
-    auto traffic = [&](bool fading) {
+    auto traffic = [&] {
         for (const Hazard& z : t.hazards) {
-            if (z.kind != HZ_TANKER) continue;
+            if (z.kind != HZ_TANKER && z.kind != HZ_SLIDER) continue;
             for (int j = 0; j < z.parts(); j++) {
                 const Race::Danger d = race.danger(z, s.clock, j);
-                if (d.h <= 0 || (d.h < 1) != fading || !seen(d.pos, z.len + 260) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
+                const float up = race.there(z);
+                const Look look = z.kind == HZ_SLIDER ? LK_RAMP : z.look;
+                if (up <= .02f || !seen(d.pos, z.len + 260) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
                 const V3 in = cam.pos - d.pos;  // never from the inside, which a crash can bring the camera to
-                if (fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30 && z.look != LK_RAMP) continue;
-                const Mesh& m = world.traffic[z.look][j > 0];
-                if (fading) {  // its depth first, so that only its outside shows
-                    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-                    draw(m, d.pos, d.rot, 1, 0, 0, .8f, .3f);
-                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-                    glBlendColor(0, 0, 0, d.h);
-                }
-                draw(m, d.pos, d.rot, 1, 0, 0, .8f, .3f);
+                if (look != LK_RAMP && fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30) continue;
+                Basis b = d.rot; b.u = b.u * up;
+                draw(world.traffic[look][j > 0], d.pos, b, 1, 0, 0, .8f, .3f);
             }
         }
     };
 
     bind(place);
-    traffic(false);
+    traffic();
+    for (size_t i = 0; i < world.features.size() && i < t.features.size(); i++) {  // the pads that move
+        const Feature& f = t.features[i];
+        const float up = f.there(s.phase);
+        if (!world.features[i].count || up <= .02f) continue;
+        const Sample k = t.on(f.way, f.s);
+        const float lat = f.here(s.clock, s.phase);
+        const V3 at = t.surface(k, lat);
+        if (len(at - cam.pos) > reach * .4f || !seen(at, f.w + f.len)) continue;
+        const V3 u = k.bowl > 0 ? t.normal(k, lat) : k.u;
+        draw(world.features[i], at + u * (3 * up), {k.f, cross(u, k.f), u * up}, 1, 0, 0, .82f, .26f);
+    }
+    // What moves in the background
+    if (sc.views < 3)
+        for (size_t i = 0; i < world.movers.size(); i++) {
+            const Mover& m = world.movers[i];
+            Basis b; V3 at = m.at;
+            const float time = sc.time;
+            if (m.flies) {
+                const V3 f = flight(m, time, at);
+                b = facing(f, norm(V3(0, 0, 1) + cross(V3(0, 0, 1), f) * (.12f * sinf(time * .9f + m.phase * 40))));
+                at += V3(0, 0, 40 * sinf(time * 1.1f + m.phase * 50));
+            } else { b.f = {cosf(m.yaw), sinf(m.yaw), 0}; b.r = {-sinf(m.yaw), cosf(m.yaw), 0}; }
+            const float far = len(at - cam.pos), size = m.size * (m.flies ? arrive(far, 30000) : 1);
+            if (size <= .02f || far > reach || !seen(at, 1900 * m.size)) continue;
+            switch (m.kind) {
+            case PR_RAY: b.u = b.u * (.35f + .75f * sinf(time * 2.3f + m.phase * 30)); if (fabsf(len(b.u)) < .05f) b.u = V3(0, 0, .05f); break;
+            case PR_SHARD: b.f = turn(b.f, norm(V3(.3f, .5f, 1)), time * .7f); b.r = turn(b.r, norm(V3(.3f, .5f, 1)), time * .7f); b.u = cross(b.f, b.r); break;
+            case PR_GEAR: b.r = turn(b.r, b.f, time * .5f * m.speed); b.u = cross(b.f, b.r); break;
+            case PR_CRANE: { const float a = 1.3f * sinf(time * .22f * m.speed + m.phase * 6); b.f = turn(b.f, b.u, a); b.r = cross(b.u, b.f); break; }
+            case PR_ROBOT: { const float a = .35f * sinf(time * .5f + m.phase * 9); b.f = turn(b.f, b.u, a); b.r = cross(b.u, b.f); break; }
+            default: break;
+            }
+            draw(world.prop[m.kind], at, b, size, 0, 0, .8f, .3f);
+            if (m.kind == PR_ROBOT) {  // it waves the cars on
+                Basis a = b;
+                const float w = -1.1f + .8f * sinf(time * 2.1f * m.speed + m.phase * 9);
+                a.f = turn(b.f, b.r, w); a.u = cross(a.f, a.r);
+                draw(world.prop[PR_ARMS], at + b.u * (1420 * m.size), a, size, 0, 0, .8f, .3f);
+            }
+        }
     for (size_t i = 0; i < world.hazards.size() && i < t.hazards.size(); i++) {
         const Hazard& z = t.hazards[i];
-        if (z.kind == HZ_TANKER) continue;
+        if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) continue;
+        const float up = race.there(z);
+        if (up <= .02f) continue;
         for (int j = 0; j < z.parts(); j++) {
             const Race::Danger d = race.danger(z, s.clock, z.kind == HZ_FIREWALL ? 0 : j);
-            if (!seen(d.pos + d.rot.u * 300, z.kind == HZ_FIREWALL ? 1500 : z.kind == HZ_ROTOR ? 1100 : 900) || len(d.pos - cam.pos) > reach) continue;
+            if (!seen(d.pos + d.rot.u * 300, z.kind == HZ_RING ? 2600 : z.kind == HZ_FIREWALL ? 1700 : z.kind == HZ_ROTOR ? 1100 : 900) || len(d.pos - cam.pos) > reach) continue;
             Basis b = d.rot;
             V3 at = d.pos;
             float size = 1;
             switch (z.kind) {
             case HZ_SWEEPER: b.f = turn(b.f, b.u, s.clock * 5); b.r = cross(b.u, b.f); break;
             case HZ_PRESS: at += b.u * (d.h * 420); break;
-            case HZ_FIREWALL: at = t.surface(t.at(z.s), 0); break;
+            case HZ_FIREWALL: at = t.surface(t.on(z.way, z.s), 0); break;
             case HZ_WORM: b.f = turn(b.f, b.u, s.clock * 2.4f + j); b.r = cross(b.u, b.f); size = (j ? 1.f - .045f * j : 1.35f) * (1 + .07f * sinf(s.clock * 9 - j)); break;
             case HZ_POPUP: if (d.h <= 0) continue; b.u = b.u * d.h; break;  // it grows out of its slot, so that nothing hangs out under the road
             case HZ_TROJAN: if (race.lure[i % 64] > 0) continue; break;
             default: break;
             }
+            if (up < 1) { b.u = b.u * up; }  // it rises out of the road when its lap comes, and sinks back
             draw(world.hazards[i], at, b, size, 0, 0, .8f, .3f);
         }
     }
-    struct Order { float d; const Mesh* m; } list[160];
+    struct Order { float d; const Mesh* m; } list[220];
     int count = 0;
-    for (const Chunk& c : world.road) if (count < 160 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach) list[count++] = {d, &c.mesh}; }
+    for (const Chunk& c : world.road) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach) list[count++] = {d, &c.mesh}; }
     std::sort(list, list + count, [](const Order& a, const Order& b) { return a.d < b.d; });
     for (int i = 0; i < count; i++) draw(*list[i].m, world.origin, I, 1, 0, 0, .82f, .26f);
     count = 0;
-    for (const Chunk& c : world.city) if (count < 160 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach * (sc.views > 1 ? .8f : 1)) list[count++] = {d, &c.mesh}; }
+    for (const Chunk& c : world.city) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach * (sc.views > 1 ? .8f : 1)) list[count++] = {d, &c.mesh}; }
     std::sort(list, list + count, [](const Order& a, const Order& b) { return a.d < b.d; });
     for (int i = 0; i < count; i++) draw(*list[i].m, world.origin, I, 1, 0, 0, .8f, .3f);
     draw(world.ground, world.origin, I, 1, 0, 0, 1, 0);
     backdrop(cam);
 
     state();
-    bind(place);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
-    traffic(true);
-    state();
-
-    // Then everything made of light, over it
+    // Then everything made of light, over it. First the bloom: what spills from bright things into the dark round them
     ndv = 0;
+    const Theme& th = THEMES[t.id];
+    {
+        const uint32_t L = t.mirror ? th.right : th.left, Rr = t.mirror ? th.left : th.right;
+        const float far = sc.views > 1 ? 3500 : 6500;
+        auto strip = [&](V3 a, V3 b, V3 c, V3 d, uint32_t col, int near, int away) {  // bright along a and b, nothing along d and c
+            if (ndv + 6 > MAX_DV) return;
+            const V3 p[4] = {a, b, c, d};
+            const uint32_t k[4] = {rgba(col, near), rgba(col, away), rgba(col, 0), rgba(col, 0)};
+            for (int i : {0, 1, 2, 0, 2, 3}) dv[ndv++] = {p[i].x, p[i].y, p[i].z, k[i]};
+        };
+        const int n = t.n(), here = t.locate(cam.pos, sc.car >= 0 ? s.kart[sc.car].at.i : -1).i, span = int(far / Track::STEP);
+        for (int j = -4; j < span; j++) {
+            const int i = t.wrap(here + j);
+            const Sample &k = t.sample[i], &q = t.sample[t.wrap(i + 1)];
+            if (k.flags & TF_GAP || !seen(k.pos, k.half + 700)) continue;
+            auto fade = [&](const Sample& e) { return 1 - clampf(len(e.pos - cam.pos) / far, 0, 1); };
+            const float a = fade(k), b = fade(q);
+            for (float e : {-1.f, 1.f}) {
+                const uint32_t c = e < 0 ? L : Rr;
+                const float w = 330;
+                strip(t.surface(k, e * (k.half - 20)) + k.u * 5, t.surface(q, e * (q.half - 20)) + q.u * 5, t.surface(q, e * (q.half - w)) + q.u * 5, t.surface(k, e * (k.half - w)) + k.u * 5, c, int(120 * a), int(120 * b));
+                if (k.flags & (e < 0 ? TF_OPEN_L | TF_DOOR_L : TF_OPEN_R | TF_DOOR_R)) continue;
+                const V3 p0 = t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))) + k.u * Track::WALL, p1 = t.surface(q, e * (q.half + (e < 0 ? q.outL : q.outR))) + q.u * Track::WALL;
+                strip(p0, p1, p1 + q.u * 150, p0 + k.u * 150, c, int(135 * a), int(135 * b));
+                strip(p0, p1, p1 - q.u * 80, p0 - k.u * 80, c, int(90 * a), int(90 * b));
+            }
+        }
+        for (const Lamp& l : world.lamps) {
+            const float d = len(l.at - cam.pos), reach = sc.views > 1 ? 5000 : 11000;
+            if (d > reach || !seen(l.at, l.size)) continue;
+            const float k = arrive(d, reach) * smooth(clampf(d / 900, 0, 1));
+            glow(l.at, cam.rot.r * (l.size * 1.25f), cam.rot.u * l.size, 12, l.c, int(l.power * k));
+        }
+        for (size_t c = 0; c < t.data.size(); c++) {  // the modules, in a pale lime
+            const Cube& q = t.data[c];
+            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+            const float d = len(at - cam.pos), reach = sc.views > 1 ? 5000 : 10000, k = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(d, reach);
+            if (k <= 0 || !seen(at, 240)) continue;
+            const float beat = .85f + .15f * sinf(sc.time * 4 + c);
+            glow(at, cam.rot.r * (175 * beat), cam.rot.u * (175 * beat), 12, 0xc4ecae, int(150 * k));
+            glow(at, cam.rot.r * 82, cam.rot.u * 82, 8, 0xe4f8d4, int(120 * k));
+            if (q.on < 0 && d < 4500) { const V3 x = norm(cross(q.up, V3(.3f, .9f, .1f))); glow(at - q.up * 40, x * 150, cross(q.up, x) * 150, 8, 0xc4ecae, int(90 * k)); }
+        }
+        for (const Race::Drop& d : race.drops)
+            if (d.age < Race::DROP_LIFE && seen(d.to, 330) && len(d.to - cam.pos) < 5000) glow(lerp(d.from, d.to, clampf(d.age / Race::DROP_HOP, 0, 1)), cam.rot.r * 130, cam.rot.u * 130, 8, 0xc4ecae, 110);
+        for (const Feature& f : t.features) {  // and everything on the road that shines
+            if (f.kind != FT_DASH && f.kind != FT_KICK && f.kind != FT_BELT) continue;
+            const Sample k = t.on(f.way, f.s + f.len / 2);
+            const float d = len(k.pos - cam.pos), reach = sc.views > 1 ? 4500 : 8500;
+            if (d > reach || !seen(k.pos, f.w + f.len)) continue;
+            const float up = f.there(s.phase) * arrive(d, reach);
+            const uint32_t c = f.kind == FT_DASH ? 0xff4fa8 : f.kind == FT_KICK ? 0x5cffe0 : f.run(s.phase) > 0 ? 0x2a9a8a : 0xa03a2a;
+            const V3 at = t.surface(k, f.here(s.clock, s.phase)) + k.u * 14;
+            glow(at, k.f * (f.len * .62f + 130), k.r * (f.w * 1.15f + 150), 14, c, int((f.kind == FT_BELT ? 55 : 130) * up));
+            if (f.kind != FT_BELT) glow(at + k.u * 60, cam.rot.r * (f.w * 1.1f + 60), cam.rot.u * 170, 12, c, int(75 * up));
+        }
+        if (sc.showCars)
+            for (int i = 0; i < race.cars; i++) {
+                const Kart& k = s.kart[i];
+                const float d = len(k.pos - cam.pos);
+                if (k.gone > 0 || d > 5000 || !seen(k.pos, 300)) continue;
+                const uint32_t neon = COLOURS[sc.colour[i]].neon;
+                glow(k.pos - k.rot.f * 70 + k.rot.u * 6, cam.rot.r * 120, cam.rot.u * 85, 10, k.boosting ? mix(neon, 0xffffff, .3f) : neon, i == sc.car ? (k.boosting ? 95 : 45) : (k.boosting ? 170 : 90));
+                const Towed o = towed(k, race.racer[i], sc.sway[i], sc.time, i);
+                if (o.size) {
+                    const ItemKind it = race.racer[i].item;
+                    const uint32_t c = ITEMS[it].color;
+                    for (int n = 0; n < o.n; n++) glow(o.each(n, sc.time), cam.rot.r * (74 * o.size), cam.rot.u * (74 * o.size), 10, c, 130);
+                }
+            }
+    }
+    const int soft = ndv;
+    if (sc.showCars)
+        for (int i = 0; i < race.cars; i++) {  // items that are not things are carried as a crystal in their own colour
+            const ItemKind it = race.racer[i].item;
+            if (it == IT_DISC || it == IT_SEEKER || it == IT_GLITCH || it == IT_PURGE) continue;
+            const Towed o = towed(s.kart[i], race.racer[i], sc.sway[i], sc.time, i);
+            if (!o.size || len(o.at - cam.pos) > 4000 || !seen(o.at, 100)) continue;
+            const uint32_t c = ITEMS[it].color;
+            const V3 f = turn(s.kart[i].rot.f, s.kart[i].rot.u, sc.time * 2.5f), u = s.kart[i].rot.u, r = cross(u, f);
+            for (int n = 0; n < o.n; n++) {
+                const V3 p = o.each(n, sc.time);
+                const float z = (o.n > 1 ? 17 : 24) * o.size;
+                const V3 q[4] = {f * z, r * z, f * -z, r * -z};
+                for (int e = 0; e < 4; e++) for (float v : {-1.35f, 1.35f}) dtri(p + q[e], p + q[(e + 1) & 3], p + u * (z * v), rgba(mix(c, e & 1 ? 0xffffff : 0x120f2a, (e + (v > 0)) % 3 * .22f), 240));
+            }
+        }
     for (const Feature& f : t.features) {
         if (f.kind != FT_CHARGE && f.kind != FT_CHAMBER) continue;
-        const Sample mid = t.at(f.s + f.len / 2);
+        const Sample mid = t.on(f.way, f.s + f.len / 2);
         if (len(mid.pos - cam.pos) > (sc.views > 1 ? 4500 : 8000) || !seen(mid.pos, f.w + f.len)) continue;
         if (f.kind == FT_CHARGE) {  // the cells fill up one after another, and all blink when they are full
             const float full = fmodf(sc.time * 1.3f, 1) * 7;
             for (int j = 0; j < 5; j++) {
                 const float on = full > 6 ? .5f + .5f * sinf(sc.time * 40) : clampf(full - j, 0, 1);
                 if (on <= 0) continue;
-                const Sample a = t.at(f.s + f.len * (j + .12f) / 5), c = t.at(f.s + f.len * (j + 1) / 5);
+                const Sample a = t.on(f.way, f.s + 16 + (f.len - 32) * (j + .12f) / 5), c = t.on(f.way, f.s + 16 + (f.len - 32) * (j + 1) / 5);
                 for (float s : {-1.f, 1.f}) {
-                    const V3 p = t.surface(a, f.lat + s * f.w * .42f) + a.u * 10, q = t.surface(a, f.lat + s * f.w * .86f) + a.u * 10, r = t.surface(c, f.lat + s * f.w * .86f) + c.u * 10, o = t.surface(c, f.lat + s * f.w * .42f) + c.u * 10;
+                    const V3 p = t.surface(a, f.lat + s * f.w * .42f) + a.u * 16, q = t.surface(a, f.lat + s * f.w * .86f) + a.u * 16, r = t.surface(c, f.lat + s * f.w * .86f) + c.u * 16, o = t.surface(c, f.lat + s * f.w * .42f) + c.u * 16;
                     dtri(p, q, r, rgba(0x7dffb2, int(235 * on))); dtri(p, r, o, rgba(0x7dffb2, int(235 * on)));
                 }
             }
@@ -928,7 +1113,7 @@ void gfx::scene(const Scene& sc) {
         } else {  // a pulse runs from coil to coil, faster than the cars
             const float at = fmodf(sc.time * 2.2f, 1) * (Track::COILS + 2);
             for (int c = 0; c < Track::COILS; c++) {
-                const Sample k = t.at(f.s + f.len * (c + .5f) / Track::COILS);
+                const Sample k = t.on(f.way, f.s + f.len * (c + .5f) / Track::COILS);
                 const float on = clampf(1 - fabsf(at - c - .5f) * .7f, .22f, 1);
                 V3 p0 = t.coil(f, k, 0, -5), p1 = t.coil(f, k, 0, 22);
                 for (int j = 1; j <= 12; j++) {
@@ -943,38 +1128,66 @@ void gfx::scene(const Scene& sc) {
         }
     }
     for (const Feature& f : t.features) {  // bubbles come up in the sludge
-        if (f.kind != FT_SLUDGE) continue;
-        const Sample mid = t.at(f.s + f.len / 2);
+        if (f.kind != FT_SLUDGE || f.there(s.phase) < .9f) continue;
+        const Sample mid = t.on(f.way, f.s + f.len / 2);
         if (len(mid.pos - cam.pos) > 3800 || !seen(mid.pos, f.w + f.len)) continue;
         for (int j = 0; j < 9; j++) {
             const float q = fmodf(sc.time * .7f + j * .37f, 1), x = fmodf(j * .618f + floorf(sc.time * .7f + j * .37f) * .31f, 1) * .7f + .15f, y = fmodf(j * .381f + floorf(sc.time * .7f + j * .37f) * .47f, 1) * 1.2f - .6f, z = 26 * sinf(q * float(M_PI));
-            const Sample k = t.at(f.s + f.len * x);
-            const V3 p = t.surface(k, f.lat + f.w * y) + k.u * 7;
+            const Sample k = t.on(f.way, f.s + f.len * x);
+            const V3 p = t.surface(k, f.here(s.clock, s.phase) + f.w * y) + k.u * 16;
             const V3 a = k.f * z, b = k.r * z, top = p + k.u * (z * .9f);
             for (int e = 0; e < 4; e++) dtri(p + (e == 0 ? a : e == 1 ? b : e == 2 ? -a : -b), p + (e == 0 ? b : e == 1 ? -a : e == 2 ? -b : a), top, rgba(e & 1 ? 0xffa83d : 0x8a4a14));
         }
     }
     for (const Feature& f : t.features) {  // dash panels run towards where they send you
-        if (f.kind != FT_DASH) continue;
-        const Sample k = t.at(f.s + f.len / 2);
-        if (len(k.pos - cam.pos) > 6000 || !seen(k.pos, f.w + f.len)) continue;
+        const float up = f.there(s.phase), lat = f.here(s.clock, s.phase);
+        if ((f.kind != FT_DASH && f.kind != FT_BELT && f.kind != FT_KICK) || up <= .3f) continue;
+        const Sample k = t.on(f.way, f.s + f.len / 2);
+        if (len(k.pos - cam.pos) > (f.kind == FT_BELT ? 6500 : 7500) || !seen(k.pos, f.w + f.len)) continue;
+        if (f.kind == FT_KICK) {  // light that jumps off the end of it
+            const Sample e = t.on(f.way, f.s + f.len);
+            for (int j = 0; j < 3; j++) {
+                const float q = fmodf(sc.time * 1.7f + j / 3.f, 1), w = f.w * (1 - .3f * q);
+                const V3 o = t.surface(e, lat) + e.u * (60 + 190 * q);
+                for (float z : {-1.f, 1.f}) { const V3 a = o + e.r * (z * w), h = e.u * 26; const uint32_t c = rgba(q < .3f ? 0xffffff : 0x5cffe0, int(230 * (1 - q))); dtri(a, o + e.u * 46, o + e.u * 46 + h, c); dtri(a, o + e.u * 46 + h, a + h, c); }
+            }
+            continue;
+        }
+        if (f.kind == FT_BELT) {  // arrows that ride on it, the way it runs
+            const float run = f.run(s.phase), gap = 330;
+            const int n = int(f.len / gap);
+            if (fabsf(run) < 40) continue;
+            const uint32_t c = run > 0 ? 0x5cffe0 : 0xff5a3c;
+            for (int j = 0; j < n; j++) {
+                const float at = fmodf(j / float(n) + s.clock * run * TEMPO / f.len + 64, 1), x = f.s + 60 + (f.len - 240) * at, d = run > 0 ? 1 : -1;
+                const Sample a = t.on(f.way, x + (d > 0 ? 0 : 130)), b = t.on(f.way, x + (d > 0 ? 130 : 0));
+                const uint32_t col = rgba(c, int(235 * fminf(1, 6 * fminf(at, 1 - at))));
+                for (float e : {-1.f, 1.f}) {
+                    const V3 p = t.surface(a, lat + e * f.w * .72f) + a.u * 12, m = t.surface(b, lat) + b.u * 12, w = a.f * (58 * d);
+                    dtri(p, m, m + w, col); dtri(p, m + w, p + w, col);
+                }
+            }
+            continue;
+        }
         const float q = fmodf(sc.time * 2.6f, 1);
         for (int j = 0; j < 2; j++) {
             const float at = fmodf(q + j * .5f, 1), x = f.s + f.len * at;
-            const Sample a = t.at(x), c = t.at(x + 60);
+            const Sample a = t.on(f.way, x), c = t.on(f.way, x + 60);
             const uint32_t col = rgba(C_WHITE, int(220 * sinf(at * float(M_PI))));
             for (float e : {-1.f, 1.f}) {
-                const V3 p = t.surface(a, f.lat + e * f.w * .85f) + a.u * 11, m = t.surface(c, f.lat) + c.u * 11, b = c.f * 26;
+                const V3 p = t.surface(a, lat + e * f.w * .8f) + a.u * 18, m = t.surface(c, lat) + c.u * 18, b = c.f * 26;
                 dtri(p, m, m + b, col); dtri(p, m + b, p + b, col);
             }
         }
     }
-    // Backdoors: a green gate over the way in, high above any car, and arrows on the road that lead to it. The way out is just open
+    // Other ways: a gate over the way in, high above any car, and arrows on the road that lead to it. The way out is just open.
+    // One that is shut in this lap has a grille of red light across it
     for (const Cut& c : t.cuts) {
         const Sample mid = t.at(c.from);
         if (len(mid.pos - cam.pos) > (sc.views > 1 ? 5500 : 8000) || !seen(mid.pos, 1800)) continue;
         const float e = c.side, beat = fmodf(sc.time * 1.7f, 1);
-        const uint32_t G = 0x5dff6a;
+        const bool open = c.open(s.phase);
+        const uint32_t G = !open ? 0xff3a4a : c.route ? mix(THEMES[t.id].accent, 0xffffff, .25f) : 0x5dff6a;
         const Cut::Mouth& m = c.mouth[0];
         const int first = m.first, last = m.last;
         auto foot = [&](const Sample& k) { return t.surface(k, e * (k.half + (e < 0 ? k.outL : k.outR))); };
@@ -984,46 +1197,56 @@ void gfx::scene(const Scene& sc) {
             const Sample &k = t.sample[t.wrap(i)], &q = t.sample[t.wrap(i + 1)];
             const V3 a = foot(k), b = foot(q);
             pane(a, k.u, b, q.u, TOP - 18, TOP, rgba(G));
-            pane(a, k.u, b, q.u, TOP - 34, TOP - 24, rgba(0xd8ffdc, 170));
+            pane(a, k.u, b, q.u, TOP - 34, TOP - 24, rgba(mix(G, 0xffffff, .7f), 170));
         }
         for (int x : {first, last}) {  // its two posts, on the ends of the wall
             const Sample& k = t.sample[t.wrap(x)];
             const V3 p = foot(k) + k.r * (e * 12);
             for (const V3& w : {k.f * 9, k.r * 9}) pane(p - w, k.u, p + w, k.u, 0, TOP + 14, rgba(G));
         }
+        if (!open) {
+            for (int i = first; i < last; i++) {
+                const Sample &k = t.sample[t.wrap(i)], &q = t.sample[t.wrap(i + 1)];
+                const V3 a = foot(k), b = foot(q);
+                for (int j = 0; j < 4; j++) { const float z = 14 + j * 66 + 8 * sinf(sc.time * 5 + j); pane(a, k.u, b, q.u, z, z + 13, rgba(0xff3a4a, 210)); }
+                pane(a, k.u, b, q.u, 0, 270, rgba(0xff3a4a, 46));
+            }
+            continue;
+        }
         for (int j = 0; j < 3; j++) {  // arrows that run in over its floor
             const float x = fmodf(beat + j / 3.f, 1) * (Cut::Mouth::ROWS - 1.2f);
             const int r = int(x), h = m.cols() / 2;
             const V3 p = lerp(m.at(r, h), m.at(r + 1, h), x - r) + mid.u * 9, f = norm(m.at(r + 1, h) - m.at(r, h)), side = cross(mid.u, f);
             const uint32_t col = rgba(C_WHITE, int(200 * sinf(x / (Cut::Mouth::ROWS - 1.2f) * float(M_PI))));
-            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 80) - f * 70; dtri(o, p, p + f * 36, col); dtri(o, p + f * 36, o + f * 36, col); }
+            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * (c.route ? 190 : 80)) - f * 90; dtri(o, p, p + f * 56, col); dtri(o, p + f * 56, o + f * 56, col); }
         }
         for (int j = 0; j < 5; j++) {  // on the road, one after the other, turning towards it
             const Sample k = t.at(t.sample[t.wrap(first)].s - 1500 + j * 330.f);
-            const float lat = e * (k.half - 640 + j * 100);
+            const float lat = e * (k.half - 700 + j * 100);
             const V3 p = t.surface(k, lat) + k.u * 11, fwd = norm(k.f + k.r * (e * (.18f + j * .1f))), side = cross(k.u, fwd);
             const float on = fmodf(sc.time * 1.4f - j * .25f + 4, 1);
             const uint32_t col = rgba(mix(G, C_WHITE, .4f * (1 - on)), 90 + int(150 * (1 - on)));
-            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 95) - fwd * 90; dtri(o, p, p + fwd * 50, col); dtri(o, p + fwd * 50, o + fwd * 50, col); }
+            for (float z : {-1.f, 1.f}) { const V3 o = p + side * (z * 170) - fwd * 150; dtri(o, p, p + fwd * 90, col); dtri(o, p + fwd * 90, o + fwd * 90, col); }
         }
     }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
-        if (z.kind == HZ_TANKER) {  // its lamps on the road, which fade with it
+        if (z.kind == HZ_RING || race.there(z) < .3f) continue;
+        if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) {  // its lamps on the road
             for (int j = 0; j < z.parts(); j++) {
                 const Race::Danger d = race.danger(z, s.clock, j);
                 const float away = len(d.pos - cam.pos);
-                if (d.h <= 0 || away > (sc.views > 1 ? 4500 : 9000) || !seen(d.pos, 700)) continue;
+                if (away > (sc.views > 1 ? 4500 : 9000) || !seen(d.pos, 700)) continue;
                 const V3 low = d.pos + d.rot.u * 7;
-                const float lit = d.h * arrive(away, sc.views > 1 ? 4500 : 9000);
+                const float lit = arrive(away, sc.views > 1 ? 4500 : 9000);
                 if (j == 0) glow(low + d.rot.f * (z.len + 190), d.rot.f * 300, d.rot.r * (z.w * 1.5f), 10, 0xe9f4ff, int(130 * lit));
-                if (j == z.parts() - 1 && z.look != LK_RAMP) glow(low - d.rot.f * (z.len + 70), d.rot.f * 150, d.rot.r * (z.w * 1.4f), 8, 0xff2a3c, int(150 * lit));
+                if (j == z.parts() - 1 && z.look != LK_RAMP && z.kind != HZ_SLIDER) glow(low - d.rot.f * (z.len + 70), d.rot.f * 150, d.rot.r * (z.w * 1.4f), 8, 0xff2a3c, int(150 * lit));
                 glow(low, d.rot.f * (z.len * 1.25f), d.rot.r * (z.w * 1.7f), 10, 0x2fb4ff, int(110 * lit));
             }
             continue;
         }
         if (z.kind == HZ_TROJAN && race.lure[n % 64] > 0) continue;
-        const Sample k = t.at(z.kind == HZ_CORRUPT ? z.s + z.len / 2 : z.s);
+        const Sample k = t.on(z.way, z.kind == HZ_CORRUPT ? z.s + z.len / 2 : z.s);
         const float away = len(k.pos - cam.pos);
         if (away > (sc.views > 1 ? 4500 : 7000) || !seen(k.pos, 1300)) continue;
         const int beat = int(s.clock * 12);
@@ -1083,11 +1306,11 @@ void gfx::scene(const Scene& sc) {
             case HZ_CORRUPT: {  // the ground comes apart into cells
                 const int NX = 6, NY = 8;
                 for (int x = 0; x < NX; x++) {
-                    const Sample a = t.at(z.s + z.len * x / NX), b = t.at(z.s + z.len * (x + 1) / NX);
+                    const Sample a = t.on(z.way, z.s + z.len * x / NX), b = t.on(z.way, z.s + z.len * (x + 1) / NX);
                     for (int y = 0; y < NY; y++) {
                         const float v = noise(x, y, beat / 2 + int(n) * 31), on = d.h > 0 ? d.h : beat % 9 == 0 ? .25f : .12f;
                         if (v > (d.h > 0 ? .25f + .75f * d.h : .3f)) continue;
-                        const float l0 = z.lat - z.w + 2 * z.w * (y + .06f) / NY, l1 = l0 + 2 * z.w * .88f / NY, up = 8 + (d.h > 0 ? 34 * d.h * noise(y, x, beat) * (v < .35f) : 0);
+                        const float l0 = z.lat - z.w + 2 * z.w * (y + .06f) / NY, l1 = l0 + 2 * z.w * .88f / NY, up = 17 + (d.h > 0 ? 34 * d.h * noise(y, x, beat) * (v < .35f) : 0);
                         const uint32_t c = rgba(v < .2f ? 0xff4fa8 : v < .5f ? 0x5dff6a : v < .7f ? 0x0a1a10 : 0x2a8a4a, int(235 * on + 20));
                         const V3 p = t.surface(a, l0) + a.u * up + a.f * 6, q = t.surface(a, l1) + a.u * up + a.f * 6, r = t.surface(b, l1) + b.u * up - b.f * 6, o = t.surface(b, l0) + b.u * up - b.f * 6;
                         dtri(p, q, r, c); dtri(p, r, o, c);
@@ -1103,9 +1326,8 @@ void gfx::scene(const Scene& sc) {
     if (!race.trial)
         for (size_t c = 0; c < t.cubes.size() && c < 160; c++) {
             const Cube& q = t.cubes[c];
-            float there = 1;
-            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock, there);
-            const float far = len(at - cam.pos), near = arrive(far, sc.views > 1 ? 5000 : 9000) * there, k = (1 - clampf(race.cubeWait[c] / .35f, 0, 1)) * near;
+            const V3 at = q.on < 0 ? q.pos : race.riding(q, s.clock);
+            const float far = len(at - cam.pos), near = arrive(far, sc.views > 1 ? 5000 : 9000), k = (1 - clampf(race.cubeWait[c] / .35f, 0, 1)) * near;
             if (k <= 0 || !seen(at, 200)) continue;
             if (q.on < 0) glow(at - q.up * 78, cross(q.up, V3(.3f, .9f, .1f)) * (95 * k), cross(q.up, cross(q.up, V3(.3f, .9f, .1f))) * (95 * k), 8, boxHue(sc.time, int(c)), int(150 * near));
             glow(at, cam.rot.r * (135 * k), cam.rot.u * (135 * k), 12, boxHue(sc.time, int(c)), int((105 + 35 * sinf(sc.time * 7 + c)) * near));
@@ -1194,7 +1416,10 @@ void gfx::scene(const Scene& sc) {
     glDepthMask(GL_FALSE);
     glBindBuffer(GL_ARRAY_BUFFER, vbDyn);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(ndv * sizeof(DV)), dv, GL_STREAM_DRAW);
-    drawDynamic(0, ndv);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE);  // the bloom adds to what is there
+    drawDynamic(0, soft);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    drawDynamic(soft, ndv - soft);
     glDepthMask(GL_TRUE);
 }
 
@@ -1216,6 +1441,13 @@ void gfx::vignette(uint32_t rgb, int alpha) {
         uiQuad(p, SOLID, 8, rgba(rgb, alpha));
         if (nuv == at + 4) uv[at + 2].c = uv[at + 3].c = rgba(rgb, 0);
     }
+}
+// The lines of an old tube, and corners that fall off a little. They cover a quarter of the picture at most
+void gfx::tube(int alpha) {
+    const int gap = std::max(3, viewH / 240), thick = std::max(1, gap / 3);
+    const float px = uiH / areaH;
+    for (int y = gap - thick; y < areaH; y += gap) rect(0, y * px, uiW, thick * px, rgba(0x05030f, alpha));
+    vignette(0x05030f, alpha * 2);
 }
 void gfx::rect(float x, float y, float w, float h, uint32_t c, float skew) {
     const V3 p[4] = {{x + skew, y, 0}, {x + w + skew, y, 0}, {x, y + h, 0}, {x + w, y + h, 0}};
