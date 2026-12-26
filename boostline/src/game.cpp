@@ -248,6 +248,7 @@ void Game::tick() {
     if (phase == P_GOAL && mode != M_FREE) hideBall();
 
     physics::tick(in, cur, ev);
+    if (ev.lastTouch >= 0 && driver(ev.lastTouch) < 0) bots[ev.lastTouch].finish(cur, ev, botLevel(cur.cars[ev.lastTouch].team));
     events(ev);
     springs();
     for (int i = 0; i < cur.numCars; i++)
@@ -648,7 +649,7 @@ void Game::special(const TickEvents& e) {
         const uint32_t color = e.bumper < WALL_BUMPERS ? C_BUMPER : C_LIFT;
         bumped[e.bumper] = 1;
         audio::play(SFX_BUMPER, fmaxf(.45f, loud(b)) * 1.3f);
-        ripple(at + n * (BUMPER_RISE * bumperSize(e.bumper) + 6), n, color, false);
+        ripple(at + n * (bumperRise(e.bumper) + 6), n, color, false);
         ring(b, cur.ballVel * .2f, n, 18, 900, color);
         if (e.bumper >= WALL_BUMPERS) audio::play(SFX_LIFT, fmaxf(.45f, loud(b)));
         crowd(SFX_OOH, .8f, 1);

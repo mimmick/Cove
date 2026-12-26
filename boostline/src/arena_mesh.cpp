@@ -165,18 +165,17 @@ void buildArena(ArenaMesh& out) {
 }
 
 int arcade::bumperAt(V3 p, V3 v, float seconds) {
-    static const struct Domes {  // worked out once: the bots follow the ball through here some 70 steps at a time
-        V3 up[BUMPERS], mid[BUMPERS];
-        Domes() { for (int i = 0; i < BUMPERS; i++) { up[i] = bumperNormal(i); mid[i] = bumperMid(i); } }
-    } domes;
-    const float most = BUMPER_BALL * LIFT_SIZE + BALL_R + 2 + len(v) * seconds;
-    if (p.z > most && fabsf(p.x) < field::halfWidth(p.y) - most) return -1;  // nowhere near the floor or a side wall
-    for (int i = 0; i < BUMPERS; i++) {
-        const V3 d = p - domes.mid[i];
-        if (dot(d, d) > most * most) continue;
-        const V3 n = norm(d);
-        const float into = -dot(v, n);
-        if (into > (i < WALL_BUMPERS ? 30 : 5) && dot(d, domes.up[i]) > 0 && len(d) < BUMPER_BALL * bumperSize(i) + BALL_R + 2 + into * seconds) return i;
+    static const struct Discs {  // worked out once: the bots follow the ball through here some 70 steps at a time
+        V3 up[BUMPERS], at[BUMPERS];
+        Discs() { for (int i = 0; i < BUMPERS; i++) { up[i] = bumperNormal(i); at[i] = bumperPos(i); } }
+    } discs;
+    const float most = BUMPER_RISE + CLOSE + len(v) * seconds;
+    const bool low = p.z < most, side = fabsf(p.x) > field::halfWidth(p.y) - most * 1.01f;  // a wall that leans is a little nearer than it is along x
+    for (int i = side ? 0 : WALL_BUMPERS; i < (low ? BUMPERS : WALL_BUMPERS); i++) {
+        const bool wall = i < WALL_BUMPERS;
+        const V3 d = p - discs.at[i];
+        const float up = dot(d, discs.up[i]), into = -dot(v, discs.up[i]), r = BUMPER_R * BUMPER_RIM * REACH * bumperSize(i);
+        if (into > (wall ? -500 : -1000) && up < bumperRise(i) + CLOSE + fmaxf(0, into) * seconds && dot(d, d) - up * up < r * r) return i;
     }
     return -1;
 }

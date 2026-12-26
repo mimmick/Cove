@@ -24,10 +24,10 @@ UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
 
 GLuint p3, p2, ibStatic, vbStatic, vbDyn, vbUi, ibQuad, font;
-struct BallProgram { GLuint p; GLint mvp, eye, hue, phase; } pBall[2];  // the ball, and the plainer one of the targets
+struct BallProgram { GLuint p; GLint mvp, eye, hue, phase; } pBall[2];  // the ball, and the plainer one of the Boomers
 GLint uMvp, uL, uK, uTint, uOver, uScale;
 struct Mesh { int first, count, ink; };  // the outline is drawn from the first `ink` corners
-Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mDome, mDomeFar, mOrb, mWheel, mWheelFar, mHoop, mHoopFar, mFlame, mBody[NUM_BODIES];
+Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mHoop, mHoopFar, mFlame, mBody[NUM_BODIES];
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
@@ -60,7 +60,7 @@ vec3 c=hue*(.10+.2*f+wisp*1.1)+vec3(.85,.95,1.)*(thin*.6+wisp*wisp*.7)+vec3(.45,
 c=mix(c,vec3(.01,.01,.04),groove*.85);
 c=mix(c,vec3(1.),ring*.92)+(hue*.9+.25)*rim*1.3;
 gl_FragColor=vec4(c,1.);})";
-// The same with fewer threads, for the targets, which are many and large
+// The same with fewer threads, for the Boomers
 const char* FSB2 = R"(precision mediump float;varying vec3 d;varying vec3 e;uniform vec3 hue;uniform vec3 ph;
 void main(){vec3 n=normalize(d);float f=max(dot(n,normalize(e)),0.);
 vec3 q=n*2.6;q+=.8*sin(q.yzx*1.7+vec3(ph.x,ph.y,-ph.x));
@@ -671,14 +671,14 @@ void buildModels(MeshBuilder& b) {
         }
         mDecals = b.end();
     }
-    for (bool far : {false, true}) {  // A bumper: a low dome in rings, with a white cap and a rim. Its colour is a tint
+    for (bool far : {false, true}) {  // A target: a disc in rings that hardly swells, with a white cap and a rim. Its colour is a tint
         using namespace arcade;
         b.begin(8);
         const int K = far ? 10 : 20, RINGS = 4;
         const uint32_t tinted = rgba(C_WHITE, 0), white = rgba(C_WHITE, GLOW), dark = rgba(0x1c0b3a, GLOW);
         auto at = [&](float r, int k, float up) { const float a = 2 * float(M_PI) * k / K; return V3(cosf(a) * r, sinf(a) * r, up); };
-        auto high = [](float r) { return sqrtf(BUMPER_BALL * BUMPER_BALL - r * r) - BUMPER_BALL + BUMPER_RISE; };
-        for (int k = 0; k < K; k++) b.quad(at(BUMPER_R * 1.03f, k, 0), at(BUMPER_R * 1.03f, k + 1, 0), at(BUMPER_R * 1.13f, k + 1, 0), at(BUMPER_R * 1.13f, k, 0), UP, tinted);
+        auto high = [](float r) { return BUMPER_RISE * (1 - r * r / (BUMPER_R * BUMPER_R)); };
+        for (int k = 0; k < K; k++) b.quad(at(BUMPER_R * 1.03f, k, 0), at(BUMPER_R * 1.03f, k + 1, 0), at(BUMPER_R * BUMPER_RIM, k + 1, 0), at(BUMPER_R * BUMPER_RIM, k, 0), UP, tinted);
         for (int ring = RINGS - 1; ring >= 0; ring--) {  // from the rim in
             const float r0 = BUMPER_R * ring / RINGS, r1 = BUMPER_R * (ring + 1) / RINGS;
             for (int k = 0; k < K; k++) {
@@ -688,7 +688,26 @@ void buildModels(MeshBuilder& b) {
                 else b.tri(at(0, 0, high(0)), at(r1, k, high(r1)), at(r1, k + 1, high(r1)), out, c);
             }
         }
-        (far ? mDomeFar : mDome) = b.end();
+        (far ? mTargetFar : mTarget) = b.end();
+        // A bumper: only light, added to what is behind it, so its greys say how bright each part is. A bright rim, a haze that thins
+        // out inwards, a second ring, spokes that show it turning, and a small eye
+        b.begin(8);
+        auto ring = [&](float r0, float r1, float in, float out, int from, int to) {
+            const size_t first = b.out.size();
+            for (int k = from; k < to; k++) b.quad(at(r0, k, high(r0)), at(r0, k + 1, high(r0)), at(r1, k + 1, high(r1)), at(r1, k, high(r1)), UP, tinted);
+            for (size_t i = first; i < b.out.size(); i++) {
+                const uint32_t g = uint32_t(255 * (hypotf(b.out[i].x, b.out[i].y) / 8 > (r0 + r1) / 2 ? out : in));
+                b.out[i].c = rgba(g << 16 | g << 8 | g, 0);
+            }
+        };
+        const float R = BUMPER_R, E = R * BUMPER_RIM;
+        ring(E - (far ? 17 : 11), E, 1, 1, 0, K);
+        ring(R * .5f, E - 18, .05f, .5f, 0, K);
+        ring(R * .56f, R * (far ? .64f : .6f), .75f, .75f, 0, K);
+        for (int k = 0; k < K; k += K / 5) ring(R * .66f, R * .94f, .2f, .75f, k, k + 1);
+        if (!far) for (int k = 0; k < K; k += 2) ring(R * .36f, R * .4f, .6f, .6f, k, k + 1);
+        ring(R * .02f, R * .15f, .9f, .25f, 0, K);
+        (far ? mHoloFar : mHolo) = b.end();
     }
     {  // Ball: a twice-divided icosahedron. Its shader does the rest
         b.begin(1 / BALL_SCALE);
@@ -1179,16 +1198,35 @@ void carEffects(const CarView& c, const Flash& f, const Camera& cam, float time,
     }
 }
 // The parts of the arena that the ball and the cars can hit or take
-// The domes themselves. They go down with the paint, under everything that moves, and cars drive through their light
+// Bumpers and targets. They go down with the paint, under everything that moves, and cars drive through their light
 void bumpers(const Scene& sc) {
     using namespace arcade;
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
     for (int i = 0; i < BUMPERS; i++) {
         const V3 at = bumperPos(i), n = bumperNormal(i);
         if (!seen(at, 330)) continue;
         Basis b;
-        if (i < WALL_BUMPERS) { b.f = {0, 0, 1}; b.r = cross(n, b.f); }
-        b.u = n * (1 + .35f * sc.bumped[i]);
-        draw(len(at - sc.cam.pos) > 2800 ? mDomeFar : mDome, at + n * 6, b, .125f * bumperSize(i), i < WALL_BUMPERS ? C_BUMPER : C_LIFT, 0, 1, 0);
+        const V3 y = i < WALL_BUMPERS ? V3(0, 0, 1) : V3(1, 0, 0), z = cross(n, y);
+        const float a = sc.time * (i & 1 ? .5f : -.5f), flicker = .06f * sinf(sc.time * 23 + i * 2) + .06f * sinf(sc.time * 3.1f + i);
+        b.f = y * cosf(a) + z * sinf(a);
+        b.r = cross(n, b.f);
+        b.u = n * (bumperRise(i) / (BUMPER_RISE * bumperSize(i)));
+        draw(len(at - sc.cam.pos) > 2800 ? mHoloFar : mHolo, at + n * 6, b, .125f * bumperSize(i), i < WALL_BUMPERS ? C_BUMPER : C_LIFT, 0, .85f + flicker + .9f * sc.bumped[i], 0);
+    }
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glDisable(GL_BLEND);
+    for (int k = 0; k < 2 * TARGETS; k++) {  // each team's three are on the wall it attacks
+        const int side = k / TARGETS, i = k % TARGETS;
+        const V3 at = targetPos(side, i), n = targetNormal(side, i);
+        const float R = targetSize(i), size = R / (BUMPER_R * BUMPER_RIM);
+        if (!seen(at, R)) continue;
+        const bool done = sc.s.targets[side] >> i & 1;
+        Basis b;
+        b.f = {0, 0, 1};
+        b.r = cross(n, b.f);
+        b.u = n * (1 / size);
+        draw(len(at - sc.cam.pos) > 5000 * size ? mTargetFar : mTarget, at + n * 6, b, .125f * size, done ? 0x5a5690 : C_TARGET, 0, done ? .4f : 1, 0);
     }
 }
 void pinballParts(const Scene& sc) {
@@ -1200,19 +1238,19 @@ void pinballParts(const Scene& sc) {
         if (!seen(at + n * 330, 700)) continue;
         const float dist = len(at - cam.pos);
         const bool far = dist > 2800, tiny = dist > 5500;  // twenty of them have to stay cheap
-        const float size = bumperSize(i), R0 = BUMPER_R * size, RISE = BUMPER_RISE * size;
+        const float size = bumperSize(i), R0 = BUMPER_R * size, RISE = bumperRise(i);
         const uint32_t rgb = lift ? C_LIFT : C_BUMPER;
         const float hit = sc.bumped[i], beat = .5f + .5f * sinf(sc.time * 3 + i);
-        glow(at + n * (RISE + 8), y * (R0 * 1.45f), z * (R0 * 1.45f), far ? 8 : 12, hit > .1f ? C_WHITE : rgb, int(50 + 30 * beat + 150 * hit));
-        // Hoops that come out of it show which way it sends the ball. On a wall they are purple, start together with a pulse and spread
+        glow(at + n * (RISE + 8), y * (R0 * 1.45f), z * (R0 * 1.45f), far ? 8 : 12, hit > .1f ? C_WHITE : rgb, int(22 + 14 * beat + 150 * hit));
+        // Rings run over it. Off a wall they are purple, start together with a pulse, spread and rise as far as it reaches for the ball. On the floor they stay flat and close in
         for (int k = 0; k < (tiny ? 1 : far ? 2 : 3); k++) {
-            const float t = fmodf(sc.time * (.55f + 1.2f * hit) + k / 3.f + (lift ? 0 : i * .13f), 1), R = R0 * (lift ? .92f - .35f * t : .8f + .5f * t);
+            const float t = fmodf(sc.time * (.55f + 1.2f * hit) + k / 3.f + (lift ? 0 : i * .13f), 1), R = R0 * (lift ? 1.4f - .8f * t : .8f + .5f * t);
             const float fade = (1 - t) * fminf(t * 6, 1);
-            band(at + n * (RISE + 20 + (lift ? 620 : 560) * t), y * R, z * R, lift ? .84f : .68f + .14f * t, 1, tiny ? 8 : far ? 10 : 14, rgba(lift ? rgb : C_PULSE, int((lift ? 215 + 40 * hit : 255) * fade)));
+            band(at + n * (RISE + 8 + (lift ? 0 : 2 * BALL_R) * t), y * R, z * R, lift ? .93f : .84f + .06f * t, 1, tiny ? 8 : far ? 10 : 14, rgba(lift ? rgb : C_PULSE, int((lift ? 215 + 40 * hit : 255) * fade)));
         }
         if (!lift && !tiny) {  // a flash that swells out of the middle
             const float t = fmodf(sc.time * .55f + i * .13f, 1), R = R0 * (.5f + 1.1f * t);
-            glow(at + n * (RISE + 60 + 240 * t), y * R, z * R, far ? 8 : 12, C_PULSE, int((205 + 50 * hit) * (1 - t) * fminf(t * 8, 1)));
+            glow(at + n * (RISE + 20 + 80 * t), y * R, z * R, far ? 8 : 12, C_PULSE, int((95 + 120 * hit) * (1 - t) * fminf(t * 8, 1)));
         }
         if (lift && !far)
             for (int k = 0; k < 4; k++) {  // arrows on the floor point in
@@ -1271,17 +1309,18 @@ void pinballParts(const Scene& sc) {
             bolt(roof + (x * cosf(a) + y * sinf(a)) * 200, at + (x * cosf(a) + y * sinf(a)) * 60, cam, 4 * far, rgba(k ? C_YELLOW : C_WHITE, 235), spark + k * 19);
         }
     }
-    for (int side = 0; side < 2; side++)  // each team's three are on the wall it attacks
+    for (int side = 0; side < 2; side++)  // the rings round the targets
         for (int i = 0; i < TARGETS; i++) {
-            const V3 at = targetPos(side, i);
-            if (!seen(at, 260)) continue;
+            const V3 at = targetPos(side, i), n = targetNormal(side, i), y = cross(V3(0, 0, 1), n), z(0, 0, 1), o = at + n * 12;
+            const float R = targetSize(i), far = fmaxf(1, len(at - cam.pos) / 7000);
+            if (!seen(at, R + 80)) continue;
             const bool done = sc.s.targets[side] >> i & 1;
-            const float turn = sc.time * 1.4f + i, R = TARGET_R, far = fmaxf(1, len(at - cam.pos) / 5000);
-            band(at, cam.rot.r * (R + 22), cam.rot.u * (R + 22), 1 - .07f * far, 1, far > 1 ? 14 : 24, rgba(NEON[side], done ? 130 : 235));
+            const float turn = sc.time * 1.4f + i;
+            band(o, y * (R + 34), z * (R + 34), 1 - .06f * far, 1, far > 1 ? 18 : 28, rgba(NEON[side], done ? 130 : 235));
             if (!done) for (int k = 0; k < 4; k++) {  // sights that turn round it
                 const float a = turn + k * 1.5708f;
-                const V3 d = cam.rot.r * cosf(a) + cam.rot.u * sinf(a), e = cam.rot.u * cosf(a) - cam.rot.r * sinf(a);
-                dtri(at + d * (R + 28), at + d * (R + 72) + e * 20, at + d * (R + 72) - e * 20, rgba(C_TARGET, 235));
+                const V3 d = y * cosf(a) + z * sinf(a), e = z * cosf(a) - y * sinf(a);
+                dtri(o + d * (R * .72f), o + d * (R * .94f) + e * (R * .08f), o + d * (R * .94f) - e * (R * .08f), rgba(C_TARGET, 235));
             }
         }
     if (sc.mark.left > 0) {  // a red bullseye on the surface, with a ring that closes on it as the ball comes
@@ -1719,14 +1758,6 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < s.numCars; i++)
         if (!s.cars[i].demoed) drawCar(s.cars[i], sc.sway[i], sc.flash[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
     if (!sc.ballHidden && seen(s.ballPos, 110)) drawBall(s.ballPos, s.ballRot, cam, sc.ballHue, sc.time);
-    for (int k = 0; k < 2 * arcade::TARGETS; k++) {
-        const int side = k / arcade::TARGETS, i = k % arcade::TARGETS;
-        const V3 at = arcade::targetPos(side, i);
-        Basis turn;
-        turn.f = {cosf(sc.time + i), sinf(sc.time + i), 0};
-        turn.r = {-turn.f.y, turn.f.x, 0};
-        if (seen(at, arcade::TARGET_R + 10)) drawBall(at, turn, cam, s.targets[side] >> i & 1 ? 0x39365e : C_TARGET, sc.time + i, arcade::TARGET_R / arcade::BALL_R, true);
-    }
     for (int i = 0; i < arcade::BOOMERS; i++)
         if (s.boomers >> i & 1 && seen(arcade::boomerPos(i), 100)) drawBall(arcade::boomerPos(i), {}, cam, C_BOOMER, sc.time * 2, 1.05f, true);
     Basis spin;

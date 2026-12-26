@@ -1,5 +1,5 @@
 // Handling against published Rocket League measurements, then every mechanic, driven by controller input alone.
-#include "../src/physics.h"
+#include "../src/bot.h"
 #include <cstdio>
 #include <initializer_list>
 static int fails = 0;
@@ -358,7 +358,8 @@ static void marker() {
         for (int i = 0; i < 700; i++) {
             const V3 was = s.ballVel; run(1);
             if (len(s.ballVel - was - V3(0, 0, -650 * TICK_DT)) < 25 && ev.bumper < 0) continue;
-            worst = fmaxf(worst, len(s.ballPos - n * 91 - at)); late = fmaxf(late, fabsf((i + 1) * TICK_DT - t)); checked++;
+            const V3 off = s.ballPos - at;  // a bumper works at a distance, so only sideways counts
+            worst = fmaxf(worst, ev.bumper < 0 ? len(off - n * 91) : len(off - n * dot(off, n))); late = fmaxf(late, fabsf((i + 1) * TICK_DT - t)); checked++;
             break;
         }
     }
@@ -435,6 +436,16 @@ static void pinball() {
     }
     CHECK(hits == tries && !bad && worst < 60, "%d of %d balls off a bumper meet the backboard within %.0f of its middle", hits, tries, worst);
     CHECK(slowest > 1.75f && fastest < 1.88f, "a bumper makes a ball at least %.0f%% faster, and a fast one %.0f%%", slowest * 100 - 100, fastest * 100 - 100);
+    // They reach an eighth past their rim, and up to a ball's height above them without a touch
+    int right = 0, asked = 0;
+    for (int b = 0; b < BUMPERS; b++) for (float past : {.5f, 1.1f, 1.16f}) for (float gap : {60.f, 172.f, 195.f}) for (int way = 0; way < 4; way++) {
+        const V3 n = bumperNormal(b), y = fabsf(n.z) > .5f ? V3(0, 1, 0) : norm(cross(V3(0, 0, 1), n)), z = cross(n, y);
+        const V3 p = bumperPos(b) + (y * cosf(way * PI / 2) + z * sinf(way * PI / 2)) * (BUMPER_R * BUMPER_RIM * bumperSize(b) * past) + n * (bumperRise(b) + BALL_R + gap);
+        put({0, 0, 17}); physics::placeBall({0, 0, 1300}, {}); run(13);  // time for the last one to be ready again
+        physics::placeBall(p, {}); run(1);
+        asked++; right += (ev.bumper == b) == (past < 1.12f && gap < 180);
+    }
+    CHECK(right == asked, "bumpers work up to an eighth past their rim and a ball's height above them (%d of %d)", right, asked);
     // Floor bumpers: up to one ball short of the ceiling, with a little of the way it was going
     float low = 9999, top = 0, keep = 0; int lifts = 0, sent = 0;
     for (int b = WALL_BUMPERS; b < BUMPERS; b++) for (int way = 0; way < 4; way++) for (float v0 : {300.f, 1200.f, 2500.f}) for (float h : {0.f, 700.f}) {
@@ -525,6 +536,20 @@ static void pinball() {
     testSetCar(0, boomerPos(1), {}, 0, 0, 0); run(1);
     const float had = me.boomer; run(1100); const float left = me.boomer; run(110);
     CHECK(had > 9.9f && left > .5f && me.boomer == 0, "it wears off after ten seconds");
+    // A bot's hit may come out up to ten degrees nearer to what it meant on Legend, less below, and no faster or slower
+    float bent[4] = {}, faster = 0; int away = 0;
+    for (int level = 0; level < 4; level++) for (int k = 0; k < 60; k++) {
+        Bot b; b.role = FIRST; b.intent = {0, Y, k % 2 ? 330.f : 0.f};
+        TickEvents hit; hit.ballHit = 900;
+        Snapshot now = s; now.holder = -1; now.ballPos = {k * 90.f - 2700, -2000, 300};
+        now.ballVel = V3(sinf(k * .2f - 6), cosf(k * .2f - 6), .2f) * 1900;
+        const V3 was = now.ballVel, to = norm(flat(b.intent - now.ballPos));
+        for (int touch = 0; touch < 5; touch++) b.finish(now, hit, level);  // one contact lasts for several ticks
+        bent[level] = fmaxf(bent[level], acosf(fminf(1, dot(norm(was), norm(now.ballVel)))) * 180 / PI);
+        faster = fmaxf(faster, fabsf(len(now.ballVel) - len(was)));
+        away += !(k % 2) && dot(norm(flat(now.ballVel)), to) < dot(norm(flat(was)), to) - 1e-4f;
+    }
+    CHECK(bent[3] < 10.1f && bent[3] > 9 && bent[2] < 7.6f && bent[1] < 5.1f && bent[0] < 2.6f && faster < 1 && !away, "a bot's hit turns by at most %.1f, %.1f, %.1f and %.1f degrees, always closer to what it meant, at the same speed", bent[0], bent[1], bent[2], bent[3]);
     // Targets: all three make the other team burn its boost, which then takes three seconds to come back
     physics::newMatch(1, 1, body, .5f);
     int over = -1, got = 0;

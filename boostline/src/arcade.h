@@ -6,11 +6,10 @@
 namespace arcade {
 constexpr int WALL_BUMPERS = 14, BUMPERS = 20, BOOMERS = 2, TARGETS = 3;
 
-// Low domes of light that only the ball runs into. Each side wall has seven, which fire it at a backboard: one near the ceiling
+// Flat discs of light that only the ball runs into. Each side wall has seven, which fire it at a backboard: one near the ceiling
 // in the middle, and on either side of that a low one, a higher one and a low one again by the corner. Six on the floor, two on
 // the halfway line and one in front of each corner boost, are a quarter bigger and send it up to just below the ceiling.
-constexpr float BUMPER_R = 230, BUMPER_RISE = 80, LIFT_SIZE = 1.25f;
-constexpr float BUMPER_BALL = (BUMPER_R * BUMPER_R + BUMPER_RISE * BUMPER_RISE) / (2 * BUMPER_RISE);  // the sphere a dome is cut from
+constexpr float BUMPER_R = 230, BUMPER_RIM = 1.13f, BUMPER_RISE = 22, LIFT_SIZE = 1.25f, LIFT_RISE = 6;  // the rim is a share of the radius
 constexpr float BUMPER_BOOST = 1.8f, BALL_TOP = 6000, BALL_R = 91.25f;
 constexpr float LIFT_TOP = field::H - 3 * BALL_R;  // where the middle of the ball turns: one ball short of touching
 constexpr float LIFT_KEEP = .3f, LIFT_DRIFT = 90;  // the share of its way along the floor that it keeps, and the least it moves by
@@ -30,19 +29,28 @@ inline V3 bumperNormal(int i) {
     return fabsf(y) < field::FLAT ? V3(s, 0, 0) : V3(s * field::SIDE_C, y > 0 ? -field::SIDE_S : field::SIDE_S, 0);
 }
 inline float bumperSize(int i) { return i < WALL_BUMPERS ? 1 : LIFT_SIZE; }
-// The middle of the sphere that bumper i is cut from
-inline V3 bumperMid(int i) { return bumperPos(i) - bumperNormal(i) * ((BUMPER_BALL - BUMPER_RISE) * bumperSize(i)); }
+inline float bumperRise(int i) { return i < WALL_BUMPERS ? BUMPER_RISE : LIFT_RISE; }
+// Bumpers and targets work without a touch: once the middle of the ball is over them, or over the eighth more that REACH adds all
+// round, with less than its own height between the two
+constexpr float REACH = 1.125f, CLOSE = 3 * BALL_R;
 
 // BOOMER: one hangs from the ceiling above each goal
 constexpr float BOOMER_TIME = 10, BOOMER_WARN = 3, BOOMER_BACK = 15, BOOMER_POWER = 2, BOOMER_REACH = 230;
 inline V3 boomerPos(int i) { return {0, (i ? 1 : -1) * (field::Y - 640), field::H - 120}; }
 
 // Three targets on each back wall: one above the crossbar, just below where the bumpers aim, and one on either side of the goal. A team
-// that sends the ball into all three on the wall it attacks overloads the other one. A near miss counts.
-constexpr float TARGET_R = BALL_R * 2.875f, TARGET_NEAR = 40, REBOOT = 3, REBOOT_THROTTLE = .5f;
+// that sends the ball into all three on the wall it attacks overloads the other one. They lie flat on the wall, and the one in the middle is a third bigger.
+constexpr float TARGET_R = BALL_R * 2.875f * 1.5f, TARGET_MID = 4 / 3.f, TARGET_X = 1460, REBOOT = 3, REBOOT_THROTTLE = .5f;
 inline V3 targetPos(int team, int i) {
-    const float x = (i - 1) * 1500.f, y = field::Y - 45 - (i == 1 ? 0 : field::END_TAN * (1500 - field::BEND));
-    return {x, team ? -y : y, i == 1 ? (field::GOAL_Z + field::H) / 2 - 4 * BALL_R : 700};
+    const float x = (i - 1) * TARGET_X, y = field::Y - (i == 1 ? 0 : field::END_TAN * (TARGET_X - field::BEND));
+    return {x, team ? -y : y, i == 1 ? field::GOAL_Z + 75 + TARGET_R * TARGET_MID : 700};
+}
+inline V3 targetNormal(int team, int i) { return {(1 - i) * field::END_S, (team ? 1 : -1) * (i == 1 ? 1 : field::END_C), 0}; }
+inline float targetSize(int i) { return i == 1 ? TARGET_R * TARGET_MID : TARGET_R; }  // out to the rim
+inline bool targetAt(int team, int i, V3 p) {
+    const V3 d = p - targetPos(team, i), n = targetNormal(team, i);
+    const float up = dot(d, n), r = targetSize(i) * REACH;
+    return up < BUMPER_RISE + CLOSE && dot(d, d) - up * up < r * r;
 }
 
 // A red shot with a Boomer makes the ball dangerous: it demolishes the other team's cars and rolls on. A flip that began less
@@ -58,7 +66,7 @@ inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) { return p.x < KEEP_X
 constexpr float GROW = 1.35f;  // how much bigger a car is while it has a Boomer
 constexpr float AURA_POWER = 1.3f;
 
-// The bumper that a ball at p moving by v runs into within `seconds`, or -1
+// The bumper that a ball at p moving by v sets off within `seconds`, or -1. One that has just been sent off is too fast to do it again
 int bumperAt(V3 p, V3 v, float seconds);
 // The same, and v becomes its way out. Off a wall: 80% faster, in an arc that meets the backboard halfway between the crossbar
 // and the top of the wall, at the end the ball was heading for. Off the floor: up to LIFT_TOP, with a little of its old way.

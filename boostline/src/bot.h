@@ -42,12 +42,20 @@ struct Bot {
     int hop = 0;                  // ticks into a jump over a light wall
     bool alert = true;            // whether it is watching for them
     Flight flight = F_HIT;
+    int8_t pass = -1;             // the team-mate it is sending the ball to, or -1
+    uint8_t gave = 0;             // how many more looks it leaves the ball to the one it passed to
+    V3 intent;                    // where it means to send the ball, at 0 height for along the ground
+    float bend = 0;               // how many more degrees this contact may be bent that way
+    int rest = 0;                 // ticks until a touch counts as a new contact
+    V3 given;                     // where it sends the ball when it passes
+    V3 spot;                      // where it waits for a pass
     int8_t move = -1;             // the ground shot that a dodge plays, an index into MOVES, or -1 for a plain one
     bool viaBumper = false;       // shooting at a bumper, for a breakaway
     bool twice = false;           // whether a flight starts with a second jump
     int parry = 0;                // ticks into a flip against a dangerous ball
     int kick = 0;                 // ticks left of a jump off the ball
     float airLeft = 0;            // seconds until an aerial meets it
+    float feather = 0;            // the boost that small corrections in the air have asked for, let out in short bursts
     V3 airTarget, airWay, lastF, lastR;  // where it meets the ball, and which way it hits it
     V3 aimAt;                     // what it steers for, which act() keeps up with on every tick
     float gain = 0;               // and how hard
@@ -59,8 +67,12 @@ struct Bot {
     // A few times a second. bots is everyone's bot, so that they agree on who goes
     void think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots);
     void act(const Snapshot& s, int me);  // every tick
+    // After a tick in which it has hit the ball: turns the ball's new way a little towards the intended one, by up to 10 degrees
+    // on Legend and less below. Its speed stays what the hit made it
+    void finish(Snapshot& s, const TickEvents& ev, float level);
 private:
     void fly(const CarView& c, V3 ball);
+    void puff(float share);
     bool takeOff(const CarView& c, Flight f, V3 at, V3 way, float T);
     bool wallAhead(const Snapshot& s, int me) const;
 };

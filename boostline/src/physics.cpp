@@ -463,7 +463,7 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
     if (lastBy < 0 || targetRest || hold.by >= 0) return;
     const int team = lastBy >= blueCars;
     for (int k = 0; k < arcade::TARGETS; k++) {
-        if (targetsHit[team] >> k & 1 || len(o.ballPos - arcade::targetPos(team, k)) > arcade::TARGET_R + arcade::BALL_R + arcade::TARGET_NEAR) continue;
+        if (targetsHit[team] >> k & 1 || !arcade::targetAt(team, k, o.ballPos)) continue;
         targetsHit[team] |= 1 << k;
         ev.target = k;
         if (targetsHit[team] != (1 << arcade::TARGETS) - 1) continue;
@@ -606,6 +606,8 @@ void physics::placeBall(V3 p, V3 vel) {
     arena->ball->SetState(b);
 }
 
+void physics::turnBall(V3 vel) { arena->ball->_rigidBody.setLinearVelocity(btVector3(vel.x, vel.y, vel.z) * UU_TO_BT); }
+
 bool physics::nextBounce(V3& at, V3& normal, float& seconds) {
     struct Sweep : btCollisionWorld::ConvexResultCallback {
         btVector3 way, point, normal;
@@ -629,13 +631,12 @@ bool physics::nextBounce(V3& at, V3& normal, float& seconds) {
     for (int i = 0; i < 5 * 24; i++) {
         const V3 to = p + vel * DT + V3(0, 0, rs::RLConst::GRAVITY_Z * DT * DT / 2);
         const btVector3 a = btVector3(p.x, p.y, p.z) * UU_TO_BT, b = btVector3(to.x, to.y, to.z) * UU_TO_BT;
-        for (int k = 0; k < 4 && pinball; k++) {  // the ball meets a bumper before the surface under it
+        for (int k = 0; k < 4 && pinball; k++) {  // a bumper sends the ball off before it gets to the surface under it
             const V3 q = p + (to - p) * (k / 4.f);
             const int n = arcade::bumperAt(q, vel, DT / 4);
             if (n < 0) continue;
-            const V3 mid = arcade::bumperMid(n);
-            normal = norm(q - mid);
-            at = mid + normal * (arcade::BUMPER_BALL * arcade::bumperSize(n));
+            normal = arcade::bumperNormal(n);
+            at = q - normal * dot(q - arcade::bumperPos(n), normal);
             seconds = (i + k / 4.f) * DT;
             return true;
         }
