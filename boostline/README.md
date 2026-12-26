@@ -40,7 +40,7 @@ Boostline is a free, unofficial project. It is not connected to Psyonix or Epic 
 3. Run every 120 Hz physics and controls tick whose time has begun
 4. Draw the present moment inside the newest tick, once for each view
 
-Most of this is about delay. The newest tick already contains what you just pressed. With v-sync on, a frame starts on the display's own beat, as late as it can while still being finished in time, and earlier again if that ever costs a frame. With v-sync off, a frame that would only wait for the graphics chip starts later instead. On Android 11 and later stick movements come in as they happen, not once per refresh. At most one frame ever waits for the graphics chip. The sound buffer starts small and grows only if the device can't keep up. The app also asks the TV for its low-latency game mode, on TVs that let apps do that.
+Most of this is about delay. The newest tick already contains what you just pressed. With v-sync on, a frame starts on the display's own beat, as late as it can while still being finished in time, and earlier again if that ever costs a frame. With v-sync off, a frame that would only wait for the graphics chip starts later instead. On Android 11 and later stick movements come in as they happen, not once per refresh. Buttons skip the detour through the on-screen keyboard. At most one frame ever waits for the graphics chip. The sound buffer starts small and grows only if the device can't keep up. The app also asks the TV for its low-latency game mode, on TVs that let apps do that.
 
 ## How close it is to Rocket League
 

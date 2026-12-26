@@ -223,6 +223,12 @@ static int32_t onInput(android_app*, AInputEvent* e) {
     return 1;
 }
 
+// The glue's own version offers every key to the on-screen keyboard first and only gets it back a frame later. A game has no use for that
+static void onEvents(android_app* app, android_poll_source*) {
+    AInputEvent* e = nullptr;
+    while (app->inputQueue && AInputQueue_getEvent(app->inputQueue, &e) >= 0) AInputQueue_finishEvent(app->inputQueue, e, onInput(app, e));
+}
+
 // ---- Lifecycle ------------------------------------------------------------
 static void fencesClear();
 static bool haveWindow = false, focused = false, resumed = false;
@@ -306,6 +312,7 @@ void android_main(android_app* app) {
     int64_t t0 = nowNs();
     app->onAppCmd = onCmd;
     app->onInputEvent = onInput;
+    app->inputPollSource.process = onEvents;
     ANativeActivity_setWindowFlags(app->activity, AWINDOW_FLAG_KEEP_SCREEN_ON | AWINDOW_FLAG_FULLSCREEN, 0);
     setpriority(PRIO_PROCESS, 0, -8);
     timeline.load();
