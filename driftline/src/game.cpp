@@ -135,6 +135,7 @@ void Game::line() {
     });
     for (int i = 0; i < n; i++) slots[by[i]] = uint8_t(i);
     for (int p = 0; p < numPlayers && p < n; p++) human[p] = true;
+    race.level = cfg.v[S_LEVEL + cfg.i(S_BOT_SKILL)];
     race.start(n, bodies, slots, human, cfg.i(S_CLASS), cfg.i(S_BOT_SKILL), mode == M_TRIAL, rng, mode == M_CUP && leg > 0);
     race.clock = -3.6f - INTRO;
     race.copy(cur);
@@ -369,6 +370,10 @@ void Game::over() {
         const int i = race.order[p];
         gained[i] = mode == M_CUP ? POINTS[p] : 0;
         points[i] += gained[i];
+    }
+    if (mode != M_TRIAL && !autopilot) {
+        cfg.v[S_LEVEL + race.skill] = race.learn();
+        cfg.save();
     }
     const int cls = race.speedClass, m = mirror;
     if (mode == M_TRIAL && !autopilot) {

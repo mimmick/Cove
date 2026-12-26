@@ -71,6 +71,75 @@ Turnover phase;
 bool held = false;
 uint16_t bumps = 0;
 
+// Every wheel looks for the road once a tick. Bullet goes through the whole track from the top each time, for each of the
+// 64 wheels. This one keeps the triangles around a car, which stay the same for a good many ticks, and finds the same
+// point on them. Where another car or a carrier is within reach of a wheel, Bullet does it
+struct Wheels final : btVehicleRaycaster {
+    static constexpr int MOST = 96;
+    static constexpr float ROOM = 230 * UU_TO_BT, TALL = 150 * UU_TO_BT;
+    struct Face { btVector3 a, b, c, n; float x0, x1, y0, y1; };
+    struct Gather final : btTriangleCallback {
+        Wheels* w;
+        void processTriangle(btVector3* t, int, int) override {
+            if (w->count == MOST) { w->full = true; return; }
+            Face& f = w->face[w->count++];
+            f.a = t[0]; f.b = t[1]; f.c = t[2];
+            f.n = (t[1] - t[0]).cross(t[2] - t[0]);
+            constexpr float M = .02f;
+            f.x0 = fminf(t[0].x(), fminf(t[1].x(), t[2].x())) - M; f.x1 = fmaxf(t[0].x(), fmaxf(t[1].x(), t[2].x())) + M;
+            f.y0 = fminf(t[0].y(), fminf(t[1].y(), t[2].y())) - M; f.y1 = fmaxf(t[0].y(), fmaxf(t[1].y(), t[2].y())) + M;
+        }
+    };
+    Face face[MOST];
+    int count = 0;
+    bool full = false, ready = false;
+    const btBroadphaseProxy* near[MAX_CARS + Track::CARRIERS];  // what else is around
+    int others = 0;
+    btVector3 lo, hi, mid{0, 0, 0};
+    btVehicleRaycaster* usual = nullptr;
+
+    void* castRay(const btVector3& from, const btVector3& to, const btCollisionObject* me, btVehicleRaycasterResult& out) override {
+        btVector3 a = from, b = from;
+        a.setMin(to); b.setMax(to);
+        for (int i = 0; i < others; i++) if (TestAabbAgainstAabb2(a, b, near[i]->m_aabbMin, near[i]->m_aabbMax)) return usual->castRay(from, to, me, out);
+        if (!ready || a.x() < lo.x() || a.y() < lo.y() || a.z() < lo.z() || b.x() > hi.x() || b.y() > hi.y() || b.z() > hi.z()) {
+            const btVector3 half(ROOM, ROOM, TALL);
+            lo = mid - half; hi = mid + half;
+            count = 0;
+            full = false;
+            Gather g;
+            g.w = this;
+            world->part[0].shape->processAllTriangles(&g, lo, hi);
+            ready = true;
+        }
+        if (full) return usual->castRay(from, to, me, out);
+        const Face* hit = nullptr;
+        float best = 1;
+        bool under = false;
+        for (int i = 0; i < count; i++) {  // as in btTriangleRaycastCallback
+            const Face& f = face[i];
+            if (b.x() < f.x0 || a.x() > f.x1 || b.y() < f.y0 || a.y() > f.y1) continue;
+            const float d = f.a.dot(f.n), da = f.n.dot(from) - d, db = f.n.dot(to) - d;
+            if (da * db >= 0) continue;
+            const float t = da / (da - db);
+            if (t >= best) continue;
+            const float edge = f.n.length2() * -.0001f;
+            btVector3 p;
+            p.setInterpolate3(from, to, t);
+            const btVector3 pa = f.a - p, pb = f.b - p, pc = f.c - p;
+            if (pa.cross(pb).dot(f.n) < edge || pb.cross(pc).dot(f.n) < edge || pc.cross(pa).dot(f.n) < edge) continue;
+            best = t; hit = &f; under = da <= 0;
+        }
+        if (!hit) return nullptr;
+        out.m_hitPointInWorld.setInterpolate3(from, to, best);
+        out.m_hitNormalInWorld = hit->n.normalized();
+        if (under) out.m_hitNormalInWorld = -out.m_hitNormalInWorld;
+        out.m_distFraction = best;
+        return world->part[0].body.get();
+    }
+};
+Wheels wheels[MAX_CARS];
+
 V3 v(const btVector3& a) { return {a.x(), a.y(), a.z()}; }
 btVector3 b3(V3 a) { return {a.x, a.y, a.z}; }
 const rs::CarConfig& config(int body) {
@@ -754,6 +823,9 @@ void physics::grid(const Track& t, int n, const uint8_t* bodies, const uint8_t* 
         const int i = numCars;
         cars[i] = arena->AddCar(i & 1 ? rs::Team::ORANGE : rs::Team::BLUE, config(bodies[i]));
         cars[i]->_rigidBody.getBroadphaseHandle()->m_collisionFilterGroup |= WALL_GROUP;
+        wheels[i].usual = cars[i]->_bulletVehicle.m_vehicleRaycaster;
+        wheels[i].ready = false;
+        cars[i]->_bulletVehicle.m_vehicleRaycaster = &wheels[i];
         karts[i] = Kart();
         mind[i] = Mind();
         Kart& k = karts[i];
@@ -891,6 +963,16 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
             const float x = dot(d, carriers->rot[n].f), y = dot(d, carriers->rot[n].r), z = dot(d, carriers->rot[n].u);
             if (x > Hazard::UP - 70 && x < Hazard::END + 60 && fabsf(y) < BUILDS[LK_RAMP].w + 60 && z > Hazard::deck(x) * .5f - 20 && z < Hazard::deck(x) + 120) { m.on = int8_t(n); carry(i, -1); break; }
         }
+    }
+    for (int i = 0; i < numCars; i++) {
+        const btRigidBody& b = cars[i]->_rigidBody;
+        const btVector3 p = b.getWorldTransform().m_origin;
+        Wheels& w = wheels[i];
+        w.others = 0;
+        w.mid = p + b.m_linearVelocity * .03f;  // room ahead, for the ticks to come
+        constexpr float NEAR = 330 * UU_TO_BT, BIG = (Hazard::END + 500) * UU_TO_BT;
+        for (int j = 0; j < numCars; j++) if (i != j && p.distance2(cars[j]->_rigidBody.getWorldTransform().m_origin) < NEAR * NEAR) w.near[w.others++] = cars[j]->_rigidBody.getBroadphaseHandle();
+        for (int n = 0; n < Track::CARRIERS; n++) if (carriers->there[n] && p.distance2(b3(carriers->pos[n] * UU_TO_BT)) < BIG * BIG) w.near[w.others++] = carriers->body[n]->getBroadphaseHandle();
     }
     arena->Step(1);
     for (int i = 0; i < numCars; i++) if (mind[i].on >= 0) carry(i, 1);

@@ -351,6 +351,10 @@ void Race::moveWalls(RaceEvents& ev) {
             o.up = k.rot.u;
             o.r = k.rot.r;
             o.p = k.pos - k.rot.f * 70 - k.rot.u * 17;
+            if (w.lit < clock) continue;
+            w.lo = V3(1e9f, 1e9f, 1e9f); w.hi = V3(-1e9f, -1e9f, -1e9f);
+            for (const LightWall::Post& q : w.post)
+                if (q.kind && q.until >= clock) { w.lo = {fminf(w.lo.x, q.p.x), fminf(w.lo.y, q.p.y), fminf(w.lo.z, q.p.z)}; w.hi = {fmaxf(w.hi.x, q.p.x), fmaxf(w.hi.y, q.p.y), fmaxf(w.hi.z, q.p.z)}; }
         }
     // Half the cars each tick
     for (int i = ticks & 1; i < cars; i += 2) {
@@ -358,7 +362,7 @@ void Race::moveWalls(RaceEvents& ev) {
         if (k.gone > 0 || k.ride > 0 || k.spin > 0) continue;
         for (int j = 0; j < cars; j++) {
             const LightWall& w = walls[j];
-            if (w.lit < clock) continue;
+            if (w.lit < clock || k.pos.x < w.lo.x - 420 || k.pos.x > w.hi.x + 420 || k.pos.y < w.lo.y - 420 || k.pos.y > w.hi.y + 420 || k.pos.z < w.lo.z - 420 || k.pos.z > w.hi.z + 420) continue;
             const int body = physics::kart(j).body;
             const float row = LightWall::row(body), top = LightWall::high(body) + 23;  // a car that flies higher clears it
             for (int n = 0; n + 1 < LightWall::N; n++) {
@@ -490,6 +494,12 @@ void Race::dangers(RaceEvents& ev) {
         const int by = -2 - z.kind;
         if (z.kind == HZ_RING || there(z) < Hazard::THERE) continue;
         if (z.kind == HZ_TROJAN && lure[n % 64] > 0) { lure[n % 64] -= REAL_DT; continue; }
+        if (z.kind != HZ_TANKER && z.kind != HZ_SLIDER) {  // nobody anywhere near one that stays where it is
+            const float far = 2500 + z.len + z.w + (z.kind == HZ_PRESS || z.kind == HZ_POPUP ? 4500 : 0);  // the noisy ones are heard from further away
+            bool near = false;
+            for (int i = 0; i < cars && !near; i++) near = fabsf(distance(track, z.s, physics::kart(i).at.s)) < far;
+            if (!near) continue;
+        }
         for (int part = 0; part < z.parts(); part++) {
             const bool moving = z.kind == HZ_TANKER || z.kind == HZ_SLIDER;
             const Danger d = moving ? traffic[first[n] + part] : danger(z, clock, part);

@@ -43,12 +43,13 @@ const char* const RACES[] = {"Grand Prix", "Single race"};
 #define TEXT(x) TEXT_(x)
 
 const Item MAIN_[] = {DO("GRAND PRIX", AC_CUP), DO("SINGLE RACE", AC_SINGLE), DO("TIME TRIAL", AC_TRIAL), DO("SPLIT SCREEN", AC_JOIN), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
+#define RIVALS PICK("Rivals", S_BOT_SKILL, SKILL, "They adapt a little to how you drive, from race to race.")
 #define COMMON PICK("Speed", S_CLASS, SPEED)
 #define CAR PICK("Mirror", S_MIRROR, OFF_ON), PICK("Vehicle", S_BODY, VEHICLE), PICK("Colour", S_COLOUR, COLOUR)
-const Item CUP_[] = {DO("START", AC_START), PICK("Cup", S_CUP, CUP), COMMON, PICK("Rivals", S_BOT_SKILL, SKILL), CAR};
-const Item SINGLE_[] = {DO("START", AC_START), PICK("Track", S_TRACK, TRACK), COMMON, PICK("Rivals", S_BOT_SKILL, SKILL), CAR};
+const Item CUP_[] = {DO("START", AC_START), PICK("Cup", S_CUP, CUP), COMMON, RIVALS, CAR};
+const Item SINGLE_[] = {DO("START", AC_START), PICK("Track", S_TRACK, TRACK), COMMON, RIVALS, CAR};
 const Item TRIAL_[] = {DO("START", AC_START), PICK("Track", S_TRACK, TRACK), COMMON, CAR};
-#define SHARED COMMON, PICK("Rivals", S_BOT_SKILL, SKILL), PICK("Mirror", S_MIRROR, OFF_ON), PICK("Screen", S_SPLIT, SPLIT)
+#define SHARED COMMON, RIVALS, PICK("Mirror", S_MIRROR, OFF_ON), PICK("Screen", S_SPLIT, SPLIT)
 const Item SPLIT_CUP_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RACES), PICK("Cup", S_CUP, CUP), SHARED};
 const Item SPLIT_ONE_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RACES), PICK("Track", S_TRACK, TRACK), SHARED};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, steering help and deadzone"), DO("CAMERA", AC_CAMERA, "Distance, height and field of view"),

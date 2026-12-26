@@ -884,9 +884,9 @@ int main(int argc, char** argv) {
         Settings a; a.load(SAVE.c_str()); Records b; b.load(SAVE.c_str());
         check(a.i(S_BODY) == 3 && b.race[2][1][0] == 77.5f, "settings and records are kept");
         {   // a file of 1.2: one setting fewer, and four buttons to an action. The buttons start afresh, the rest stays
-            const uint32_t m = 0x444c0000 + 2 + ((S_COUNT - 1) << 8);
+            const uint32_t m = 0x444c0000 + 2 + ((S_TUBE) << 8);
             uint16_t old[A_COUNT][4] = {{BTN_A}};
-            FILE* f = fopen((SAVE + "/settings.bin").c_str(), "wb"); fwrite(&m, 4, 1, f); fwrite(cfg.v, 4, S_COUNT - 1, f); fwrite(old, sizeof old, 1, f); fclose(f);
+            FILE* f = fopen((SAVE + "/settings.bin").c_str(), "wb"); fwrite(&m, 4, 1, f); fwrite(cfg.v, 4, S_TUBE, f); fwrite(old, sizeof old, 1, f); fclose(f);
             Settings n; n.load(SAVE.c_str());
             check(n.i(S_BODY) == 3 && n.bind[A_GAS][0] == BTN_R1 && n.i(S_HINTS) == 1, "settings of 1.2 are kept, with the new buttons");
         }

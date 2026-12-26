@@ -40,6 +40,7 @@ struct LightWall {
     struct Post { V3 p, up, r; float until = 0; uint8_t kind = 0; } post[N];  // kind: 0 none, 1 supersonic, 2 the item
     int head = 0;                            // the next post to write
     float lit = 0;                           // when the last of it goes out
+    V3 lo, hi;                               // the box that all of it fits in
 };
 struct Racer {
     ItemKind item = IT_NONE, spare = IT_NONE;  // the one it has had for longer, which goes first, and the next
