@@ -35,10 +35,21 @@ struct Bot {
     float to = 0;                 // the lateral it is heading for
     bool drifting = false, boosting = false, hopHeld = false;
     float hopAt = 0;
+    int8_t foe = -1;              // who hit it last, and how many seconds it goes on minding
+    float grudge = 0;
+    float pressed = 0;            // seconds that a player has been right behind it
+    float past = 0;               // where it chose to go past the cars ahead, for as long as it does
+    bool passing = false;
+    float stuck = 0, backing = 0; // seconds against something that will not give way, and left of backing out
+    int tries = 0;                // how often it has tried that
+    bool fire = false;            // what it holds goes off now, and which way
+    int8_t fireAim = 0;
     uint32_t rng = 1;
     void act(const Race& r, int me, KartInput& out);
     void think(const Race& r, int me);   // every eighth tick
 private:
+    void weave(const Race& r, int me, float half);
+    void arm(const Race& r, int me, bool straight);
     float around(float x, float by) { return x + (frand() * 2 - 1) * by; }
     float frand() { rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5; return float(rng & 0xffff) / 65535.f; }
 };

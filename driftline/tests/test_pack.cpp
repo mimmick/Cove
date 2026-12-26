@@ -1,4 +1,4 @@
-// How a race goes for somebody who drives badly, well or very well, with and without the bots' bit of fudge.
+// How races one after another go for somebody who drives badly, well or very well, with and without the bots' bit of fudge.
 #include "../src/race.h"
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +11,7 @@ int main(int argc, char** argv) {  // track, races for each kind of driver, and 
     static const struct { const char* who; Grade g; float form; } P[] = {{"slow", G_FAIR, -.05f}, {"fair", G_FAIR, 0}, {"good", G_RIVAL, .01f}, {"great", G_ACE, .01f}, {"superb", G_ACE, .05f}};
     for (const auto& p : P) for (int fudge = 0; fudge < 2; fudge++) {
         if (only >= 0 && fudge != only) continue;
+        r.level = 0;
         float place = 0, behind = 0, near = 0, ahead = 0; int seen = 0;
         for (int run = 0; run < RUNS; run++) {
             uint8_t body[N], slot[N];
@@ -37,7 +38,10 @@ int main(int argc, char** argv) {  // track, races for each kind of driver, and 
                 }
             }
             place += r.racer[0].place + 1;
+            r.finish();
+            printf(" %d", r.racer[0].place + 1);
+            r.level = r.learn();  // the next race knows how this one went
         }
-        printf("%-19s %-6s %s place %4.1f  leader %5.0f ahead, second %5.0f behind, %.1f rivals within 3000\n", TRACKS[id].name, p.who, fudge ? "fudged" : "plain ", place / RUNS, ahead / seen, behind / seen, near / seen);
+        printf("  %-19s %-6s %s place %4.1f  leader %5.0f ahead, second %5.0f behind, %.1f rivals within 3000, level %+.2f\n", TRACKS[id].name, p.who, fudge ? "fudged" : "plain ", place / RUNS, ahead / seen, behind / seen, near / seen, r.level);
     }
 }

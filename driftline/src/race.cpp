@@ -48,6 +48,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
     phase = Turnover();
     ticks = 0;
     rng = seed | 1;
+    mood = 0;
     for (int i = 0; i < MAX_CARS; i++) racer[i].human = i < n && human[i];
     if (!same) field();
     for (int i = 0; i < MAX_CARS; i++) {
@@ -66,6 +67,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
         asked[i] = 0;
         revs[i] = stall[i] = 0;
         nudge[i] = 5;
+        calm[i] = 0;
         order[racer[i].place] = i;
         if (trial && i < n) { racer[i].item = IT_SURGE; racer[i].count = 3; }
     }
@@ -89,6 +91,34 @@ void Race::field() {
         Bot& b = bots[who[i]];
         b.grade = i < ends ? G_BEGINNER : i < 2 * ends ? G_ACE : i < 2 * ends + (rest + 1) / 2 ? G_RIVAL : G_FAIR;
     }
+    // One or two of them are better, or worse, for a player who is
+    const auto change = [&](Grade a, Grade b) { for (int i = 0; i < n; i++) if (bots[who[i]].grade == a) { bots[who[i]].grade = b; return; } };
+    if (n > 4 && fit() > .4f) change(G_FAIR, G_RIVAL);
+    if (n > 4 && fit() > .8f) change(G_RIVAL, G_ACE);
+    if (n > 4 && fit() < -.4f) change(G_RIVAL, G_FAIR);
+    if (n > 4 && fit() < -.8f) change(G_ACE, G_RIVAL);
+}
+
+void Race::read() {
+    int me = -1;
+    for (int i = 0; i < cars; i++) if (racer[i].human && !racer[i].done && (me < 0 || racer[i].place < racer[me].place)) me = i;
+    if (me < 0 || clock < 12 || cars < 4) return;
+    const int p = racer[me].place;
+    float want = 0;
+    if (p == 0) want = clampf((physics::kart(me).progress - physics::kart(order[1]).progress - 800) / 4000, 0, .6f);
+    else if (p * 2 > cars) want = -.6f * float(p * 2 - cars) / cars;
+    mood += (want - mood) * (TICK_DT * 8 / 25);
+}
+
+// A place in the first quarter is where a race is the most fun, so that is where this leads
+float Race::learn() const {
+    int me = -1;
+    for (int i = 0; i < cars; i++) if (racer[i].human && (me < 0 || racer[i].place < racer[me].place)) me = i;
+    if (me < 0 || trial || cars < 4) return level;
+    const float at = 1 - float(racer[me].place) / (cars - 1);
+    float by = (at - .8f) * .4f;
+    if (racer[me].place == 0) by += clampf((racer[order[1]].time - racer[me].time - 1) * .04f, 0, .12f);
+    return clampf(level + clampf(by, -.25f, .2f), -1, 1);
 }
 
 ItemKind Race::draw(int i, uint8_t& n) {
@@ -124,7 +154,10 @@ bool Race::hit(int i, int by, bool tumble, ItemKind with, RaceEvents& ev) {
         return true;
     }
     physics::hurt(i, tumble, ev);
-    if (racer[i].human) k.safe += .8f * (2 - skill);  // a longer breather for a player, unless it is on Hard
+    if (racer[i].human) {
+        k.safe += .8f * (2 - skill);  // a longer breather for a player, unless it is on Hard
+        calm[i] = fmaxf(1, 9 - 3 * skill - 3 * fit());
+    } else if (by >= 0 && by != i && with != IT_CLOCK) { bots[i].foe = int8_t(by); bots[i].grudge = 25; }
     racer[i].draft = 0;
     ev.add(FX_HIT, i, k.pos, with, by);
     return true;
@@ -612,12 +645,15 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             if ((ticks + i) % 8 == 0) bots[i].think(*this, i);
             in[i] = KartInput();
             bots[i].act(*this, i, in[i]);
+            if (bots[i].tries > 3) { bots[i].tries = 0; physics::lose(i, ev); }  // nothing helps: back to the middle of the road
             // They hang on to a player who gets away, the better ones harder, and ease off a little far ahead of one. Never
             // by enough to give the race away: least of all the aces, on Hard, or in the last lap
             static constexpr float EASE[3] = {1.5f, 1.2f, .7f};  // it is meant to be fun first: a player who falls back soon has company again
             const Bot& b = bots[i];
             const float off = slack(i);
-            k.pace = EVEN[skill] * b.pace() + off * (off > 0 ? .014f + .008f * b.grade : (.145f - .012f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .8f : 1));
+            // Everybody has better and worse moments, so that places keep changing hands
+            const float swing = .009f * sinf(clock * 2 * float(M_PI) / (34 + 2.5f * i) + i * 1.9f);
+            k.pace = EVEN[skill] * (b.pace() + swing) * (1 + fit() * (fit() > 0 ? .028f : .055f)) + off * (off > 0 ? .014f + .008f * b.grade : (.145f - .012f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .8f : 1));
             // And now and then a push down a straight
             nudge[i] -= REAL_DT;
             if (off > .5f && nudge[i] <= 0 && running && k.onGround && !k.drift && k.free <= 0 && k.slow <= 0 && k.spin <= 0 && k.at.cut < 0 && fabsf(track.road(k.at, 600).bend) < 1 / 5000.f) {
@@ -721,6 +757,8 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
         r.wrongWay = r.back > .8f;
     }
     if (ticks % 6 == 0) places();
+    if (ticks % 8 == 0) read();
+    for (int i = 0; i < cars; i++) calm[i] = fmaxf(0, calm[i] - REAL_DT);
 }
 
 void Race::copy(Snapshot& s) const {

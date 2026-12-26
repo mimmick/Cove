@@ -43,6 +43,16 @@ void Bot::think(const Race& r, int me) {
         phase = frand() * 6.28f;
     }
     itemWait -= DT;
+    if ((grudge -= DT) <= 0) foe = -1;
+    // Somebody who has a player in the mirror for long gets nervous, unless they are good, and leaves the door open
+    bool chased = false;
+    for (int i = 0; i < r.cars; i++) if (r.racer[i].human && i != me) { const float d = Race::distance(t, physics::kart(i).at.s, k.at.s); chased |= d > 0 && d < 900; }
+    pressed = chased ? pressed + DT : 0;
+    if (pressed > 2.5f && grade < G_ACE) {
+        pressed = grade == G_RIVAL ? -4 : 0;
+        if (frand() < (grade == G_RIVAL ? .35f : .6f)) { laneFor = 1.6f; lane = (k.at.lat > 0 ? 1.f : -1.f) * around(430, 80); }
+    }
+    arm(r, me, fabsf(t.road(k.at, 700, door).bend) < 1 / 4000.f);
 
     door = -1;
     // A route is as good as the road, so everybody takes one now and then. A backdoor is for those who dare
@@ -100,8 +110,7 @@ void Bot::think(const Race& r, int me) {
             const float d = Race::distance(t, k.at.s, o.at.s), off = o.at.lat - k.at.lat;
             if (o.gone > 0 || r.racer[i].done) continue;
             if (d > 420 && d < 1500 && fabsf(off) < 420 && nature.draft > .25f && self.draft < 1.2f) aim = lerpf(aim, o.at.lat, fminf(1, nature.draft));
-            else if (fabsf(d) < 130 && fabsf(off) > 90 && fabsf(off) < 330 && nature.spite > 1.3f && o.safe <= 0 && k.data >= o.data) aim = o.at.lat;
-            else if (fabsf(d) < 260 && fabsf(o.at.lat - aim) < 170) aim += off > 0 ? -120.f : 120.f;  // room for two
+            else if (fabsf(d) < 130 && fabsf(off) > 90 && fabsf(off) < 330 && (nature.spite > 1.3f || i == foe) && o.safe <= 0 && k.data >= o.data && r.calm[i] <= 0) aim = o.at.lat;
         }
     // Sludge: round it, unless there is boost to burn. With enough of that a wide inside is a way to cut the corner
     const bool carried = k.charge > .6f || k.free > .7f || k.boost > (nature.nerve > 1.03f ? 42 : 68);
@@ -170,6 +179,7 @@ void Bot::think(const Race& r, int me) {
         }
     };
     dodge();
+    if (!cutting && door < 0) { to = aim; weave(r, me, road.half - (open ? 330 : 120)); aim = to; }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
         if (z.kind == HZ_TANKER || z.kind == HZ_ROTOR || z.kind == HZ_SLIDER || z.kind == HZ_RING || z.way != k.at.cut || r.there(z) < .4f) continue;  // see dodge
@@ -203,11 +213,8 @@ void Bot::think(const Race& r, int me) {
         default: break;
         }
     }
-    for (int i = 0; i < r.cars; i++) {   // and other cars, when closing in on them
+    for (int i = 0; i < r.cars; i++) {
         if (i == me) continue;
-        const Kart& o = physics::kart(i);
-        const float d = Race::distance(t, k.at.s, o.at.s);
-        if (d > 60 && d < 650 && fabsf(o.at.lat - aim) < 150 && speed > len(o.vel) + 60) aim = o.at.lat + (k.at.lat >= o.at.lat ? 190 : -190);
         // Light walls: stay on this side of them
         const LightWall& w = r.walls[i];
         if (w.lit < r.clock) continue;
@@ -280,6 +287,10 @@ void Bot::act(const Race& r, int me, KartInput& out) {
             if (hopAt > 1) { drifting = out.hop = false; hopAt = 0; }
         }
     } else hopAt = 0;
+    // Nose against a corner: back out of it, and turn away
+    if (r.running && k.onGround && k.spin <= 0 && k.slow <= 0 && speed < 250) stuck += TICK_DT; else if (speed > 500) { stuck = 0; if (speed > 900) tries = 0; }
+    if (stuck > 1.2f) { stuck = 0; backing = .8f; tries++; }
+    if (backing > 0) { backing -= TICK_DT; out.throttle = -1; out.steer = -out.steer; out.hop = false; drifting = boosting = false; }
     // A trick off a lip
     if (!k.onGround && k.air > .04f && k.air < .1f && k.trick <= 0 && skill > 0 && (me * 7 + int(k.at.s / 900) + self.lap) % 10 < 6.5f * nature.nerve) out.hop = true;
     // And another one out of that, if there is time
@@ -290,33 +301,113 @@ void Bot::act(const Race& r, int me, KartInput& out) {
     }
     hopHeld = out.hop;
     out.boost = boosting && k.free <= 0;
-    if (!r.running) return;
+    out.item = fire && r.running;
+    out.aim = fireAim;
+    fire = false;
+}
 
-    if (self.item == IT_NONE || itemWait > 0 || !k.onGround) return;
+// Past whoever is ahead, and out of the way of what comes flying. Every strip of the road has a price: how far it is from
+// where the car wants to be, and how much stands in it by the time it gets there. The cheapest one wins
+void Bot::weave(const Race& r, int me, float half) {
+    const Track& t = r.track;
+    const Kart& k = physics::kart(me);
+    const V3 along = t.sample[k.at.i].f, across = t.sample[k.at.i].r;
+    const float go = dot(k.vel, along), sees = skill == 0 ? .8f : skill == 1 ? 1.2f : 1.6f;  // seconds
+    struct { float lat, wide, price; } in[MAX_CARS + MAX_SHOTS];
+    int n = 0;
+    for (int i = 0; i < r.cars; i++) {
+        const Kart& o = physics::kart(i);
+        if (i == me || o.gone > 0 || o.ride > 0 || o.at.cut != k.at.cut) continue;
+        const float d = t.ahead(k.at, k.at.cut, k.at.cut < 0 ? o.at.s : o.at.d);
+        if (d < -160 || d > 2400) continue;
+        const float closing = go - dot(o.vel, along), when = d < 220 ? 0 : closing > 30 ? (d - 160) / closing : 9;
+        if (when > sees) continue;
+        const float at = o.at.lat + clampf(dot(o.vel, across) * fminf(when, .5f), -200, 200);
+        in[n++] = {at, d < 130 ? 175.f : 200.f, 4 - 2 * when / sees};
+    }
+    if (skill > 0) for (const Shot& q : r.shots) {
+        if ((q.kind != IT_DISC && !(q.kind == IT_SEEKER && q.vs < 0)) || q.owner == me || q.way != k.at.cut) continue;
+        if ((q.owner * 5 + me * 3 + int(fabsf(q.vlat))) % 10 >= 2 + 3 * skill) continue;  // not everybody looks in the mirror
+        const float d = -r.gap(q, k), closing = go - q.vs, when = closing * d > 0 ? d / closing : 9;
+        if (when > .9f) continue;
+        float at = q.lat + q.vlat * when;
+        const float wall = half + 60;
+        if (at > wall) at = 2 * wall - at; else if (at < -wall) at = -2 * wall - at;  // off the wall and back
+        in[n++] = {at, 190, 3};
+    }
+    if (!n) { passing = false; return; }
+    const float want = to;
+    float best = 1e9f;
+    for (int j = -6; j <= 6; j++) {
+        const float l = clampf(want + j * 100.f, -half, half);
+        float price = fabsf(l - want) * .6f + fabsf(l - k.at.lat) * .3f - (passing && fabsf(l - past) < 90 ? 60 : 0);
+        for (int i = 0; i < n; i++) {
+            price += fmaxf(0, in[i].wide - fabsf(l - in[i].lat)) * in[i].price;
+            // Nor through somebody to get there
+            if (in[i].price > 3.4f && (l - in[i].lat) * (k.at.lat - in[i].lat) < 0) price += 150;
+        }
+        if (price < best) { best = price; to = l; }
+    }
+    passing = fabsf(to - want) > 60;
+    past = to;
+}
+
+// When to use what it holds
+void Bot::arm(const Race& r, int me, bool straight) {
+    const Track& t = r.track;
+    const Kart& k = physics::kart(me);
+    const Racer& self = r.racer[me];
+    fire = false;
+    fireAim = 0;
+    if (!r.running || self.item == IT_NONE || !k.onGround || k.spin > 0) return;
+    // Something is on its way here. Whatever lies behind the car stops it, and so does a shield
+    if (skill > 0 && self.warn > (skill > 1 ? .5f : .7f) && (self.item == IT_SHIELD || self.item == IT_GLITCH || self.item == IT_DISC || self.item == IT_SEEKER || self.item == IT_CLOCK)) {
+        for (const Shot& q : r.shots) {
+            if (q.target != me || q.kind == IT_NONE || (q.kind == IT_PURGE && self.item != IT_SHIELD && self.item != IT_CLOCK)) continue;
+            const float d = r.gap(q, k);
+            if (d < 250 || d > 1100) continue;
+            fire = true;
+            fireAim = -1;
+        }
+        if (fire) { itemWait = .5f + frand(); return; }
+    }
+    if (itemWait > 0) return;
     float ahead = 1e9f, behind = 1e9f;
+    int who = -1;
     for (int i = 0; i < r.cars; i++) {
         if (i == me) continue;
-        const float g = Race::distance(t, k.at.s, physics::kart(i).at.s);
-        if (g > 0) ahead = fminf(ahead, g + fabsf(physics::kart(i).at.lat - k.at.lat) * 3); else behind = fminf(behind, -g);
+        const Kart& o = physics::kart(i);
+        const float g = Race::distance(t, k.at.s, o.at.s);
+        // Whoever has a debt to pay looks nearer
+        if (g > 0) { const float x = (g + fabsf(o.at.lat - k.at.lat) * 3) * (i == foe ? .6f : 1); if (x < ahead) ahead = x, who = i; } else behind = fminf(behind, -g * (i == foe ? .6f : 1));
     }
-    const bool straight = fabsf(road.bend) < 1 / 4000.f;
+    const float hate = nature.spite * (foe >= 0 ? 1.3f : 1);
+    // A player who was hit a moment ago is left alone for a while
+    const bool spare = who >= 0 && r.calm[who] > 0;
+    // The good ones in front keep something in hand for whatever comes after them
+    const bool guard = skill > 1 && self.place < 4 && self.spare == IT_NONE && itemWait > -14;
     switch (self.item) {
     case IT_DISC:
-        if (ahead < 2600 * nature.spite || itemWait < -8) out.item = true;
-        else if (behind < 900 * nature.spite) { out.item = true; out.aim = -1; }
+        if (!spare && (ahead < 2600 * hate || itemWait < -8) && !(guard && ahead > 1200)) fire = true;
+        else if (behind < 900 * hate) { fire = true; fireAim = -1; }
         break;
     case IT_SEEKER:
-        if (ahead < 5000 || itemWait < -5) out.item = true;
-        else if (self.place == 0 && behind < 1000 * nature.spite) { out.item = true; out.aim = -1; }
+        if (self.place > 0 && r.calm[r.order[self.place - 1]] <= 0 && (ahead < 5000 || itemWait < -5)) fire = true;
+        else if (self.place == 0 && !guard && behind < 1000 * hate) { fire = true; fireAim = -1; }
         break;
     case IT_GLITCH:
-        if (behind < 1600 * nature.spite || itemWait < -6) out.item = true;
-        else if (ahead > 900 && ahead < 1900 && nature.spite > 1.1f) { out.item = true; out.aim = 1; }
+        if (!guard && (behind < 1600 * hate || itemWait < -6)) fire = true;
+        else if (guard && behind < 600) fire = true;
+        else if (!spare && ahead > 900 && ahead < 1900 && hate > 1.1f) { fire = true; fireAim = 1; }
         break;
-    case IT_WALL: out.item = behind < 1600 * nature.spite || itemWait < -6; break;
-    case IT_SURGE: out.item = straight && k.free <= 0 && (nature.thrift < 1.2f || k.boost < 40 || itemWait < -5); break;
-    case IT_SHIELD: out.item = self.warn > .2f || itemWait < -3 * nature.thrift; break;
-    default: out.item = straight || itemWait < -4; break;
+    case IT_WALL: fire = behind < 1600 * hate || itemWait < -6; break;
+    // Best when it is slow, or on a straight
+    case IT_SURGE: fire = k.free <= 0 && (len(k.vel) < 900 || (straight && (nature.thrift < 1.2f || k.boost < 40 || itemWait < -5))); break;
+    case IT_SHIELD: fire = self.warn > .2f || itemWait < -3 * nature.thrift; break;
+    // These are for whoever has somebody to catch
+    case IT_EMP: fire = self.place * 3 >= r.cars || itemWait < -5; break;
+    case IT_PURGE: fire = self.place > 0 && (r.calm[r.order[0]] <= 0 || itemWait < -12) && Race::distance(t, k.at.s, physics::kart(r.order[0]).at.s) > 700; break;
+    default: fire = straight || itemWait < -4; break;
     }
-    if (out.item) itemWait = (.5f + frand()) / nature.spite;
+    if (fire) itemWait = (.5f + frand()) / nature.spite;
 }

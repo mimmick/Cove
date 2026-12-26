@@ -96,6 +96,12 @@ public:
     float dataWait[Track::MAX_DATA] = {};  // and each module
     float lure[64] = {};          // and each trojan
     Bot bots[MAX_CARS];
+    // The rivals adapt to the player, by a little: from -1 for somebody who has trouble keeping up to 1 for somebody who
+    // is always far in front. What earlier races told, and what this one does
+    float level = 0, mood = 0;
+    float fit() const { return fudge && !trial ? clampf(level + mood, -1, 1) : 0; }
+    float learn() const;          // the level for the next race, from how this one ended
+    float calm[MAX_CARS] = {};    // seconds until the bots aim at this player again
 
     void load(int id, bool mirror) { track.build(id, mirror); physics::load(track); }
     // slots: where each car stands on the grid. same: the bots drive as well or as badly as in the race before
@@ -125,6 +131,7 @@ private:
     void haul();                  // moves the car carriers, and whatever rides on the traffic
     void modules(RaceEvents& ev);
     void places();
+    void read();                  // how the best of the players is doing
     void field();                 // who drives how well
     ItemKind draw(int i, uint8_t& n);  // and how many of it
     // Bots race round the players, by a little: from 0 to 1 for how far one is behind the best of them, and down
