@@ -4,7 +4,7 @@
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.11.0 VERSION_CODE=13 MIN_SDK=26
+VERSION=1.12.0 VERSION_CODE=14 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -28,7 +28,7 @@ build_abi() { # abi target flags
         -landroid -lEGL -lGLESv2 -laaudio -llog -lm
 }
 rm -rf $OUT/apk
-build_abi armeabi-v7a armv7a-linux-androideabi -march=armv7-a -mfpu=neon-vfpv4 -mthumb
+build_abi armeabi-v7a armv7a-linux-androideabi -march=armv7-a -mfpu=neon-vfpv4 -mthumb -mtune=cortex-a53
 build_abi arm64-v8a aarch64-linux-android
 
 mkdir -p $OUT/assets

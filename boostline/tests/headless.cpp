@@ -334,6 +334,19 @@ int main() {
         check(unshift(97) == key::BTN_A && unshift(105) == key::BTN_START && unshift(103) == key::BTN_R2, "a PlayStation pad without its driver");
         deviceInfo = nullptr; deviceList = nullptr; input = Input(); cfg.defaults(); g.numPlayers = 1;
     }
+    {  // Bots that keep up with the player: opponents get a little better after goals of theirs, and worse after goals against them
+        cfg.defaults(); input.releaseAll(); g.numPlayers = 1; g.autopilot = false; g.screen = SC_NONE; g.start(M_MATCH);
+        const float base = cfg.v[S_BOT_SKILL];
+        const bool even = g.botLevel(1) == base && g.botLevel(0) == base;
+        g.adapt(0, .1f); const bool up = g.botLevel(1) > base && g.botLevel(0) == base;
+        for (int i = 0; i < 40; i++) g.adapt(1, .1f);
+        const float low = g.botLevel(1); const bool down = low < base - .3f && low > base - .7f && g.botLevel(0) > base;
+        g.numPlayers = 2; g.players[0].team = 0; g.players[1].team = 1; const bool both = g.botLevel(0) == base && g.botLevel(1) == base; g.numPlayers = 1; g.players[1] = Player();
+        cfg.save(); Settings kept; kept.load("/tmp"); cfg.v[S_FORM] = 0; cfg.save();
+        printf("%s opponents adapt a little to the player, and it is remembered\n", even && up && down && both && kept.v[S_FORM] == -1 ? "ok  " : "FAIL");
+        g.screen = SC_NONE; g.open(SC_MAIN); g.open(SC_PLAY); g.sel = 2; run(.4f, true); shot("43-bots");
+        cfg.defaults();
+    }
     float buf[4800], peak = 0;
     {  // Music: in the menu, not in a match, unless it is switched on
         auto loud = [&](Mode m, bool on) {

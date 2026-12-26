@@ -66,6 +66,21 @@ inline int list(int32_t* ids, int most) {
     env->DeleteLocalRef(a);
     return failed() ? 0 : n;
 }
+// Android keeps stick movements back until the next refresh of the screen, up to 16 ms, unless a view asks for them at
+// once. The window has to be up. Android 11 and later.
+inline void unbuffer(ANativeActivity* activity) {
+    if (!env || activity->sdkVersion < 30 || env->PushLocalFrame(8)) return;
+    jclass a = env->GetObjectClass(activity->clazz), w = env->FindClass("android/view/Window"), v = env->FindClass("android/view/View");
+    if (!failed() && a && w && v) {
+        const jmethodID window = env->GetMethodID(a, "getWindow", "()Landroid/view/Window;"), decor = env->GetMethodID(w, "getDecorView", "()Landroid/view/View;"),
+                        ask = env->GetMethodID(v, "requestUnbufferedDispatch", "(I)V");
+        jobject o = failed() ? nullptr : env->CallObjectMethod(activity->clazz, window);
+        if (!failed() && o) o = env->CallObjectMethod(o, decor);
+        if (!failed() && o) env->CallVoidMethod(o, ask, jint(0x10));  // SOURCE_CLASS_JOYSTICK
+    }
+    failed();
+    env->PopLocalFrame(nullptr);
+}
 // Call once, on the thread that will ask
 inline void init(ANativeActivity* activity) {
     if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;

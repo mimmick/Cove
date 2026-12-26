@@ -948,10 +948,11 @@ void boostWall(const V3* p, const V3* up, const uint8_t* on, int n, float high, 
 // The lasting one from boosting at supersonic speed, which cars do run into. It fades just before it goes. A light cycle
 // leaves one, and a car two that are lower, behind its rows of wheels.
 void lastingWall(const LightWall& w, const CarView& c, const Camera& cam, uint32_t rgb, bool own) {
+    if (!w.lit) return;
     constexpr int N = LightWall::N;
     const float high = LightWall::high(c.body), row = LightWall::row(c.body);
     const int dim = int((own ? 135 : 205) * (row > 0 ? .8f : 1));
-    const bool laying = c.supersonic && c.boosting && !c.demoed && w.on[w.at(1)];
+    const bool laying = c.supersonic && c.boosting && !c.demoed && w.lit >> 1 & 1;
     for (float s : {-row, row}) {
         V3 a = c.pos - c.rot.f * LightWall::TAIL + c.rot.r * s, ua = c.rot.u;
         for (int k = laying ? 0 : 1; k < N - 1; k++) {

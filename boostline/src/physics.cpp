@@ -574,7 +574,7 @@ void physics::gravity(bool on) {
     if (rules.gravity.z == g) return;
     rules.gravity.z = g;
     wallsOff = !on;
-    if (wallsOff) for (LightWall& w : walls) memset(w.on, 0, sizeof w.on);
+    if (wallsOff) for (LightWall& w : walls) w.lit = 0;
     arena->SetMutatorConfig(rules);
     // The world passes gravity on only to bodies that are awake, and a ball that is not moving sleeps
     const btVector3 pull(0, 0, g * UU_TO_BT);
@@ -583,7 +583,7 @@ void physics::gravity(bool on) {
 }
 void physics::kickoff() {
     gravity(true);
-    for (LightWall& w : walls) memset(w.on, 0, sizeof w.on);
+    for (LightWall& w : walls) w.lit = 0;
     memset(safe, 0, sizeof safe);
     for (Power& p : power) p = Power();
     memset(boomerBack, 0, sizeof boomerBack);
@@ -754,7 +754,7 @@ static void lightWalls(Snapshot& o, TickEvents& ev) {
             w.p[w.head] = c.pos - c.rot.f * LightWall::TAIL;
             w.up[w.head] = c.rot.u;
             w.r[w.head] = c.rot.r;
-            w.on[w.head] = c.supersonic && c.boosting && !c.demoed;
+            w.lit = w.lit << 1 | uint64_t(c.supersonic && c.boosting && !c.demoed) << 1;
             w.head = (w.head + 1) % LightWall::N;
         }
     for (int i = 0; i < numCars; i++) {
@@ -768,11 +768,12 @@ static void lightWalls(Snapshot& o, TickEvents& ev) {
             const LightWall& w = walls[k];
             if (k == i) continue;
             const float row = LightWall::row(o.cars[k].body), top = LightWall::high(o.cars[k].body);
-            for (int j = 1; j < LightWall::N - 1; j++) {
+            for (uint64_t some = w.standing(LightWall::N - 1); some;) {
+                const int j = LightWall::next(some);
                 const int from = w.at(j), to = w.at(j + 1);
                 V3 a = w.p[from], b = w.p[to];
                 const V3 d = a - c.pos;
-                if (dot(d, d) > 330 * 330 || !w.solid(j)) continue;
+                if (dot(d, d) > 330 * 330) continue;
                 const float near = dot(d, w.r[from]) > 0 ? -row : row;  // of two walls, the one on this car's side comes first
                 bool hit = false;
                 for (float s : {near, -near}) {

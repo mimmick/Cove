@@ -8,7 +8,7 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 
 ![Four players on one screen](docs/split.png)
 
-- Matches against bots, 1v1 to 3v3, at four levels. Bots rotate as a team: one challenges, one supports for the pass and one covers the goal. They go for a pinch first, then a purple shot, a flip reset, a gold shot and a red one, more often and more cleanly the higher the level, and use the wall bumpers for a breakaway when you overcommit. `tests/train_bots.cpp` taught them their ground shots on the real physics
+- Matches against bots, 1v1 to 3v3, at four levels. Bots rotate as a team: one challenges, one supports for the pass and one covers the goal. They go for a pinch first, then a purple shot, a flip reset, a gold shot and a red one, more often and more cleanly the higher the level. When you have the ball they shadow you, staying between it and their goal until a touch gets away from you. They adapt a little to how well you play, and use the wall bumpers for a breakaway when you overcommit. `tests/train_bots.cpp` taught them their ground shots on the real physics
 - Boosting while supersonic leaves a wall of light standing for four seconds. Opponents who hit it are demolished and team-mates bounce off it, so the bots jump over walls, lay them across your path and guard their boost. A light cycle leaves one wall, and a car two lower ones, behind its rows of wheels
 - Split screen for two to four players, against each other or together, with bots in the empty places. On the join screen everyone presses a button on their own controller, then picks a car and a team. The views always fill the whole screen
 - Free play with four ball drills: a lob, a ball on the roof, a pass and a shot to save
@@ -40,7 +40,7 @@ Boostline is a free, unofficial project. It is not connected to Psyonix or Epic 
 3. Run every 120 Hz physics and controls tick whose time has begun
 4. Draw the present moment inside the newest tick, once for each view
 
-Most of this is about delay. The newest tick already contains what you just pressed. With v-sync on, a frame starts on the display's own beat, and on Android 13 and later as late as it can while still being finished in time. At most one frame ever waits for the graphics chip. The sound buffer starts small and grows only if the device can't keep up. The app also asks the TV for its low-latency game mode, on TVs that let apps do that.
+Most of this is about delay. The newest tick already contains what you just pressed. With v-sync on, a frame starts on the display's own beat, as late as it can while still being finished in time, and earlier again if that ever costs a frame. With v-sync off, a frame that would only wait for the graphics chip starts later instead. On Android 11 and later stick movements come in as they happen, not once per refresh. At most one frame ever waits for the graphics chip. The sound buffer starts small and grows only if the device can't keep up. The app also asks the TV for its low-latency game mode, on TVs that let apps do that.
 
 ## How close it is to Rocket League
 

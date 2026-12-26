@@ -10,7 +10,7 @@ struct BallPath {
     float reach[MAX_CARS];  // seconds until each car could meet the ball
 };
 void predictBall(const Snapshot& s, BallPath& out);
-void timeCars(const Snapshot& s, BallPath& path, int skill);  // fills in reach, once for all the bots to share
+void timeCars(const Snapshot& s, BallPath& path, float level);  // fills in reach, once for all the bots to share
 
 // One way to jump into a ball that is low enough to reach without flying. tests/train_bots.cpp tries thousands of them on the
 // real physics, and src/bot_moves.h holds the best for each height of the ball and each speed.
@@ -49,10 +49,15 @@ struct Bot {
     int kick = 0;                 // ticks left of a jump off the ball
     float airLeft = 0;            // seconds until an aerial meets it
     V3 airTarget, airWay, lastF, lastR;  // where it meets the ball, and which way it hits it
+    V3 aimAt;                     // what it steers for, which act() keeps up with on every tick
+    float gain = 0;               // and how hard
+    int jumpFor = 8;              // ticks that a dodge holds its first jump, longer for a higher ball
+    V3 lastBall;                  // how the ball went when it last looked, to notice a touch
+    uint8_t nerve = 0, style = 0; // drawn again at every touch: 0 to 99, below what a level manages it tries it
     uint32_t rng = 1;
     CarInput out;
     // A few times a second. bots is everyone's bot, so that they agree on who goes
-    void think(const Snapshot& s, const BallPath& path, int me, int skill, const Bot* bots);
+    void think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots);
     void act(const Snapshot& s, int me);  // every tick
 private:
     void fly(const CarView& c, V3 ball);

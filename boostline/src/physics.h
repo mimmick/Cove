@@ -77,11 +77,14 @@ struct LightWall {
     static constexpr float high(int body) { return body >= FIRST_CYCLE ? 37 : 28; }
     static constexpr float row(int body) { return body >= FIRST_CYCLE ? 0 : 31; }  // from the middle of a car to each of its walls
     V3 p[N], up[N], r[N];
-    uint8_t on[N] = {};  // whether the wall runs through this post
+    uint64_t lit = 0;    // bit k: whether the wall runs through the post at(k)
     int head = 0;        // the next post to write
     // k = 1 is the newest. The wall between posts k and k + 1:
-    int at(int k) const { return (head - k + N) % N; }
-    bool solid(int k) const { return on[at(k)] && on[at(k + 1)]; }
+    int at(int k) const { return head >= k ? head - k : head - k + N; }
+    bool solid(int k) const { return lit >> k & lit >> (k + 1) & 1; }
+    // Every solid one below `end`, as bits, to go through with next(). Mostly there are none
+    uint64_t standing(int end) const { return lit & lit >> 1 & ((1ull << end) - 2); }
+    static int next(uint64_t& some) { const int k = __builtin_ctzll(some); some &= some - 1; return k; }
 };
 
 namespace physics {

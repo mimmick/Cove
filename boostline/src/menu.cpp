@@ -40,7 +40,7 @@ const Item PLAY_[] = {DO("START MATCH", AC_START), PICK("Teams", S_TEAM_SIZE, TE
                       SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"), PICK("Car", S_BODY, BODY)};
 const char* const SPLIT[] = {"Stacked", "Side by side"};
 const Item SPLIT_[] = {DO("START MATCH", AC_START_SPLIT), PICK("Teams", S_TEAM_SIZE, TEAMS, "Bots take the empty places. Teams grow if more of you are on one side."),
-                       PICK("Bots", S_BOT_SKILL, SKILL), SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"),
+                       PICK("Bots", S_BOT_SKILL, SKILL, "They also adapt a little to how well you play."), SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"),
                        PICK("Screen", S_SPLIT, SPLIT, "How two or three views share the screen. Four are always quarters.")};
 const Item FREE_[] = {DO("START", AC_START_FREE), PICK("Boost", S_FREE_BOOST, FREE_BOOST), PICK("Car", S_BODY, BODY)};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, sensitivity and deadzones"), DO("CAMERA", AC_CAMERA, "The same sliders as Rocket League"),

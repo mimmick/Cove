@@ -165,10 +165,18 @@ void buildArena(ArenaMesh& out) {
 }
 
 int arcade::bumperAt(V3 p, V3 v, float seconds) {
+    static const struct Domes {  // worked out once: the bots follow the ball through here some 70 steps at a time
+        V3 up[BUMPERS], mid[BUMPERS];
+        Domes() { for (int i = 0; i < BUMPERS; i++) { up[i] = bumperNormal(i); mid[i] = bumperMid(i); } }
+    } domes;
+    const float most = BUMPER_BALL * LIFT_SIZE + BALL_R + 2 + len(v) * seconds;
+    if (p.z > most && fabsf(p.x) < field::halfWidth(p.y) - most) return -1;  // nowhere near the floor or a side wall
     for (int i = 0; i < BUMPERS; i++) {
-        const V3 up = bumperNormal(i), d = p - bumperMid(i), n = norm(d);
+        const V3 d = p - domes.mid[i];
+        if (dot(d, d) > most * most) continue;
+        const V3 n = norm(d);
         const float into = -dot(v, n);
-        if (into > (i < WALL_BUMPERS ? 30 : 5) && dot(d, up) > 0 && len(d) < BUMPER_BALL * bumperSize(i) + BALL_R + 2 + into * seconds) return i;
+        if (into > (i < WALL_BUMPERS ? 30 : 5) && dot(d, domes.up[i]) > 0 && len(d) < BUMPER_BALL * bumperSize(i) + BALL_R + 2 + into * seconds) return i;
     }
     return -1;
 }

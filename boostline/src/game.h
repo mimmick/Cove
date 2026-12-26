@@ -67,6 +67,9 @@ private:
     void drill(int k);           // 0 to 3: lob, on the roof, pass, shot. 4 brings the ball back
     void devices();              // notices controllers that come and go
     void touched(int by);
+    int side() const;
+    float botLevel(int team) const;
+    void adapt(int winner, float by);  // after a goal, and more after a match
     void nameplates(const Snapshot& s, const Player& p);
     void feedAdd(int by, int on, const char* what);
     void emit(V3 p, V3 v, float size, float life, uint32_t c);

@@ -148,6 +148,28 @@ int Game::update(int64_t now) {
     return n;
 }
 
+// Which team the players are on, or -1 if they are on both
+int Game::side() const {
+    int team = -1;
+    for (int p = 0; p < numPlayers; p++) {
+        if (p && players[p].team != team) return -1;
+        team = players[p].team;
+    }
+    return team;
+}
+// The chosen level, moved a little by how the player has been doing: opponents keep up with somebody who wins and ease off
+// for somebody who loses, and then team-mates help more
+float Game::botLevel(int team) const {
+    const int us = side();
+    const float form = us < 0 ? 0 : cfg.v[S_FORM];
+    return cfg.v[S_BOT_SKILL] + (team != us ? .6f * form : form < 0 ? -.3f * form : 0);
+}
+void Game::adapt(int winner, float by) {
+    if (mode != M_MATCH || side() < 0 || autopilot) return;
+    settingsDirty = true;
+    cfg.v[S_FORM] = clampf(cfg.v[S_FORM] + (winner == side() ? by : -by), -1, 1);
+}
+
 void Game::playerInput(Player& p, CarInput& c) {
     const Pad& input = *p.pad;
     c = CarInput();
@@ -216,10 +238,11 @@ void Game::tick() {
 
     int people = 0;
     for (int i = 0; i < cur.numCars; i++) if (const int p = driver(i); p >= 0) { playerInput(players[p], in[i]); people++; }
-    if (tickCount % 4 == 0 && cur.numCars > people) {
+    // They look again right after a touch, and otherwise thirty times a second
+    if ((tickCount % 4 == 0 || (ev.lastTouch >= 0 && ev.ballHit > 100)) && cur.numCars > people) {
         predictBall(cur, path);
-        timeCars(cur, path, cfg.i(S_BOT_SKILL));
-        for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) bots[i].think(cur, path, i, cfg.i(S_BOT_SKILL), bots);
+        timeCars(cur, path, cfg.v[S_BOT_SKILL]);
+        for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) bots[i].think(cur, path, i, botLevel(cur.cars[i].team), bots);
     }
     for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) { bots[i].act(cur, i); in[i] = bots[i].out; }
     if (phase == P_GOAL && mode != M_FREE) hideBall();
@@ -234,7 +257,7 @@ void Game::tick() {
         if (mode == M_FREE) {  // drive on: only the ball goes back
             if (phaseTime > 1.4f) { physics::placeBall({0, 0, 300}, {}); phase = P_LIVE; phaseTime = 9; }
         } else if (phaseTime > CELEBRATION) {
-            if (mode == M_MATCH && (overtime || clock <= 0) && score[0] != score[1]) { phase = P_OVER; open(SC_RESULT); }
+            if (mode == M_MATCH && (overtime || clock <= 0) && score[0] != score[1]) { phase = P_OVER; adapt(score[1] > score[0], .15f); open(SC_RESULT); }
             else kickoff();
         }
         return;
@@ -259,6 +282,7 @@ void Game::tick() {
             kickoff();
         } else {
             phase = P_OVER;
+            adapt(score[1] > score[0], .15f);
             open(SC_RESULT);
         }
     }
@@ -523,6 +547,7 @@ void Game::events(const TickEvents& e) {
     if (e.goalFor >= 0 && phase == P_LIVE) {
         lastGoal = e.goalFor;
         score[e.goalFor]++;
+        adapt(e.goalFor, touch[e.goalFor] >= 0 && driver(touch[e.goalFor]) >= 0 ? .1f : .07f);  // more for their own
         phase = P_GOAL;
         phaseTime = 0;
         clockRunning = false;

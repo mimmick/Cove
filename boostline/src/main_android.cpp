@@ -9,6 +9,7 @@
 #include <android/log.h>
 #include <android/window.h>
 #include <android_native_app_glue.h>
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <ctime>
@@ -39,6 +40,17 @@ static struct Video {
     EGLContext ctx = EGL_NO_CONTEXT;
     EGLint w = 0, h = 0;
     int msaa = -1;
+    PFNEGLGETCOMPOSITORTIMINGANDROIDPROC compositor = nullptr;  // says when the system puts the next picture together. Android 8 and later
+
+    // When a frame that starts now has to be finished, and how long a refresh lasts
+    bool timing(int64_t& deadline, int64_t& every) {
+        const EGLint what[] = {EGL_COMPOSITE_DEADLINE_ANDROID, EGL_COMPOSITE_INTERVAL_ANDROID};
+        EGLnsecsANDROID v[2] = {};
+        if (!compositor || surf == EGL_NO_SURFACE || !compositor(dpy, surf, 2, what, v) || v[0] <= 0 || v[1] < 4000000 || v[1] > 50000000) return false;
+        deadline = v[0];
+        every = v[1];
+        return true;
+    }
 
     bool choose(int samples) {
         const int depths[] = {24, 16};
@@ -65,6 +77,8 @@ static struct Video {
         if (dpy == EGL_NO_DISPLAY) {
             dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
             if (!eglInitialize(dpy, nullptr, nullptr)) { dpy = EGL_NO_DISPLAY; return false; }
+            const char* ext = eglQueryString(dpy, EGL_EXTENSIONS);
+            if (ext && strstr(ext, "EGL_ANDROID_get_frame_timestamps")) compositor = (PFNEGLGETCOMPOSITORTIMINGANDROIDPROC)eglGetProcAddress("eglGetCompositorTimingANDROID");
         }
         int want = MSAA_SAMPLES[cfg.i(S_MSAA)];
         close(want != msaa);
@@ -84,6 +98,7 @@ static struct Video {
             const EGLint a[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
             ctx = eglCreateContext(dpy, conf, EGL_NO_CONTEXT, a);
         }
+        if (surf != EGL_NO_SURFACE && compositor) eglSurfaceAttrib(dpy, surf, EGL_TIMESTAMPS_ANDROID, EGL_TRUE);
         if (surf == EGL_NO_SURFACE || !eglMakeCurrent(dpy, surf, surf, ctx)) { LOGI("EGL error %x", eglGetError()); close(true); return false; }
         eglQuerySurface(dpy, surf, EGL_WIDTH, &w);
         eglQuerySurface(dpy, surf, EGL_HEIGHT, &h);
@@ -139,6 +154,7 @@ static void audioStart() {
 }
 
 // ---- Input ----------------------------------------------------------------
+static int64_t stickAge = 0;  // the longest that a stick movement took to get here
 static bool forget = false;  // after losing the focus, since releases may have been missed
 struct Device {  // what each controller last reported, since sticks and D-pads repeat themselves
     int32_t id;
@@ -190,6 +206,7 @@ static int32_t onInput(android_app*, AInputEvent* e) {
     // Batched events carry older samples too. Each keeps its own timestamp.
     size_t hist = AMotionEvent_getHistorySize(e);
     Device& d = device(AInputEvent_getDeviceId(e));
+    stickAge = std::max(stickAge, nowNs() - (hist ? AMotionEvent_getHistoricalEventTime(e, 0) : AMotionEvent_getEventTime(e)));
     for (size_t i = 0; i <= hist; i++) {
         bool cur = i == hist;
         int64_t t = cur ? AMotionEvent_getEventTime(e) : AMotionEvent_getHistoricalEventTime(e, i);
@@ -225,7 +242,7 @@ static void onCmd(android_app* app, int32_t cmd) {
         game.resync(nowNs());
         break;
     case APP_CMD_TERM_WINDOW: haveWindow = false; fencesClear(); video.close(false); break;
-    case APP_CMD_GAINED_FOCUS: focused = true; game.resync(nowNs()); break;
+    case APP_CMD_GAINED_FOCUS: focused = true; devices::unbuffer(app->activity); game.resync(nowNs()); break;
     case APP_CMD_LOST_FOCUS: focused = false; forget = true; game.pause(); break;
     case APP_CMD_RESUME: resumed = true; audioStart(); break;
     case APP_CMD_PAUSE: resumed = false; game.pause(); audioStop(); break;
@@ -238,11 +255,7 @@ static void onCmd(android_app* app, int32_t cmd) {
 // frames from queueing up, which would show every button press a frame or two late.
 static bool beat = false;
 static int64_t deadline = 0;  // when the frame that starts at this beat has to be finished. 0: not known
-#ifdef TEST_PACING
-static void onBeat(long, void*) { beat = true; deadline = nowNs() + 16600000; }
-#else
 static void onBeat(long, void*) { beat = true; deadline = 0; }
-#endif
 static int64_t (*finishBy)(const void*, size_t) = nullptr;
 static void onTimeline(const void* d, void*) { beat = true; deadline = finishBy(d, 0); }
 
@@ -307,6 +320,9 @@ void android_main(android_app* app) {
     int frames = 0, ticks = 0;
     int64_t simTime = 0;
     bool closing = false, beatAsked = false;
+    int64_t spare = 3000000, refresh = 0, swapped = 0, hold = 0;  // how early to be done, how long a refresh lasts, the last swap, and how long to put off a frame
+    int missed = 0, spans = 0;
+    bool late = false;
     int64_t work = 0, cost = 1000000000;  // time on the processor, and until the graphics chip is done too
     while (!app->destroyRequested) {
         bool active = haveWindow && focused && resumed;
@@ -329,9 +345,20 @@ void android_main(android_app* app) {
         }
         if (beat) {
             beat = beatAsked = false;
-            const int64_t n = nowNs(), start = deadline - cost - 3000000;  // 3 ms to spare
-            if (active && deadline && start > n && start < n + 30000000) sleepUntil(start);
-        }
+            const int64_t n = nowNs();
+            int64_t every = 0;
+            if (active && !finishBy && video.timing(deadline, every)) {
+                // Before Android 13 the system's next picture is what to be in time for, or the one after it if that is too soon
+                timeline.next();
+                beatAsked = true;
+                if (deadline < n) deadline += (n - deadline) / every * every + every;
+                if (deadline < n + cost + spare && cost + spare < every * 9 / 10) deadline += every;
+                refresh = every;
+            }
+            const int64_t start = deadline - cost - spare;
+            late = active && deadline && start > n && start < n + 30000000;
+            if (late) sleepUntil(start);
+        } else if (active && !limit && !cfg.on(S_VSYNC) && hold > 0) sleepUntil(nowNs() + hold);
 
         // 2. Input and system events. Blocks, using no CPU, while in the background.
         android_poll_source* src = nullptr;
@@ -366,7 +393,12 @@ void android_main(android_app* app) {
         } else if (fences.make) {
             // At most one frame may wait behind the one being drawn, or input would show later and later.
             // With time to spare before the next beat, this frame's own finish is awaited and timed.
+            const int64_t w = nowNs();
             fences.done(fences.before, 50000000);
+            // Without v-sync, whenever the graphics chip is what takes longest, the next frame would only wait here with input
+            // that gets older. So it starts later instead, by as much as leaves a millisecond of waiting: as many frames, sooner seen
+            const int64_t waited = nowNs() - w;
+            hold = waited < 200000 ? hold * 3 / 4 : std::clamp<int64_t>(hold + (waited - 1000000) / 5, 0, 20000000);
             if (!limit && cfg.on(S_VSYNC) && deadline) {
                 const bool ok = fences.done(fences.last, deadline - nowNs());
                 const int64_t took = ok ? nowNs() - a : 16000000;
@@ -375,15 +407,23 @@ void android_main(android_app* app) {
             }
         }
 
+        // Starting late must never cost a frame. If one is missed, leave more room, until in the end nothing is held back
+        const int64_t shown = nowNs();
+        if (late && refresh && shown - swapped > refresh * 3 / 2 && shown - swapped < refresh * 4) { if (++missed >= 3) { missed = 0; spare = std::min<int64_t>(spare + 1500000, 16000000); } }
+        swapped = shown;
+        late = false;
+
         frames++;
         int64_t span = nowNs() - mark;
         if (span > 500000000) {
             game.stats.fps = frames * 1e9f / span;
             game.stats.ticks = int(ticks * 1e9 / span + .5);
             game.stats.simMs = simTime / 1e6f / (ticks ? ticks : 1);
-            if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick, frame done in %.1f ms", game.stats.fps, game.stats.ticks, game.stats.simMs, double(cost < 16000000 ? cost : work) / 1e6);
+            if (cfg.on(S_SHOW_FPS)) LOGI("%.1f fps, %d ticks/s, %.3f ms per tick, frame done in %.1f ms, started %.1f ms later, %.1f ms to spare, sticks up to %.1f ms old", game.stats.fps, game.stats.ticks, game.stats.simMs, double(cost < 16000000 ? cost : work) / 1e6, hold / 1e6, spare / 1e6, stickAge / 1e6);
+            stickAge = 0;
             frames = ticks = 0;
             simTime = 0;
+            if (++spans % 20 == 0) missed = 0;  // three within ten seconds is too often
             mark = nowNs();
         }
     }
