@@ -195,7 +195,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
 
     const float speed = dot(c.vel, c.rot.f);
     const bool danger = path.goal == (c.team == 0 ? 0 : 1);
-    const V3 ball = flat(s.ballPos), meet = path.p[step];
+    const V3 ball = flat(s.ballPos);
+    // A ball on its way to our end is met where this car can really be by then, turning included, or it rolls past
+    const bool chased = skill > 0 && !kickoff && (danger || (s.ballVel.y * side < -600 && ball.y * side < 1500));
+    if (chased) step = std::clamp(int(mine / BallPath::DT), step, BallPath::N - 1);
+    const V3 meet = path.p[step];
     const float ballY = ball.y * side, ahead = (c.pos.y - ball.y) * side;  // ballY: -Y is our own goal line
     const float bx = ball.x > 0 ? 1.f : -1.f;
     V3 target;
@@ -214,11 +218,14 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if (role == FIRST && !kickoff && !danger && skill > 0 && ballY < 1800 && s.holder < 0) {
         for (int i = 0; i < s.numCars; i++)
             if (s.cars[i].team != c.team && !s.cars[i].demoed && path.reach[i] < theirs + .1f) loose = fminf(loose, len(s.cars[i].pos - s.ballPos));
-        static constexpr float PATIENCE[BOT_SKILLS] = {9, 1.2f, .3f, -.05f};  // how much sooner than us they have to be there
+        static constexpr float PATIENCE[BOT_SKILLS] = {9, .3f, .1f, -.05f};  // how much sooner than us they have to be there
         const float room = len(ball - own);
         shadow = theirs + by(PATIENCE) - (mates ? 0 : .2f) + cover * .5f < mine && room > (mates ? 1900 : 2100);
+        if (ahead > -200 && theirs < mine + .5f && room > 1500) shadow = true;  // caught on the wrong side of it: get back first
         if (theirs > 1.8f || (loose > 750 && mine < theirs + .5f)) shadow = false;
         if (theirs + 2.3f < mine && room > 1500) shadow = true;
+        // Already facing it, on the line to our goal: meeting them head on beats backing off
+        if (ahead < -300 && dot(norm(ball - flat(c.pos)), c.rot.f) > .5f) shadow = false;
     }
     if (kickoff && role != FIRST) {
         // Second follows up for the loose ball, third collects a corner boost
@@ -254,6 +261,8 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         else if (danger && path.goalTime < .65f) {
             // Get in the way first, and hit it from the goal side
             target = meet + norm(flat(own - meet)) * 80;
+        } else if (chased && (along < 0 || dot(to, c.rot.f) < 0 || dot(c.vel, norm(flat(own - meet))) > 300)) {
+            target = meet;  // no time to go round it
         } else if (along < 0) target = meet - shot * 715 - lateral * copysignf(460, across);  // wrong side: loop round
         else target += -shot * clampf(d * .33f - 195, 0, 900);  // line up before arriving
         if (fabsf(target.y) > Y - 100 && fabsf(target.x) > 700) target.y = copysignf(Y - 100, target.y);
@@ -265,7 +274,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         target = at + back * gap;
         pace = coming + dot(target - c.pos, back) * 1.6f;  // as fast as the ball, plus what it takes to be in place
         if (dot(c.vel, back) > 300 || pace > 500) {  // keep rolling back with it instead of turning round
-            target = target + back * clampf(pace * .5f, 300, 900);
+            target = target + back * clampf(pace * .5f, 600, 900);
             if (fabsf(target.y) > Y - 80) target.y = copysignf(Y - 80, target.y);
         } else wait = true;
     } else if (role == SECOND) {
@@ -279,11 +288,41 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         wait = true;
     }
     // A goalkeeper with a shot coming catches it: straight into its way, with no flip
-    const bool grab = skill > 0 && c.keeper && danger && s.holder < 0 && !kickoff && arcade::inBox(c.team, meet);
-    if (grab) {
+    const bool grab = skill > 0 && danger && s.holder < 0 && !kickoff && (c.keeper || (cover == 0)) && arcade::inBox(c.team, c.pos, 500);
+    bool backwards = false;
+    // The last one back, with the ball coming up from behind: ahead of it into the box, stop in its way there and catch it
+    float brake = -1;
+    if (chased && role == FIRST && !cover && s.holder < 0 && ahead < -100 && dot(norm(ball - flat(c.pos)), c.rot.f) < .5f) {
+        V3 stop;
+        float when = -1;
+        const float line = Y - 850;
+        for (int i = 0; i < BallPath::N && when < 0; i++) if (path.p[i].y * side < -line) { stop = path.p[i]; when = (i + 1) * BallPath::DT; }
+        if (when < 0) {  // later than it looked ahead, if it keeps rolling
+            const V3 p = path.p[BallPath::N - 1], v = path.v[BallPath::N - 1];
+            if (v.y * side < -600) { const float t = (-line - p.y * side) / (v.y * side); stop = p + v * t; when = BallPath::N * BallPath::DT + t; }
+        }
+        if (when > 0 && fabsf(stop.x) < arcade::KEEP_X && stop.z < 420) {
+            challenge = true;
+            shadow = wait = false;
+            pace = -1;
+            target = flat(stop);
+            brake = when;
+        }
+    }
+    if (grab && brake < 0) {
         challenge = true;
         wait = false;
+        // Wherever along its way in there is most time to get to, going backwards if that is where it is
+        float most = -99;
         target = flat(meet);
+        for (int i = 0; i < BallPath::N && (i + 1) * BallPath::DT < path.goalTime + .1f; i++) {
+            const V3 p = path.p[i], to = flat(p - c.pos);
+            if (p.z > 420 || !arcade::inBox(c.team, p)) continue;
+            const float T = (i + 1) * BallPath::DT, along = dot(to, c.rot.f), v0 = along < 0 ? -speed : speed;
+            const float slack = T - fmaxf(len(to) - 130, 0) / clampf(v0 + 500 * T, 350, 1900) - fabsf(dot(to, c.rot.r)) / fmaxf(len(to), 300) * .35f;
+            if (slack > most) { most = slack; target = flat(p); }
+        }
+        backwards = dot(target - c.pos, c.rot.f) < -60 && len(flat(target - c.pos)) < 900 && speed < 900;
     }
     // Heading for the ball and roughly the right way: straight through its middle, for one of the practised shots
     static constexpr float TRICKS[BOT_SKILLS] = {8, 40, 80, 100};  // how often it would rather make a shot with a colour of its own
@@ -368,8 +407,21 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         out.throttle = clampf((pace - speed) / 250, -1, 1);
         if (speed < pace - 350) hasten = true;
     }
-    if (fabsf(ang) > 1.15f && speed > 500 && c.pos.z < 60) out.slide = true;
-    if (fabsf(ang) > 1.2f && speed > 1400) out.throttle = .1f;
+    if (brake > 0) {
+        const float most = sqrtf(2 * 1400 * dist), need = dist / fmaxf(brake - .25f, .1f);
+        backwards = fabsf(ang) > 1.9f && dist < 700;
+        out.throttle = dist < 60 ? clampf(-speed / 300, -1, 1) : clampf((fminf(most, 2300) - speed) / 200, -1, 1);
+        out.boost = out.boost && speed < most - 200 && need > speed - 200;
+        if (dist < 60) { gain = 0; out.steer = 0; }
+    }
+    if (backwards && (brake < 0 || dist > 60)) {
+        gain = 0;
+        out.throttle = -1;
+        out.steer = clampf(-atan2f(dot(d, c.rot.r), -dot(d, c.rot.f)) * 3, -1, 1);
+        out.boost = false;
+    }
+    if (!backwards && fabsf(ang) > 1.15f && speed > 500 && c.pos.z < 60) out.slide = true;
+    if (!backwards && fabsf(ang) > 1.2f && speed > 1400) out.throttle = .1f;
     bool hurry = dist > (challenge ? by(SOON) : by(LATER));
     if (kickoff && role == FIRST) hurry = true;
     if (pace >= 0 && !wait) hurry = hasten;
@@ -402,7 +454,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if ((rng >> 18) % 30 == 0) alert = (rng >> 9) % 100 < by(WATCH);
     if (alert && !hop && !dodge && !air && !flip && c.canFlip && c.rot.u.z > .9f && speed > 500 && wallAhead(s, me)) { hop = 1; return; }
 
-    if (grab) {
+    if (grab || brake > 0) {
         const V3 soon = s.ballPos + s.ballVel * .3f - (c.pos + c.vel * .3f);
         if (c.onGround && c.rot.u.z > .9f && !dodge && !air && len(flat(soon)) < 260 && soon.z > 150 && soon.z < 420) kick = soon.z > 260 ? 26 : 12;  // a jump up to it
         return;
