@@ -124,6 +124,7 @@ bool Race::hit(int i, int by, bool tumble, ItemKind with, RaceEvents& ev) {
         return true;
     }
     physics::hurt(i, tumble, ev);
+    if (racer[i].human) k.safe += .8f * (2 - skill);  // a longer breather for a player, unless it is on Hard
     racer[i].draft = 0;
     ev.add(FX_HIT, i, k.pos, with, by);
     return true;
@@ -610,7 +611,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             bots[i].act(*this, i, in[i]);
             // They hang on to a player who gets away, the better ones harder, and ease off a little far ahead of one. Never
             // by enough to give the race away: least of all the aces, on Hard, or in the last lap
-            static constexpr float EASE[3] = {1.2f, 1, .6f};
+            static constexpr float EASE[3] = {1.5f, 1.2f, .7f};  // it is meant to be fun first: a player who falls back soon has company again
             const Bot& b = bots[i];
             const float off = slack(i);
             k.pace = EVEN[skill] * b.pace() + off * (off > 0 ? .014f + .008f * b.grade : (.145f - .012f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .8f : 1));

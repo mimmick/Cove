@@ -18,6 +18,8 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 
 ![Twelve of the 52 tricks](docs/tricks.png)
 
+![A drift as it builds up, on a car and on a light cycle](docs/drift.png)
+
 ![Four players on one screen](docs/split.png)
 
 - Two cups of four tracks: Bitstream Speedway, Prism Harbor, Relay Canyon and Skyline Exchange, then Voltage Foundry, Ghost Sector, Helix Tower and Eclipse Core. Each can also be driven mirrored
@@ -45,7 +47,7 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Ten vehicles: Boostline's six, and the light cycles Lance, Ronin, Arcade and Wraith
 - Glow around everything bright, and faint lines like an old arcade screen. Those can be turned off under Settings, Video
 - Drones, haulers, rays, cranes, gears and robots move in the background
-- 1.8 MB download for 32-bit ARM. Android 8 or newer
+- 1.9 MB download for 32-bit ARM. Android 8 or newer
 
 Driftline is a free, unofficial fan project. It contains no files from any other game or film. RocketSim's author asks people not to sell games made with it, so please don't.
 

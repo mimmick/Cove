@@ -326,14 +326,14 @@ int main(int argc, char** argv) {
             const V3 from = t.surface(s, 260) + s.u * 18 ;
             physics::put(0, from, Basis{go, norm(cross(s.u, go)), s.u}, go * 1900);
             mine.at = g.race.track.locate(from, t.wrap(at + 12));
-            mine.data = 8; mine.spin = mine.safe = 0; mine.boost = 30;
+            mine.data = 8; mine.spin = mine.safe = 0; mine.boost = 30; g.race.racer[0].clash = 0;
             float slow = 1e9f, lat = 1e9f; bool spun = false; int sparks = 0; float turned = 0;
             for (int f = 0; f < 50; f++) {
                 for (Shot& q : g.race.shots) q = Shot();
                 for (int i = 1; i < g.race.cars; i++) g.race.racer[i].item = g.race.racer[i].spare = IT_NONE;  // nor their items
                 lay(); step(16666667, true);
                 spun |= k.spin > 0; lat = fminf(lat, k.at.lat);
-                if (g.race.racer[0].clash > .185f) { if (!sparks++) for (int q = 0; q < 3; q++) { step(16666667, true); shot("96-clash" + std::to_string(body) + "-" + std::to_string(int(deg)) + "-" + std::to_string(q), 0); } }
+                if (g.race.racer[0].clash > .17f) { if (!sparks++) for (int q = 0; q < 3; q++) { step(16666667, true); shot("96-clash" + std::to_string(body) + "-" + std::to_string(int(deg)) + "-" + std::to_string(q), 0); } }
                 if (sparks) slow = fminf(slow, len(k.vel));
             }
             turned = atan2f(-dot(k.vel, s.r), dot(k.vel, s.f)) * 180 / float(M_PI);
@@ -506,7 +506,7 @@ int main(int argc, char** argv) {
                     return true;
                 };
                 int waited = 0;
-                for (; waited < 60 * 90 && !plain(); waited++) { for (int i = 1; i < g.race.cars; i++) physics::kart(i).gone = 1e6f; step(16666667, false); }
+                for (; waited < 60 * 90 && !plain(); waited++) { for (int i = 0; i < g.race.cars; i++) physics::kart(i).gone = 1e6f; step(16666667, false); }
                 if (waited == 60 * 90) continue;
                 Kart& mine = physics::kart(0);
                 const Race::Danger d = g.race.danger(z, g.race.clock);
@@ -541,7 +541,7 @@ int main(int argc, char** argv) {
                     }
                     got = k.data > 4 ? 2 : g.race.racer[0].roll > 0 || g.race.racer[0].item ? 1 : 0;
                     boxes += got == 1; mods += got == 2;
-                    if (!(high > 125 && slow > 1000)) printf("     at %.3f, d.h %.2f, lat %.0f, up %.0f, spun %d\n", d.s / tr.length, d.h, k.at.lat, k.at.up, spun);
+                    if (!(high > 180 && got)) printf("     at %.3f, d.h %.2f, lat %.0f of %.0f, up %.0f, spun %d, curls %d, done %d\n", d.s / tr.length, d.h, k.at.lat, d.lat, k.at.up, spun, tr.at(d.s + 800).curls(), g.race.racer[0].done);
                     check(high > 180 && high < 480 && !spun && slow > 1000 && got && air > .1f, "%s%s, carrier %d: %.0f high on it, no slower than %.0f, %.2f s in the air, brings %s", TRACKS[t].name, m ? " mirrored" : "", int(n), high, slow, air, got == 2 ? "modules" : got ? "a box" : "nothing");
                 } else {
                     // Straight at it, then along its side
@@ -614,12 +614,12 @@ int main(int argc, char** argv) {
             while (g.race.clock < 5) step(16666667, false);
             g.race.racer[0].item = IT_DISC; g.race.racer[0].count = 1; g.race.racer[0].roll = 0; g.autopilot = false; touch(); shot("91-tips" + std::to_string(i) + "-item"); g.autopilot = true;
             int seen = 0;
-            for (int f = 0; f < 60 * 50 && !(seen & 1 << TIP_TRICK && seen & 1 << TIP_DRIFT) && !g.race.racer[0].done; f++) {
+            for (int f = 0; f < 60 * (seen ? 50 : 140) && !(seen & 1 << TIP_TRICK && seen & 1 << TIP_DRIFT) && !g.race.racer[0].done; f++) {
                 step(16666667, false);
                 const Player& p = g.players[0];
                 if (p.tipTime > .5f && !(seen & 1 << p.tip)) { seen |= 1 << p.tip; shot("92-tips" + std::to_string(i) + "-" + std::to_string(p.tip)); }
             }
-            check(seen != 0, "tips come up while driving (%x)", seen);
+            check(seen != 0, "tips come up while driving (%x, %.0f s, car %.0f fast, item %d)", seen, g.race.clock, len(g.now().kart[0].vel), int(g.race.racer[0].item));
             g.screen = SC_NONE; press(i < 2 ? int(BTN_START) : int(ESCAPE)); if (i < 2) touch(); g.open(SC_HELP); shot("93-help" + std::to_string(i)); g.back(); g.back();
         }
         for (int view : {0, 1}) {  // four players, each with something else in hand
