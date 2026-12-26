@@ -11,7 +11,6 @@ enum ItemKind : uint8_t {
     IT_WALL,     // a light wall that stands for a while
     IT_SHIELD,   // takes one hit
     IT_SURGE,    // a burst of speed
-    IT_SURGE3,   // three of them
     IT_EMP,      // slows everyone else down
     IT_PURGE,    // hunts the leader
     IT_CLOCK,    // overclocked: fast, and nothing can hurt it
@@ -24,11 +23,14 @@ extern const ItemInfo ITEMS[IT_COUNT];
 struct Shot {   // something loose on the track
     ItemKind kind = IT_NONE;
     int8_t owner = 0, target = -1;
+    int8_t way = -1;    // the route or backdoor it is in. s counts from the beginning of that, as in Feature
     uint8_t bounces = 0;
-    float s = 0, lat = 0, up = 0, vs = 0, vlat = 0, age = 0;
+    float s = 0, lat = 0, vs = 0, vlat = 0, age = 0;
+    float fly = 0;      // what is left of its way through the air, from 1 to 0, when it has been thrown ahead
     V3 pos, n;
 };
 constexpr int MAX_SHOTS = 32;
+constexpr float UPLINK_TIME = 14;  // seconds that one carries a car, on the clock of the physics
 
 struct LightWall {
     static constexpr float LOW = -4, HIGH = 54, HIGH_CAR = 45;  // from the wheels up. A cycle leaves one, and a car two that are 15% lower
@@ -108,13 +110,15 @@ public:
     Danger danger(const Hazard& z, float t, int part = 0) const;  // h: how high, or how much of it there is, 0 to 1
     std::vector<Danger> traffic;                                  // all parts of all the city's machines right now, and the first of each hazard's
     std::vector<int> first;
+    float gap(const Shot& q, const Kart& k) const;                // how far in front of a loose thing a car is
     V3 riding(const Cube& c, float t) const;                      // where a box on the city's traffic is
     float there(const Hazard& z) const { return Feature::present(z.laps, phase); }
     static float distance(const Track& t, float from, float to);  // along the track, the short way round
 private:
-    void use(int i, bool back, RaceEvents& ev);
+    void use(int i, int8_t aim, RaceEvents& ev);
     bool hit(int i, int by, bool tumble, ItemKind with, RaceEvents& ev);
-    void shoot(ItemKind k, int owner, float s, float lat, float vs, float vlat, int target = -1);
+    Shot& shoot(ItemKind k, int owner, float ahead, float vs, float vlat, int target = -1);
+    void settle(Shot& q);         // from the road into a route, or out of one, where it has got to
     void moveShots(RaceEvents& ev);
     void moveWalls(RaceEvents& ev);
     void dangers(RaceEvents& ev);
@@ -122,12 +126,14 @@ private:
     void modules(RaceEvents& ev);
     void places();
     void field();                 // who drives how well
-    ItemKind draw(int i);
+    ItemKind draw(int i, uint8_t& n);  // and how many of it
     // Bots race round the players, by a little: from 0 to 1 for how far one is behind the best of them, and down
     // to -1 for how far ahead. Within sight of each other everybody drives as they are
     float slack(int i) const;
     float nudge[MAX_CARS] = {};   // seconds until a bot that has dropped back may get another push
     bool itemHeld[MAX_CARS] = {};
+    float asked[MAX_CARS] = {};   // a press that came a moment too early is kept until it can be answered
+    int8_t aimed[MAX_CARS] = {};
     float stall[MAX_CARS] = {};   // wheels that spin on the spot after revving too long
     int ticks = 0, nextDrop = 0;
     uint32_t rng = 1;

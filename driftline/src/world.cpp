@@ -227,7 +227,7 @@ struct Builder {
     struct Strip { float a0, b0, a1, b1; };
     int strips(const Sample& k, const Sample& q, float side, Strip* out) const {
         const float in = 0, e0 = k.half - Track::KERB, e1 = q.half - Track::KERB;
-        const bool plain = k.bowl < 1 && q.bowl < 1 && fabsf(dot(k.r, q.u)) < .006f;
+        const bool plain = !k.curls() && !q.curls() && fabsf(dot(k.r, q.u)) < .006f;
         static constexpr float X[4] = {0, .36f, .56f, .76f};
         int c = 0;
         if (plain) out[c++] = {in, e0, in, e1};
@@ -313,7 +313,7 @@ struct Builder {
             const float e0 = s * (k.half - Track::KERB), e1 = s * (q.half - Track::KERB);
             Strip c4[4];
             const int m = strips(k, q, s, c4);
-            for (int j = 0; j < m; j++) strip(c4[j].a0, c4[j].b0, c4[j].a1, c4[j].b1, 0, rgba(k.bowl > 1 && j & 1 ? mix(a, th.accent, .05f) : a));
+            for (int j = 0; j < m; j++) strip(c4[j].a0, c4[j].b0, c4[j].a1, c4[j].b1, 0, rgba(k.curls() && j & 1 ? mix(a, th.accent, .05f) : a));
             // The edge: a bright core with a wide dim band beside it, so that it glows without any blending
             const uint32_t c = s < 0 ? left : right;
             const bool open = k.flags & (s < 0 ? TF_OPEN_L : TF_OPEN_R);
@@ -649,11 +649,12 @@ struct Builder {
         const Sample& e = t.sample[t.wrap(c.mouth[0].last)];
         const float side = c.side, y = side * (e.half + (side < 0 ? e.outL : e.outR) + 40);
         const V3 foot = P(e, y, Track::height(e, side * e.half)) + e.f * 170.f, z = e.u;  // clear of the opening
+        const float high = c.route ? 420 : 610;             // a backdoor leaves the road at so small an angle that its cars pass under the board
         const V3 in = norm(e.f * -1.f + e.r * (side * -.35f)), x = cross(z, in * -1.f);
         const Frame g{foot, in * -1.f, x, z};
-        obox(b, g, {-10, -26, -60}, {10, 26, 240}, rgba(0x241e54));
-        board(foot + z * 420.f, x, z, in, 420, 190, light);
-        for (int j = 0; j < 2; j++) arrow(foot + z * 420.f + in * 6.f + x * ((j - .5f) * 330 * side), x * side, z, in, 150, j ? 0xffffff : light);
+        obox(b, g, {-10, -26, -60}, {10, 26, high - 180}, rgba(0x241e54));
+        board(foot + z * high, x, z, in, 420, 190, light);
+        for (int j = 0; j < 2; j++) arrow(foot + z * high + in * 6.f + x * ((j - .5f) * 330 * side), x * side, z, in, 150, j ? 0xffffff : light);
     }
 
     // Presses hang from a beam on two posts beside the road
@@ -686,8 +687,8 @@ struct Builder {
     // The city's machines. Nobody sits in them: they are part of the grid, and run on two rails of light.
     // tow: what an engine or a tractor pulls. All of them look along x
     Mesh machine(Look look, bool tow) {
-        const Build& z = BUILDS[look];
-        const float L = z.len, W = z.w, H = z.h;
+        const float L = BUILDS[look].len / BIG, W = BUILDS[look].w / BIG, H = BUILDS[look].h / BIG, apart = BUILDS[look].apart / BIG;
+        auto deck = [](float x) { return Hazard::deck(x * BIG) / BIG; };
         const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         const uint32_t hull = rgba(0x2a245c), pale = rgba(0x3a3278), dark = rgba(0x1a1640), steel = rgba(0x4a4488);
         const uint32_t amber = lit(0xffa81f), lime = lit(0x9dff2e), white = lit(0xf2fcff), red = lit(0xff2a3c), blue = lit(0x2fb4ff);
@@ -698,7 +699,7 @@ struct Builder {
         auto rails = [&](float l) { for (float e : {-1.f, 1.f}) obox(b, f, {-l, e * W * .62f - 9, 6}, {l, e * W * .62f + 9, 20}, blue, 0, false); };
         auto tail = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(-x - 1.5f, fminf(e * W * .3f, e * W * .92f), z0, fmaxf(e * W * .3f, e * W * .92f), z1, red); b.layer = 0; };
         auto lamps = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(x + 1.5f, fminf(e * W * .35f, e * W * .92f), z0, fmaxf(e * W * .35f, e * W * .92f), z1, white); b.layer = 0; };
-        auto hitch = [&] { obox(b, f, {L - 4, -12, 44}, {z.apart - L + 4, 12, 62}, steel); };
+        auto hitch = [&] { obox(b, f, {L - 4, -12, 44}, {apart - L + 4, 12, 62}, steel); };
         if (look != LK_RAMP) rails(L * .95f);
         if (look == LK_TRAIN && !tow) {
             obox(b, f, {-L, -W, 26}, {L * .55f, W, H}, hull, pale);
@@ -755,9 +756,9 @@ struct Builder {
             b.quad({-L - 1.5f, 0, c - 44}, {-L - 1.5f, 44, c}, {-L - 1.5f, 0, c + 44}, {-L - 1.5f, -44, c}, {-1, 0, 0}, amber);
             b.layer = 0;
         } else if (look == LK_RAMP) {
-            constexpr float X[4] = {Hazard::UP, Hazard::FLAT, Hazard::KICK, Hazard::END};
+            constexpr float X[4] = {Hazard::UP / BIG, Hazard::FLAT / BIG, Hazard::KICK / BIG, Hazard::END / BIG};
             for (int j = 0; j < 3; j++) {
-                const float x0 = X[j], x1 = X[j + 1], z0 = j ? Hazard::deck(x0) : 2, z1 = Hazard::deck(x1 - .1f);
+                const float x0 = X[j], x1 = X[j + 1], z0 = j ? deck(x0) : 2, z1 = deck(x1 - .1f);
                 b.quad({x0, -W, z0}, {x1, -W, z1}, {x1, W, z1}, {x0, W, z0}, {0, 0, 1}, j == 1 ? pale : hull);
                 for (float e : {-1.f, 1.f}) b.quad({x0, e * W, j ? 22.f : 1.f}, {x1, e * W, 22}, {x1, e * W, z1}, {x0, e * W, z0}, {0, e, 0}, dark);
                 b.layer = 1;
@@ -770,13 +771,13 @@ struct Builder {
             b.layer = 2;
             for (int j = 0; j < 4; j++) {  // up here
                 const float x = X[0] + 50 + j * 100.f;
-                auto on = [&](float x, float y) { return V3(x, y, Hazard::deck(x)); };
+                auto on = [&](float x, float y) { return V3(x, y, deck(x)); };
                 for (float e : {-1.f, 1.f}) b.quad(on(x + 46, 0), on(x + 78, 0), on(x + 26, e * 105), on(x - 6, e * 105), {0, 0, 1}, j & 1 ? white : amber);
             }
             b.layer = 1;
             for (float e : {-1.f, 1.f}) for (int j = 0; j < 5; j++) side(e, -40 + j * 78.f, 36, 4 + j * 78.f, 84, j & 1 ? amber : lit(0xff7a1a), W + 1);
             b.layer = 0;
-            face(L, -W, 22, W, Hazard::LIP, hull);
+            face(L, -W, 22, W, Hazard::LIP / BIG, hull);
             for (float e : {-1.f, 1.f}) obox(b, f, {-L * .3f, e * W * .7f - 12, 6}, {L * .96f, e * W * .7f + 12, 22}, blue, 0, false);
             lamps(L, 40, 74);
             b.layer = 1;

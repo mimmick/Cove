@@ -899,7 +899,7 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < MAX_SHOTS; i++) {
         const Shot& q = race.shots[i];
         if (!q.kind || !seen(s.shot[i], 130)) continue;
-        const Sample k = t.at(q.s);
+        const Sample k = t.on(q.way, q.s);
         const float far = len(s.shot[i] - cam.pos), line = far < 4000 ? 2.5f : 0;
         V3 way = norm(k.f * (q.vs < 0 ? -1.f : 1.f) + k.r * (q.kind == IT_DISC && q.vs != 0 ? q.vlat / fabsf(q.vs) : 0));
         Basis b = facing(way, q.n);
@@ -919,11 +919,11 @@ void gfx::scene(const Scene& sc) {
                 const Race::Danger d = race.danger(z, s.clock, j);
                 const float up = race.there(z);
                 const Look look = z.kind == HZ_SLIDER ? LK_RAMP : z.look;
-                if (up <= .02f || !seen(d.pos, z.len + 260) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
+                if (up <= .02f || !seen(d.pos, z.len + 380) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
                 const V3 in = cam.pos - d.pos;  // never from the inside, which a crash can bring the camera to
                 if (look != LK_RAMP && fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30) continue;
                 Basis b = d.rot; b.u = b.u * up;
-                draw(world.traffic[look][j > 0], d.pos, b, 1, 0, 0, .8f, .3f);
+                draw(world.traffic[look][j > 0], d.pos, b, BIG, 0, 0, .8f, .3f);
             }
         }
     };
@@ -938,7 +938,7 @@ void gfx::scene(const Scene& sc) {
         const float lat = f.here(s.clock, s.phase);
         const V3 at = t.surface(k, lat);
         if (len(at - cam.pos) > reach * .4f || !seen(at, f.w + f.len)) continue;
-        const V3 u = k.bowl > 0 ? t.normal(k, lat) : k.u;
+        const V3 u = k.curls() ? t.normal(k, lat) : k.u;
         draw(world.features[i], at + u * (3 * up), {k.f, cross(u, k.f), u * up}, 1, 0, 0, .82f, .26f);
     }
     // What moves in the background
@@ -1341,7 +1341,7 @@ void gfx::scene(const Scene& sc) {
         const float size = q.kind == IT_PURGE ? 210 : q.kind == IT_GLITCH ? 95 : 110;
         glow(s.shot[i], cam.rot.r * size, cam.rot.u * size, 12, c, 130);
         if (q.kind == IT_GLITCH) continue;
-        const Sample k = t.at(q.s);
+        const Sample k = t.on(q.way, q.s);
         const V3 back = (k.f * -q.vs - k.r * q.vlat) * (q.kind == IT_PURGE ? .16f : .1f), w = norm(cross(back, cam.pos - s.shot[i])) * (size * .2f);
         if (ndv + 6 <= MAX_DV) {
             const V3 p = s.shot[i];

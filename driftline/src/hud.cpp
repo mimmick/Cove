@@ -33,7 +33,7 @@ void itemIcon(ItemKind k, float x, float y, float s, int a, float time) {
         break;
     case IT_WALL: { const V3 q[4] = {{x - 38 * u, y - 6 * u, 0}, {x + 38 * u, y - 34 * u, 0}, {x - 38 * u, y + 34 * u, 0}, {x + 38 * u, y + 14 * u, 0}}; quad(q, rgba(ITEMS[k].color, a * 150 / 255)); bar(-38, -6, 38, -34, 7, w); bar(-38, 34, 38, 14, 4, c); bar(-38, -6, -38, 34, 4, c); break; }
     case IT_SHIELD: for (int i = 0; i < 6; i++) { const float p = TAU * i / 6 + PI / 6, q = p + TAU / 6; bar(cosf(p) * 36, sinf(p) * 36, cosf(q) * 36, sinf(q) * 36, 8, c); bar(cosf(p) * 24, sinf(p) * 24, cosf(q) * 24, sinf(q) * 24, 3, w); } ring(0, -4, 6, 10, w, PI, TAU); rect(x - 11 * u, y - 4 * u, 22 * u, 17 * u, w); break;
-    case IT_SURGE: case IT_SURGE3: { tri(12, -42, -26, 8, 4, 6, c); tri(-8, 42, 26, -8, -4, -6, c); tri(8, -30, -14, 4, 2, 2, w); break; }
+    case IT_SURGE: { tri(12, -42, -26, 8, 4, 6, c); tri(-8, 42, 26, -8, -4, -6, c); tri(8, -30, -14, 4, 2, 2, w); break; }
     case IT_EMP:  // everything at once, all aimed at one server
         for (int i = 0; i < 6; i++) { const float p = TAU * i / 6 + .5f, q = 30 + 8 * sinf(time * 7 + i * 2); bar(cosf(p) * 44, sinf(p) * 44, cosf(p) * (q - 8), sinf(p) * (q - 8), 6, i & 1 ? w : c); }
         for (int i = 0; i < 3; i++) { rect(x - 17 * u, y + (i * 13.f - 19) * u, 34 * u, 11 * u, c); rect(x + 8 * u, y + (i * 13.f - 16) * u, 5 * u, 5 * u, w); }
@@ -190,7 +190,8 @@ void Game::tips(const Player& p) {
     if (r.item && !r.done) {  // beside the item. Those that are thrown can go backwards
         const float LEFT = (one ? 48 : 30) + (p.x > 0 && !one && p.h < 700 && p.w < 700 ? MAP_ROOM : 0), y = (one ? 48 : 30) + (one ? 58 : 42);
         add({A_ITEM}, r.item == IT_GLITCH ? "Drop" : r.item == IT_DISC || r.item == IT_SEEKER || r.item == IT_PURGE ? "Throw" : "Use");
-        if (r.item == IT_DISC) add({A_UP, A_ITEM}, "Behind");
+        if (r.item == IT_DISC || r.item == IT_SEEKER) add({A_UP, A_ITEM}, "Behind");
+        if (r.item == IT_GLITCH && pad.onPad) add({A_DOWN, A_ITEM}, "Ahead");
         float at = LEFT + 184;
         for (int i = 0; i < n; i++) { at += keyCaps(at, y, h, q[i].c, q[i].n, pad.make, 255) + 7; at += gfx::text(at, y + 2, h * .8f, rgba(C_WHITE), q[i].label) + 18; }
         n = 0;
@@ -381,11 +382,12 @@ void Game::hud(const Snapshot& s, Player& p) {
         }
         if (r.count > 1) { snprintf(t, sizeof t, "x%d", r.count); text(x + 40, y + 14, 32, white, t, 2); }
         if (shown && !rolling && numPlayers == 1) {
-            text(x + 134, y - 48, 28, rgba(ITEMS[shown].color), ITEMS[shown].name);
+            snprintf(t, sizeof t, r.count > 2 ? "Triple %s" : "%s", ITEMS[shown].name);
+            text(x + 134, y - 48, 28, rgba(ITEMS[shown].color), t);
             if (race.clock < 60 || p.slot > .02f) text(x + 134, y - 18, 20, rgba(DIM), ITEMS[shown].about);
         }
         float left = 0, full = 1;  // how long what is running still lasts
-        if (me.charge > 0) left = me.charge, full = 7.5f; else if (me.ride > 0) left = me.ride, full = 5; else if (r.walling > 0) left = r.walling, full = 3.2f; else if (r.shield > 0) left = r.shield, full = 12;
+        if (me.charge > 0) left = me.charge, full = 7.5f; else if (me.ride > 0) left = me.ride, full = UPLINK_TIME; else if (r.walling > 0) left = r.walling, full = 3.2f; else if (r.shield > 0) left = r.shield, full = 12;
         if (left > 0) { rect(x - 56, y + 62, 104, 8, rgba(C_INK, 190), 0); rect(x - 56, y + 62, 104 * clampf(left / full, 0, 1), 8, rgba(r.shield > 0 && me.charge <= 0 && me.ride <= 0 ? 0x9dff2e : C_YELLOW), 0); }
     }
     // Lap and time, top right
@@ -475,7 +477,7 @@ void Game::hud(const Snapshot& s, Player& p) {
     if (r.warn > .02f) {
         ItemKind what = IT_SEEKER;
         float near = 1e9f;
-        for (const Shot& q : race.shots) if (q.kind && q.target == p.car && (q.kind == IT_PURGE || q.kind == IT_SEEKER) && len(q.pos - me.pos) < near) { what = q.kind; near = len(q.pos - me.pos); }
+        for (const Shot& q : race.shots) if (q.kind && q.kind != IT_GLITCH && (q.target == p.car || (q.target < 0 && q.owner != p.car)) && len(q.pos - me.pos) < near) { what = q.kind; near = len(q.pos - me.pos); }
         const float k = .5f + .5f * sinf(time * (12 + 20 * r.warn));
         const float y = H - EDGE - 60;
         rect(midX - 56, y - 50, 112, 100, rgba(0xff2a3c, int(110 + 120 * k)), -8);

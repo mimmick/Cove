@@ -78,7 +78,7 @@ struct Plan {
     Risk& popup(float at, float period, float phase) { return risk(HZ_POPUP, at, 0, 2.3f, .5f, 2.6f, period, phase); }
     Risk& trojan(float at, float lat) { return risk(HZ_TROJAN, at, lat, .5f, .5f, .8f, 4, 0); }
     Risk& rotor(float at, float r, float period, float lat = 0) { return risk(HZ_ROTOR, at, lat, r, 1.25f, 1.2f, period, 0); }  // period below 0: the other way round
-    Risk& slider(float at, float swing, float period, float phase) { return risk(HZ_SLIDER, at, 0, swing, 5.2f, 1.15f, period, phase); }
+    Risk& slider(float at, float swing, float period, float phase) { return risk(HZ_SLIDER, at, 0, swing, 5.2f * BIG, 1.15f * BIG, period, phase); }
     void ring(float at, float period) { risk(HZ_RING, at, 0, 0, 1.2f, 0, period, 0); }
 };
 
@@ -224,7 +224,7 @@ struct Raw { V3 p, u, r; float half, l, r2, bowl, knot; uint8_t flags; };
 
 float Track::height(const Sample& k, float lat) {
     const float t = clampf((fabsf(lat) / k.half - .35f) / .65f, 0, 1.4f);
-    return k.bowl * t * t;
+    return (k.bowl + fmaxf(0, lat < 0 ? -k.rim : k.rim)) * t * t;
 }
 V3 Track::normal(const Sample& k, float lat) const {
     const float d = 30, a = height(k, lat - d), b = height(k, lat + d);
@@ -362,6 +362,7 @@ void Track::build(int which, bool flip) {
         k.r = norm(lerp(a.r, b.r, t));
         k.half = lerpf(a.half, b.half, t); k.outL = lerpf(a.l, b.l, t); k.outR = lerpf(a.r2, b.r2, t);
         k.bowl = lerpf(a.bowl, b.bowl, t);
+        k.rim = 0;
         k.flags = a.flags;
         if (flip) k.flags = uint8_t((k.flags & ~(TF_OPEN_L | TF_OPEN_R)) | (k.flags & TF_OPEN_L ? TF_OPEN_R : 0) | (k.flags & TF_OPEN_R ? TF_OPEN_L : 0));
         k.s = s;
@@ -380,6 +381,7 @@ void Track::build(int which, bool flip) {
         const Sample &a = sample[wrap(i - 5)], &k = sample[i], &b = sample[wrap(i + 5)];
         tight[i] = dot(cross(norm(k.pos - a.pos), norm(b.pos - k.pos)), k.u) / (len(b.pos - a.pos) * .5f);
     }
+    const std::vector<float> bends = tight;
     std::vector<float> spare[2] = {std::vector<float>(count), std::vector<float>(count)};
     for (int i = 0; i < count; i++) {
         float l = 0, r = 0;
@@ -411,8 +413,52 @@ void Track::build(int which, bool flip) {
             for (Sample& k : sample) {
                 float d = k.s - s;
                 d -= length * floorf(d / length + .5f);
-                (c.side * int(side) < 0 ? k.outL : k.outR) *= smooth(clampf((fabsf(d) - 1300 - c.half * 200) / 900, 0, 1));
+                float& wide = c.side * int(side) < 0 ? k.outL : k.outR;
+                wide *= smooth(clampf((fabsf(d) - 1300 - c.half * 200) / 900, 0, 1));
+                if (c.node.empty() && wrapS(k.s - place(c.from)) < wrapS(place(c.to) - place(c.from))) wide = 0;  // a backdoor needs the room itself
             }
+    // The outside of a bend curls up into a bank, unless something else needs the ground there
+    {
+        std::vector<float> flat(count, 1.f);
+        auto level = [&](float from, float to, int side) {  // side: only a bank on that one is in the way. 0: any
+            for (Sample& k : sample) {
+                const float d = wrapS(k.s - from + length / 2) - length / 2, e = d < 0 ? -d : fmaxf(0, d - (to - from));
+                if (float& f = flat[&k - sample.data()]; !side || bends[&k - sample.data()] * side < 0) f = fminf(f, smooth(clampf((e - 200) / 1300, 0, 1)));
+            }
+        };
+        for (const Sample& k : sample) {
+            if (k.flags & (TF_MAG | TF_GAP | TF_TUNNEL) || k.u.z < .8f) level(k.s - 300, k.s + 300, 0);
+            if (k.flags & TF_OPEN_L || k.outL > 1) level(k.s, k.s, -1);
+            if (k.flags & TF_OPEN_R || k.outR > 1) level(k.s, k.s, 1);
+        }
+        for (const Way& c : pl.c) {
+            const int s = c.side * int(side);
+            const float from = place(c.from), to = place(c.to);
+            if (c.node.empty()) { level(from - 800, from + 3600, s); level(to - 3600, to + 800, s); continue; }
+            level(from - 800, from + wrapS(place(c.node.front().at) - from) + 700, s); level(to - wrapS(to - place(c.node.back().at)) - 700, to + 800, s);
+            for (size_t j = 1; j < c.node.size(); j++)  // and where it passes over the edge
+                if (const Node &a = c.node[j - 1], &b = c.node[j]; (fabsf(a.lat) < 20) != (fabsf(b.lat) < 20)) { const float at = place(a.at); level(at, at + wrapS(place(b.at) - at), s); }
+        }
+        for (const Put& f : pl.f)
+            if (f.way < 0 && (f.kind == FT_RAMP || f.kind == FT_CHAMBER || f.kind == FT_CHARGE || f.kind == FT_SLUDGE || f.kind == FT_BELT || f.kind == FT_KICK)) level(place(f.at), place(f.at) + f.len * M, 0);
+        for (const Risk& z : pl.z)
+            if (z.way < 0 && z.kind != HZ_CORRUPT && z.kind != HZ_RING && z.kind != HZ_TROJAN) { const float r = z.kind == HZ_ROTOR ? z.w * M : 300; level(place(z.at) - r, place(z.at) + r, 0); }
+        const float step = length / count;
+        for (int i = 0; i < count; i++) {
+            float turned = 0;  // how far the road turns within the 28 samples around this one
+            for (int j = -14; j <= 14; j++) turned += bends[wrap(i + j)] * step;
+            sample[i].line = turned;
+        }
+        for (int i = 0; i < count; i++) {
+            const float h = 540 * smooth(clampf((fabsf(sample[i].line) - .3f) / .45f, 0, 1)) * flat[i] * (1 - smooth(sample[i].bowl / 200));
+            sample[i].rim = h < 12 ? 0 : sample[i].line > 0 ? -h : h;
+        }
+        // Steps between neighbours are what a car would feel, so they are smoothed away
+        for (int pass = 0; pass < 4; pass++) {
+            for (int i = 0; i < count; i++) { float sum = 0; for (int j = -3; j <= 3; j++) sum += sample[wrap(i + j)].rim / 7; sample[i].line = sum; }
+            for (Sample& k : sample) k.rim = fabsf(k.line) < 2 ? 0 : k.line;
+        }
+    }
     for (const Way& c : pl.c) {
         Cut o;
         o.from = place(c.from); o.to = place(c.to); o.side = int8_t(c.side * int(side)); o.laps = uint8_t(c.laps);
@@ -424,16 +470,18 @@ void Track::build(int which, bool flip) {
         std::vector<int> near;
         std::vector<float> roll;
         if (!o.route) {  // a backdoor goes straight through whatever is between
-            const float slant = .72f, merge = .52f;  // radians between the two ways
-            const V3 p0 = surface(a, out * (a.half - o.half - 70)), p1 = surface(b, out * (b.half - o.half - 70));
+            const float slant = .42f, merge = .36f;  // radians between the two ways: it eases out of the road and back into it
+            const V3 p0 = surface(a, out * (a.half - o.half - Cut::WIDE - 60)), p1 = surface(b, out * (b.half - o.half - Cut::WIDE - 60));
             const float far = len(p1 - p0) * 1.05f;
             const V3 m0 = (a.f * cosf(slant) + a.r * (out * sinf(slant))) * far, m1 = (b.f * cosf(merge) - b.r * (out * sinf(merge))) * far;
             for (int i = 0; i <= 400; i++) {
                 const float t = i / 400.f, t2 = t * t, t3 = t2 * t;
                 p.push_back(p0 * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + p1 * (3 * t2 - 2 * t3) + m1 * (t3 - t2));
-                near.push_back(wrap(int((t < .5f ? o.from : o.to) / length * n())));
                 roll.push_back(0);
             }
+            near.resize(p.size());
+            for (int e = 0; e < 2; e++)  // the road beside it, followed from both ends
+                for (int i = 0, last = wrap(int((e ? o.to : o.from) / length * n())); i <= 200; i++) near[e ? 400 - i : i] = last = locate(p[e ? 400 - i : i], last).i;
         } else {  // a route follows the road, at its own distance from it
             struct Stop { float s, lat, up, roll; };
             std::vector<Stop> stop{{0, out * (a.half - o.half - 70), 0, 0}};
@@ -489,6 +537,23 @@ void Track::build(int which, bool flip) {
             c.way = o.way;
             cubes.push_back(c);
         }
+    }
+    // Up on the banks: pads round the bend, and one at the end that throws a car off, for a trick
+    for (int i = 0, n = 0; i < count; i++) {
+        if (fabsf(sample[i].rim) < 260 || fabsf(sample[wrap(i - 1)].rim) >= 260) continue;
+        int m = 1;
+        while (m < count && fabsf(sample[wrap(i + m)].rim) >= 260 && sample[wrap(i + m)].rim * sample[i].rim > 0) m++;
+        if (m < 12) continue;
+        const float out = sample[i].rim < 0 ? -1.f : 1.f;
+        auto high = [&](FeatureKind kind, int at, float w, float len, float in) {
+            const Sample& k = sample[wrap(at)];
+            const float lat = out * (k.half - in);
+            for (const Feature& f : features) if (f.way < 0 && fabsf(wrapS(f.s - k.s + length / 2) - length / 2) < 700 && fabsf(f.lat - lat) < f.w + w + 60) return;
+            Feature o{kind, k.s, lat, w, len, 0};
+            features.push_back(o);
+        };
+        for (int j = 0, all = std::clamp(m / 9, 2, 4); j < all; j++) high(FT_DASH, i + m * (2 * j + 1) / (2 * all + 1), 200, 360, 400);
+        if (n++ % 3 != 2) high(FT_KICK, i + m - 3, 170, 500, 260);
     }
     for (const Risk& z : pl.z) {
         Hazard o{z.kind, spot(z.way, z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.period, z.phase};
@@ -572,7 +637,7 @@ void Track::open(Cut& c, const std::vector<V3>& p, const std::vector<int>& near,
             for (int i = 0; i < N / 2; i++) if (edge(start ? i : N - 1 - i, 0, start, s) > 0) { ends[!start] = start ? i : N - 1 - i; break; }
         }
         const float step = c.length / (N - 1);
-        for (int i = 0; i < N; i++) c.sample[i].half += Cut::FLARE * (1 - smooth(clampf(std::min(i - ends[0], ends[1] - i) * step / Cut::FUNNEL, 0, 1)));
+        for (int i = 0; i < N; i++) c.sample[i].half += (c.route ? Cut::FLARE : Cut::WIDE) * (1 - smooth(clampf(std::min(i - ends[0], ends[1] - i) * step / (c.route ? Cut::FUNNEL : fminf(Cut::LONG, c.length * .3f)), 0, 1)));
     }
     // The doors reach as far as either rim crosses the edge
     for (bool start : {true, false}) {
@@ -744,8 +809,8 @@ void Track::traffic() {
         auto past = [&](float from, float len, float lat, float w, float up) {  // round something, if there is room, or else over it
             const int a = int((from - 1500) / step), b = int((from + len + 1500) / step);
             const Sample k = at(from);
-            const float edge = side * (k.half - 210);
-            const bool clear = fabsf(want[wrap((a + b) / 2)].lat - lat) > w + 230, room = fabsf(edge - lat) > w + 215;
+            const float edge = side * (k.half - 290);
+            const bool clear = fabsf(want[wrap((a + b) / 2)].lat - lat) > w + 290, room = fabsf(edge - lat) > w + 290;
             if (clear) return;
             for (int i = a; i <= b; i++) { Rail& r = want[wrap(i)]; if (room) r.lat = side * fmaxf(r.lat * side, edge * side); else r.up = fmaxf(r.up, up); }
         };
@@ -789,10 +854,10 @@ void Track::traffic() {
             const int8_t on = int8_t(hazards.size() - 1);
             auto carry = [&](std::vector<Cube>& to, V3 off) { Cube c{s, 0, {}, {0, 0, 1}}; c.on = on; c.off = off; to.push_back(c); };
             if (look == LK_RAMP) {
-                if (load++ % 3) for (float x : {-20.f, 190.f}) carry(data, {x, 0, Hazard::DECK + 55});
-                else carry(cubes, {110, 0, Hazard::DECK + 85});
+                if (load++ % 3) for (float x : {-30.f, 280.f}) carry(data, {x, 0, Hazard::DECK + 55});
+                else carry(cubes, {160, 0, Hazard::DECK + 85});
             }
-            if (look == LK_COURIER) carry(cubes, {-430, 0, 85});  // behind it, whichever way it goes
+            if (look == LK_COURIER) carry(cubes, {-430 * BIG, 0, 95});  // behind it, whichever way it goes
         }
     }
 }
@@ -843,7 +908,7 @@ void Track::scatter() {
         }
     for (size_t j = 0; j < hazards.size(); j++)
         if (hazards[j].kind == HZ_SLIDER)
-            for (float y : {-90.f, 90.f}) if (data.size() < MAX_DATA) { Cube c{hazards[j].s, 0, {}, {0, 0, 1}}; c.on = int8_t(j); c.off = {130, y, Hazard::DECK + 55}; data.push_back(c); }
+            for (float y : {-130.f, 130.f}) if (data.size() < MAX_DATA) { Cube c{hazards[j].s, 0, {}, {0, 0, 1}}; c.on = int8_t(j); c.off = {190, y, Hazard::DECK + 55}; data.push_back(c); }
     auto clear = [&](float from, float to) {
         for (float s = from; s < to; s += STEP) if (at(s).flags & TF_GAP) return false;
         auto hits = [&](float s, float l) { float d = s - from; d -= length * floorf(d / length + .5f); return d < to - from && d + l > 0; };
@@ -870,7 +935,7 @@ Sample Track::at(float s) const {
     o.u = norm(lerp(a.u, b.u, t));
     o.r = cross(o.u, o.f);
     o.half = lerpf(a.half, b.half, t); o.outL = lerpf(a.outL, b.outL, t); o.outR = lerpf(a.outR, b.outR, t);
-    o.bowl = lerpf(a.bowl, b.bowl, t);
+    o.bowl = lerpf(a.bowl, b.bowl, t); o.rim = lerpf(a.rim, b.rim, t);
     o.line = lerpf(a.line, b.line, t); o.bend = lerpf(a.bend, b.bend, t);
     o.s = wrapS(s);
     return o;

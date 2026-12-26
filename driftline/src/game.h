@@ -24,7 +24,8 @@ struct Player {
     float far = 0, wide = 0, shake = 0, rear = 0, orbit = 0, aloft = 0;
     bool fresh = true;                // the camera jumps to its place instead of gliding there
     // Steering that builds up while a direction is held, and the help for a remote or a keyboard
-    float steer = 0, build = 0, heldFor = 0, driftFor = 0, latch = 0;
+    float steer = 0, build = 0, heldFor = 0, driftFor = 0, latch = 0, aimFor = 0;
+    int8_t aim = 0;                   // which way the next item goes
     int way = 0;
     bool auto_ = false;               // a drift the game started by itself
     bool blocked = false;             // OK that closed a menu does not also use an item

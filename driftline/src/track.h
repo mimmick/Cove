@@ -19,9 +19,11 @@ struct Sample {
     V3 pos, f, r, u;
     float half, outL, outR;  // half the road's width, and the rough ground beyond it on each side
     float bowl;              // how far the edges curl up
+    float rim;               // and how far the one outside a bend does besides: below 0 the left one, above 0 the right one
     float s;                 // distance from the start line
     float line, bend;        // the bots' line across the road, and how sharply it turns (1 / radius, right is positive)
     uint8_t flags;
+    bool curls() const { return bowl > 1 || rim > 1 || rim < -1; }
 };
 enum FeatureKind : uint8_t {
     FT_DASH, FT_CUBES, FT_RAMP,
@@ -77,7 +79,8 @@ enum Look : uint8_t {
     NUM_LOOKS
 };
 struct Build { int parts; float len, w, h, apart; };  // half the length and width of one part, its height, and from one part to the next
-constexpr Build BUILDS[NUM_LOOKS] = {{3, 150, 105, 190, 345}, {2, 170, 115, 215, 385}, {1, 520, 190, 115, 0}, {1, 215, 135, 300, 0}, {1, 105, 85, 125, 0}};
+constexpr float BIG = 1.48f;  // the machines are modelled at a car's scale and stand on the road this much larger
+constexpr Build BUILDS[NUM_LOOKS] = {{3, 150 * BIG, 105 * BIG, 190 * BIG, 345 * BIG}, {2, 170 * BIG, 115 * BIG, 215 * BIG, 385 * BIG}, {1, 520 * BIG, 190 * BIG, 115 * BIG, 0}, {1, 215 * BIG, 135 * BIG, 300 * BIG, 0}, {1, 105 * BIG, 85 * BIG, 125 * BIG, 0}};
 struct Hazard {
     HazardKind kind;
     float s, lat, w, len, h;
@@ -90,7 +93,7 @@ struct Hazard {
     static constexpr float GATE = 300;            // half the width of the gap in a firewall
     int parts() const { return kind == HZ_WORM ? CELLS : kind == HZ_POPUP ? WINDOWS : kind == HZ_TANKER ? BUILDS[look].parts : 1; }
     // The top of a car carrier: a ramp, a deck, and a lip that throws cars off over its front. How high it is x in front of its middle
-    static constexpr float DECK = 115, LIP = 165, UP = -520, FLAT = -70, KICK = 330, END = 520;
+    static constexpr float DECK = 115 * BIG, LIP = 165 * BIG, UP = -520 * BIG, FLAT = -70 * BIG, KICK = 330 * BIG, END = 520 * BIG;
     static float deck(float x) { return x < UP || x > END ? 0 : x < FLAT ? DECK * (x - UP) / (FLAT - UP) : x < KICK ? DECK : lerpf(DECK, LIP, (x - KICK) / (END - KICK)); }
     float apart() const { return BUILDS[look].apart; }
     static constexpr float ARM = 34;              // half the width of a rotor's arm
@@ -105,7 +108,7 @@ struct Cube { float s, lat; V3 pos, up; int8_t on = -1; V3 off; int8_t way = -1;
 // Another way between two places of the road, through an opening in its wall. A backdoor is narrow and hidden behind a
 // green gate. A route is nearly a road of its own: beside the other one, above it, or on its side.
 struct Cut {
-    static constexpr float FLARE = 130, FUNNEL = 1300;  // how much wider each side of it is at its ends, and how far the funnel reaches
+    static constexpr float FLARE = 130, FUNNEL = 1300, WIDE = 170, LONG = 2600;  // how much wider each side of it is at its ends, and how far the funnel reaches: of a route, and of a backdoor
     float from, to;               // where it leaves the road and comes back
     int8_t side;
     bool route = false;

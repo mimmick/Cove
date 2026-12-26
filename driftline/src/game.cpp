@@ -145,7 +145,7 @@ void Game::line() {
         k.pad = numPlayers > 1 ? &input.player[p] : &input.solo;
         k.fresh = true;
         k.blocked = true;
-        k.steer = k.build = k.heldFor = k.driftFor = k.latch = k.shake = k.rear = k.orbit = k.noteTime = k.flash = k.warned = 0;
+        k.steer = k.build = k.heldFor = k.driftFor = k.latch = k.aimFor = k.shake = k.rear = k.orbit = k.noteTime = k.flash = k.warned = 0;
         k.way = 0;
         k.auto_ = false;
         k.tip = TIP_NONE;
@@ -224,7 +224,7 @@ constexpr Stunt STUNTS[4][NUM_MOVES] = {
     {{"TRIPLE CORKSCREW", -3, 0, 1, 0, -.2f, 0}, {"TWISTED DOUBLE BACKFLIP", 1, -2, 0, 0, 0, 0}, {"SYSTEM OVERRIDE", -1, 2, 1, 0, 0, 0},
      {"HYPERDRILL", -3, 0, 0, 0, -1.2f, 0}, {"VORTEX", 0, 0, 3, -.8f, -.35f, 0}}};
 
-constexpr float STEER_BUILDS = .85f;  // seconds until a direction that is held steers as sharply as it can
+constexpr float STEER_BUILDS = .55f;  // seconds until a direction that is held steers as sharply as it can
 
 // Turns what is held down into driving. A TV remote has only keys, and many send one at a time, so
 // with one the car accelerates by itself, holds its lane when nothing is pressed, and starts a drift when
@@ -257,15 +257,22 @@ void Game::control(int p, KartInput& c) {
     c.hop = drift;
     c.boost = pad.held(A_BOOST);
     c.item = pad.held(A_ITEM);
-    c.back = c.pitch > .6f || pad.held(A_REAR);
-    // The wheel answers at once with a third of what is asked for, and gives the rest the longer it is held. Let go or
+    // Where an item goes. The direction holds for a moment, so that letting go of the stick a little before the press, or
+    // pressing one key after another on a remote, still counts. Only a stick throws ahead: Up is the accelerator or
+    // the boost on everything else
+    const float slant = fabsf(stick);
+    if (pad.held(A_REAR) || (c.pitch > .45f && c.pitch > slant * .6f)) { me.aim = -1; me.aimFor = pad.onRemote ? .4f : .18f; }
+    else if (pad.onPad && c.pitch < -.6f && -c.pitch > slant) { me.aim = 1; me.aimFor = .12f; }
+    else me.aimFor -= REAL_DT;
+    c.aim = me.aimFor > 0 ? me.aim : 0;
+    // The wheel answers at once with half of what is asked for, and gives the rest the longer it is held. Let go or
     // turned the other way, it starts over. A drift builds up in its own way, and gets the stick as it is
     if (k.drift || c.hop) { me.steer = stick; me.build = .5f; }
     else {
         const bool same = stick * me.steer > 0 && fabsf(stick) > .1f;
         me.build = clampf(me.build + (same ? REAL_DT / STEER_BUILDS : -REAL_DT / .1f), 0, 1);
         const float soft = stick * lerpf(.55f, 1, fabsf(stick));  // gentle around the middle, all of it at the end
-        me.steer += clampf(soft * (.33f + .67f * smooth(me.build)) - me.steer, -TICK_DT * 5.85f, TICK_DT * 5.85f);
+        me.steer += clampf(soft * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 13, TICK_DT * 13);
     }
     c.steer = me.steer;
 
@@ -310,7 +317,7 @@ void Game::control(int p, KartInput& c) {
         return;
     }
     if (c.hop) return;  // drifting by hand
-    if (!way && k.onGround && fabsf(stick) < .15f) c.steer = clampf(bendTo(clampf(k.at.lat, -room, room)) * 2300, -.8f, .8f);
+    if (!way && k.onGround && fabsf(stick) < .15f) c.steer = clampf(bendTo(clampf(k.at.lat, -room, room)) * 1560, -.6f, .6f);
     // Tricks off a lip come by themselves
     if (pad.onRemote && !k.onGround && k.air > .05f && k.air < .12f && k.trick <= 0) c.hop = true;
 }
@@ -527,7 +534,7 @@ void Game::events(const RaceEvents& e) {
         if (e.bumped & bit) { audio::play(SFX_BUMP, g * .8f); jolt(i, .25f); }
         if (mine && e.tierUp & bit) audio::play(SFX_TIER, .5f + .2f * c.tier);
         if (e.kicked & bit) { audio::play(SFX_KICK, g); burst(c.pos - c.rot.f * 50, c.vel * .7f, c.rot.r, c.rot.u, 12, 420, 9, .3f, rgba(TIER[2])); }
-        if (mine && c.at.cut >= 0 && prev.kart[i].at.cut < 0) { const bool route = race.track.cuts[c.at.cut].route; const uint32_t col = route ? THEMES[race.track.id].accent : 0x5dff6a; tell(i, col, route ? "OTHER ROUTE" : "BACKDOOR FOUND"); audio::play(SFX_UPLINK, .7f); lit(i, col, .4f); }
+        if (mine && c.at.cut >= 0 && prev.kart[i].at.cut < 0) { if (!race.track.cuts[c.at.cut].route) { tell(i, 0x5dff6a, "BACKDOOR FOUND"); lit(i, 0x5dff6a, .4f); } audio::play(SFX_UPLINK, .7f); }
         if (e.dashed & bit) { audio::play(SFX_DASH, g); lit(i, C_YELLOW, .25f); }
         if (e.charged & bit) { audio::play(SFX_CHARGE, g * .9f); lit(i, 0x7dffb2, .25f); }
         if (e.coiled & bit) { audio::play(SFX_COIL, g); lit(i, neon, .3f); jolt(i, .2f); }
@@ -564,7 +571,7 @@ void Game::events(const RaceEvents& e) {
             break;
         case FX_GOT: if (mine) { audio::play(SFX_GOT); players[driver(f.car)].slot = 1; } break;
         case FX_USE: {
-            static const Sfx S[IT_COUNT] = {SFX_MOVE, SFX_DISC, SFX_SEEKER, SFX_GLITCH, SFX_WALL, SFX_SHIELD, SFX_SURGE, SFX_SURGE, SFX_EMP, SFX_PURGE, SFX_CLOCK, SFX_UPLINK};
+            static const Sfx S[IT_COUNT] = {SFX_MOVE, SFX_DISC, SFX_SEEKER, SFX_GLITCH, SFX_WALL, SFX_SHIELD, SFX_SURGE, SFX_EMP, SFX_PURGE, SFX_CLOCK, SFX_UPLINK};
             audio::play(S[f.item], f.item == IT_EMP || f.item == IT_PURGE ? fmaxf(g, .5f) : g);
             shock(f.at, up, 240, color);
             if (f.item == IT_UPLINK || f.item == IT_CLOCK) lit(f.car, color, .5f);

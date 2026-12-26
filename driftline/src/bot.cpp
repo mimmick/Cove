@@ -125,7 +125,7 @@ void Bot::think(const Race& r, int me) {
         if (fabsf(aim) > road.half - 110) aim = lat - (right ? wide : -wide);
     };
     if (!carried && !back) for (const Feature& f : t.features) if (f.kind == FT_SLUDGE && f.way < 0 && f.there(r.phase) > .5f) avoid(f.s + f.len * .5f, f.lat, f.w + 90, 1700 + f.len * .5f);
-    for (const Shot& q : r.shots) if (q.kind == IT_GLITCH) avoid(q.s, q.lat, 210, 1100);
+    for (const Shot& q : r.shots) if (q.kind == IT_GLITCH && q.way == k.at.cut) avoid(q.way < 0 ? q.s : k.at.s + q.s - k.at.d, q.lat, 210, 1100);
     auto dodge = [&] {
         if (!back) for (size_t n = 0; n < t.hazards.size(); n++) {
             const Hazard& z = t.hazards[n];
@@ -260,7 +260,7 @@ void Bot::act(const Race& r, int me, KartInput& out) {
     const V3 d = t.surface(road, to) - k.pos, go = speed > 300 ? k.vel : k.rot.f;
     const float x = dot(d, k.rot.f), y = dot(d, k.rot.r);
     out.throttle = 1;
-    out.steer = clampf(atan2f(y, x) * 4, -1, 1);
+    out.steer = clampf(atan2f(y, x) * 3, -1, 1);
     if (k.at.lat != k.at.lat) return;
     // Pointing the wrong way after a spin
     if (dot(k.rot.f, road.f) < -.2f && speed < 500) out.steer = y > 0 ? 1 : -1;
@@ -297,10 +297,18 @@ void Bot::act(const Race& r, int me, KartInput& out) {
     switch (self.item) {
     case IT_DISC:
         if (ahead < 2600 * nature.spite || itemWait < -8) out.item = true;
-        else if (behind < 900 * nature.spite) out.item = out.back = true;
+        else if (behind < 900 * nature.spite) { out.item = true; out.aim = -1; }
         break;
-    case IT_GLITCH: case IT_WALL: out.item = behind < 1600 * nature.spite || itemWait < -6; break;
-    case IT_SURGE: case IT_SURGE3: out.item = straight && k.free <= 0 && (nature.thrift < 1.2f || k.boost < 40 || itemWait < -5); break;
+    case IT_SEEKER:
+        if (ahead < 5000 || itemWait < -5) out.item = true;
+        else if (self.place == 0 && behind < 1000 * nature.spite) { out.item = true; out.aim = -1; }
+        break;
+    case IT_GLITCH:
+        if (behind < 1600 * nature.spite || itemWait < -6) out.item = true;
+        else if (ahead > 900 && ahead < 1900 && nature.spite > 1.1f) { out.item = true; out.aim = 1; }
+        break;
+    case IT_WALL: out.item = behind < 1600 * nature.spite || itemWait < -6; break;
+    case IT_SURGE: out.item = straight && k.free <= 0 && (nature.thrift < 1.2f || k.boost < 40 || itemWait < -5); break;
     case IT_SHIELD: out.item = self.warn > .2f || itemWait < -3 * nature.thrift; break;
     default: out.item = straight || itemWait < -4; break;
     }

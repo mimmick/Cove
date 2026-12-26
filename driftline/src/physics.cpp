@@ -259,7 +259,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         } else if (in.hop && !k.drift && !m.hopping && fabsf(in.steer) > .3f && speed > 650 && !k.rough) {
             k.drift = in.steer > 0 ? 1 : -1;
             k.driftTime = 0;
-            k.arc = 1 / 7500.f;
+            k.arc = DRIFT_WIDE;
             k.tier = 0;
             ev.drifted |= 1 << i;
         }

@@ -48,7 +48,7 @@ static float plain(const Track& t) {
     int best = 0, at = 0;
     for (int i = 0, run = 0; i < t.n(); i++) {
         const Sample& s = t.sample[i];
-        run = !s.flags && s.bowl == 0 && s.outL < 1 && s.outR < 1 && fabsf(s.bend) < 1 / 9000.f && s.u.z > .97f ? run + 1 : 0;
+        run = !s.flags && !s.curls() && s.outL < 1 && s.outR < 1 && fabsf(s.bend) < 1 / 9000.f && s.u.z > .97f ? run + 1 : 0;
         if (run > best) { best = run; at = i - run / 2; }
     }
     return t.sample[at].s;
@@ -486,9 +486,10 @@ int main(int argc, char** argv) {
                 // Where the road is plain for a while: no jump, no half-pipe, nothing in the way
                 auto plain = [&] {
                     const Race::Danger d = g.race.danger(z, g.race.clock);
-                    for (float x = -1500; x < 4200; x += 300) { const Sample q = tr.at(d.s + x); if (q.flags & (TF_GAP | TF_MAG | TF_TUNNEL) || q.bowl > 0 || fabsf(q.bend) > 1 / 5000.f || q.u.z < .97f) return false; }
+                    for (float x = -1500; x < 4200; x += 300) { const Sample q = tr.at(d.s + x); if (q.flags & (TF_GAP | TF_MAG | TF_TUNNEL) || q.curls() || fabsf(q.bend) > 1 / 5000.f || q.u.z < .97f) return false; }
                     for (const Feature& f : tr.features) if (f.way < 0 && (f.kind == FT_RAMP || f.kind == FT_KICK) && fabsf(Race::distance(tr, d.s + 1200, f.s)) < 2800) return false;
                     for (const Hazard& o : tr.hazards) if (&o != &z && o.way < 0 && fabsf(Race::distance(tr, d.s + 1200, o.kind == HZ_TANKER ? g.race.danger(o, g.race.clock).s : o.s)) < 2800) return false;
+                    for (float x = -1500; x < 3000; x += 300) { const Track::Rail r = tr.lane(z.period < 0, d.s + x); if (r.up > 5 || fabsf(r.lat - d.lat) > 60) return false; }
                     return true;
                 };
                 int waited = 0;
@@ -499,6 +500,8 @@ int main(int argc, char** argv) {
                 auto from = [&](float back, float lat) {
                     const Sample s = tr.at(d.s - back);
                     const V3 p = tr.surface(s, lat) + s.u * 18;
+                    for (float& w : g.race.dataWait) w = 0;
+                    for (float& w : g.race.cubeWait) w = 0;
                     mine.gone = 0; mine.spin = mine.safe = mine.free = 0; mine.boost = 30; mine.data = 4; mine.trick = 0;
                     physics::put(0, p, Basis{s.f, s.r, s.u}, s.f * 1600);
                     mine.at = tr.locate(p, -1);
@@ -515,7 +518,7 @@ int main(int argc, char** argv) {
                     from(z.len + 700, d.lat);
                     float high = 0, slow = 1e9f; bool spun = false; int got = 0, on = 0; float air = 0;
                     for (int f = 0; f < 150; f++) {
-                        follow(d.lat, air < .1f);
+                        follow(g.race.danger(z, g.race.clock).lat, air < .1f);
                         step(16666667, false);
                         const Race::Danger e = g.race.danger(z, g.race.clock);
                         const V3 q = k.pos - e.pos;
@@ -526,7 +529,7 @@ int main(int argc, char** argv) {
                     got = k.data > 4 ? 2 : g.race.racer[0].roll > 0 || g.race.racer[0].item ? 1 : 0;
                     boxes += got == 1; mods += got == 2;
                     if (!(high > 125 && slow > 1000)) printf("     at %.3f, d.h %.2f, lat %.0f, up %.0f, spun %d\n", d.s / tr.length, d.h, k.at.lat, k.at.up, spun);
-                    check(high > 125 && high < 330 && !spun && slow > 1000 && got && air > .1f, "%s%s, carrier %d: %.0f high on it, no slower than %.0f, %.2f s in the air, brings %s", TRACKS[t].name, m ? " mirrored" : "", int(n), high, slow, air, got == 2 ? "modules" : got ? "a box" : "nothing");
+                    check(high > 180 && high < 480 && !spun && slow > 1000 && got && air > .1f, "%s%s, carrier %d: %.0f high on it, no slower than %.0f, %.2f s in the air, brings %s", TRACKS[t].name, m ? " mirrored" : "", int(n), high, slow, air, got == 2 ? "modules" : got ? "a box" : "nothing");
                 } else {
                     // Straight at it, then along its side
                     from(z.len + 500 + (z.period < 0 ? 900 : 0), d.lat);
@@ -566,12 +569,12 @@ int main(int argc, char** argv) {
         r.roll = .01f; run(.05f);
         const ItemKind second = r.spare;
         shot("99-two-items");
-        for (int a = 0; a < 3; a++) { r.roll = 0; r.item = a ? IT_DISC : IT_SHIELD; r.count = 1; r.spare = a == 1 ? IT_NONE : IT_SURGE3; r.spares = 3; if (a == 1) r.roll = 1; if (a == 2) r.shield = 9; run(.05f); shot("99-slots" + std::to_string(a)); } r.roll = 0; r.shield = 0;
+        for (int a = 0; a < 3; a++) { r.roll = 0; r.item = a ? IT_DISC : IT_SHIELD; r.count = 1; r.spare = a == 1 ? IT_NONE : IT_SURGE; r.spares = 3; if (a == 1) r.roll = 1; if (a == 2) r.shield = 9; run(.05f); shot("99-slots" + std::to_string(a)); } r.roll = 0; r.shield = 0;
         r.item = first; r.count = 1; r.spare = second; r.spares = 1;
         check(first && second && r.item == first, "holds %s, then %s", ITEMS[first].name, ITEMS[second].name);
-        r.item = IT_SHIELD; r.count = 1; r.spare = IT_SURGE3; r.spares = 3;
+        r.item = IT_SHIELD; r.count = 1; r.spare = IT_SURGE; r.spares = 3;
         input.push({now, uint16_t(cfg.bind[A_ITEM][0]), true, 1, 0, 0}); run(.05f); input.push({now, uint16_t(cfg.bind[A_ITEM][0]), true, 0, 0, 0}); run(.05f);
-        check(r.shield > 0 && r.item == IT_SURGE3 && r.count == 3 && !r.spare, "the older one is used, and the newer takes its place (%s x%d)", ITEMS[r.item].name, r.count);
+        check(r.shield > 0 && r.item == IT_SURGE && r.count == 3 && !r.spare, "the older one is used, and the newer takes its place (%s x%d)", ITEMS[r.item].name, r.count);
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "traffic") return 0;
     }
@@ -622,20 +625,20 @@ int main(int argc, char** argv) {
     }
     if (what.empty() || what == "items") {  // every item, in hand and just used, with a crowd around the car
         g.autopilot = true;
-        const char* const names[] = {"", "disc", "tracer", "malware", "wall", "shield", "surge", "surge3", "ddos", "zeroday", "overclock", "uplink"};
+        const char* const names[] = {"", "disc", "tracer", "malware", "wall", "shield", "surge", "ddos", "zeroday", "overclock", "uplink"};
         race(0, 6); run(6);
         for (int it = 1; it < IT_COUNT; it++) {
             Racer& r = g.race.racer[0];
             const Kart& k = g.now().kart[0];
             for (int i = 0; i < 60 * 20 && (k.spin > 0 || k.gone > 0 || k.ride > 0 || k.at.cut >= 0 || !k.onGround); i++) step(16666667, false);
             g.autopilot = false;
-            r.item = ItemKind(it); r.count = it == IT_SURGE3 ? 3 : 1; r.roll = 0;
+            r.item = ItemKind(it); r.count = it % 2 ? 1 : 3; r.roll = 0;
             run(.1f); char t[32]; snprintf(t, sizeof t, "%d-%s", 60 + it * 2, names[it]); shot(t);
             key1(BTN_Y, 1); run(.25f); key1(BTN_Y, 0); if (it == IT_GLITCH) { key1(BTN_R3, 1); run(.1f); }
             snprintf(t, sizeof t, "%d-%s-used", 61 + it * 2, names[it]); shot(t);
             if (it == IT_GLITCH) key1(BTN_R3, 0);
             // A crash, a flood or a backdoor at that moment locks the item: press again once it is over
-            auto used = [&] { return it == IT_SURGE3 ? r.count < 3 : r.item != it; };
+            auto used = [&] { return it % 2 ? r.item != it : r.count < 3; };
             for (int i = 0; i < 8 && !used(); i++) {
                 printf("     %s again: spin %.1f slow %.1f cut %d gone %.1f\n", ITEMS[it].name, k.spin, k.slow, k.at.cut, k.gone);
                 g.autopilot = true; for (int j = 0; j < 60 * 20 && (j < 60 || k.at.cut >= 0); j++) step(16666667, false); g.autopilot = false;  // out of a backdoor

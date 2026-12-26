@@ -38,7 +38,8 @@ struct Kart {
 };
 struct KartInput {
     float throttle = 0, steer = 0, pitch = 0;  // pitch: 1 pulls the nose up while hovering
-    bool hop = false, boost = false, item = false, back = false;
+    bool hop = false, boost = false, item = false;
+    int8_t aim = 0;               // where an item is thrown: -1 behind, 1 ahead, 0 wherever it usually goes
 };
 struct KartEvents {  // a bit for each car
     uint16_t hopped = 0, landed = 0, tricked = 0, tricks = 0, kicked = 0, dashed = 0, scraped = 0, spun = 0, fell = 0, back = 0, bumped = 0, drifted = 0, tierUp = 0, sonic = 0, charged = 0, coiled = 0, flung = 0;
@@ -50,8 +51,8 @@ extern const Stats STATS[NUM_BODIES];
 
 constexpr int FULL_DATA = 16;  // modules a car can carry. A hit knocks out half of them, a fall costs three
 // The arcs a drift can hold, as 1 / radius: with the stick pulled against it, let go, and pushed into it
-constexpr float DRIFT_WIDE = 1 / 7500.f, DRIFT_MID = 1 / 2250.f, DRIFT_TIGHT = 1 / 1020.f;
-constexpr float STEER = .57f;  // how much of the front wheels' lock a full stick uses
+constexpr float DRIFT_WIDE = 1 / 12000.f, DRIFT_MID = 1 / 3650.f, DRIFT_TIGHT = 1 / 1660.f;
+constexpr float STEER = .845f;  // how much of the front wheels' lock a full stick uses
 inline float driftArc(float stick) { return stick < 0 ? lerpf(DRIFT_MID, DRIFT_WIDE, -stick) : lerpf(DRIFT_MID, DRIFT_TIGHT, stick); }
 // The tyres let go as a drift begins and bite again while it is held: it starts loose and wide, and tightens
 // over about two seconds, though never all the way. t: how long it has been held
