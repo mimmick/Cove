@@ -32,11 +32,11 @@ int ndv = 0, ndi = 0, nuv = 0;
 GLuint p3, p2, ibStatic, vbStatic, vbDyn, ibDyn, vbUi, ibQuad, font;
 struct BallProgram { GLuint p; GLint mvp, eye, hue, phase; } pBall[2];  // the ball, and the plainer one of the Boomers
 GLint uMvp, uL, uK, uTint, uOver, uScale;
-struct Mesh { int first, count, ink, part, parts; };  // the outline is drawn from the first `ink` corners
+struct Mesh { int first, count, ink, part, parts, edge; };  // the outline has `ink` corners of its own, from `edge` on
 // The arena and the city come in parts, in the order they are drawn in, so that those out of the picture can be left out
 struct Piece { int first, count; V3 mid; float reach; };
 std::vector<Piece> parts;
-Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mFlame, mBody[NUM_BODIES];
+Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
@@ -139,7 +139,7 @@ struct MeshBuilder {
         // What is always fully lit needs no normal, and without one its triangles can share their corners
         for (size_t i = start; i < out.size(); i++) if (out[i].nw == 127) out[i].nx = out[i].ny = out[i].nz = 0;
         const int n = int(out.size()) - start;
-        return {start, n, ink ? ink : n, 0, 0};
+        return {start, n, ink ? ink : n, 0, 0, start};
     }
     // For what never turns: its light is worked out here, in the same steps as in the shader
     Mesh endStill() {
@@ -192,6 +192,13 @@ struct MeshBuilder {
             out[i].ox = int8_t(n.x); out[i].oy = int8_t(n.y); out[i].oz = int8_t(n.z);
         }
         return end();
+    }
+    // Gives the outline corners of its own. It has one colour, so far more of its triangles share them
+    Mesh withEdge(Mesh m) {
+        m.edge = int(out.size());
+        for (int i = m.first; i < m.first + m.ink; i++) { SV p = out[i]; p.nx = p.ny = p.nz = p.nw = 0; p.c = 0; out.push_back(p); }
+        for (int i = m.first; i < m.first + m.count; i++) out[i].ox = out[i].oy = out[i].oz = 0;
+        return m;
     }
     void tri(V3 a, V3 b, V3 c, V3 outward, uint32_t col) {
         V3 n = cross(b - a, c - a);
@@ -290,18 +297,6 @@ void rail(MeshBuilder& b, const Ring* s, int from, int to, Edge e, float w) {
 void across(MeshBuilder& b, float x, float y, float z0, float z1, float facing, uint32_t col) {
     b.quad({x, -y, z0}, {x, y, z0}, {x, y, z1}, {x, -y, z1}, {facing, 0, 0}, col);
 }
-// The booster: a tapered tube along X with a lit mouth
-void tube(MeshBuilder& b, V3 c, float len, float r0, float r1) {
-    const int N = 8;
-    for (int i = 0; i < N; i++) {
-        float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
-        auto P = [&](float t, float r, float x) { return c + V3(x, cosf(t) * r, sinf(t) * r); };
-        V3 o(0, cosf((t0 + t1) / 2), sinf((t0 + t1) / 2)), back(-1, 0, 0);
-        b.quad(P(t0, r1, 0), P(t1, r1, 0), P(t1, r0, len), P(t0, r0, len), o, BODY3);
-        b.quad(P(t0, r1, 0), P(t1, r1, 0), P(t1, r1 * .7f, 0), P(t0, r1 * .7f, 0), back, STRIP);
-        b.tri(c + V3(1.2f, 0, 0), P(t0, r1 * .7f, 0), P(t1, r1 * .7f, 0), back, TRIM);
-    }
-}
 // A flat plate with thickness, slanted front to back. Used for wings, panels and splitters
 void slab(MeshBuilder& b, float x0, float x1, float z0, float z1, float y0, float y1, float thick, uint32_t top, uint32_t edge) {
     const V3 p[8] = {{x0, y0, z0}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z0},
@@ -317,38 +312,36 @@ void panel(MeshBuilder& b, float x0, float x1, float z0, float z1, float y0, flo
     b.quad({x0, -y0, z0}, {x0, y0, z0}, {x1, y1, z1}, {x1, -y1, z1}, {0, 0, 1}, col);
 }
 
-// A half cowl over a wheel: dark, with a lit rim and a second, thinner arc inside it, like a light cycle's hub
-void cowl(MeshBuilder& b, float x, float z, float r, float in, float out, bool lit) {
-    const int N = 8;
-    for (float q : {-1.f, 1.f})
-        for (int i = 0; i < N; i++) {
-            const float t0 = lerpf(-.1f, float(M_PI) + .1f, float(i) / N), t1 = lerpf(-.1f, float(M_PI) + .1f, float(i + 1) / N);
-            auto P = [&](float t, float rad, float y) { return V3(x + cosf(t) * rad, q * y, z + sinf(t) * rad); };
-            auto arc = [&](float r0, float r1, float y, uint32_t col) { b.quad(P(t0, r1, y), P(t1, r1, y), P(t1, r0, y), P(t0, r0, y), {0, q, 0}, col); };
-            if (lit) {
-                arc(r + 6, r + 8.4f, out + .4f, STRIP);
-                arc(r + 1.6f, r + 2.8f, out + .4f, STRIP);
-            } else {
-                b.quad(P(t0, r + 9, in), P(t1, r + 9, in), P(t1, r + 9, out), P(t0, r + 9, out), V3(cosf((t0 + t1) / 2), 0, sinf((t0 + t1) / 2)), i & 1 ? BODY : PAINT);
-                arc(r + 1, r + 9, out, BODY3);
-            }
-        }
-}
-// A flat ring or, with r0 = 0, a plate, tilted back by `up` per unit of length
-void ringPlate(MeshBuilder& b, V3 c, float up, float r0, float r1, int N, uint32_t col) {
-    for (int i = 0; i < N; i++) {
-        const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
-        auto P = [&](float t, float r) { return c + V3(cosf(t) * r, sinf(t) * r, cosf(t) * r * up); };
-        if (r0 > 0) b.quad(P(t0, r1), P(t1, r1), P(t1, r0), P(t0, r0), {0, 0, 1}, col);
-        else b.tri(c, P(t0, r1), P(t1, r1), {0, 0, 1}, col);
-    }
-}
 
 #include "vehicles.h"
 
-void buildCar(MeshBuilder& b, int body) {
+Mesh buildCar(MeshBuilder& b, int body, int level) {
     static_assert(sizeof VEHICLES / sizeof *VEHICLES == NUM_BODIES);
-    VEHICLES[body].build(b);
+    b.begin(1 / CAR_SCALE);
+    Mesh m = buildVehicle(b, body, level);
+    if (level == 2) {  // so far away it has its wheels in the same mesh: a dark hub in a hoop of light on the outside, and a tread that is just two plates
+        auto wheel = [&](float x, float y, float rad, float half, float side) {
+            const float z = rad - 17;
+            const uint32_t tyre = rgba(0x15122f, GLOW);
+            for (int part = 0; part < 2; part++)
+                for (int i = 2; i < 6; i++) {
+                    auto P = [&](int k) { const float t = float(M_PI) / 3 * k, q = part ? rad * .62f : rad; return V3(x + cosf(t) * q, y + side * (half + part), z + sinf(t) * q); };
+                    b.tri(P(0), P(i - 1), P(i), {0, side, 0}, part ? tyre : STRIP);
+                }
+            for (float q : {-1.f, 1.f}) b.quad({x + q * rad * .8f, y - half, z - rad * .9f}, {x + q * rad * .8f, y + half, z - rad * .9f}, {x + q * rad * .8f, y + half, z + rad * .7f}, {x + q * rad * .8f, y - half, z + rad * .7f}, {q, 0, 0}, tyre);
+        };
+        const size_t from = b.out.size();
+        if (body >= FIRST_CYCLE) {
+            const CycleWheels& k = CYCLES[body - FIRST_CYCLE];
+            for (float q : {-1.f, 1.f}) { wheel(k.frontX, 0, k.frontRad, 6 * k.frontWide, q); wheel(k.backX, 0, k.backRad, 6 * k.backWide, q); }
+        } else {
+            const CarShape sh = physics::shape(body);
+            for (float q : {-1.f, 1.f}) { wheel(sh.frontWheel.x, q * (sh.size.y / 2 - 5.5f), sh.frontRad, 6, q); wheel(sh.backWheel.x, q * (sh.size.y / 2 - 5.5f), sh.backRad, 6, q); }
+        }
+        for (size_t i = from; i < b.out.size(); i++) b.out[i].nx = b.out[i].ny = b.out[i].nz = 0;
+        m.count = int(b.out.size()) - m.first;
+    }
+    return b.withEdge(m);
 }
 
 // Radius 15, axle along Y: a dark disc inside a ring of light, with three lit slots to show it turning
@@ -811,7 +804,7 @@ void buildModels(MeshBuilder& b) {
         const V3 a[6] = {{42, 0, 0}, {0, 42, 0}, {-42, 0, 0}, {0, -42, 0}, {0, 0, 58}, {0, 0, -58}};
         for (int i = 0; i < 4; i++)
             for (int k = 4; k < 6; k++) b.tri(a[i], a[(i + 1) & 3], a[k], a[i] + a[(i + 1) & 3] + a[k], i & 1 ? rgba(0xffb400) : rgba(C_YELLOW));
-        mOrb = b.endOutlined();
+        mOrb = b.withEdge(b.endOutlined());
     }
     buildWheel(b);
     for (Mesh* m : {&mHoop, &mHoopFar}) {
@@ -820,11 +813,7 @@ void buildModels(MeshBuilder& b) {
         *m = b.end();
     }
     buildFlame(b);
-    for (int i = 0; i < NUM_BODIES; i++) {
-        b.begin(1 / CAR_SCALE);
-        buildCar(b, i);
-        mBody[i] = b.endOutlined();
-    }
+    for (int level = 0; level < VEHICLE_LEVELS; level++) for (int i = 0; i < NUM_BODIES; i++) mBody[level][i] = buildCar(b, i, level);
 }
 
 // ---- Drawing --------------------------------------------------------------
@@ -861,7 +850,7 @@ void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, flo
         glUniform4f(uK, 1, 0, outline / scale, 0);
         rgb3(uOver, ink, 1);
         glCullFace(GL_FRONT);
-        glDrawElements(GL_TRIANGLES, m.ink, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
+        glDrawElements(GL_TRIANGLES, m.ink, GL_UNSIGNED_SHORT, (void*)(size_t(m.edge) * 2));
         glCullFace(GL_BACK);
         rgb3(uOver, 0, 0);
     }
@@ -911,7 +900,8 @@ bool rimOf(const CarView& c, const Flash& f, float time, uint32_t& color) {
 
 void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll, float dist, float time) {
     if (!seen(c.pos, 170)) return;
-    const bool far = dist > 1500, cycle = c.body >= FIRST_CYCLE;
+    const int level = dist > 4500 ? 2 : dist > 1500 ? 1 : 0;
+    const bool far = level, cycle = c.body >= FIRST_CYCLE;
     Basis car = c.rot;
     const float big = c.size, scale = CAR_SCALE * big;  // with a Boomer it grows, up from the ground
     V3 at = c.pos + c.rot.u * (17 * (big - 1));
@@ -928,7 +918,8 @@ void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll,
     const V3 seat = at + car.u * sway.lift;
     uint32_t rim = C_INK;
     const bool lit = rimOf(c, flash, time, rim);
-    draw(mBody[c.body], seat, body, scale, TEAM[c.team], clampf(dist * (lit ? .0045f : .0022f), lit ? 2.6f : .9f, lit ? 14 : 9), c.reboot > 0 ? .4f : .74f, c.reboot > 0 ? .25f : .44f, rim);
+    // Far away only a coloured outline shows
+    draw(mBody[level][c.body], seat, body, scale, TEAM[c.team], level == 2 && !lit ? 0 : clampf(dist * (lit ? .0045f : .0022f), lit ? 2.6f : .9f, lit ? 14 : 9), c.reboot > 0 ? .4f : .74f, c.reboot > 0 ? .25f : .44f, rim);
     auto wheel = [&](float x, float y, float spring, float rad, float wide, bool front, bool hoop) {
         Basis b = car;
         const bool turned = !cycle && y < 0;  // the left ones are the right ones turned round
@@ -943,7 +934,8 @@ void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll,
         b.f = f; b.u = u; b.r = b.r * wide;
         draw(hoop ? far ? mHoopFar : mHoop : cycle ? mWheelBoth : far ? mWheelFar : mWheel, at + (car.f * x + car.r * y + car.u * (rad - 17 + spring)) * big, b, scale * rad / 15, TEAM[c.team], 0, .74f, .44f);
     };
-    if (cycle) {
+    if (level == 2) {  // they are in its mesh
+    } else if (cycle) {
         const CycleWheels& k = CYCLES[c.body - FIRST_CYCLE];
         wheel(k.frontX, 0, (c.wheel[0] + c.wheel[1]) * .5f, k.frontRad, k.frontWide * 15 / k.frontRad, true, k.hoop);
         wheel(k.backX, 0, (c.wheel[2] + c.wheel[3]) * .5f, k.backRad, k.backWide * 15 / k.backRad, false, k.hoop && k.backWide < 2);

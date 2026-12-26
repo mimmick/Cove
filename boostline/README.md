@@ -56,9 +56,9 @@ The physics never depend on the frame rate: the same timed input gives exactly t
 
 Video settings: FPS limit from 30 to 240 or unlimited, v-sync on or off, 540p to 1080p, and anti-aliasing. With v-sync off the game never waits for the display. Android's compositor still shows whole frames at each refresh, so unlike a PC there is no tearing. "Keep it smooth" lowers the resolution a step by itself when the graphics chip can't keep up in a match.
 
-HDR is off until you pick OLED or Mini-LED, and needs a screen that takes HLG directly. The colours are turned into HLG at the corners of the triangles, so it costs no extra pass. The resolution stays as it is while HDR is on, because changing it makes a TV start HDR anew, with a flash. If a match gets too slow with it, HDR turns itself off and says so.
+HDR is off until you pick OLED or Mini-LED, and needs Android 14 and a screen that takes HLG directly. The colours are turned into HLG at the corners of the triangles, so it costs no extra pass. The resolution stays as it is while HDR is on, because changing it makes a TV start HDR anew, with a flash. If a match gets too slow with it, HDR turns itself off and says so.
 
-What keeps drawing light: the arena and the city are cut into pieces, and those out of the picture are skipped. The arena is drawn with about half the pieces that the cars drive on. Light on what never moves is worked out while loading, so neighbouring triangles share corners. Positions come in a stream of their own, which suits the tile-based chips in TVs. In the physics, each car keeps the few triangles around it for its wheels.
+What keeps drawing light: the arena and the city are cut into pieces, and those out of the picture are skipped. The arena is drawn with about half the pieces that the cars drive on. Each vehicle has three versions, and the one far away has its wheels in the same mesh. Outlines have corners of their own. All in all a frame has about 60% fewer points to work out than in 1.12.0. Light on what never moves is worked out while loading, so neighbouring triangles share corners. Positions come in a stream of their own, which suits the tile-based chips in TVs. In the physics, each car keeps the few triangles around it for its wheels.
 
 ## Memory
 

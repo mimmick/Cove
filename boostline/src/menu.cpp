@@ -50,7 +50,7 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The physics speed never changes with the frame rate."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a match can't keep up."),
-                       PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have, or Mini-LED for a brighter picture."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
+                       PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
                        PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 100, 400, 10, "%.0f"),
                         SLIDE("Height", S_CAM_HEIGHT, 40, 200, 10, "%.0f"), SLIDE("Angle", S_CAM_ANGLE, -15, 0, 1, "%.0f"),
@@ -599,7 +599,7 @@ void Game::menuDraw() {
             text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
     }
-    const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && (!hdrScreen || hdrSlow) ? hdrScreen ? "Turned off, because it was too slow on this device. You can pick it again." : "Not on this screen: it has to take HLG, a kind of HDR, directly." : p.items[sel].tip;
+    const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && (!hdrScreen || hdrSlow) ? hdrScreen ? "Turned off, because it was too slow on this device. You can pick it again." : "Not here: it needs Android 14 and a screen that takes HLG." : p.items[sel].tip;
     if (tip) text(200, 178 + p.n * 56.f, 26, DIM, tip);
     if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the cars that Game::render draws
         static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp",

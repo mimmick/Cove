@@ -1,8 +1,13 @@
 // All ten vehicles, for both games: six on four wheels, then four light cycles on two. Include it after the mesh helpers
 // (mesh.h here, the top of render.cpp in Boostline). Lengths are in uu from the centre of mass, X forward, Y right, Z up,
 // the ground at -17. Each car keeps to its hitbox and has its wheels where they always were.
+// Built by buildVehicle() at the end of this file, which leaves out what cannot be seen and lets corners be shared. There are
+// three versions of each: for close by, for further off (beyond about 1500), and for far away (beyond about 3500).
 // They drive themselves. Nothing here is made for a driver or a rider: no windows, no seat, no bars and no foot rests.
 #pragma once
+
+constexpr int VEHICLE_LEVELS = 3;
+inline int vehicleLevel = 0;  // which version is being built: rounded parts have fewer sides in the rougher ones
 
 // Where a cycle's wheels stand and what they are: both on the centre line, wider than a car's
 struct CycleWheels { float frontX, frontRad, backX, backRad, frontWide, backWide; bool hoop; V3 nozzle; };
@@ -11,6 +16,41 @@ constexpr CycleWheels CYCLES[4] = {{50, 24, -34, 24, 1.05f, 1.35f, true, {-66, 0
                                    {45, 23, -37, 23, 1.5f, 1.5f, false, {-66, 0, 7}},       // Insert Coin
                                    {55, 18, -29, 26, 1, 2.3f, true, {-62, 0, 27}}};         // Glitchzilla
 
+// The booster: a tapered pipe along X with a lit mouth
+inline void pipe(MeshBuilder& b, V3 c, float len, float r0, float r1) {
+    const int N = vehicleLevel ? 4 : 6;
+    auto P = [&](int i, float r, float x) { const float t = 2 * float(M_PI) * i / N; return c + V3(x, cosf(t) * r, sinf(t) * r); };
+    const V3 back(-1, 0, 0);
+    for (int i = 0; i < N; i++) {
+        b.quad(P(i, r1, 0), P(i + 1, r1, 0), P(i + 1, r0, len), P(i, r0, len), P(i, 1, 0) + P(i + 1, 1, 0) - c * 2, BODY3);
+        b.quad(P(i, r1, 0), P(i + 1, r1, 0), P(i + 1, r1 * .7f, 0), P(i, r1 * .7f, 0), back, STRIP);
+        if (i > 1) b.tri(P(0, r1 * .7f, 0), P(i - 1, r1 * .7f, 0), P(i, r1 * .7f, 0), back, TRIM);
+    }
+}
+// A half cowl over a wheel: dark, with a lit rim and a second, thinner arc inside it, like a light cycle's hub
+inline void hood(MeshBuilder& b, float x, float z, float r, float in, float out, bool lit) {
+    const int N = vehicleLevel ? 3 : 6;
+    for (float q : {-1.f, 1.f})
+        for (int i = 0; i < N; i++) {
+            const float t0 = lerpf(-.1f, float(M_PI) + .1f, float(i) / N), t1 = lerpf(-.1f, float(M_PI) + .1f, float(i + 1) / N);
+            auto P = [&](float t, float rad, float y) { return V3(x + cosf(t) * rad, q * y, z + sinf(t) * rad); };
+            auto arc = [&](float r0, float r1, float y, uint32_t col) { b.quad(P(t0, r1, y), P(t1, r1, y), P(t1, r0, y), P(t0, r0, y), {0, q, 0}, col); };
+            if (lit) {
+                arc(r + 6, r + 8.4f, out + .4f, STRIP);
+                if (!vehicleLevel) arc(r + 1.6f, r + 2.8f, out + .4f, STRIP);
+            } else {
+                b.quad(P(t0, r + 9, in), P(t1, r + 9, in), P(t1, r + 9, out), P(t0, r + 9, out), V3(cosf((t0 + t1) / 2), 0, sinf((t0 + t1) / 2)), i & 1 ? BODY : PAINT);
+                arc(r + 1, r + 9, out, BODY3);
+            }
+        }
+}
+// A flat ring or, with r0 = 0, a plate, tilted back by `up` per unit of length
+inline void plate(MeshBuilder& b, V3 c, float up, float r0, float r1, int N, uint32_t col) {
+    auto P = [&](int i, float r) { const float t = 2 * float(M_PI) * i / N; return c + V3(cosf(t) * r, sinf(t) * r, cosf(t) * r * up); };
+    for (int i = 0; i < N; i++)
+        if (r0 > 0) b.quad(P(i, r1), P(i + 1, r1), P(i + 1, r0), P(i, r0), {0, 0, 1}, col);
+        else if (i > 1) b.tri(P(0, r1), P(i - 1, r1), P(i, r1), {0, 0, 1}, col);
+}
 // A beam with a square section from p to q
 inline void strut(MeshBuilder& b, V3 p, V3 q, float wide, float high, uint32_t col) {
     const V3 f = norm(q - p), r = norm(cross(V3(0, 0, 1), f)) * wide, u = cross(f, norm(r)) * high;
@@ -23,7 +63,8 @@ inline void struts(MeshBuilder& b, V3 p, V3 q, float wide, float high, uint32_t 
     for (float s : {1.f, -1.f}) strut(b, {p.x, p.y * s, p.z}, {q.x, q.y * s, q.z}, wide, high, col);
 }
 // A fender: an arc over a wheel from angle a0 to a1 (0 is forwards, 90 is up), lit along both edges
-inline void fender(MeshBuilder& b, float x, float z, float r, float thick, float half, float a0, float a1, uint32_t col, bool lit, int N = 9) {
+inline void fender(MeshBuilder& b, float x, float z, float r, float thick, float half, float a0, float a1, uint32_t col, bool lit, int N = 6) {
+    if (vehicleLevel) N = N / 2;
     const float D = float(M_PI) / 180;
     for (int i = 0; i < N; i++) {
         const float t0 = lerpf(a0, a1, float(i) / N) * D, t1 = lerpf(a0, a1, float(i + 1) / N) * D;
@@ -51,18 +92,18 @@ inline Ring ringAt(const Ring* s, int n, float x) {
 }
 // A band of light round a loft, from the belly over the top to the other side, `sweep` further back at the bottom
 inline void band(MeshBuilder& b, const Ring* s, int n, float x, float w, float sweep, uint32_t col = STRIP) {
-    const Ring p = ringAt(s, n, x), q = ringAt(s, n, x + w), u = ringAt(s, n, x - sweep), v = ringAt(s, n, x - sweep + w);
-    const float e = .5f;
+    const Ring p = ringAt(s, n, x), q = ringAt(s, n, x + w), u = ringAt(s, n, x - sweep), v = ringAt(s, n, x - sweep + w), m = ringAt(s, n, x - sweep * .5f), o = ringAt(s, n, x - sweep * .5f + w);
+    const float e = 1.5f;
     b.quad({x, -p.wt, p.z1 + e}, {x, p.wt, p.z1 + e}, {x + w, q.wt, q.z1 + e}, {x + w, -q.wt, q.z1 + e}, {0, 0, 1}, col);
     for (float y : {1.f, -1.f}) {
-        const V3 a0(x, y * (p.wt + e), p.z1 + e), a1(x + w, y * (q.wt + e), q.z1 + e), c0(x - sweep * .5f, y * (p.ws + e), p.zs), c1(x - sweep * .5f + w, y * (q.ws + e), q.zs);
+        const V3 a0(x, y * (p.wt + e), p.z1 + e), a1(x + w, y * (q.wt + e), q.z1 + e), c0(x - sweep * .5f, y * (m.ws + e), m.zs), c1(x - sweep * .5f + w, y * (o.ws + e), o.zs);
         b.quad(a0, a1, c1, c0, {0, y, 1}, col);
         b.quad(c0, c1, {x - sweep + w, y * (v.ws + e), lerpf(v.z0, v.zs, .4f)}, {x - sweep, y * (u.ws + e), lerpf(u.z0, u.zs, .4f)}, {0, y, 0}, col);
     }
 }
 // What drives them: a cut gem of light
 inline void core(MeshBuilder& b, V3 c, float r, float wide) {
-    const int N = 6;
+    const int N = vehicleLevel ? 4 : 6;
     for (int i = 0; i < N; i++) {
         const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
         const V3 p = c + V3(cosf(t0) * r, 0, sinf(t0) * r), q = c + V3(cosf(t1) * r, 0, sinf(t1) * r);
@@ -97,7 +138,7 @@ inline void buildExtraLife(MeshBuilder& b) {
     b.box({-34, -25, 24}, {8, 25, 29}, TRIM);                              // the slot
     b.box({-29, -20, 28}, {3, 20, 43}, PAINT);                             // the cartridge
     b.box({-31, -14, 38}, {5, 14, 41}, PAINT3);
-    tube(b, {-53, 0, 9.5f}, 9, 8, 9.5f);
+    pipe(b, {-53, 0, 9.5f}, 9, 8, 9.5f);
     b.lights();
     guard(b, 51.25f, -4.5f, 12.5f, 26, 45, 0, true);
     guard(b, -33.75f, -2, 15, 26, 45, 0, true);
@@ -110,8 +151,8 @@ inline void buildExtraLife(MeshBuilder& b) {
     auto Z = [](float x) { return 25.6f - (x - 16) * 7 / 34; };             // the bonnet slopes
     b.quad({23, -20, Z(23)}, {23, -14, Z(23)}, {43, -14, Z(43)}, {43, -20, Z(43)}, {0, 0, 1}, STRIP);  // a cross to steer with
     b.quad({30, -27, Z(30)}, {30, -7, Z(30)}, {36, -7, Z(36)}, {36, -27, Z(36)}, {0, 0, 1}, STRIP);
-    ringPlate(b, {29, 11, Z(29)}, -7 / 34.f, 0, 5.5f, 7, SLAT);             // and two buttons
-    ringPlate(b, {38, 23, Z(38)}, -7 / 34.f, 0, 5.5f, 7, LAMP);
+    plate(b, {29, 11, Z(29)}, -7 / 34.f, 0, 5.5f, 7, SLAT);             // and two buttons
+    plate(b, {38, 23, Z(38)}, -7 / 34.f, 0, 5.5f, 7, LAMP);
     line(b, {74.6f, 28, 0}, {74.6f, 15, 0}, {0, 0, 4}, {1, 0, 0}, LAMP);
     across(b, 74.6f, 10, .5f, 2.5f, 1, STRIP);
     across(b, -49.6f, 35, 13, 16, -1, TAIL);
@@ -132,7 +173,7 @@ inline void buildFinalBoss(MeshBuilder& b) {
     }
     for (float q : {-1.f, 1.f}) b.tri({-4, q * 15.5f, 29}, {-30, q * 28, 40}, {-26, q * 25, 24}, {0, q, .4f}, PAINT);  // horns
     for (float q : {-1.f, 1.f}) b.tri({-4, q * 14.5f, 29}, {-30, q * 27.4f, 40}, {-26, q * 23, 24}, {0, -q, .4f}, BODY2);
-    tube(b, {-63, 0, 5}, 10, 7.5f, 9);
+    pipe(b, {-63, 0, 5}, 10, 7.5f, 9);
     b.lights();
     guard(b, 50.3f, -5, 12, 26, 45, 0, true);
     guard(b, -34.75f, -3.5f, 13.5f, 26, 46, 0, true);
@@ -159,7 +200,7 @@ inline void buildEggHunter(MeshBuilder& b) {
         b.quad(Q(-14, 30, 1), Q(33, 28, -6), Q(30, 44, -10), Q(-14, 46, -6), {0, 0, -1}, TRIM);
         for (float e : {0.f, 1.2f}) b.tri(Q(-26, 25 - e, 18), Q(-62, 38 - e, 38), Q(-58, 25 - e, 12), {0, e ? -q : q, .3f}, e ? BODY2 : PAINT);  // fins, leaning out
     }
-    tube(b, {-64, 0, 4}, 11, 7, 9);
+    pipe(b, {-64, 0, 4}, 11, 7, 9);
     b.lights();
     guard(b, 49.97f, -4.5f, 12.5f, 25, 45, 0, true);
     guard(b, -35.43f, 0, 17, 25, 46, 0, true);
@@ -180,13 +221,13 @@ inline void buildLevelSix(MeshBuilder& b) {
     loft(b, tub, 2, dark);
     const Ring shell[] = {{-56, 3, 9, 13, 14, 19, 9}, {-42, 1, 17, 27, 19, 26, 14}, {-18, -8, 19, 38, 23, 31, 15}, {12, -9, 17, 37, 23, 31, 15}, {36, -6, 13, 26, 20, 27, 13}, {54, 0, 9, 16, 15, 20, 10}, {74, -4, 3, 7, 11, 15, 8}};
     loft(b, shell, 7, [](int i, Part p) { return p == TOP || p == SHOULDER ? (i > 0 && i < 4 ? PAINT : BODY) : p == SIDE ? BODY2 : TRIM; });
-    cowl(b, 51.25f, -4.5f, 12.5f, 24, 43, false);
-    cowl(b, -34, -2, 15, 24, 43, false);
+    hood(b, 51.25f, -4.5f, 12.5f, 24, 43, false);
+    hood(b, -34, -2, 15, 24, 43, false);
     struts(b, {60, 9, 13}, {80, 17, 23}, 1, 1, BODY3);
-    tube(b, {-57, 0, 6}, 8, 7.5f, 9);
+    pipe(b, {-57, 0, 6}, 8, 7.5f, 9);
     b.lights();
-    cowl(b, 51.25f, -4.5f, 12.5f, 24, 43, true);
-    cowl(b, -34, -2, 15, 24, 43, true);
+    hood(b, 51.25f, -4.5f, 12.5f, 24, 43, true);
+    hood(b, -34, -2, 15, 24, 43, true);
     rail(b, shell, 0, 6, UNDER, 1.9f);
     for (float x : {-41.f, -24.f, -4.f, 16.f, 35.f}) band(b, shell, 7, x, 2.4f, 0);
     panel(b, -40, -18, 28, 38.6f, 1.2f, 1.2f, BODY3);                       // where the wings would part
@@ -214,7 +255,7 @@ inline void buildGatecrasher(MeshBuilder& b) {
     const Ring bridge[] = {{-32, 31, 38, 43, 26, 34, 30}, {-22, 29, 38, 46, 27, 37, 32}, {16, 29, 38, 46, 27, 37, 32}, {30, 31, 36, 40, 26, 34, 30}};
     loft(b, bridge, 4, [](int i, Part p) { return p == TOP ? (i == 1 ? BODY : PAINT) : p == SHOULDER ? BODY2 : p == SIDE ? BODY3 : TRIM; });
     b.box({52, -22, 4}, {66, 22, 9}, TRIM);
-    tube(b, {-55, 0, 9}, 15, 8.5f, 10.5f);
+    pipe(b, {-55, 0, 9}, 15, 8.5f, 10.5f);
     b.lights();
     core(b, {43, 0, 21}, 10, 9);
     rail(b, bridge, 0, 3, UNDER, 2.2f);
@@ -252,23 +293,23 @@ inline void buildDiscJockey(MeshBuilder& b) {
     guard(b, -35.75f, -2, 15, 26, 43, PAINT, false);
     const V3 at(-11, 0, 25);                                                // it leans towards whoever is behind
     const float up = .2f;
-    const int N = 14;
+    const int N = vehicleLevel ? 6 : 10;
     for (int i = 0; i < N; i++) {
         const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
         auto P = [&](float t, float z) { return at + V3(cosf(t) * 35, sinf(t) * 35, cosf(t) * 35 * up + z); };
         b.quad(P(t0, 0), P(t1, 0), P(t1, -4), P(t0, -4), P((t0 + t1) / 2, 0) - at, PAINT);
-        b.tri(at - V3(0, 0, 4), P(t0, -4), P(t1, -4), {0, 0, -1}, TRIM);
+        if (i && i < N - 1) b.tri(P(0, -4), P(t0, -4), P(t1, -4), {0, 0, -1}, TRIM);
     }
-    ringPlate(b, at, up, 0, 35, N, BODY3);
+    plate(b, at, up, 0, 35, N, BODY3);
     b.box({-20, -7, 11}, {-2, 7, 23}, TRIM);
     strut(b, {-44, 27, 14}, {-44, 27, 29}, 2, 2, BODY3);                    // the arm that plays it
     strut(b, {-44, 27, 29}, {-22, 11, 30}, 1.4f, 1.4f, PAINT);
-    tube(b, {-60, 0, 4}, 9, 6.5f, 8.5f);
+    pipe(b, {-60, 0, 4}, 9, 6.5f, 8.5f);
     b.lights();
-    ringPlate(b, at + V3(0, 0, .5f), up, 29, 33.6f, N, STRIP);
-    ringPlate(b, at + V3(0, 0, .5f), up, 21, 22.6f, N, STRIP);
-    ringPlate(b, at + V3(0, 0, .5f), up, 8, 12, N / 2, LAMP);
-    ringPlate(b, at + V3(0, 0, .5f), up, 0, 8, 7, PAINT);
+    plate(b, at + V3(0, 0, .5f), up, 29, 33.6f, N, STRIP);
+    plate(b, at + V3(0, 0, .5f), up, 21, 22.6f, N, STRIP);
+    plate(b, at + V3(0, 0, .5f), up, 8, 12, N / 2, LAMP);
+    plate(b, at + V3(0, 0, .5f), up, 0, 8, 7, PAINT);
     guard(b, 51.5f, -3.5f, 13.5f, 26, 43, 0, true);
     guard(b, -35.75f, -2, 15, 26, 43, 0, true);
     rail(b, body, 0, 4, UNDER, 1.9f);
@@ -319,10 +360,10 @@ inline void buildThirdKey(MeshBuilder& b) {
         b.box({-40, fminf(q * 13, q * 17), -1}, {-30, fmaxf(q * 13, q * 17), 9}, TRIM);
         slab(b, -48, -14, 6, 0, q > 0 ? 17.f : -28.f, q > 0 ? 28.f : -17.f, 9, BODY, TRIM);               // a drive on each side, with its own exhaust
         slab(b, 38, 60, 27, 20, q > 0 ? 12.f : -29.f, q > 0 ? 29.f : -12.f, 2, PAINT, PAINT3);            // winglets
-        tube(b, {-52, q * 22.5f, -1}, 6, 3.6f, 5);
+        pipe(b, {-52, q * 22.5f, -1}, 6, 3.6f, 5);
     }
     fender(b, -35, 4, 23, 4, 13, 38, 140, BODY, false);
-    tube(b, {-54, 0, 10}, 8, 5, 6.5f);
+    pipe(b, {-54, 0, 10}, 8, 5, 6.5f);
     b.lights();
     core(b, {5, 0, 19}, 11.5f, 10);
     for (int h = 0; h < 2; h++) fender(b, 5, 19, 14.5f, 4, 8, h * 180.f, h * 180.f + 180, 0, true, 6);
@@ -358,7 +399,7 @@ inline void buildInsertCoin(MeshBuilder& b) {
         B(-37, -28, 13, 17, 4, 9, BODY3);
         B(28, 45, 13, 17, 4, 9, BODY3);
     }
-    tube(b, {-68, 0, 13}, 8, 5.5f, 7);
+    pipe(b, {-68, 0, 13}, 8, 5.5f, 7);
     b.lights();
     static const float EDGE[][4] = {{-64, 22, -52, 22}, {-52, 22, -52, 32}, {-52, 32, -40, 32}, {-40, 32, -40, 41}, {-40, 41, -28, 41},
                                     {28, 41, 40, 41}, {40, 34, 40, 41}, {40, 34, 52, 34}, {52, 28, 52, 34}, {52, 28, 64, 28}, {64, 20, 64, 28}, {64, 20, 76, 20}};
@@ -408,10 +449,10 @@ inline void buildGlitchzilla(MeshBuilder& b) {
         strut(b, {2, q * 17, 14}, {-29, q * 16.5f, 9}, 2, 4.4f, BODY3);
         strut(b, {38, q * 10, 18}, {55, q * 9, 1}, 1.8f, 2.8f, BODY3);
         b.box({-35, fminf(q * 14, q * 19), 3}, {-23, fmaxf(q * 14, q * 19), 15}, TRIM);
-        tube(b, {-52, q * 13, 31}, 12, 4, 5.4f);
+        pipe(b, {-52, q * 13, 31}, 12, 4, 5.4f);
     }
     fender(b, -29, 9, 27, 3.6f, 15, 10, 78, PAINT, false);
-    tube(b, {-56, 0, 27}, 12, 4.6f, 6);
+    pipe(b, {-56, 0, 27}, 12, 4.6f, 6);
     b.lights();
     fender(b, -29, 9, 27, 3.6f, 15, 10, 78, 0, true);
     rail(b, hull, 0, 7, UNDER, 2);
@@ -431,7 +472,7 @@ inline void buildGlitchzilla(MeshBuilder& b) {
 
 // A wheel without a hub: a dark tyre round a hoop of light. Radius 15, axle along Y
 inline void buildHoop(MeshBuilder& b, int N) {
-    const uint32_t tyre = rgba(0x15122f), tread = rgba(0x241e54);
+    const uint32_t tyre = rgba(0x15122f, GLOW), tread = tyre;  // always lit alike, which lets them share corners
     for (int i = 0; i < N; i++) {
         const float t0 = 2 * float(M_PI) * i / N, t1 = 2 * float(M_PI) * (i + 1) / N;
         auto P = [&](float t, float r, float y) { return V3(cosf(t) * r, y, sinf(t) * r); };
@@ -452,3 +493,47 @@ struct Vehicle { const char* name; void (*build)(MeshBuilder&); V3 nozzle; };
 constexpr Vehicle VEHICLES[10] = {{"Extra Life", buildExtraLife, {-52, 0, 9.5f}}, {"Final Boss", buildFinalBoss, {-62, 0, 5}}, {"Egg Hunter", buildEggHunter, {-63, 0, 4}},
                                   {"Level Six", buildLevelSix, {-56, 0, 6}}, {"Gatecrasher", buildGatecrasher, {-54, 0, 9}}, {"Disc Jockey", buildDiscJockey, {-59, 0, 4}},
                                   {"Glowdillo", buildGlowdillo, CYCLES[0].nozzle}, {"Third Key", buildThirdKey, CYCLES[1].nozzle}, {"Insert Coin", buildInsertCoin, CYCLES[2].nozzle}, {"Glitchzilla", buildGlitchzilla, CYCLES[3].nozzle}};
+
+// Which of a vehicle's triangles anyone can ever see, a bit for each. tools/shows.sh works them out: run it after a change here
+#include "vehicles_show.h"
+
+// Builds one into b, between b.begin() and b.end()'s place, and gives back its mesh. What nobody can see is left out, and
+// faces that look almost the same way are lit alike, so that they can share their corners
+inline Mesh buildVehicle(MeshBuilder& b, int body, int level) {
+    vehicleLevel = level;
+    VEHICLES[body].build(b);
+    vehicleLevel = 0;
+    const Shows& show = SHOWS[level][body];
+    const size_t start = b.start;
+    size_t to = start;
+    int ink = 0;
+    const bool known = b.out.size() - start == size_t(show.triangles) * 3;  // else they have changed since, and all of them stay
+    for (size_t i = start, t = 0; i < b.out.size(); i += 3, t++) {
+        if (known && !(show.bits[t / 32] >> (t % 32) & 1)) continue;
+        for (int k = 0; k < 3; k++) b.out[to++] = b.out[i + k];
+        if (int(i - start) < b.ink) ink = int(to - start);
+    }
+    b.out.resize(to);
+    b.ink = ink;
+    if (level) for (size_t i = start; i < to; i++) {  // on a grid of three or five units, and with fewer shades
+        auto& p = b.out[i];
+        if (p.nw == 127) { p.x += int16_t(p.nx * b.scale / 80); p.y += int16_t(p.ny * b.scale / 80); p.z += int16_t(p.nz * b.scale / 80); continue; }  // light stays clear of it
+        const float grid = (level == 1 ? 3 : 5) * b.scale;
+        p.x = int16_t(lrintf(p.x / grid) * grid); p.y = int16_t(lrintf(p.y / grid) * grid); p.z = int16_t(lrintf(p.z / grid) * grid);
+        if (p.c == BODY2) p.c = BODY; else if (p.c == BODY3) p.c = TRIM; else if (p.c == PAINT2 || p.c == PAINT3) p.c = PAINT;
+    }
+    const Mesh m = b.endOutlined();
+    std::vector<V3> ways;
+    const float alike = level == 0 ? .9f : level == 1 ? .6f : .3f;
+    for (size_t i = start; i < to; i++) {
+        auto& p = b.out[i];
+        if (int(i - start) >= b.ink) p.ox = p.oy = p.oz = 0;
+        if (p.nw == 127) { p.nx = p.ny = p.nz = 0; continue; }  // always fully lit
+        const V3 n = norm(V3(p.nx, p.ny, p.nz));
+        size_t best = 0;
+        for (size_t k = 0; k < ways.size(); k++) if (dot(ways[k], n) > dot(ways[best], n)) best = k;
+        if (ways.empty() || dot(ways[best], n) < alike) { best = ways.size(); ways.push_back(n); }
+        p.nx = int8_t(ways[best].x * 127); p.ny = int8_t(ways[best].y * 127); p.nz = int8_t(ways[best].z * 127);
+    }
+    return m;
+}

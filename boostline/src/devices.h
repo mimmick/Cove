@@ -88,6 +88,7 @@ inline bool takesHdr(ANativeActivity* a) {
     return true;
 #endif
     bool ok = false;
+    if (android_get_device_api_level() < 34) return false;  // older ones refuse HLG for a game's window
     if (!env || env->PushLocalFrame(12)) { if (env) failed(); return false; }
     jobject wm = env->CallObjectMethod(a->clazz, env->GetMethodID(env->GetObjectClass(a->clazz), "getWindowManager", "()Landroid/view/WindowManager;"));
     jclass wc = env->FindClass("android/view/WindowManager"), dc = env->FindClass("android/view/Display"), hc = env->FindClass("android/view/Display$HdrCapabilities");
