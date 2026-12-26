@@ -647,7 +647,7 @@ struct Builder {
         }
         // A board at the far end of the way in, turned to whoever comes, with an arrow as big as a car
         const Sample& e = t.sample[t.wrap(c.mouth[0].last)];
-        const float side = c.side, y = side * (e.half + (side < 0 ? e.outL : e.outR) + 60);
+        const float side = c.side, y = side * (e.half + (side < 0 ? e.outL : e.outR) + 40);
         const V3 foot = P(e, y, Track::height(e, side * e.half)) + e.f * 170.f, z = e.u;  // clear of the opening
         const V3 in = norm(e.f * -1.f + e.r * (side * -.35f)), x = cross(z, in * -1.f);
         const Frame g{foot, in * -1.f, x, z};

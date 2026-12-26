@@ -3,14 +3,14 @@
 
 const char* const CUPS[NUM_CUPS] = {"CIRCUIT CUP", "ECLIPSE CUP"};
 const TrackInfo TRACKS[NUM_TRACKS] = {
-    {"Bitstream Speedway", "Two endless straights and friendly bends. Learn to drift here.", 1},
-    {"Prism Harbor", "A spiral over the water, then a pier as far as you can see.", 1},
-    {"Relay Canyon", "Three leaps over the drop. Boost before each one.", 2},
-    {"Skyline Exchange", "A night highway: an overpass, a wall ride and freight.", 2},
-    {"Voltage Foundry", "Process killers slam and logic bombs roll.", 3},
-    {"Ghost Sector", "Half-pipes in the dark, and a long pier with one open edge.", 3},
-    {"Helix Tower", "Up the outside, over the roof upside down, and off the top.", 4},
-    {"Eclipse Core", "A loop, a bare bridge and a long way upside down.", 5}};
+    {"Bitstream Speedway", "The drift school: three half-turns, each one long drift.", 1},
+    {"Prism Harbor", "Water: a spiral, a slide with currents, and a pier with ferries.", 1},
+    {"Relay Canyon", "Three leaps over the drop, on ground that falls to pieces.", 2},
+    {"Skyline Exchange", "The busiest road in the city. Ride the wall to get past.", 2},
+    {"Voltage Foundry", "The assembly line: moving floors, presses and logic bombs.", 3},
+    {"Ghost Sector", "Half-pipes in the dark, tricks off every rim, boxes that lie.", 3},
+    {"Helix Tower", "One endless drift up, over the roof, and a leap off the top.", 4},
+    {"Eclipse Core", "A loop, bare bridges, a corkscrew, and pieces of the sun.", 5}};
 const Theme THEMES[NUM_TRACKS] = {
     {0x2a6288, 0x8a2f4a, 0x03040f, 0x14235e, 0x182a6e, 0x0d1233, 0x55e6ff, 0xffa83d, 0xffd21f, 0, 2, 0, 0},
     {0x1f7f8c, 0x3a3fa0, 0x020812, 0x10385a, 0x14446a, 0x0a1c30, 0x5cffd6, 0xb48cff, 0xff8ad8, 1, 1, 3, 1},

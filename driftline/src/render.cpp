@@ -20,8 +20,8 @@ DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
 
-GLuint p3, p2, pBox, vbDyn, vbUi, ibQuad, font;
-GLint uMvp, uL, uK, uTint, uOver, uScale, uBoxMvp, uBoxL, uBoxHue, uBoxPh;
+GLuint p3, p2, pFlat, pBox, vbDyn, vbUi, ibQuad, font;
+GLint uMvp, uL, uK, uTint, uOver, uScale, uFlatScale, uBoxMvp, uBoxL, uBoxHue, uBoxPh;
 struct Buffers { GLuint v = 0, i = 0; } models, place;  // cars and items, and the track that is loaded
 Garage garage;
 Mesh mBox, mBoxFar, mBoxDot, mModule, mModuleFar, mDisc, mSeeker, mGlitch, mPurge;
@@ -723,6 +723,7 @@ bool gfx::init() {
     const char* a2[] = {"p", "t", "s", "c"};
     p3 = program(VS3, FS3, a3, 4);
     p2 = program(VS2, FS2, a2, 4);
+    pFlat = program(VS2, FS3, a2, 4);  // the same without the letters: for what covers much of the picture
     pBox = program(VSB, FS3, a3, 4);
     if (!p3 || !p2 || !pBox) return false;
     uBoxMvp = glGetUniformLocation(pBox, "mvp");
@@ -739,6 +740,7 @@ bool gfx::init() {
     glGetIntegerv(GL_DEPTH_BITS, &bits);
     hair = bits >= 24 ? 2e-6f : 5e-5f;
     uScale = glGetUniformLocation(p2, "scale");
+    uFlatScale = glGetUniformLocation(pFlat, "scale");
     models = place = Buffers();
     ready = false;
     GLuint b[3];
@@ -1432,8 +1434,9 @@ static void uiQuad(const V3* p, const float* t, float s, uint32_t c) {
 static const float SOLID[4] = {1, 1, 2, 2};
 void gfx::quad(const V3* p, uint32_t c) { uiQuad(p, SOLID, 8, c); }
 
-void gfx::vignette(uint32_t rgb, int alpha) {
-    const float X[2] = {0, uiW}, Y[2] = {0, uiH}, in = uiH * .35f;
+static void flush(bool flat);
+void gfx::vignette(uint32_t rgb, int alpha, float deep) {
+    const float X[2] = {0, uiW}, Y[2] = {0, uiH}, in = uiH * deep;
     const V3 o[4] = {{X[0], Y[0], 0}, {X[1], Y[0], 0}, {X[1], Y[1], 0}, {X[0], Y[1], 0}}, i[4] = {{in * 1.3f, in, 0}, {uiW - in * 1.3f, in, 0}, {uiW - in * 1.3f, uiH - in, 0}, {in * 1.3f, uiH - in, 0}};
     for (int k = 0; k < 4; k++) {
         const V3 p[4] = {o[k], o[(k + 1) & 3], i[k], i[(k + 1) & 3]};
@@ -1444,10 +1447,12 @@ void gfx::vignette(uint32_t rgb, int alpha) {
 }
 // The lines of an old tube, and corners that fall off a little. They cover a quarter of the picture at most
 void gfx::tube(int alpha) {
+    end();
     const int gap = std::max(3, viewH / 240), thick = std::max(1, gap / 3);
     const float px = uiH / areaH;
     for (int y = gap - thick; y < areaH; y += gap) rect(0, y * px, uiW, thick * px, rgba(0x05030f, alpha));
-    vignette(0x05030f, alpha * 2);
+    vignette(0x05030f, alpha * 2, .2f);
+    flush(true);
 }
 void gfx::rect(float x, float y, float w, float h, uint32_t c, float skew) {
     const V3 p[4] = {{x + skew, y, 0}, {x + w + skew, y, 0}, {x, y + h, 0}, {x + w, y + h, 0}};
@@ -1483,14 +1488,14 @@ void gfx::arc(float cx, float cy, float r0, float r1, float from, float to, uint
         uiQuad(p, SOLID, 8, c);
     }
 }
-void gfx::end() {
+static void flush(bool flat) {
     if (!nuv) return;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glUseProgram(p2);
-    glUniform2f(uScale, sx, sy);
+    glUseProgram(flat ? pFlat : p2);
+    glUniform2f(flat ? uFlatScale : uScale, sx, sy);
     glBindTexture(GL_TEXTURE_2D, font);
     glBindBuffer(GL_ARRAY_BUFFER, vbUi);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(nuv * sizeof(UV)), uv, GL_STREAM_DRAW);
@@ -1508,6 +1513,7 @@ void gfx::end() {
     glDisable(GL_BLEND);
     nuv = 0;
 }
+void gfx::end() { flush(false); }
 
 void gfx::line(float x0, float y0, float x1, float y1, float w, uint32_t c) {
     const float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);

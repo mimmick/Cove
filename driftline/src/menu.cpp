@@ -604,8 +604,8 @@ void Game::menuDraw() {
         static const char* const tips[] = {"In a drift, steer into the bend to tighten it, or away to run wide. The longer it lasts, the faster your boost fills.",
             "Accelerate from the second light for a rocket start. Tricks give back boost, and the stick picks which one. Boost in the air to hover.",
             "At top speed your car leaves a light wall. Glance off one for boost. Hit it head on and you spin.",
-            "Boost across data sludge, or it slows you down. A green gate in the wall is a backdoor to a narrow way behind.",
-            "City traffic comes at you on the left. Some haulers have a ramp to drive up. You can hold two items at once."};
+            "Boost across data sludge. Lit gates lead to other routes, green ones to a backdoor. Some open or close with every lap.",
+            "Teal pads near the edges throw you into a trick. Moving floors run with you or against you. You can hold two items at once."};
         for (int i = 0; i < 5; i++) text(200, 482 + i * 24.f, 21, W, tips[i]);
         rect(200, 614, 200, 56, Y, -14);
         text(292, 619, 42, INK, "BACK", 1);

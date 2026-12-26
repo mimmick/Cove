@@ -84,7 +84,7 @@ bool project(const Camera& cam, V3 p, float& x, float& y);  // where a point is 
 void area(float x, float y, float w, float h, float W, float H);
 void rect(float x, float y, float w, float h, uint32_t color, float skew = 0);
 void tube(int alpha);               // the look of an old screen
-void vignette(uint32_t rgb, int alpha);  // darkens or colours the edges of the screen
+void vignette(uint32_t rgb, int alpha, float deep = .35f);  // deep: how far it reaches in, as a share of the height  // darkens or colours the edges of the screen
 float text(float x, float y, float size, uint32_t color, const char* s, int align = 0);  // align: 0 left, 1 centre, 2 right
 float textWidth(float size, const char* s);
 void quad(const V3* corners, uint32_t color);  // top left, top right, bottom left, bottom right
