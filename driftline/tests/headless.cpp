@@ -883,6 +883,33 @@ int main(int argc, char** argv) {
         records.race[2][1][0] = 77.5f; records.save();
         Settings a; a.load(SAVE.c_str()); Records b; b.load(SAVE.c_str());
         check(a.i(S_BODY) == 3 && b.race[2][1][0] == 77.5f, "settings and records are kept");
+        {   // the rivals learn from how a race ended, on that difficulty only
+            g.numPlayers = 1; g.start(M_SINGLE, 0); run(.2f);
+            auto ends = [&](int place) {
+                cfg.v[S_LEVEL] = cfg.v[S_LEVEL + 1] = cfg.v[S_LEVEL + 2] = 0;
+                g.race.level = 0; g.race.skill = 1;
+                g.race.order[place] = 0; g.race.racer[0].place = uint8_t(place);
+                for (int i = 1, p = 0; i < MAX_CARS; i++, p++) { if (p == place) p++; g.race.order[p] = i; g.race.racer[i].place = uint8_t(p); }
+                return g.race.learn();
+            };
+            const float won = ends(0), fourth = ends(3), last = ends(MAX_CARS - 1);
+            check(won > .02f && fabsf(fourth) < .02f && last < -.1f, "rivals adapt: won %+.2f, fourth %+.2f, last %+.2f", won, fourth, last);
+            cfg.v[S_LEVEL + 1] = .5f; cfg.save();
+            Settings k; k.load(SAVE.c_str());
+            check(k.v[S_LEVEL + 1] == .5f && k.v[S_LEVEL] == 0, "and remember it");
+            cfg.v[S_LEVEL + 1] = 0; cfg.v[S_BODY] = 3; cfg.save();
+        }
+        {   // ticks that run ahead of the picture change nothing
+            float at[2];
+            for (int way = 0; way < 2; way++) {
+                g.autopilot = false; g.race.fudge = true; g.mode = M_MENU; g.start(M_TRIAL, 0); run(.2f);
+                g.race.clock = -.5f; input.push({now, BTN_R1, true, 1, 0});
+                for (int i = 0; i < 300; i++) { if (way) { g.ahead(now + 9000000); } step(16666667, false); if (i == 150) input.push({now + 3000000, uint16_t(AXIS_FLAG | AX_LX), true, .6f, 0}); }
+                at[way] = physics::kart(0).pos.y + physics::kart(0).pos.x;
+                input.releaseAll();
+            }
+            check(fabsf(at[0] - at[1]) < 1, "ticks run while waiting give the same race (%.2f and %.2f)", at[0], at[1]);
+        }
         {   // a file of 1.2: one setting fewer, and four buttons to an action. The buttons start afresh, the rest stays
             const uint32_t m = 0x444c0000 + 2 + ((S_TUBE) << 8);
             uint16_t old[A_COUNT][4] = {{BTN_A}};

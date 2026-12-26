@@ -4,7 +4,7 @@
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=2.1.2 VERSION_CODE=14 MIN_SDK=26
+VERSION=2.2.0 VERSION_CODE=15 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -29,8 +29,8 @@ build_abi() { # abi target flags
         -landroid -lEGL -lGLESv2 -laaudio -llog -lm
 }
 rm -rf $OUT/apk
-build_abi armeabi-v7a armv7a-linux-androideabi -march=armv7-a -mfpu=neon-vfpv4 -mthumb
-build_abi arm64-v8a aarch64-linux-android
+build_abi armeabi-v7a armv7a-linux-androideabi -march=armv7-a -mfpu=neon-vfpv4 -mthumb -mtune=cortex-a53
+build_abi arm64-v8a aarch64-linux-android -mtune=cortex-a53
 
 mkdir -p $OUT/assets
 { cat $RS/LICENSE; echo; cat $RS/libsrc/bullet3-3.24/LICENSE.txt; echo; cat $SHARED/BarlowCondensed-OFL.txt; } > $OUT/assets/NOTICES.txt
