@@ -4,7 +4,7 @@
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=2.1.0 VERSION_CODE=12 MIN_SDK=26
+VERSION=2.1.1 VERSION_CODE=13 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue

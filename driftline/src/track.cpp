@@ -552,8 +552,27 @@ void Track::build(int which, bool flip) {
             Feature o{kind, k.s, lat, w, len, 0};
             features.push_back(o);
         };
-        for (int j = 0, all = std::clamp(m / 9, 2, 4); j < all; j++) high(FT_DASH, i + m * (2 * j + 1) / (2 * all + 1), 200, 360, 400);
+        if (m >= 24) high(FT_DASH, i + m / 2, 200, 360, 400);  // the bank itself is the point, so only a long one has a pad
         if (n++ % 3 != 2) high(FT_KICK, i + m - 3, 170, 500, 260);
+    }
+    // Boost pads are a treat: one in a bend at most, and well apart elsewhere. Those over the whole road carry cars over a jump
+    {
+        std::stable_sort(features.begin(), features.end(), [](const Feature& a, const Feature& b) { return a.way != b.way ? a.way < b.way : a.s < b.s; });
+        std::vector<Feature> kept;
+        float last = -1e9f, first = 1e9f;
+        int way = -2;
+        for (const Feature& f : features) {
+            if (f.kind == FT_DASH && f.w < 6 * M) {
+                if (f.way != way) { way = f.way; last = -1e9f; first = 1e9f; }
+                bool bend = false;
+                for (float x = -600; x <= 600; x += 300) { const Sample k = on(f.way, f.s + x); bend |= fabsf(k.bend) > 1 / 9000.f || fabsf(k.rim) > 100; }
+                const float apart = bend ? 6500 : 3800;
+                if (f.s - last < apart || (f.way < 0 && first + length - f.s < apart)) continue;
+                last = f.s; first = fminf(first, f.s);
+            }
+            kept.push_back(f);
+        }
+        features = std::move(kept);
     }
     for (const Risk& z : pl.z) {
         Hazard o{z.kind, spot(z.way, z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.period, z.phase};

@@ -11,6 +11,7 @@ std::atomic<float> aSpeed{0}, aThrottle{0}, aBoost{0}, aDrift{0}, aHover{0}, aAc
 std::atomic<int> aTier{0}, aKey{0}, aSet{0};
 std::atomic<float> vMaster{.8f}, vEngine{.6f}, vSfx{1}, vMusic{.6f};
 
+float combo[4] = {440, 554, 659, 880};  // the chord that the tricks of this jump climb, in tune with the music
 struct Voice { Sfx s; float g, t, ph, lp; bool on; } voice[10];
 uint32_t seed = 1;
 float noise() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return int32_t(seed) * (1.f / 2147483648.f); }
@@ -21,6 +22,7 @@ float saw(float x) { x -= floorf(x); return x * 2 - 1; }
 // One sample of a voice. Returns false when it has finished.
 bool run(Voice& v, float dt, float& out) {
     const float t = v.t;
+    if (t < 0) { v.t += dt; return true; }  // not yet
     float s = 0, f = 0, len = 0.2f;
     auto fall = [&](float k) { return 1 / (1 + t * k + t * t * k * k); };
     auto low = [&](float x, float a) { return v.lp += (x - v.lp) * a; };
@@ -48,6 +50,9 @@ bool run(Voice& v, float dt, float& out) {
     case SFX_KICK: len = .4f; f = 120 + 520 * t; s = low(noise(), .1f + .5f * t) * .6f * end() * fminf(1, t * 60) + low(saw(v.ph), .2f) * .24f * end(); break;
     case SFX_DASH: { len = .42f; static const float n[3] = {523, 784, 1047}; const float k = tune(n, 3, .05f); s = (bell(2, .3f) * .22f + low(noise(), .3f) * .2f) * end() * (1 - k * .5f); break; }
     case SFX_TRICK: { len = .5f; static const float n[4] = {659, 880, 1109, 1319}; tune(n, 4, .055f); s = bell(2, .4f) * .24f * end() * end(); break; }
+    case SFX_NOTE1: case SFX_NOTE2: case SFX_NOTE3:  // they ring on into each other, so that three of them make the chord
+        len = 1.3f; f = v.lp; s = (bell(2, .3f) * .2f + osc(v.ph * 2.003f) * .06f * fall(5) + osc(v.ph * .5f) * .05f) * fminf(1, t * 250) * end() * end() * (.45f + .55f * fall(3)); break;
+    case SFX_CHORD: return false;  // four of those, see render()
     case SFX_SONIC: len = .6f; f = 60 + 260 * t; s = low(noise(), .06f + .5f * t) * .85f * end() * fminf(1, t * 30) + low(saw(v.ph), .1f) * .3f * end(); break;
     case SFX_HOVER: len = .55f; f = 110 + 420 * smooth(t * 3); s = (osc(v.ph) * .2f + osc(v.ph * 1.5f) * .12f + low(noise(), .1f) * .2f) * end() * fminf(1, t * 25); break;
     case SFX_BOX: len = .4f; f = 1760 - 900 * t; s = (bell(2.76f, .5f) * .2f + low(noise(), .6f) * .3f * fall(30)) * end() * end(); break;
@@ -129,6 +134,16 @@ struct Music {
                                           {{5, 12, 20, 24}, {0, 7, 15, 19}, {-4, 8, 15, 20}, {-5, 7, 14, 17}}};
         const int c = (at < 0 ? 0 : at) / 32;  // two bars each
         return C[(c / 8 + set) % 3][c % 4];
+    }
+    // Root, third, fifth and the root again, going up from about the middle of the keyboard
+    void climb(float* to) const {
+        const int8_t* c = chord();
+        const int root = (c[0] + 24) % 12;
+        int third = 0;
+        for (int i = 1; i < 4; i++) if (const int n = (c[i] - c[0]) % 12; n == 3 || n == 4) third = n;
+        if (!third) third = 0b010110101101 >> (root + 3) % 12 & 1 ? 3 : 4;  // left out of the chord: the one of the two in A minor
+        const int step[4] = {0, third, 7, 12};
+        for (int i = 0; i < 4; i++) to[i] = hz(float(36 + root + step[i]));
     }
     void sixteenth(float dt) {
         at++;
@@ -288,9 +303,14 @@ void audio::render(float* out, int n, int rate) {
     unsigned r = rd.load(std::memory_order_relaxed), w = wr.load(std::memory_order_acquire);
     for (; r != w; r++) {
         const Cmd c = ring[r & 31];
-        Voice* v = &voice[0];  // take a free voice, or the oldest
-        for (Voice& o : voice) { if (!o.on) { v = &o; break; } if (o.t > v->t) v = &o; }
-        *v = {c.s, c.g, 0, 0, 0, true};
+        auto start = [&](Sfx s, float g, float wait, float hz) {
+            Voice* v = &voice[0];  // take a free voice, or the oldest
+            for (Voice& o : voice) { if (!o.on) { v = &o; break; } if (o.t > v->t) v = &o; }
+            *v = {s, g, -wait, 0, hz, true};
+        };
+        if (c.s == SFX_NOTE1) music.climb(combo);
+        if (c.s == SFX_CHORD) for (int i = 0; i < 4; i++) start(SFX_NOTE1, c.g * .75f, i * .035f, combo[i]);
+        else start(c.s, c.g, 0, c.s >= SFX_NOTE1 && c.s <= SFX_NOTE3 ? combo[c.s - SFX_NOTE1] : 0);
     }
     rd.store(r, std::memory_order_release);
 

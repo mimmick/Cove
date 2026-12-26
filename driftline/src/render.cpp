@@ -377,14 +377,14 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
         }
     }
     if (k.boosting) {
-        const V3 n = NOZZLE[k.body];
+        const V3 n = VEHICLES[k.body].nozzle;
         Basis b = body;
         const float big = k.free > 0 ? 1.45f : 1;  // free boost burns longer
         b.f = b.f * (big * (1 + .22f * sinf(time * 71) + .12f * sinf(time * 113)));  // flicker
         b.r = b.r * (k.free > 0 ? 1.15f : 1); b.u = b.u * (k.free > 0 ? 1.15f : 1);
         draw(garage.flame, seat + body.f * n.x + body.r * n.y + body.u * n.z, b, CAR_SCALE, tint, 0, 1, 0);
         if (k.body == 9 || k.body == 7)  // the exhausts beside it
-            for (float s : {-1.f, 1.f}) draw(garage.flame, seat + body.f * (k.body == 9 ? -54.f : -50.f) + body.r * (s * (k.body == 9 ? 13.f : 22.5f)) + body.u * (k.body == 9 ? 31.f : -1.f), b, CAR_SCALE * .6f, tint, 0, 1, 0);
+            for (float s : {-1.f, 1.f}) draw(garage.flame, seat + body.f * (-54.f) + body.r * (s * (k.body == 9 ? 13.f : 22.5f)) + body.u * (k.body == 9 ? 31.f : -1.f), b, CAR_SCALE * .6f, tint, 0, 1, 0);
     }
 }
 M4 perspective(const Camera& cam) {

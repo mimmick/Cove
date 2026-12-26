@@ -522,8 +522,11 @@ void Game::events(const RaceEvents& e) {
         if (e.coiled & bit) { audio::play(SFX_COIL, g); lit(i, neon, .3f); jolt(i, .2f); }
         if (c.data < prev.kart[i].data)  // knocked loose
             for (int n = 0; n < 12; n++) emit(c.pos, c.vel * .3f + V3(rnd(), rnd(), rnd()) * 460 + c.rot.u * 420, 13, .8f, rgba(n % 3 ? C_YELLOW : C_WHITE));
-        if (e.tricks & bit) { audio::play(SFX_TRICK, g); burst(c.pos, c.vel * .9f, c.rot.r, c.rot.u, 12, 380, 9, .4f, rgba(neon)); }
+        if (e.tricks & bit) {  // each one in a jump is the next note of a chord
+            if (mine) audio::play(Sfx(SFX_NOTE1 + std::clamp(c.casts - 1, 0, 2))); else audio::play(SFX_TRICK, g * .4f);
+            burst(c.pos, c.vel * .9f, c.rot.r, c.rot.u, 12, 380, 9, .4f, rgba(neon)); }
         if (mine && e.tricked & bit) {
+            if (c.casts >= MAX_CASTS) audio::play(SFX_CHORD);
             shock(c.pos, c.rot.u, 130.f + 40 * c.stunt, TIER[c.stunt]);
             for (int n = 0; n < 10 + 5 * c.stunt; n++) emit(c.pos, c.vel * .92f + V3(rnd(), rnd(), rnd()) * 420 + c.rot.u * 260, 11, .55f, rgba(n % 3 ? TIER[c.stunt] : C_WHITE));
         }

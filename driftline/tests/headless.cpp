@@ -4,6 +4,7 @@
 //   game near       only what stands on the road, from close by
 //   game checks     only the checks
 #include "../src/game.h"
+#include "../src/cars.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <cstdio>
@@ -350,7 +351,7 @@ int main(int argc, char** argv) {
         const Kart& k = g.now().kart[0];
         const float fast[4] = {1050, 1700, 2200, 2350}; const int load[4] = {0, 0, 2, 14};
         constexpr int PITCH[6] = {0, 0, 0, 1, -1, 1}, SIDE[6] = {0, 1, -1, 0, 0, 1};  // the stick, back is 1
-        int runs = 0, done = 0, right = 0, kinds = 0, chained = 0, chains = 0, turned = 0; float fastest = 0, jolt = 0, crooked = 0, late = 0; uint64_t seen = 0;
+        int runs = 0, done = 0, right = 0, kinds = 0, chained = 0, chains = 0, turned = 0, most = 0; float fastest = 0, jolt = 0, crooked = 0, late = 0, shortest = 9; uint64_t seen = 0;
         for (int tier = 0; tier < 4; tier++) for (int ask = 0; ask < 6; ask++) for (int again = 0; again < 4; again++) {
             race(0, 2); input.releaseAll();
             g.race.track.hazards.clear(); for (auto* all : {&g.race.track.cubes, &g.race.track.data}) for (Cube& c : *all) c.on = -1;
@@ -367,7 +368,7 @@ int main(int argc, char** argv) {
             auto stick = [&](int d) { key1(AXIS_FLAG | AX_LX, float(SIDE[d])); key1(AXIS_FLAG | AX_LY, float(PITCH[d])); };
             // The last of the four presses again and again, each time another way
             const bool chain = again == 3;
-            bool began = false, whole = false, down = true; int first = -1, casts = 0, stunt = 0, asks = ask; float left = 0; Motion was = g.sway[0].air;
+            bool began = false, whole = false, down = true; int first = -1, pressed = 0, casts = 0, stunt = 0, asks = ask; float left = 0, was_trick = 0; Motion was = g.sway[0].air;
             for (int f = 0; f < 60 * 3; f++) {
                 if (k.air > .01f && !began) { stick(ask); key1(AXIS_FLAG | AX_LT, 1); down = true; }
                 step(16666667, true);
@@ -381,7 +382,8 @@ int main(int argc, char** argv) {
                         shot("a" + std::to_string(w.clip) + "-" + name, 0);
                     }
                     if (chain && k.casts > casts) { if (casts++ && k.askSide == SIDE[asks] && k.askPitch == PITCH[asks]) turned++; key1(AXIS_FLAG | AX_LT, 0); down = false; }
-                    if (chain && k.trick > .3f) { if (k.land > ROOM + .05f && !down) { asks = (asks + 1) % 6; stick(asks); key1(AXIS_FLAG | AX_LT, 1); down = true; } }
+                    if (chain && k.casts > pressed) { shortest = fminf(shortest, k.casts > 1 ? was_trick : 9); pressed = k.casts; } was_trick = k.trick;
+                    if (chain && k.trick > .05f) { if (k.land > ROOM + .05f && !down) { asks = (asks + 1) % 6; stick(asks); key1(AXIS_FLAG | AX_LT, 1); down = true; } }
                 } else if (began && !whole) {
                     whole = true; stick(0); key1(AXIS_FLAG | AX_LT, 0);
                     runs++; late = fmaxf(late, left);
@@ -394,12 +396,16 @@ int main(int argc, char** argv) {
                 if (whole && k.air <= 0) break;
             }
             constexpr int ASKS[6] = {ASK_NONE, ASK_SIDE, ASK_SIDE, ASK_BACK, ASK_FRONT, ASK_BACK_SIDE};
-            right += first >= 0 && tricks::asks(first) & ASKS[ask] && tricks::fits(first, tier) && (!SIDE[ask] || k.moves > 1 + again || k.way == SIDE[ask]);
+            const int before = right;
+            right += first >= 0 && tricks::asks(first) & ASKS[ask] && tricks::fits(first, stunt) && (!SIDE[ask] || k.moves > 1 + again || k.way == SIDE[ask]);
             if (stunt != tier) printf("     tier %d instead of %d\n", stunt, tier);
-            if (chain) { chains++; chained += casts > 1; }
+            if (right == before) printf("     asked for %d at tier %d, got %s at tier %d to side %d, %d tricks\n", ask, tier, first < 0 ? "-" : tricks::name(first), stunt, k.way, k.moves - again);
+            if (chain) { chains++; chained += casts > 1; } most = std::max(most, int(k.casts));
         }
         check(right == 96, "the stick and the speed pick the trick (%d of 96)", right);
         check(done >= 92 && runs == 96 && crooked < 40, "%d of %d are round before the car is down, at most %.0f degrees off, %.2f s sooner than expected", done, runs, crooked, late);
+        check(shortest > RECAST - .03f && shortest < RECAST + .15f, "the next one starts %.2f s after the last at the soonest", shortest / TEMPO);
+        check(most == 3 && MAX_CASTS == 3, "no jump holds more than %d tricks, however often it is pressed", most);
         check(chained >= chains * 3 / 4 && turned >= chained, "%d of %d jumps ran one trick on into another, %d followed the stick", chained, chains, turned);
         check(kinds >= 35 && jolt < 28 && fastest < .9f, "%d of %d tricks seen, at most %.0f degrees a frame and %.0f radians a second from one frame to the next", kinds, tricks::count(), fastest * 180 / float(M_PI), jolt);
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
@@ -663,6 +669,24 @@ int main(int argc, char** argv) {
         }
         g.autopilot = false;
         if (what == "items") return 0;
+    }
+    if (what == "cars") {  // every vehicle from behind, from the side and from the front
+        g.screen = SC_NONE; g.mode = M_MENU;
+        for (int c = 0; c < NUM_BODIES; c++) {
+            g.render(::W, ::H);
+            glClearColor(.05f, .06f, .16f, 1); glClear(GL_COLOR_BUFFER_BIT);
+            const float a[4] = {.45f, 1.45f, 2.55f, 3.5f};
+            for (int j = 0; j < 4; j++) gfx::preview(c, c % 6, a[j], j & 1 ? 640 : 0, j / 2 * 360, 640, 360, false);
+            static unsigned char px[1920 * 1080 * 4];
+            glReadPixels(0, 0, ::W, ::H, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            FILE* f = fopen(("/tmp/shots/car" + std::to_string(c) + ".ppm").c_str(), "wb");
+            fprintf(f, "P6 %d %d 255\n", ::W, ::H);
+            for (int y = ::H - 1; y >= 0; y--) for (int x = 0; x < ::W; x++) fwrite(px + (y * ::W + x) * 4, 1, 3, f);
+            fclose(f);
+        }
+        MeshBuilder b; Garage all; buildGarage(b, all);
+        for (int c = 0; c < NUM_BODIES; c++) printf("%s: %d triangles\n", VEHICLES[c].name, all.body[c].count / 3);
+        return 0;
     }
     if (what.empty() || what == "throws") {  // things thrown ahead and behind, on the road and on every other way
         const float help = cfg.v[S_HELP], gas = cfg.v[S_AUTO_GAS];

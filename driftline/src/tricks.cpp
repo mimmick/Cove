@@ -148,9 +148,9 @@ int tricks::match(const Motion& m, const Kart& k, uint32_t& rng, float& at) {
         float cost = 0;
         if (!(q.asks & ask)) {
             const bool near = (ask == ASK_FRONT_SIDE && q.asks & (F | S)) || (ask == ASK_BACK_SIDE && q.asks & (B | S));
-            cost += near ? 2.2f : 9;
+            cost += near ? 5 : 12;
         }
-        if (!fits(c, k.stunt)) cost += 9;
+        if (!fits(c, k.stunt)) cost += 12;
         for (int j = 0; j < 4; j++) if (m.last[j] == c) cost += 2.4f - .5f * j;
         rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
         cost += float(rng & 1023) * (1.1f / 1023);

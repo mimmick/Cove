@@ -14,16 +14,16 @@
 namespace rs = RocketSim;
 
 //                                  top   accel  grip  drift
-const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Pulse
-                                 {1.03f, 0.88f, 0.94f, 1.02f},   // Mainframe
-                                 {1.02f, 0.92f, 1.04f, 0.96f},   // Vertex
-                                 {0.99f, 1.06f, 1.03f, 1.00f},   // Cycle
-                                 {1.04f, 0.84f, 0.90f, 1.00f},   // Sentry
-                                 {1.01f, 0.96f, 0.98f, 1.05f},   // Halo
-                                 {1.02f, 1.02f, 0.92f, 1.06f},   // Lance
-                                 {0.98f, 1.14f, 1.08f, 0.98f},   // Ronin
-                                 {1.00f, 1.05f, 0.98f, 1.08f},   // Arcade
-                                 {1.03f, 0.94f, 0.96f, 1.08f}};  // Wraith
+const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Extra Life
+                                 {1.03f, 0.88f, 0.94f, 1.02f},   // Final Boss
+                                 {1.02f, 0.92f, 1.04f, 0.96f},   // Egg Hunter
+                                 {0.99f, 1.06f, 1.03f, 1.00f},   // Level Six
+                                 {1.04f, 0.84f, 0.90f, 1.00f},   // Gatecrasher
+                                 {1.01f, 0.96f, 0.98f, 1.05f},   // Disc Jockey
+                                 {1.02f, 1.02f, 0.92f, 1.06f},   // Glowdillo
+                                 {0.98f, 1.14f, 1.08f, 0.98f},   // Third Key
+                                 {1.00f, 1.05f, 0.98f, 1.08f},   // Insert Coin
+                                 {1.03f, 0.94f, 0.96f, 1.08f}};  // Glitchzilla
 
 namespace {
 constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.5f, THROWN = 1.9f, BACK = 1.5f, MAX_RISE = 650, DRY = 5;
@@ -255,7 +255,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const bool first = !ground && m.launch > 0 && k.air > .02f && m.hop > 0 && !m.hopping && k.trick <= 0 && !stunned;
     // In the air another press begins the next trick from wherever the car is in this one, and so does another direction
     // while the button stays down
-    const bool turned = in.hop && (side || tip) && (side != k.askSide || tip != k.askPitch) && k.trick > RECAST * 1.5f;
+    const bool turned = in.hop && (side || tip) && (side != k.askSide || tip != k.askPitch) && k.trick > RECAST;
     const bool again = !ground && k.trick > RECAST && !stunned && k.land > ROOM && k.casts < MAX_CASTS && (pressed || turned);
     if (first || again) {
         // Speed and modules together decide how much it dares
