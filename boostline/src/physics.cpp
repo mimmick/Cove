@@ -36,6 +36,11 @@ struct Power {
     bool doubled = false;
     float hit = 1;                        // how much harder the touch under way is
 } power[MAX_CARS];
+int dangerBy = -1;                       // see Snapshot
+float danger = 0;
+int keeperOf[2] = {-1, -1};              // the goalkeeper of each team
+struct Hold { int by = -1, rest = 0, safe = 0; float left = 0; V3 at; } hold;  // the ball in a goalkeeper's hands: where it sits on the car
+float grow[MAX_CARS] = {1, 1, 1, 1, 1, 1};
 float boomerBack[arcade::BOOMERS];        // seconds until each one is there again
 uint8_t targetsHit[2];
 int lastBy = -1, bumperRest = 0, targetRest = 0;  // the rests are ticks
@@ -202,11 +207,150 @@ void slideRefill(int i, bool held) {
     s.boost = fminf(MAX_BOOST, s.boost + (.07f + .15f * fminf(slideTime[i], 3.2f)) * MAX_BOOST * clampf(side / 500, .5f, 1) * TICK_DT);
 }
 
+// The ceiling charges a car too, slowly, for as long as its wheels are on it and it does not burn boost
+void ceilingRefill(int i) {
+    auto& s = cars[i]->_internalState;
+    if (!s.isOnGround || s.isDemoed || s.isBoosting || s.pos.z < field::H - 60 || s.rotMat.up.z > -.8f || wheelsOnBody(cars[i])) return;
+    s.boost = fminf(MAX_BOOST, s.boost + .07f * MAX_BOOST * TICK_DT);
+}
+
+// The box round a car, from its middle: half its size and its offset
+V3 halfBox(int i) { return v(cars[i]->config.hitboxSize) * (.5f * grow[i]); }
+V3 boxOff(int i) { return v(cars[i]->config.hitboxPosOffset) * grow[i] + V3(0, 0, 17 * (grow[i] - 1)); }  // it grows up from the ground
+// A car with a Boomer swells up within a quarter of a second, and its hitbox with it
+void swell(int i) {
+    const float to = power[i].boomer > 0 ? arcade::GROW : 1, step = (arcade::GROW - 1) * 4 * TICK_DT;
+    if (grow[i] == to) return;
+    grow[i] = grow[i] < to ? fminf(to, grow[i] + step) : fmaxf(to, grow[i] - step);
+    rs::Car& c = *cars[i];
+    c._childHitboxShape = btBoxShape(c.config.hitboxSize * UU_TO_BT * (.5f * grow[i]));
+    btTransform t;
+    t.setIdentity();
+    const V3 off = boxOff(i) * UU_TO_BT;
+    t.setOrigin(btVector3(off.x, off.y, off.z));
+    c._compoundShape.updateChildTransform(0, t);
+}
+bool keeps(int i) { return keeperOf[i >= blueCars] == i; }
+void keepers() {
+    for (int team = 0; team < 2; team++) {
+        int best = -1;
+        float back = -1e9f;
+        for (int i = team ? blueCars : 0; i < (team ? numCars : blueCars); i++) {
+            const auto& s = cars[i]->_internalState;
+            if (s.isDemoed || wallsOff || !arcade::inBox(team, v(s.pos), hold.by == i ? 450 : keeperOf[team] == i ? 60 : 0))  // a little further, once it has the job or the ball
+                continue;
+            const float y = (team ? s.pos.y : -s.pos.y) + (hold.by == i ? 1e6f : keeperOf[team] == i ? 120 : 0);  // no swapping to and fro
+            if (y > back) { back = y; best = i; }
+        }
+        keeperOf[team] = best;
+    }
+}
+// Whether the holder and the ball can touch. In its hands, and for a moment after, they do not
+void apart(int i, bool on) {
+    auto &c = cars[i]->_rigidBody, &b = arena->ball->_rigidBody;
+    c.setIgnoreCollisionCheck(&b, on);
+    b.setIgnoreCollisionCheck(&c, on);
+    if (on && b.getBroadphaseHandle()) arena->_bulletWorld.getPairCache()->cleanProxyFromPairs(b.getBroadphaseHandle(), arena->_bulletWorld.getDispatcher());
+}
+void letGo() {
+    hold.by = -1;
+    hold.rest = TICK_HZ;
+}
+// After a step: a goalkeeper that has just touched the ball, other than with a flip, holds on to it
+bool catches(TickEvents& ev) {
+    if (hold.by >= 0) return true;
+    if (hold.rest > 0 || dangerBy >= 0 || scored >= 0) return false;
+    for (int i : keeperOf) {
+        if (i < 0) continue;
+        const auto& s = cars[i]->_internalState;
+        if (!s.ballHitInfo.isValid || s.ballHitInfo.tickCountWhenHit == lastHitTick[i] || s.isFlipping || power[i].overload || power[i].reboot > 0) continue;
+        const V3 d = v(arena->ball->_rigidBody.getWorldTransform().getOrigin() * BT_TO_UU) - v(s.pos), half = halfBox(i), off = boxOff(i);
+        const V3 local = V3(dot(d, v(s.rotMat.forward)), dot(d, v(s.rotMat.right)), dot(d, v(s.rotMat.up))) - off;
+        const V3 on(clampf(local.x, -half.x, half.x), clampf(local.y, -half.y, half.y), clampf(local.z, -half.z, half.z));
+        hold = Hold();
+        hold.by = i;
+        hold.left = arcade::HOLD_TIME;
+        hold.at = local.z < 0 ? V3(half.x + arcade::BALL_R + 5, 0, 0) + off : on + norm(local - on) * (arcade::BALL_R + 5) + off;
+        hold.at.z = fmaxf(hold.at.z, 80);  // clear of the floor
+        apart(i, true);
+        ev.caught = i;
+        return true;
+    }
+    return false;
+}
+// Before a step: a held ball goes where the car takes it, though never through a wall
+void holdBall(TickEvents& ev) {
+    if (hold.safe > 0) hold.safe--;
+    if (hold.rest > 0 && --hold.rest == TICK_HZ * 2 / 3) for (int i = 0; i < numCars; i++) apart(i, false);
+    const int i = hold.by;
+    if (i < 0) return;
+    const auto& s = cars[i]->_internalState;
+    auto& ball = arena->ball->_rigidBody;
+    auto send = [&](V3 to) { ball.setLinearVelocity(btVector3(to.x, to.y, to.z) * UU_TO_BT); };
+    const V3 f = v(s.rotMat.forward), rt = v(s.rotMat.right), arm = f * hold.at.x + rt * hold.at.y + v(s.rotMat.up) * hold.at.z;
+    const V3 miss = v(s.pos) + arm - v(arena->ball->_internalState.pos);
+    if (s.isFlipping && s.flipTime < .05f) {
+        const auto& turn = s.flipRelTorque;
+        V3 to = f * turn.y - rt * turn.x;
+        if (len(to) < .1f) to = f;
+        to = norm(to);
+        to.z = fmaxf(to.z, .14f);
+        send(norm(to) * fminf(arcade::BALL_TOP, arcade::FLING + .6f * fmaxf(0, dot(v(s.vel), to))));
+        letGo();
+        hold.safe = TICK_HZ * 6 / 10;  // time to get out of the goal, if that is where it was
+        ev.flung = i;
+        return;
+    }
+    hold.left -= TICK_DT;
+    if (hold.left <= 0 || !keeps(i) || s.isDemoed || len(miss) > 320) {
+        send(v(s.vel) + V3(0, 0, 150));
+        letGo();
+        ev.dropped = i;
+        return;
+    }
+    V3 pull = miss * 40;
+    if (len(pull) > 2500) pull = norm(pull) * 2500;
+    send(v(s.vel) + cross(v(s.angVel), arm) + pull + V3(0, 0, -rs::RLConst::GRAVITY_Z * TICK_DT));
+}
+
+// Before a step: a dangerous ball takes out the opponents that it is about to touch, so that it goes on as if they were air
+void dangerBall(TickEvents& ev) {
+    if (dangerBy < 0) return;
+    const V3 at = v(arena->ball->_internalState.pos), vel = v(arena->ball->_internalState.vel);
+    if ((danger -= TICK_DT) <= 0 || len(vel) < arcade::DANGER_LEAST || scored >= 0) { danger = 0; dangerBy = -1; return; }
+    for (int i = 0; i < numCars; i++) {
+        const auto& s = cars[i]->_internalState;
+        if (cars[i]->team == cars[dangerBy]->team || s.isDemoed) continue;
+        // From the ball to the nearest point of the car's box, in the car's own frame
+        const V3 off = boxOff(i), half = halfBox(i), f = v(s.rotMat.forward), rt = v(s.rotMat.right), u = v(s.rotMat.up);
+        const V3 d = at - (v(s.pos) + f * off.x + u * off.z);
+        const V3 gap(fmaxf(fabsf(dot(d, f)) - half.x, 0), fmaxf(fabsf(dot(d, rt)) - half.y, 0), fmaxf(fabsf(dot(d, u)) - half.z, 0));
+        if (len(gap) > arcade::BALL_R + 4 + len(vel - v(s.vel)) * 1.5f * TICK_DT) continue;
+        if (s.isFlipping && s.flipTime <= arcade::PARRY) {
+            ev.parried |= 1 << i;
+            danger = 0;
+            dangerBy = -1;
+            return;
+        }
+        cars[i]->Demolish();
+        demoMask |= 1 << i;
+        demoBy[i] = int8_t(dangerBy);
+    }
+}
+// The ceiling holds on to a car that drives on it, where Rocket League's lets it drop after a moment
+void ceilingGrip(int i) {
+    const auto& s = cars[i]->_internalState;
+    const auto& c = cars[i]->controls;
+    if (!s.isOnGround || s.isDemoed || c.throttle == 0 || c.jump || s.pos.z < field::H - 60 || s.rotMat.up.z > -.8f || wheelsOnBody(cars[i])) return;
+    auto& body = cars[i]->_rigidBody;
+    body.setLinearVelocity(body.getLinearVelocity() + btVector3(0, 0, 480 * TICK_DT * UU_TO_BT));
+}
+
 // What kind of shot a car makes on the ball at this moment
 HitKind hitKind(int i, V3 ball) {
     const auto& s = cars[i]->_internalState;
-    const V3 half = v(cars[i]->config.hitboxSize) * .5f, f = v(s.rotMat.forward), u = v(s.rotMat.up);
-    const V3 off = v(cars[i]->config.hitboxPosOffset), d = ball - (v(s.pos) + f * off.x + u * off.z);
+    const V3 half = halfBox(i), f = v(s.rotMat.forward), u = v(s.rotMat.up);
+    const V3 off = boxOff(i), d = ball - (v(s.pos) + f * off.x + u * off.z);
     const float along = dot(d, f), up = dot(d, u);
     const bool belly = up < -half.z && fabsf(along) < half.x + 25, flip = s.isFlipping && s.flipTime <= HIT_WINDOW;
     if (belly && !s.isOnGround && (flip || power[i].sinceJump <= 24)) return HIT_PURPLE;
@@ -224,7 +368,7 @@ void hitPower(V3 rest, TickEvents& ev) {
         ev.hit = kind;
         p.hit = HIT_POWER[kind];
         if (p.aura) { p.hit *= arcade::AURA_POWER; ev.aura |= 1 << i; }
-        if (p.boomer > 0) { p.hit *= arcade::BOOMER_POWER; p.boomer = 0; ev.boomed |= 1 << i; }
+        if (p.boomer > 0) { p.hit *= arcade::BOOMER_POWER; p.boomer = 0; ev.boomed |= 1 << i; if (kind == HIT_RED) { ev.danger = dangerBy = i; danger = arcade::DANGER_TIME; } }
         p.sinceHit = 0;
         return p.hit;
     };
@@ -299,10 +443,10 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
             }
     }
     if (targetRest > 0) targetRest--;
-    if (lastBy < 0 || targetRest) return;
+    if (lastBy < 0 || targetRest || hold.by >= 0) return;
     const int team = lastBy >= blueCars;
     for (int k = 0; k < arcade::TARGETS; k++) {
-        if (targetsHit[team] >> k & 1 || len(o.ballPos - arcade::targetPos(k)) > arcade::TARGET_R + arcade::BALL_R + arcade::TARGET_NEAR) continue;
+        if (targetsHit[team] >> k & 1 || len(o.ballPos - arcade::targetPos(team, k)) > arcade::TARGET_R + arcade::BALL_R + arcade::TARGET_NEAR) continue;
         targetsHit[team] |= 1 << k;
         ev.target = k;
         if (targetsHit[team] != (1 << arcade::TARGETS) - 1) continue;
@@ -383,7 +527,10 @@ void physics::init() {
 
 void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz, int players) {
     // Building an arena is slow on a TV, so one is kept and only the cars change
-    for (int i = 0; i < numCars; i++) arena->RemoveCar(cars[i]->id);
+    for (int i = 0; i < numCars; i++) {
+        apart(i, false);  // the ball must not remember a car that is gone
+        arena->RemoveCar(cars[i]->id);
+    }
     numCars = blue + orange;
     blueCars = blue;
     for (int i = 0; i < numCars; i++) {
@@ -394,6 +541,7 @@ void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz, in
         wasJumping[i] = wasDemoed[i] = false;
         wasGrounded[i] = onWheels[i] = true;
         lastHitTick[i] = 0;
+        grow[i] = 1;
         magnet[i] = Magnet();
         sinceDodge[i] = TICK_HZ;
         slideTime[i] = 0;
@@ -422,6 +570,11 @@ void physics::kickoff() {
     memset(safe, 0, sizeof safe);
     for (Power& p : power) p = Power();
     memset(boomerBack, 0, sizeof boomerBack);
+    dangerBy = -1;
+    danger = 0;
+    for (int i = 0; i < numCars; i++) apart(i, false);
+    hold = Hold();
+    keeperOf[0] = keeperOf[1] = -1;
     lastBy = -1;
     targetRest = 0;
     arena->ResetToRandomKickoff();
@@ -434,6 +587,55 @@ void physics::placeBall(V3 p, V3 vel) {
     b.pos = {p.x, p.y, p.z};
     b.vel = {vel.x, vel.y, vel.z};
     arena->ball->SetState(b);
+}
+
+bool physics::nextBounce(V3& at, V3& normal, float& seconds) {
+    struct Sweep : btCollisionWorld::ConvexResultCallback {
+        btVector3 way, point, normal;
+        bool needsCollision(btBroadphaseProxy* o) const override { return static_cast<btCollisionObject*>(o->m_clientObject)->isStaticObject(); }
+        btScalar addSingleResult(btCollisionWorld::LocalConvexResult& r, bool world) override {
+            const btVector3 n = world ? r.m_hitNormalLocal : r.m_hitCollisionObject->getWorldTransform().getBasis() * r.m_hitNormalLocal;
+            if (n.dot(way) > -.01f * way.length()) return 1;  // it is leaving this one
+            m_closestHitFraction = r.m_hitFraction;
+            normal = n;
+            point = r.m_hitPointLocal;
+            return m_closestHitFraction;
+        }
+    };
+    const btSphereShape ball((arcade::BALL_R - 1) * UU_TO_BT);
+    const btRigidBody& body = arena->ball->_rigidBody;
+    V3 p = v(arena->ball->_internalState.pos);
+    const btVector3 now = body.getLinearVelocity() * BT_TO_UU;
+    V3 vel(now.x(), now.y(), now.z());
+    if (len(vel) < 100) return false;
+    constexpr float DT = 1 / 24.f;
+    for (int i = 0; i < 5 * 24; i++) {
+        const V3 to = p + vel * DT + V3(0, 0, rs::RLConst::GRAVITY_Z * DT * DT / 2);
+        const btVector3 a = btVector3(p.x, p.y, p.z) * UU_TO_BT, b = btVector3(to.x, to.y, to.z) * UU_TO_BT;
+        for (int k = 0; k < 4 && pinball; k++) {  // the ball meets a bumper before the surface under it
+            const V3 q = p + (to - p) * (k / 4.f);
+            const int n = arcade::bumperAt(q, vel, DT / 4);
+            if (n < 0) continue;
+            const V3 mid = arcade::bumperPos(n) - arcade::bumperNormal(n) * (arcade::BUMPER_BALL - arcade::BUMPER_RISE);
+            normal = norm(q - mid);
+            at = mid + normal * arcade::BUMPER_BALL;
+            seconds = (i + k / 4.f) * DT;
+            return true;
+        }
+        Sweep s;
+        s.way = b - a;
+        arena->_bulletWorld.convexSweepTest(&ball, btTransform(btQuaternion::getIdentity(), a), btTransform(btQuaternion::getIdentity(), b), s);
+        if (s.hasHit()) {
+            at = V3(s.point.x(), s.point.y(), s.point.z()) * BT_TO_UU;
+            normal = V3(s.normal.x(), s.normal.y(), s.normal.z());
+            seconds = (i + s.m_closestHitFraction) * DT;
+            return true;
+        }
+        p = to;
+        vel.z += rs::RLConst::GRAVITY_Z * DT;
+        vel = vel * (1 - .0305f * DT);
+    }
+    return false;
 }
 
 void physics::blast(V3 c) {
@@ -456,8 +658,18 @@ static void readPowers(Snapshot& o) {
         c.reboot = power[i].reboot;
         c.boomer = power[i].boomer;
     }
+    o.holder = int8_t(hold.by);
+    o.hold = hold.by >= 0 ? hold.left : 0;
+    for (int i = 0; i < numCars; i++) {
+        CarView& c = o.cars[i];
+        c.size = grow[i];
+        c.keeper = keeps(i);
+        if (c.keeper && !c.overload && c.reboot <= 0) c.boost = MAX_BOOST;
+    }
+    o.dangerBy = int8_t(dangerBy);
+    o.danger = danger;
     o.boomers = 0;
-    for (int k = 0; k < arcade::BOOMERS; k++) if (boomerBack[k] <= 0) o.boomers |= 1 << k;
+    for (int k = 0; k < arcade::BOOMERS; k++) if ((o.boomerIn[k] = fmaxf(0, boomerBack[k])) <= 0) o.boomers |= 1 << k;
     memcpy(o.targets, targetsHit, sizeof targetsHit);
 }
 void physics::read(Snapshot& o) {
@@ -499,10 +711,10 @@ void physics::read(Snapshot& o) {
 const LightWall& physics::wall(int car) { return walls[car]; }
 
 // Whether the wall between two posts goes through a car, tested in the car's own frame
-static bool cuts(V3 a, V3 b, V3 up, const CarView& c, const CarShape& sh) {
-    const V3 o = c.pos + c.rot.f * sh.offset.x + c.rot.u * sh.offset.z, mid = up * ((LightWall::HIGH + LightWall::LOW) / 2);
+static bool cuts(V3 a, V3 b, V3 up, float top, const CarView& c, const CarShape& sh) {
+    const V3 o = c.pos + c.rot.f * sh.offset.x + c.rot.u * sh.offset.z, mid = up * ((top + LightWall::LOW) / 2);
     a = a + mid - o; b = b + mid - o;
-    const float half = (LightWall::HIGH - LightWall::LOW) / 2;
+    const float half = (top - LightWall::LOW) / 2;
     float t0 = 0, t1 = 1;
     const V3 axis[3] = {c.rot.f, c.rot.r, c.rot.u};
     const float size[3] = {sh.size.x / 2, sh.size.y / 2, sh.size.z / 2};
@@ -524,6 +736,7 @@ static void lightWalls(Snapshot& o, TickEvents& ev) {
             LightWall& w = walls[i];
             w.p[w.head] = c.pos - c.rot.f * LightWall::TAIL;
             w.up[w.head] = c.rot.u;
+            w.r[w.head] = c.rot.r;
             w.on[w.head] = c.supersonic && c.boosting && !c.demoed;
             w.head = (w.head + 1) % LightWall::N;
         }
@@ -531,13 +744,25 @@ static void lightWalls(Snapshot& o, TickEvents& ev) {
         CarView& c = o.cars[i];
         if (c.demoed) { safe[i] = TICK_HZ; continue; }
         if (safe[i] > 0) { safe[i]--; continue; }
-        const CarShape sh = physics::shape(c.body);
+        CarShape sh = physics::shape(c.body);
+        sh.size = sh.size * grow[i];
+        sh.offset = boxOff(i);
         for (int k = 0; k < numCars; k++) {
             const LightWall& w = walls[k];
             if (k == i) continue;
+            const float row = LightWall::row(o.cars[k].body), top = LightWall::high(o.cars[k].body);
             for (int j = 1; j < LightWall::N - 1; j++) {
-                const V3 a = w.p[w.at(j)], b = w.p[w.at(j + 1)], d = a - c.pos;
-                if (dot(d, d) > 220 * 220 || !w.solid(j) || !cuts(a, b, w.up[w.at(j)], c, sh)) continue;
+                const int from = w.at(j), to = w.at(j + 1);
+                V3 a = w.p[from], b = w.p[to];
+                const V3 d = a - c.pos;
+                if (dot(d, d) > 330 * 330 || !w.solid(j)) continue;
+                const float near = dot(d, w.r[from]) > 0 ? -row : row;  // of two walls, the one on this car's side comes first
+                bool hit = false;
+                for (float s : {near, -near}) {
+                    a = w.p[from] + w.r[from] * s; b = w.p[to] + w.r[to] * s;
+                    if ((hit = cuts(a, b, w.up[from], top, c, sh)) || row <= 0) break;
+                }
+                if (!hit) continue;
                 if (o.cars[k].team != c.team) {
                     cars[i]->Demolish();
                     c.demoed = true;
@@ -552,14 +777,14 @@ static void lightWalls(Snapshot& o, TickEvents& ev) {
                 if (deep < 0) { n = -n; deep = -deep; }
                 deep = fabsf(dot(c.rot.f, n)) * sh.size.x / 2 + fabsf(dot(c.rot.r, n)) * sh.size.y / 2 + fabsf(dot(c.rot.u, n)) * sh.size.z / 2 - deep;
                 const float in = dot(c.vel, n);
-                V3 push = n * clampf(deep, 0, 12), hit = in < 0 ? n * (-1.3f * in) : V3();
+                V3 push = n * clampf(deep, 0, 12), back = in < 0 ? n * (-1.3f * in) : V3();
                 rs::CarState s = cars[i]->GetState();
                 s.pos += rs::Vec(push.x, push.y, push.z);
-                s.vel += rs::Vec(hit.x, hit.y, hit.z);
+                s.vel += rs::Vec(back.x, back.y, back.z);
                 cars[i]->SetState(s);
                 c.pos += push;
-                c.vel += hit;
-                if (in < -200) ev.bounced |= 1 << i;
+                c.vel += back;
+                if (in < -200) { ev.bounced |= 1 << i; ev.sparkAt[i] = c.pos - n * (sh.size.y / 2); ev.sparkN[i] = n; }
                 break;
             }
             if (c.demoed) break;
@@ -569,18 +794,19 @@ static void lightWalls(Snapshot& o, TickEvents& ev) {
 
 void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     ev = TickEvents();
+    if (pinball) holdBall(ev);
     V3 before = v(arena->ball->GetState().vel);
     if (bumperRest > 0) bumperRest--;
-    else if (pinball) {
+    else if (pinball && hold.by < 0) {
         const V3 at = v(arena->ball->_internalState.pos);
-        ev.bumper = arcade::bumperShot(at, before, 2 + len(before) * TICK_DT);
+        ev.bumper = arcade::bumperShot(at, before, TICK_DT);
         if (ev.bumper >= 0) {
             arena->ball->_rigidBody.setLinearVelocity(btVector3(before.x, before.y, before.z) * UU_TO_BT);
             bumperRest = 12;
         }
     }
     const V3 rest = before + V3(0, 0, rs::RLConst::GRAVITY_Z * TICK_DT);
-    float boostBefore[MAX_CARS];
+    float boostBefore[MAX_CARS], kept[MAX_CARS];
     V3 was[MAX_CARS];
     for (int i = 0; i < numCars; i++) {
         rs::CarControls& c = cars[i]->controls;
@@ -596,16 +822,29 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         overloaded(i, ev);
         c.steer *= steerTrim(fabsf(cars[i]->_internalState.vel.Dot(cars[i]->_internalState.rotMat.forward)));
         if (freeBoost && i == 0) cars[i]->_internalState.boost = MAX_BOOST;
+        kept[i] = cars[i]->_internalState.boost;
+        const bool endless = keeps(i) && !power[i].overload && power[i].reboot <= 0;
+        if (endless) cars[i]->_internalState.boost = MAX_BOOST; else kept[i] = -1;
         boostBefore[i] = cars[i]->_internalState.boost;
-        if (magnetOn) magnetPull(i);
-        if (pinchHelp) pinchDraw(i);
+        swell(i);
+        if (magnetOn && hold.by < 0) magnetPull(i);
+        if (pinchHelp && hold.by < 0) pinchDraw(i);
+        ceilingGrip(i);
         was[i] = v(cars[i]->_internalState.vel);
     }
     demoMask = boomMask = 0;
     memset(demoBy, -1, sizeof demoBy);
+    dangerBall(ev);
     arena->Step(1);
-    hitPower(rest, ev);
-    ev.pinch = pinchCheck(was);
+    for (int i = 0; i < numCars; i++) if (kept[i] >= 0) boostBefore[i] = cars[i]->_internalState.boost = kept[i];
+    if (pinball) keepers();
+    const bool held = pinball && catches(ev);
+    if (held || hold.safe > 0) scored = -1;
+    if (held) pinch.wait = 0;
+    else {
+        hitPower(rest, ev);
+        ev.pinch = pinchCheck(was);
+    }
     ev.boomed |= boomMask;
     read(o);
 
@@ -624,7 +863,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         float gain = s.boost - boostBefore[i];
         if (gain > 0.5f && !s.isDemoed && !wasDemoed[i]) (gain > 36.5f ? ev.padBig : ev.padSmall) |= 1 << i;
         wasDemoed[i] = s.isDemoed;
-        slideRefill(i, in[i].slide);
+        if (!cars[i]->noPickup) { slideRefill(i, in[i].slide); ceilingRefill(i); }
         o.cars[i].boost = s.boost;
         sinceDodge[i] = s.isFlipping && s.hasFlipped && !wasFlipped[i] ? 0 : sinceDodge[i] + 1;
         wasFlipped[i] = s.hasFlipped;
@@ -632,7 +871,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
             ev.waved |= 1 << i;
             sinceDodge[i] = TICK_HZ;
         }
-        const bool close = magnetOn && magnetTouch(i);
+        const bool close = magnetOn && hold.by < 0 && magnetTouch(i);
         if (close || (s.isOnGround && !wasGrounded[i] && !onWheels[i] && wheelsOnBody(cars[i]) >= 3 && !magnet[i].rest)) {
             magnetRelease(i);
             ev.reset |= 1 << i;
@@ -660,7 +899,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         if (s.isOnGround) onWheels[i] = wheelsOnBody(cars[i]) == 0;  // the arena counts as landing, a ball does not
         else onWheels[i] = false;
     }
-    if (touched) ev.ballHit = dv; else if (dv > 120) ev.ballBounce = dv;
+    if (touched) ev.ballHit = dv; else if (dv > 120 && !held && ev.flung < 0) ev.ballBounce = dv;
     lightWalls(o, ev);
     if (!wallsOff) pinballParts(o, ev);
     readPowers(o);
@@ -679,6 +918,8 @@ V3 physics::padPos(int i) { return v(arena->GetBoostPads()[i]->config.pos); }
 bool physics::padBig(int i) { return arena->GetBoostPads()[i]->config.isBig; }
 #ifdef BOOSTLINE_TEST
 void testPower(int i, bool aura, bool overload, float boomer, float reboot) { power[i].aura = aura; power[i].overload = overload; power[i].boomer = boomer; power[i].reboot = reboot; }
+void testDanger(int by) { dangerBy = by; danger = arcade::DANGER_TIME; }
+void testBoost(int i, float boost) { cars[i]->_internalState.boost = boost; }
 void testMagnet(bool on) { magnetOn = on; }
 void testPinch(bool on) { pinchHelp = on; }
 float testPull() { return magnet[0].pull; }

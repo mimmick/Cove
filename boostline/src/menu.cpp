@@ -25,7 +25,7 @@ const char* const AA[] = {"Off", "2x", "4x"};
 const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
 const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend"};
 const char* const FREE_BOOST[] = {"Normal", "Unlimited"};
-const char* const BODY[] = {"Pulse", "Mainframe", "Vertex", "Cycle", "Sentry", "Halo", "Lance", "Ronin", "Arcade", "Wraith"};
+const char* const BODY[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla"};
 #define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
 #define SLIDE(label, set, lo, hi, step, fmt, ...) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
 #define DO(label, act, ...) {label, ACT, act, 0, 0, 0, nullptr, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
@@ -564,8 +564,8 @@ void Game::menuDraw() {
             for (int k = 0; k < 4; k++)
                 text(k ? 420 + k * 180.f : 200, 158 + i * 42.f, i ? 30 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
         text(200, 536, 24, W, "Boosting while supersonic leaves a light wall. It wrecks opponents and stops team-mates.");
-        text(200, 664, 22, W, "Send the ball through all three targets and the other team burns its boost, then reboots.");
-        text(200, 690, 22, W, "Pink bumpers fire it at a backboard. A BOOMER above a goal doubles your next hit.");
+        text(200, 664, 22, W, "Hit all three targets on the wall you attack and the other team burns its boost, then reboots.");
+        text(200, 690, 22, W, "Pink bumpers aim at a backboard, blue ones go high. BOOMER: bigger car, double hit. Last one back keeps goal.");
         text(200, 564, 22, DIM, "These are the default buttons. Change any of them in Settings > Controls.");
         rect(200, 596, 200, 56, Y, -14);
         text(292, 601, 42, INK, "BACK", 1);

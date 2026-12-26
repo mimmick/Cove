@@ -115,6 +115,9 @@ private:
     float crowdGain = 0;         // how strongly the stands reacted last
     uint8_t offBall = 0, offRoof = 0;  // cars in the air since a flip reset, or since they let go of the ceiling
     Flash hot, flash[MAX_CARS];  // the colour of the last special shot, on the ball and on the cars
+    Mark mark;
+    int64_t markTime = 0;        // the tick it was set
+    BallTail tail;
     float bumped[arcade::BUMPERS] = {}, pinched = 0;
     void special(const TickEvents& ev);
     void ripple(V3 at, V3 n, uint32_t color, bool ball);

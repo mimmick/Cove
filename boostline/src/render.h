@@ -7,9 +7,18 @@ constexpr int MAX_PARTICLES = 256;
 // Where a car has just been, for the light trails behind it
 struct Trail {
     static constexpr int N = 26, TICKS = 3;  // one sample every three ticks: 0.65 s
+    static constexpr float wide(int body) { return body >= FIRST_CYCLE ? 9 : 33; }
     V3 p[N], side[N], up[N];
     uint8_t on[N] = {};           // 1 supersonic, 2 boosting
     int head = 0;                 // the next sample to write
+};
+// Where the ball has just been. The faster it went there, the brighter the tail that it draws behind it.
+struct BallTail {
+    static constexpr int N = 22, TICKS = 2;
+    V3 p[N];
+    float fast[N] = {};  // 0 to 1
+    int head = 0;
+    static float heat(V3 vel) { return clampf((len(vel) - 1700) / 2300, 0, 1); }
 };
 // A shock wave where wheels met the ball. It wraps round the ball and travels with it.
 struct Pulse {
@@ -21,10 +30,12 @@ struct Pulse {
 };
 constexpr int MAX_PULSES = 6;
 constexpr uint32_t C_RESET = 0x7dffb2;  // the flip reset colour
-constexpr uint32_t C_PINCH = 0x8dff2e, C_BOOMER = 0xff2f6d, C_BUMPER = 0xff4fd8, C_TARGET = 0xe9ff4a, C_FAULT = 0xff3b30;
+constexpr uint32_t C_PINCH = 0x8dff2e, C_BOOMER = 0xff2f6d, C_BUMPER = 0xff4fd8, C_LIFT = 0x35f0ff, C_KEEP = 0xb05cff, C_TARGET = 0xe9ff4a, C_FAULT = 0xff3b30, C_MARK = 0xff1f2d;
 constexpr uint32_t C_HIT[4] = {0xffffff, 0xff3346, 0xb14cff, 0xffd02e};  // by HitKind
 // The colour that a shot leaves on a car or on the ball. It fades from 1 to 0.
 struct Flash { float t = 0; uint32_t color = 0; };
+// Where a pinched ball is about to land
+struct Mark { V3 at, n; float left = 0, whole = 1; };  // seconds to go, and at the start. Nothing shows at 0
 // How a car's body sits on its springs. Only for the eye: the physics and the hitbox know nothing of it.
 struct Sway { float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0, lean = 0; };
 struct Scene {
@@ -38,7 +49,10 @@ struct Scene {
     bool ballHidden;
     const Pulse* pulses;
     const Flash* flash;   // one for each car
+    const BallTail* tail;
+    bool keepers = false;  // whether the goals have boxes
     const float* bumped;  // for each bumper, 1 when the ball has just hit it, then falling to 0
+    Mark mark;
     float pinched = 0;    // the same for a pinch
     uint8_t charged = 0;  // cars holding a flip from the ball
     uint32_t ballHue = 0xffffff;

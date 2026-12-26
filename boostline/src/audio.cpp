@@ -106,6 +106,29 @@ bool run(Voice& v, float dt, float& out) {
         s = osc(v.ph) * .8f * fall(12) * end() + low(noise(), .5f) * .35f * fall(80) +
             (osc(t * 1245 + osc(t * 2490) * .25f * fall(8)) * .26f + osc(t * 1870) * .12f) * fall(5) * end() + osc(t * (520 + 90 * osc(t * 28))) * .13f * fall(7) * end();
         break;
+    case SFX_DANGER: {  // the ball has turned dangerous: a two-tone alarm over a roar
+        len = 1.1f;
+        const float hi = fmodf(t, .22f) < .11f ? 1 : .75f;
+        f = 740 * hi;
+        s = (osc(v.ph) + osc(v.ph * 2.01f) * .5f) * .24f * fall(1.6f) * end() + low(noise(), .12f) * .8f * fall(3) * end() + osc(t * (90 - 40 * t)) * .5f * fall(4);
+        break;
+    }
+    case SFX_PARRY:  // steel on steel, then a clear bell a fifth apart
+        len = .9f; f = 1320;
+        s = (osc(v.ph) * .28f + osc(v.ph * 1.5f) * .22f + osc(v.ph * 2.76f) * .14f * fall(9)) * fall(4) * end() + low(noise(), .8f) * .5f * fall(60);
+        break;
+    case SFX_CATCH:  // the goalkeeper has the ball: a soft slap, then a shimmer of three rising notes
+        len = .8f; f = 660 * (t < .09f ? 1 : t < .18f ? 1.25f : 1.5f);
+        s = (osc(v.ph) * .26f + osc(v.ph * 2.003f) * .12f) * fall(3.6f) * end() + osc(t * 130) * .6f * fall(22) + low(noise(), .4f) * .3f * fall(50);
+        break;
+    case SFX_FLING:  // and throws it: a whip of air with a falling tone under it
+        len = .6f; f = 240 + 700 * fall(9);
+        s = osc(v.ph) * .4f * fall(6) * end() + low(noise(), .35f) * .6f * fall(9) * end();
+        break;
+    case SFX_LIFT:  // a floor bumper: a rising whoop with an airy tail
+        len = .8f; f = 180 + 900 * (1 - fall(3.2f));
+        s = (osc(v.ph) * .3f + osc(v.ph * 1.5f) * .14f) * fall(3.5f) * end() + low(noise(), .25f) * .22f * fall(4) * end();
+        break;
     case SFX_BOOMER: {  // picked up: the charge climbs in steps, over a growl
         len = .95f;
         const float q = floorf(t * 14) / 14;

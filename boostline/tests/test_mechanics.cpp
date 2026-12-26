@@ -4,6 +4,8 @@
 #include <initializer_list>
 static int fails = 0;
 #define CHECK(c, ...) do { bool ok = (c); if (!ok) fails++; printf(ok ? "ok    " : "FAIL  "); printf(__VA_ARGS__); puts(""); } while (0)
+void testBoost(int i, float boost);
+void testPower(int i, bool aura, bool overload, float boomer, float reboot);
 void testSetCar(int i, V3 pos, V3 vel, float yaw, float pitch, float roll);
 void testHold(float speed);
 void testLift(float z, float up);
@@ -258,7 +260,7 @@ static void mechanics() {
     testDrive({roof.x, roof.y - 500, H - 17}, {0, 1200, 0}, PI / 2, 0, PI); in[0] = CarInput(); in[0].throttle = 1; run(80);
     CHECK(empty == 0 && me.boost == MAX_BOOST, "a ceiling pad fills an empty tank to %.0f", me.boost);
     int small = 0;
-    while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1) small++;
+    while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1 || arcade::inBox(0, physics::padPos(small))) small++;
     const V3 pad = physics::padPos(small);
     testDrive({pad.x, pad.y - 250, 17}, {0, 900, 0}, PI / 2, 0, 0); in[0] = CarInput();
     testLift(17, 0); testEmpty();
@@ -342,6 +344,26 @@ static void assists() {
     CHECK(resetRate[1] > resetRate[0] && resetRate[1] < 90, "flip resets come off in %.0f%% of rough tries, %.0f%% without help", resetRate[1], resetRate[0]);
     CHECK(pinchRate[1] > pinchRate[0] * 4, "pinches in %.1f%%, %.1f%% without help", pinchRate[1], pinchRate[0]);
 }
+static void marker() {
+    // Where the ball is said to hit next, against where it does
+    auto r = [] { return rand() / float(RAND_MAX) * 2 - 1; };
+    srand(3);
+    float worst = 0, late = 0; int none = 0, checked = 0;
+    for (int k = 0; k < 300; k++) {
+        put({0, 6000, 17}); testSetCar(0, {0, -7500, 17}, {}, 0, 0, 0);
+        physics::placeBall({r() * 2800, r() * 5000, 1300 + r() * 900}, norm(V3(r(), r(), r())) * (1800 + 1700 * fabsf(r()))); run(1);
+        V3 at, n; float t;
+        if (!physics::nextBounce(at, n, t)) { none++; continue; }
+        if (t < .1f) continue;
+        for (int i = 0; i < 700; i++) {
+            const V3 was = s.ballVel; run(1);
+            if (len(s.ballVel - was - V3(0, 0, -650 * TICK_DT)) < 25 && ev.bumper < 0) continue;
+            worst = fmaxf(worst, len(s.ballPos - n * 91 - at)); late = fmaxf(late, fabsf((i + 1) * TICK_DT - t)); checked++;
+            break;
+        }
+    }
+    CHECK(checked > 250 && !none && worst < 90 && late < .05f, "the marker is within %.0f uu and %.2f s of the next bounce, over %d shots", worst, late, checked);
+}
 static void extras() {
     // A full flip and a jump are not wave dashes
     onFloor(1000, {0, 0, 17}); jump(3, 8); in[0].jump = true; in[0].pitch = -1; run(3); in[0] = CarInput(); run(200);
@@ -395,7 +417,7 @@ static void pinball() {
     CHECK(!me.aura, "or until the car lands");
     // Bumpers: 80% faster, onto the backboard, for the end the ball was heading for
     float worst = 0, slowest = 9, fastest = 0; int hits = 0, bad = 0, tries = 0;
-    for (int b = 0; b < BUMPERS; b++) for (float vy : {-1500.f, -400.f, 400.f, 1500.f}) for (float vx : {900.f, 1700.f, 2600.f}) {
+    for (int b = 0; b < WALL_BUMPERS; b++) for (float vy : {-1500.f, -400.f, 400.f, 1500.f}) for (float vx : {900.f, 1700.f, 2600.f}) {
         const V3 at = bumperPos(b); const float s0 = at.x > 0 ? 1.f : -1.f, T = 700 / vx;
         put({0, 0, 17}); testSetCar(0, {0, 6000, 17}, {}, 0, 0, 0);
         physics::placeBall({at.x - s0 * 900, at.y - vy * T, at.z + 325 * T * T - 100 * T}, {s0 * vx, vy, 100});
@@ -411,6 +433,43 @@ static void pinball() {
     }
     CHECK(hits == tries && !bad && worst < 60, "%d of %d balls off a bumper meet the backboard within %.0f of its middle", hits, tries, worst);
     CHECK(slowest > 1.75f && fastest < 1.85f, "a bumper makes a ball at least %.0f%% faster, and a fast one %.0f%%", slowest * 100 - 100, fastest * 100 - 100);
+    // Floor bumpers: up to one ball short of the ceiling, with a little of the way it was going
+    float low = 9999, top = 0, keep = 0; int lifts = 0, sent = 0;
+    for (int b = WALL_BUMPERS; b < BUMPERS; b++) for (int way = 0; way < 4; way++) for (float v0 : {300.f, 1200.f, 2500.f}) for (float h : {0.f, 700.f}) {
+        const V3 at = bumperPos(b), d(cosf(way * PI / 2 + .3f), sinf(way * PI / 2 + .3f), 0);
+        const float T = h > 0 ? sqrtf(2 * h / 650) : .5f;
+        const V3 from = at - d * (v0 * T + (h > 0 ? 0 : 300)) + V3(0, 0, 93 + h);
+        if (fabsf(from.x) > X - 200) continue;  // no room for this one
+        sent++;
+        physics::placeBall(from, d * v0);
+        testSetCar(0, {0, 6000, 17}, {}, 0, 0, 0);
+        bool on = false; float peak = 0;
+        for (int i = 0; i < 600; i++) {
+            const V3 was = s.ballVel; run(1);
+            if (ev.bumper == b && !on) { on = true; lifts++; keep = fmaxf(keep, len(flat(s.ballVel) - norm(flat(was)) * fmaxf(LIFT_DRIFT, len(flat(was)) * LIFT_KEEP))); }
+            if (on) { peak = fmaxf(peak, s.ballPos.z); if (s.ballVel.z < -50) break; }
+        }
+        low = fminf(low, peak); top = fmaxf(top, peak);
+    }
+    CHECK(lifts == sent && sent > 36 && low > LIFT_TOP - 25 && top < LIFT_TOP + 25, "%d of %d balls off a floor bumper turn %.0f to %.0f below the ceiling", lifts, sent, H - BALL_R - top, H - BALL_R - low);
+    CHECK(keep < 15, "and keep 30%% of their way along the floor (within %.0f uu/s)", keep);
+    physics::kickoff(); run(60);
+    // Cars pass through all of them
+    float slowed = 0;
+    for (int b = 0; b < BUMPERS; b++) {
+        const V3 at = bumperPos(b); const bool floor = b >= WALL_BUMPERS; const float s0 = at.x > 0 ? 1.f : -1.f;
+        const V3 from = floor ? at + V3(0, -600, 17) : V3(at.x - s0 * 17, at.y - 600, at.z);
+        physics::placeBall({0, 6000, 1500}, {}); in[0] = CarInput(); in[0].throttle = 1;
+        testSetCar(0, from, {0, 1400, 0}, PI / 2, 0, floor ? 0 : s0 * PI / 2);
+        run(60);
+        slowed = fmaxf(slowed, 1400 - me.vel.y);
+    }
+    CHECK(slowed < 60, "a car drives through every bumper (at most %.0f uu/s slower)", slowed);
+    // The ceiling refills boost
+    in[0] = CarInput(); physics::placeBall({0, 6000, 93}, {}); testSetCar(0, {1500, -3000, H - 17}, {0, 1400, 0}, PI / 2, 0, PI); run(12); testBoost(0, 20); in[0].throttle = 1; run(120);
+    const float roofed = me.boost; const bool stuck = me.onGround && me.pos.z > H - 40;
+    in[0].boost = true; run(30); const float burnt = me.boost; in[0] = CarInput();
+    CHECK(stuck && roofed > 32 && roofed < 36 && burnt < roofed, "a second on the ceiling gives %.0f boost, unless it is being burnt", roofed - 20);
     // BOOMER: twice the power for one hit, a sure demolition, gone after ten seconds
     uint8_t body[2] = {0, 0};
     auto strike = [&](bool boom) {
@@ -422,6 +481,32 @@ static void pinball() {
         CHECK(has == boom && me.boomer == 0, "a hit spends the Boomer");
         return len(s.ballVel);
     };
+    // A red shot with one makes the ball dangerous to the other team, unless they parry it with a flip
+    auto danger = [&](int team, float flipAt) {
+        physics::newMatch(1, 1, body, .5f);
+        testSetCar(1, {0, 0, 17}, {}, -PI / 2, 0, 0); in[0] = in[1] = CarInput(); testPower(0, false, false, 9, 0);
+        put({-600, 3000, 1000}, {900, 0, 100}); physics::placeBall({-270, 3000, 1010}, {});
+        in[0].pitch = -1; in[0].jump = true; int made = 0;
+        for (int i = 0; i < 40; i++) { run(1); in[0].jump = false; made |= ev.danger == 0; }
+        if (team == 0) { testSetCar(0, {0, 0, 17}, {}, 0, 0, 0); testSetCar(1, {0, 6000, 17}, {}, 0, 0, 0); }
+        const int who = team ? 1 : 0;
+        physics::placeBall({0, -2500, 110}, {0, 2500, 60});
+        float speed = 0; int out = 0;
+        for (int i = 0; i < 150; i++) {
+            const float left = (-150 - s.ballPos.y) / 2500;
+            in[who].jump = flipAt > 0 && (left < flipAt + .12f && (left > flipAt + .05f || left < flipAt) && left > flipAt - .04f);
+            in[who].pitch = in[who].jump ? -1 : 0;
+            const float was = s.ballVel.y; run(1);
+            if (ev.parried >> who & 1) out |= 2;
+            if (ev.demoed >> who & 1) { out |= 1; speed = s.ballVel.y / was; }
+        }
+        in[0] = in[1] = CarInput();
+        return made ? out + (speed > .98f ? 4 : 0) : -1;
+    };
+    int dead = danger(1, 0), parried = danger(1, .1f), early = danger(1, .55f), mate = danger(0, 0);
+    CHECK(dead == 5, "a dangerous ball demolishes an opponent and rolls on (%d)", dead);
+    CHECK(parried == 2 && early == 5, "a flip just in time parries it, and one half a second early does not (%d, %d)", parried, early);
+    CHECK(mate == 0, "it leaves its own team alone (%d)", mate);
     const float plain = strike(false), doubled = strike(true);
     CHECK(doubled > plain * 1.8f && doubled < plain * 2.15f, "a Boomer hits twice as hard (%.0f against %.0f uu/s)", doubled, plain);
     in[1] = CarInput();
@@ -441,10 +526,11 @@ static void pinball() {
     physics::newMatch(1, 1, body, .5f);
     int over = -1, got = 0;
     for (int k = 0; k < TARGETS; k++) {
-        put({targetPos(k).x, -600, 17}); testSetCar(0, {targetPos(k).x, -600, targetPos(k).z}, {0, 1500, 0}, PI / 2, 0, 0);
+        const V3 at = targetPos(0, k);
+        testSetCar(0, at + V3(0, -900, 0), {0, 1500, 0}, PI / 2, 0, 0); in[0] = CarInput();
         testSetCar(1, {3000, 3000, 17}, {}, PI / 2, 0, 0);
-        physics::placeBall(targetPos(k) + V3(0, -420, 0), {});
-        for (int i = 0; i < 40; i++) { run(1); got += ev.target >= 0; if (ev.overload >= 0) over = ev.overload; }
+        physics::placeBall(at + V3(0, -700, 60), {});
+        for (int i = 0; i < 90; i++) { run(1); got += ev.target >= 0; if (ev.overload >= 0) over = ev.overload; }
     }
     CHECK(got == 3 && over == 1 && s.cars[1].overload && !me.overload, "three targets overload the other team (%d hit, team %d)", got, over);
     testSetCar(1, {0, -5000, 17}, {}, PI / 2, 0, 0); in[1].throttle = -1; in[1].slide = true;
@@ -462,6 +548,97 @@ static void pinball() {
     CHECK(s.cars[1].boosting, "and then it works again");
     in[1] = CarInput(); physics::newMatch(1, 0, body, .5f);
 }
+// The goalkeeper: who it is, its boost, the ball that sticks to it and the ways that it lets go. And how a Boomer makes a car grow
+void keeper() {
+    using field::Y;
+    using namespace arcade;
+    uint8_t body[4] = {0, 0, 0, 0};
+    const auto &me = s.cars[0], &mate = s.cars[1], &foe = s.cars[2];
+    auto stage = [&](V3 a, V3 b, V3 ball, V3 speed) {
+        physics::newMatch(2, 2, body, .5f);
+        for (CarInput& i : in) i = CarInput();
+        testSetCar(0, a, {}, PI / 2, 0, 0);
+        testSetCar(1, b, {}, PI / 2, 0, 0);
+        testSetCar(2, {-2500, 3000, 17}, {}, -PI / 2, 0, 0);
+        testSetCar(3, {-2900, 3000, 17}, {}, -PI / 2, 0, 0);
+        physics::placeBall(ball, speed);
+        run(2);
+    };
+    stage({300, 300 - Y, 17}, {-300, 900 - Y, 17}, {0, 0, 600}, {});
+    const bool back = me.keeper && !mate.keeper;
+    testSetCar(0, {300, 0, 17}, {}, PI / 2, 0, 0); run(2);
+    const bool next = !me.keeper && mate.keeper;
+    testSetCar(2, {-300, 600 - Y, 17}, {}, PI / 2, 0, 0); run(2);
+    CHECK(back && next && !foe.keeper, "the team's car that is farthest back in its own box keeps goal (%d %d %d)", back, next, foe.keeper);
+    testSetCar(1, {0, 60 - Y, 1200}, {}, 0, PI / 2, 0); run(2);
+    CHECK(mate.keeper, "also on the wall above the goal");
+    // Boost never runs down in the box, and what it had is still there outside
+    stage({0, 300 - Y, 17}, {0, 0, 17}, {2000, 2000, 600}, {});
+    in[0].throttle = -1; in[0].boost = false; const float shown = me.boost;
+    testSetCar(0, {0, 1000 - Y, 1200}, {}, PI / 2, PI / 2, 0); in[0].boost = true; run(20);
+    const float inside = me.boost; const bool burns = me.boosting;
+    testSetCar(0, {0, 2500 - Y, 17}, {}, PI / 2, 0, 0); in[0] = CarInput(); run(2);
+    CHECK(shown == MAX_BOOST && inside == MAX_BOOST && burns && me.boost == 100, "boost is endless in the box (%.0f, %.0f), and its own is kept (%.0f)", shown, inside, me.boost);
+    // A shot into its hands
+    stage({0, 60 - Y, 17}, {2000, 0, 17}, {0, 700 - Y, 100}, {0, -2500, 0});
+    int caught = -1, dropped = -1, goals = 0; float held = 0, far = 0; bool behind = false;
+    for (int i = 0; i < 700; i++) {
+        in[0] = CarInput(); if (caught >= 0 && s.holder == 0) { in[0].throttle = me.pos.y > -Y - 420 ? -1 : 0; in[0].slide = false; }
+        run(1);
+        if (ev.caught >= 0) caught = ev.caught;
+        if (s.holder == 0) { held += 1 / 120.f; far = fmaxf(far, len(s.ballPos - me.pos)); behind |= s.ballPos.y < -Y - 100; goals += ev.goalFor >= 0; }
+        if (ev.dropped >= 0) { dropped = ev.dropped; break; }
+    }
+    CHECK(caught == 0 && dropped == 0 && fabsf(held - HOLD_TIME) < .05f, "a shot sticks to the goalkeeper and lets go by itself after %.2f s", held);
+    CHECK(far < 330 && behind && !goals, "it stays within %.0f of the car, and over the line it is no goal (%d, %d)", far, behind, goals);
+    // A flip flings it, whichever way that is
+    float worst = 1, least = 1e9f; int flung = 0, again = 0;
+    for (float yaw : {PI / 2, 0.f, PI * .75f})
+        for (V3 stick : {V3(1, 0, 0), V3(0, 1, 0), V3(.7f, -.7f, 0), V3(-1, 0, 0)}) {
+            stage({0, 700 - Y, 17}, {2000, 0, 17}, {0, 700 - Y, 230}, {0, 0, -100});
+            testSetCar(0, {0, 700 - Y, 17}, {}, yaw, 0, 0); 
+            for (int i = 0; i < 120 && s.holder != 0; i++) run(1);
+            run(20);
+            if (s.holder != 0) { printf("miss %.1f %.1f %.1f: %d %.2f\n", yaw, stick.x, stick.y, s.holder, me.pos.z); continue; }
+            in[0].jump = true; run(6); in[0].jump = false; run(3);
+            const V3 to = norm(flat(me.rot.f * stick.x + me.rot.r * stick.y));
+            in[0].jump = true; in[0].pitch = -stick.x; in[0].yaw = stick.y;
+            for (int i = 0; i < 8; i++) { run(1); if (ev.flung == 0) { flung++; break; } }
+            in[0] = CarInput(); run(4);
+            worst = fminf(worst, dot(norm(flat(s.ballVel)), to));
+            least = fminf(least, len(s.ballVel));
+            for (int i = 0; i < 60; i++) { run(1); again += s.holder >= 0; }
+        }
+    CHECK(flung == 12 && worst > .97f && least > 2300 && !again, "a flip flings it that way (%d of 12, off by at most %.0f degrees, at least %.0f uu/s)", flung, acosf(fminf(worst, 1)) * 57.3f, least);
+    // Also out of the goal, without scoring on the way
+    stage({0, 60 - Y, 17}, {2000, 0, 17}, {0, 700 - Y, 100}, {0, -2500, 0});
+    in[0].throttle = -1; goals = 0; float deep = 0;
+    for (int i = 0; i < 200 && me.pos.y > -Y - 380; i++) run(1);
+    const bool had = s.holder == 0; in[0] = CarInput(); run(30);
+    in[0].jump = true; run(6); in[0].jump = false; run(3); in[0].jump = true; in[0].pitch = -1;
+    for (int i = 0; i < 160; i++) { run(1); deep = fminf(deep, s.ballPos.y); goals += ev.goalFor >= 0; if (i == 8) in[0] = CarInput(); }
+    CHECK(had && deep < -Y - 100 && s.ballPos.y > -Y + 300 && !goals, "a flip gets it out of the goal without a goal (from %.0f behind the line)", -deep - Y);
+    // Everyone else plays on as ever
+    stage({0, 2000 - Y, 17}, {2000, 0, 17}, {0, 2000 - Y, 230}, {0, 0, -100});
+    run(60); const bool out = s.holder < 0;
+    testSetCar(2, {600, 500 - Y, 17}, {}, 0, 0, 0); physics::placeBall({600, 500 - Y, 230}, {0, 0, -100}); run(60);
+    CHECK(out && s.holder < 0, "the ball sticks to nobody outside the box, nor to an opponent in it");
+    // A Boomer
+    physics::newMatch(1, 1, body, .5f); in[0] = in[1] = CarInput();
+    auto width = [&] {  // how close another car's nose gets to its side
+        testSetCar(0, {0, 2000, 17}, {}, PI / 2, 0, 0); testSetCar(1, {500, 2000, 17}, {}, PI, 0, 0); in[1].throttle = .3f;
+        float x = 500; for (int i = 0; i < 200; i++) { run(1); x = fminf(x, s.cars[1].pos.x - me.pos.x); if (len(me.vel) > 20) break; }
+        in[1] = CarInput(); return x;
+    };
+    physics::placeBall({2500, -2000, 100}, {});
+    const float thin = width();
+    testSetCar(0, boomerPos(0), {}, 0, 0, 0); run(40); const float size = me.size;
+    const float wide = width(); testSetCar(1, {2000, 0, 17}, {}, 0, 0, 0); testSetCar(0, {0, 1000, 17}, {}, PI / 2, 0, 0); run(60);
+    const float still = me.pos.z;
+    testPower(0, false, false, 0, 0); run(60);
+    CHECK(size == GROW && me.size == 1 && wide > thin + 10 && fabsf(still - 17) < 3, "a Boomer makes a car %.0f%% bigger, hitbox too (%.0f against %.0f), and it stays on its wheels (%.0f)", (size - 1) * 100, wide, thin, still);
+    physics::newMatch(1, 0, body, .5f);
+}
 int main() {
     physics::init();
     uint8_t b[1] = {0};
@@ -469,8 +646,10 @@ int main() {
     handling();
     mechanics();
     extras();
+    marker();
     pinball();
     assists();
+    keeper();
     printf("%d failed\n", fails);
     return fails != 0;
 }

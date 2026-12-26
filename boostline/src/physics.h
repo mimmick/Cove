@@ -14,6 +14,8 @@ struct CarView {
     bool overload = false;  // the other team hit all three targets: it can only burn its boost, flat out
     float reboot = 0;       // then the seconds until it can use boost again
     float boomer = 0;       // seconds left of a Boomer
+    float size = 1;         // it grows while it has one
+    bool keeper = false;    // its team's goalkeeper
     float flipLeft = 0;  // share of the flip timer still to run, 1 when it has not started
 };
 struct Snapshot {
@@ -22,7 +24,12 @@ struct Snapshot {
     CarView cars[MAX_CARS];
     int numCars = 0;
     uint64_t pads = 0;  // bit set = boost pad ready
+    int8_t holder = -1;        // the goalkeeper that the ball sticks to, or -1
+    float hold = 0;            // seconds left of that
+    int8_t dangerBy = -1;      // the car that made the ball dangerous to the other team, or -1
+    float danger = 0;          // seconds left of that
     uint8_t boomers = 3;       // bit set = there to be picked up
+    float boomerIn[arcade::BOOMERS] = {};  // seconds until each one is back
     uint8_t targets[2] = {};   // the ones each team has hit
 };
 struct CarInput {
@@ -46,9 +53,13 @@ struct TickEvents {
     int lastTouch = -1;
     uint8_t walled = 0;       // cars that a light wall demolished
     uint8_t bounced = 0;      // and those that ran into a team-mate's
+    V3 sparkAt[MAX_CARS], sparkN[MAX_CARS];  // where, and the way out
     HitKind hit = HIT_PLAIN;  // what kind of shot lastTouch has just made
     uint8_t aura = 0, boomed = 0;    // cars that hit with the power of a flip reset, or spent their Boomer
     uint8_t boomer = 0;       // cars that picked one up
+    int danger = -1;          // the car that has just made the ball dangerous
+    uint8_t parried = 0;      // cars that have flipped through it
+    int caught = -1, flung = -1, dropped = -1;  // the goalkeeper that has just caught the ball, flung it or let go of it
     int bumper = -1, target = -1;    // what the ball has just run into
     int overload = -1;        // the team whose boost has just been overloaded
     uint8_t down = 0, up = 0; // cars whose boost has run dry after that, and those whose is back
@@ -58,12 +69,14 @@ struct CarShape {  // hitbox, for building the car model
     float frontRad, backRad;
 };
 
-// What a car leaves behind while it boosts at supersonic speed. It stands for four
-// seconds, demolishes opponents and stops team-mates. Its owner drives through it.
+// What a car leaves behind while it boosts at supersonic speed. It stands for four seconds, demolishes opponents and stops
+// team-mates. Its owner drives through it. A light cycle leaves one wall, and a car two lower ones, behind its rows of wheels.
 struct LightWall {
-    static constexpr int N = 120, TICKS = 4;  // one post every four ticks
-    static constexpr float LOW = -14, HIGH = 32, TAIL = 46;
-    V3 p[N], up[N];
+    static constexpr int N = 60, TICKS = 8;  // one post every eight ticks
+    static constexpr float LOW = -20, TAIL = 46;
+    static constexpr float high(int body) { return body >= FIRST_CYCLE ? 37 : 28; }
+    static constexpr float row(int body) { return body >= FIRST_CYCLE ? 0 : 31; }  // from the middle of a car to each of its walls
+    V3 p[N], up[N], r[N];
     uint8_t on[N] = {};  // whether the wall runs through this post
     int head = 0;        // the next post to write
     // k = 1 is the newest. The wall between posts k and k + 1:
@@ -80,6 +93,9 @@ void kickoff();                          // also turns gravity back on
 void gravity(bool on);
 void setUnlimitedBoost(bool on);
 void placeBall(V3 pos, V3 vel);
+// Where the ball will next meet the arena if nobody touches it, which way the surface faces there, and in how many seconds.
+// It asks the collision mesh, curves included, and the bumpers. False if that is more than five seconds away.
+bool nextBounce(V3& at, V3& normal, float& seconds);
 void blast(V3 centre);                   // goal explosion pushes the cars
 void tick(const CarInput* in, Snapshot& out, TickEvents& ev);
 void read(Snapshot& out);

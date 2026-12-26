@@ -133,18 +133,6 @@ void buildArena(ArenaMesh& out) {
         }
     }
 
-    for (int i = 0; i < arcade::BUMPERS; i++) {  // the bumpers: a dome on the wall each
-        const V3 c = arcade::bumperPos(i);
-        const float s = c.x > 0 ? -1.f : 1.f;
-        auto dome = [&](int ring, int k) {
-            const float r = arcade::BUMPER_R * ring / 4, a = 2 * float(M_PI) * k / 20;
-            const float rise = sqrtf(arcade::BUMPER_BALL * arcade::BUMPER_BALL - r * r) - arcade::BUMPER_BALL + arcade::BUMPER_RISE;
-            return V3(c.x + s * rise, c.y + r * cosf(a), c.z + r * sinf(a));
-        };
-        for (int ring = 0; ring < 4; ring++)
-            for (int k = 0; k < 20; k++) b.quad(dome(ring, k), dome(ring + 1, k), dome(ring + 1, k + 1), dome(ring, k + 1), {s, 0, 0}, S_BUMPER, uint8_t(ring));
-    }
-
     for (float sy : {-1.f, 1.f}) {
         for (float sx : {-1.f, 1.f}) {
             float x = sx * GOAL_X;
@@ -176,27 +164,43 @@ void buildArena(ArenaMesh& out) {
     }
 }
 
-int arcade::bumperShot(V3 p, V3& v, float ahead) {
+int arcade::bumperAt(V3 p, V3 v, float seconds) {
     for (int i = 0; i < BUMPERS; i++) {
-        const V3 b = bumperPos(i);
-        const V3 n = p - (b + V3(copysignf(BUMPER_BALL - BUMPER_RISE, b.x), 0, 0));
-        if (dot(v, n) > -30 * len(n) || len(n) > BUMPER_BALL + BALL_R + ahead) continue;
-        const float end = fabsf(v.y) > 60 ? copysignf(1, v.y) : copysignf(1, b.y);
-        const V3 to = V3(0, end * (Y - BALL_R), (GOAL_Z + H) / 2) - p;
-        // The flight takes T seconds, with gravity and the ball's drag. A longer flight starts slower, so halving finds the
-        // one with the right speed. The longest allowed still clears the ceiling, and lifts a slow ball all the way there.
-        constexpr float G = 650, DRAG = .0305f;
-        const float speed = fminf(len(v) * BUMPER_BOOST, BALL_TOP);
-        float lo = .3f, hi = 2.4f;
-        auto shot = [&](float T) {
-            const float reach = (1 - expf(-DRAG * T)) / DRAG;
-            return V3(to.x / reach, to.y / reach, (to.z + G * (T - reach) / DRAG) / reach);
-        };
-        for (int k = 0; k < 14; k++) { const float T = (lo + hi) / 2; (len(shot(T)) > speed ? lo : hi) = T; }
-        v = shot(hi);
-        return i;
+        const V3 up = bumperNormal(i), d = p - (bumperPos(i) - up * (BUMPER_BALL - BUMPER_RISE)), n = norm(d);
+        const float into = -dot(v, n);
+        if (into > (i < WALL_BUMPERS ? 30 : 5) && dot(d, up) > 0 && len(d) < BUMPER_BALL + BALL_R + 2 + into * seconds) return i;
     }
     return -1;
+}
+
+int arcade::bumperShot(V3 p, V3& v, float seconds) {
+    constexpr float G = 650, DRAG = .0305f;
+    const int i = bumperAt(p, v, seconds);
+    if (i < 0) return i;
+    if (i >= WALL_BUMPERS) {
+        const V3 along(v.x, v.y, 0);
+        float lo = 0, hi = 3000;
+        for (int k = 0; k < 14; k++) {  // the speed that rises that far against the drag
+            const float mid = (lo + hi) / 2;
+            (mid / DRAG - G / (DRAG * DRAG) * logf(1 + DRAG * mid / G) < LIFT_TOP - p.z ? lo : hi) = mid;
+        }
+        v = norm(along) * (len(along) > 1 ? fmaxf(LIFT_DRIFT, len(along) * LIFT_KEEP) : 0.f);
+        v.z = hi;
+        return i;
+    }
+    const float end = fabsf(v.y) > 60 ? copysignf(1, v.y) : copysignf(1, bumperPos(i).y);
+    const V3 to = V3(0, end * (Y - BALL_R), (GOAL_Z + H) / 2) - p;
+    // The flight takes T seconds, with gravity and the ball's drag. A longer flight starts slower, so halving finds the
+    // one with the right speed. The longest allowed still clears the ceiling, and lifts a slow ball all the way there.
+    const float speed = fminf(len(v) * BUMPER_BOOST, BALL_TOP);
+    float lo = .3f, hi = 2.4f;
+    auto shot = [&](float T) {
+        const float reach = (1 - expf(-DRAG * T)) / DRAG;
+        return V3(to.x / reach, to.y / reach, (to.z + G * (T - reach) / DRAG) / reach);
+    };
+    for (int k = 0; k < 14; k++) { const float T = (lo + hi) / 2; (len(shot(T)) > speed ? lo : hi) = T; }
+    v = shot(hi);
+    return i;
 }
 
 void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling) {

@@ -12,7 +12,25 @@ struct BallPath {
 void predictBall(const Snapshot& s, BallPath& out);
 void timeCars(const Snapshot& s, BallPath& path, int skill);  // fills in reach, once for all the bots to share
 
+// One way to jump into a ball that is low enough to reach without flying. tests/train_bots.cpp tries thousands of them on the
+// real physics, and src/bot_moves.h holds the best for each height of the ball and each speed.
+struct Move {
+    uint8_t lead;          // ticks before reaching the ball that it starts
+    uint8_t hold, second;  // ticks that jump is held, and the tick of the second jump, or 0 for none
+    int8_t tilt, flip;     // the stick while in the air, and during the second jump: -1 noses down, 1 up
+    uint8_t kind, rate;    // the shot that it makes, and how many tries in a hundred do
+    static constexpr int HEIGHTS = 4, SPEEDS = 4;
+    static constexpr float HEIGHT[HEIGHTS] = {93, 150, 215, 290}, SPEED[SPEEDS] = {600, 1100, 1600, 2150};
+    // `side` turns a flip towards a ball that is not straight ahead
+    void play(int t, float side, CarInput& o) const {
+        o.jump = t < hold || (second && t >= second && t < second + 4);
+        o.pitch = second && t >= second ? (t < second + 4 ? flip : 0) : tilt;
+        o.yaw = flip < 0 && second && t >= second && t < second + 4 ? side : 0;
+    }
+};
 enum Role : uint8_t { FIRST, SECOND, THIRD };  // on the ball, supporting, last man back
+// What a flight is for: a plain hit, a Boomer, a pinch against a wall, or wheels first, to jump off the ball
+enum Flight : uint8_t { F_HIT, F_BOOMER, F_PINCH, F_WHEELS };
 
 // Each team rotates: one car challenges, the next supports, the last covers the
 // goal. A car that has had its go drops back behind the others by the far side.
@@ -23,16 +41,22 @@ struct Bot {
     float dodgePitch = 0, dodgeYaw = 0, aim = 0, flipSide = 0;
     int hop = 0;                  // ticks into a jump over a light wall
     bool alert = true;            // whether it is watching for them
-    bool forBoomer = false;       // whether an aerial goes for a Boomer instead of the ball
+    Flight flight = F_HIT;
+    int8_t move = -1;             // the ground shot that a dodge plays, an index into MOVES, or -1 for a plain one
+    bool viaBumper = false;       // shooting at a bumper, for a breakaway
+    bool twice = false;           // whether a flight starts with a second jump
+    int parry = 0;                // ticks into a flip against a dangerous ball
+    int kick = 0;                 // ticks left of a jump off the ball
     float airLeft = 0;            // seconds until an aerial meets it
-    V3 airTarget, lastF, lastR;
+    V3 airTarget, airWay, lastF, lastR;  // where it meets the ball, and which way it hits it
     uint32_t rng = 1;
     CarInput out;
     // A few times a second. bots is everyone's bot, so that they agree on who goes
     void think(const Snapshot& s, const BallPath& path, int me, int skill, const Bot* bots);
     void act(const Snapshot& s, int me);  // every tick
 private:
-    void fly(const CarView& c);
+    void fly(const CarView& c, V3 ball);
+    bool takeOff(const CarView& c, Flight f, V3 at, V3 way, float T);
     bool wallAhead(const Snapshot& s, int me) const;
 };
 constexpr int BOT_SKILLS = 4;

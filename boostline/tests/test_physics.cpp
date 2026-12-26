@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
     Snapshot s; TickEvents ev; CarInput in[6] = {};
 
     physics::newMatch(1, 0, bodies, 0.5f);
-    physics::placeBall({2000, 0, 1500}, {0, 0, -1});
+    physics::placeBall({600, 0, 1500}, {0, 0, -1});
     for (int i = 0; i < 120 * 12; i++) physics::tick(in, s, ev);
     CHECK(fabsf(s.ballPos.z - 93.15f) < 1.5f, "ball settles on the floor at z=%.2f", s.ballPos.z);
 

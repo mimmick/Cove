@@ -115,6 +115,7 @@ void Game::kickoff() {
     memset(saveTime, 0, sizeof saveTime);
     resets = offBall = offRoof = stunt = 0;
     hueTo = pinched = 0;
+    mark = Mark();
     hot = Flash();
     for (Flash& f : flash) f = Flash();
     for (float& b : bumped) b = 0;
@@ -401,7 +402,6 @@ void Game::events(const TickEvents& e) {
     }
     audio::engine(clampf(speed, 0, 1), throttle, boosting, alive);
     auto jolt = [&](int car, float k) { for (int p = 0; p < numPlayers; p++) if (car < 0 || players[p].car == car) players[p].shake = fmaxf(players[p].shake, k); };
-    auto cheer = [&](int car, const char* what, uint32_t color) { for (Player& p : players) if (int(&p - players) < numPlayers && p.car == car) { p.cheer = what; p.cheerColor = color; p.cheerTime = 1.3f; } };
     auto isPlayer = [&](int car) { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return true; return false; };
     if (e.ballHit > 60) {
         audio::play(SFX_HIT, clampf(e.ballHit / 1500, .25f, 1) * loud(cur.ballPos) * 1.4f);
@@ -435,6 +435,16 @@ void Game::events(const TickEvents& e) {
         touched(e.lastTouch);
     }
     if (e.lastTouch >= 0) hueTo = cur.cars[e.lastTouch].team ? 1 : -1;
+    const float heat = BallTail::heat(cur.ballVel);
+    if (tickCount % BallTail::TICKS == 0) {
+        tail.p[tail.head] = cur.ballPos;
+        tail.fast[tail.head] = heat;
+        tail.head = (tail.head + 1) % BallTail::N;
+        if (heat > 0 && rnd() * .5f + .5f < .35f + heat * .65f) {  // embers stream off it and hang in the air
+            const V3 out = V3(rnd(), rnd(), rnd());
+            emit(cur.ballPos - norm(cur.ballVel) * 70 + out * 55, cur.ballVel * .12f + out * (160 + 240 * heat), 9 + 9 * heat, .35f + .4f * heat, rnd() > .2f ? rgba(C_WHITE) : rgba(hot.t > .15f ? hot.color : hueTo ? NEON[hueTo > 0] : 0xb9a8ff));
+        }
+    }
     if (tickCount % 3 == 0 && phase == P_LIVE && len(cur.ballVel) > 700)  // wisps shaken off by a fast ball
         emit(cur.ballPos + V3(rnd(), rnd(), rnd()) * 60, cur.ballVel * .35f + V3(rnd(), rnd(), rnd()) * 90, 9, .55f, tickCount % 2 ? rgba(C_WHITE) : rgba(hot.t > .15f ? hot.color : hueTo ? NEON[hueTo > 0] : 0xb9a8ff));
     if (e.lastTouch == 0) shot = len(cur.ballVel);
@@ -449,7 +459,7 @@ void Game::events(const TickEvents& e) {
             const CarView& c = cur.cars[i];
             Trail& t = trails[i];
             t.p[t.head] = c.pos - c.rot.f * 34 - c.rot.u * 6;
-            t.side[t.head] = c.rot.r * 36;
+            t.side[t.head] = c.rot.r * Trail::wide(c.body);
             t.up[t.head] = c.rot.u;
             t.on[t.head] = c.demoed ? 0 : uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0));
             t.head = (t.head + 1) % Trail::N;
@@ -457,7 +467,6 @@ void Game::events(const TickEvents& e) {
     if (e.pinch >= 0) {
         hot = flash[e.pinch] = {1, C_PINCH};
         pinched = 1;
-        cheer(e.pinch, "PINCH!", C_PINCH);
         audio::play(SFX_PINCH, fmaxf(loud(cur.ballPos), isPlayer(e.pinch) ? .8f : .2f));
         const V3 n = norm(cur.ballVel), a = norm(cross(n, fabsf(n.z) < .8f ? V3(0, 0, 1) : V3(1, 0, 0)));
         burst(cur.ballPos, cur.ballVel * .25f, a, cross(n, a), 16, 700, 12, .4f, rgba(C_PINCH));
@@ -471,7 +480,11 @@ void Game::events(const TickEvents& e) {
         if (c.demoed && !(e.demoed >> i & 1)) continue;
         const float g = isPlayer(i) ? 1 : loud(c.pos) * .8f;
         if (e.jumped >> i & 1) audio::play(SFX_JUMP, g);
-        if (e.bounced >> i & 1) audio::play(SFX_HIT, g * .8f);
+        if (e.bounced >> i & 1) {  // sparks fly where it meets the light
+            audio::play(SFX_HIT, g * .8f);
+            const V3 n = e.sparkN[i], way = cur.cars[i].vel * .6f;
+            for (int k = 0; k < 12; k++) emit(e.sparkAt[i], way + n * (150 + 250 * fabsf(rnd())) + V3(rnd(), rnd(), rnd() + .6f) * 260, 9, .4f, k & 1 ? C_WHITE | 0xff000000 : rgba(NEON[cur.cars[i].team]));
+        }
         if (e.padBig >> i & 1) audio::play(SFX_PAD_BIG, g);
         if (e.padSmall >> i & 1) audio::play(SFX_PAD, g);
         if (e.demoed >> i & 1) {
@@ -566,10 +579,8 @@ void Game::special(const TickEvents& e) {
         const uint8_t bit = 1 << by;
         const bool boom = e.boomed & bit, aura = e.aura & bit;
         if (e.hit || boom || aura) {
-            static const char* const WORD[4] = {"RESET POWER!", "RED SHOT!", "PURPLE SHOT!", "GOLD SHOT!"};
             const uint32_t color = boom ? C_BOOMER : e.hit ? C_HIT[e.hit] : C_RESET;
             hot = flash[by] = {1, color};
-            cheer(by, boom ? "BOOM!" : WORD[e.hit], color);
             if (e.hit) audio::play(Sfx(SFX_RED + e.hit - 1), near(by));
             if (aura) audio::play(SFX_AURA, near(by));
             const V3 n = norm(b - c.pos);
@@ -608,11 +619,13 @@ void Game::special(const TickEvents& e) {
         if (e.up >> i & 1) { audio::play(SFX_UP, near(i)); cheer(i, "BOOST ONLINE", NEON[c.team]); flash[i] = {1, NEON[c.team]}; ring(c.pos, c.vel, c.rot.u, 14, 500, NEON[c.team]); }
     }
     if (e.bumper >= 0) {
-        const V3 at = bumperPos(e.bumper), n(at.x > 0 ? -1 : 1, 0, 0);
+        const V3 at = bumperPos(e.bumper), n = bumperNormal(e.bumper);
+        const uint32_t color = e.bumper < WALL_BUMPERS ? C_BUMPER : C_LIFT;
         bumped[e.bumper] = 1;
         audio::play(SFX_BUMPER, fmaxf(.45f, loud(b)) * 1.3f);
-        ripple(at + n * (BUMPER_RISE + 6), n, C_BUMPER, false);
-        ring(b, cur.ballVel * .2f, n, 18, 900, C_BUMPER);
+        ripple(at + n * (BUMPER_RISE + 6), n, color, false);
+        ring(b, cur.ballVel * .2f, n, 18, 900, color);
+        if (e.bumper >= WALL_BUMPERS) audio::play(SFX_LIFT, fmaxf(.45f, loud(b)));
         crowd(SFX_OOH, .8f, 1);
     }
     if (e.ballBounce > 130 && e.bumper < 0) {  // off the frame of a goal, which rings by how hard it was hit
@@ -623,12 +636,54 @@ void Game::special(const TickEvents& e) {
             ring(len(b - bar) < len(b - post) ? bar : post, {}, {0, b.y > 0 ? -1.f : 1.f, 0}, 10, 500, NEON[b.y > 0]);
         }
     }
+    if (e.caught >= 0) {
+        audio::play(SFX_CATCH, fmaxf(.5f, loud(b)));
+        flash[e.caught] = {1, C_KEEP};
+        ring(b, {}, norm(b - cur.cars[e.caught].pos), 26, 750, C_KEEP, 14);
+        burst(b, {}, {1, 0, 0}, {0, 0, 1}, 14, 420, 15, .5f, rgba(C_KEEP));
+    }
+    if (e.flung >= 0) {
+        audio::play(SFX_FLING, fmaxf(.6f, loud(b)));
+        const V3 n = norm(cur.ballVel);
+        for (int k = 0; k < 2; k++) ring(b, cur.ballVel * (.15f + .2f * k), n, 22, 700 + 300 * k, k ? C_WHITE : C_KEEP, 15);
+        burst(b, cur.ballVel * .3f, {1, 0, 0}, {0, 0, 1}, 16, 600, 16, .5f, rgba(C_KEEP));
+    }
+    if (e.dropped >= 0) audio::play(SFX_FIZZLE, fmaxf(.4f, loud(b)));
+    if (e.danger >= 0) {
+        audio::play(SFX_DANGER, 1);
+        for (int k = 0; k < 2; k++) ring(b, cur.ballVel * .4f, norm(cur.ballVel + V3(0, 0, k * 900)), 24, 1100 + 500 * k, k ? C_YELLOW : C_MARK, 18);
+        if (mode == M_MATCH) feedAdd(e.danger, -1, "DANGER BALL");
+    }
+    if (cur.danger > 0) {
+        if (int(cur.danger * 3) != int(prev.danger * 3)) audio::play(SFX_TICK, fmaxf(.35f, loud(b)));  // it can be heard coming
+        for (int k = 0; k < 2; k++) emit(b + V3(rnd(), rnd(), rnd()) * 80, cur.ballVel * .1f + V3(rnd(), rnd(), rnd() + .4f) * 330, 17, .6f, rgba(k ? C_MARK : rnd() > 0 ? C_YELLOW : C_WHITE));
+    }
+    for (int i = 0; i < cur.numCars; i++)
+        if (e.parried >> i & 1) {
+            audio::play(SFX_PARRY, fmaxf(.5f, near(i)));
+            const V3 n = norm(b - cur.cars[i].pos);
+            flash[i] = hot = {1, C_WHITE};
+            ripple(n * -91, -n, C_WHITE, true);
+            ring(b - n * 91, {}, n, 26, 1300, C_WHITE, 15);
+            ring(cur.cars[i].pos, cur.cars[i].vel, cur.cars[i].rot.u, 16, 700, NEON[cur.cars[i].team]);
+            for (Player& p : players) p.shake = fmaxf(p.shake, .7f * loud(b));
+            crowd(SFX_CHEER, .9f, 0);
+            if (mode == M_MATCH) feedAdd(i, -1, "PARRY");
+        }
+    // A pinched ball shows where it will land, until it does or somebody gets there first. A dangerous one shows every landing
+    if (e.pinch >= 0 || e.danger >= 0 || (cur.danger > 0 && (e.lastTouch >= 0 || e.bumper >= 0 || e.ballBounce > 0 || !markTime))) { mark = Mark(); markTime = tickCount; }
+    const bool fresh = markTime && tickCount - markTime < 12;  // it may still be touching the car
+    if (markTime && (markTime == tickCount || (mark.left > 0 && tickCount % 6 == 0) || fresh)) {
+        float t;
+        if (physics::nextBounce(mark.at, mark.n, t)) { mark.whole = fmaxf(mark.whole * (mark.left > 0), t); mark.left = t; } else mark = Mark();
+    } else mark.left = fmaxf(0, mark.left - TICK_DT);
+    if (markTime && !fresh && (e.lastTouch >= 0 || e.bumper >= 0 || e.ballBounce > 0 || mark.left <= 0 || phase != P_LIVE)) { mark = Mark(); markTime = 0; }
     if (e.target >= 0) {
         const int by = e.lastTouch >= 0 ? e.lastTouch : touch[0] < 0 ? touch[1] : touch[1] < 0 || passTime[0] > passTime[1] ? touch[0] : touch[1];
         const int team = by >= 0 ? cur.cars[by].team : 0;
         const int got = e.overload >= 0 ? TARGETS : __builtin_popcount(cur.targets[team]);
         audio::play(Sfx(SFX_TARGET1 + got - 1), 1);
-        const V3 at = targetPos(e.target);
+        const V3 at = targetPos(team, e.target);
         ring(at, {}, norm(cur.ballVel + V3(0, 1, 0)), 20, 800, NEON[team]);
         ripple(at, norm(cur.ballVel + V3(0, 1, 0)), NEON[team], false);
         if (by >= 0) {
@@ -840,7 +895,7 @@ void Game::hud(const Snapshot& s, const Player& p) {
     if (b > .005f) gfx::arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), off ? rgba(0x8f8ab8) : me.overload ? rgba(blink ? C_FAULT : C_YELLOW) : me.boost > 33 ? rgba(C_YELLOW) : rgba(0xff5a3c));
     if (off) snprintf(t, sizeof t, "%.1f", me.reboot); else snprintf(t, sizeof t, "%d", int(me.boost + .5f));
     gfx::text(cx - 2, cy - 30, 54, rgba(off ? 0xc9c4ec : C_WHITE), t, 1);
-    gfx::text(cx - 2, cy + 26, 20, me.overload || off ? rgba(C_FAULT, blink ? 255 : 150) : rgba(C_YELLOW), off ? "REBOOT" : me.overload ? "OVERLOAD" : "BOOST", 1);
+    gfx::text(cx - 2, cy + 26, 20, me.overload || off ? rgba(C_FAULT, blink ? 255 : 150) : rgba(me.keeper ? C_KEEP : C_YELLOW), off ? "REBOOT" : me.overload ? "OVERLOAD" : me.keeper ? "KEEPER" : "BOOST", 1);
     if (me.supersonic) gfx::text(cx - 2, cy + 58, 22, rgba(C_WHITE), "SUPERSONIC", 1);
     gfx::rect(52, H - 80, 134, 32, rgba(C_INK, 215), -8);
     gfx::text(116, H - 77, 24, p.ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), p.ballCam ? "BALL CAM" : "CAR CAM", 1);
@@ -870,6 +925,11 @@ void Game::hud(const Snapshot& s, const Player& p) {
         gfx::rect(midX - 84, H - 72, 168 * me.boomer / arcade::BOOMER_TIME, 4, rgba(C_BOOMER), -1);
         snprintf(t, sizeof t, "BOOMER  %.0f", ceilf(me.boomer));
         gfx::text(midX - 4, H - 97, 23, rgba(C_BOOMER), t, 1);
+    }
+    if (s.holder == p.car) {  // the ball sticks to this car
+        gfx::rect(midX - 150, H - 140, 300, 32, rgba(C_INK, 215), -8);
+        gfx::rect(midX - 150, H - 110, 300 * s.hold / arcade::HOLD_TIME, 5, rgba(C_KEEP), -1);
+        gfx::text(midX - 4, H - 139, 24, rgba(0xd9a6ff), "FLIP TO THROW IT", 1);
     }
     if (p.cheerTime > 0 && p.cheer) {  // pops up, then drifts away
         const float in = clampf((1.3f - p.cheerTime) * 9, 0, 1), size = 46 + 16 * (1 - in), y = H * .27f - 26 * (1 - fminf(1, p.cheerTime * 2.5f));
@@ -1039,7 +1099,9 @@ void Game::world() {
     sc.pulses = pulses;
     sc.flash = flash;
     sc.bumped = bumped;
+    sc.tail = &tail;
     sc.pinched = pinched;
+    sc.mark = mark;
     sc.charged = resets;
     sc.parts = parts;
     sc.numParts = MAX_PARTICLES;
@@ -1051,7 +1113,8 @@ void Game::world() {
         auto part = [&](int s) { const uint32_t n = 0xb9a8ff, t = NEON[hue > 0]; return uint32_t(lerpf(float(n >> s & 255), float(t >> s & 255), fabsf(hue))); };
         // and glows in that of a special shot for a moment
         auto warm = [&](int s) { return uint32_t(lerpf(float(part(s)), float(hot.color >> s & 255), fminf(1, hot.t * 1.6f) * .95f)) << s; };
-        sc.ballHue = warm(0) | warm(8) | warm(16);
+        sc.keepers = true;
+        sc.ballHue = cur.holder >= 0 ? C_KEEP : cur.danger > 0 ? C_MARK : warm(0) | warm(8) | warm(16);
     }
     sc.ballHidden = phase == P_GOAL;
     memcpy(sc.wheelSpin, wheelSpin, sizeof wheelSpin);
