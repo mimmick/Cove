@@ -5,6 +5,8 @@
 enum Sfx : uint8_t { SFX_MOVE, SFX_SELECT, SFX_BACK, SFX_COUNT_LOW, SFX_COUNT_GO, SFX_JUMP, SFX_HIT, SFX_BOUNCE,
                      SFX_PAD, SFX_PAD_BIG, SFX_GOAL, SFX_DEMO, SFX_WHISTLE,
                      SFX_SONIC, SFX_RESET, SFX_WARN, SFX_FLOAT, SFX_LAND, SFX_SLICE, SFX_PINCH,
+                     SFX_RED, SFX_PURPLE, SFX_GOLD, SFX_AURA, SFX_CLANG, SFX_BUMPER, SFX_BOOMER, SFX_BOOM, SFX_FIZZLE, SFX_TICK,
+                     SFX_TARGET1, SFX_TARGET2, SFX_TARGET3, SFX_OVERLOAD, SFX_DOWN, SFX_UP,
                      SFX_CHEER, SFX_OOH, SFX_GASP, SFX_CLAP,  // the crowd: these steer it instead of starting a sound
                      SFX_TOTAL };
 namespace audio {

@@ -21,6 +21,9 @@ struct Player {
     float steep = 0;                  // 1 while the view points far up, fading for a moment afterwards
     float yaw = 0, pitch = 0;         // where the camera is headed, before the right stick is added
     float blend = 0, run = 0, fast = 0, lookYaw = 0, lookPitch = 0, shake = 0;
+    const char* cheer = nullptr;      // a word for what they have just done
+    uint32_t cheerColor = 0;
+    float cheerTime = 0;
     bool ballCam = true, rear = false, camDown = false, jumpBlocked = false;
     float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
 };
@@ -111,7 +114,10 @@ private:
     int64_t crowdTime = 0;
     float crowdGain = 0;         // how strongly the stands reacted last
     uint8_t offBall = 0, offRoof = 0;  // cars in the air since a flip reset, or since they let go of the ceiling
-    float hot = 0;               // 1 when the ball has just been pinched, and then it cools
+    Flash hot, flash[MAX_CARS];  // the colour of the last special shot, on the ball and on the cars
+    float bumped[arcade::BUMPERS] = {}, pinched = 0;
+    void special(const TickEvents& ev);
+    void ripple(V3 at, V3 n, uint32_t color, bool ball);
     uint8_t stunt = 0;           // cars whose last touch came out of one of those
     int64_t passTime[2] = {}, assistTime[2] = {}, saveTime[MAX_CARS] = {};
     uint8_t resets = 0;          // cars whose flip in hand came from the ball

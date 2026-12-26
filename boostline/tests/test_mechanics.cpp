@@ -340,7 +340,7 @@ static void assists() {
     }
     testMagnet(true); testPinch(true);
     CHECK(resetRate[1] > resetRate[0] && resetRate[1] < 90, "flip resets come off in %.0f%% of rough tries, %.0f%% without help", resetRate[1], resetRate[0]);
-    CHECK(pinchRate[1] > pinchRate[0] && pinchRate[1] - pinchRate[0] < 10, "pinches in %.1f%%, %.1f%% without help", pinchRate[1], pinchRate[0]);
+    CHECK(pinchRate[1] > pinchRate[0] * 4, "pinches in %.1f%%, %.1f%% without help", pinchRate[1], pinchRate[0]);
 }
 static void extras() {
     // A full flip and a jump are not wave dashes
@@ -364,6 +364,104 @@ static void extras() {
     CHECK(slide(false, false, 1) < .5f, "nor does turning without it");
     CHECK(slide(true, true, 1) < got, "nor does it pay for boosting");
 }
+// The coloured shots, and the pinball side of the arena
+static void pinball() {
+    using namespace arcade;
+    using namespace field;
+    // Shots: a flip into the ball with the nose, one that meets it with the tail, and a jump off it with the belly
+    auto shot = [](HitKind want, const char* name, float yaw, float pitch, V3 at, V3 vel, V3 ball, float stick, int wait = 0) {
+        put(at, vel, yaw, pitch, 0);
+        physics::placeBall(ball, {});
+        HitKind got = HIT_PLAIN;
+        in[0] = CarInput(); run(wait); in[0].jump = true; in[0].pitch = stick; run(1);
+        if (ev.lastTouch == 0) got = ev.hit;
+        for (int i = 0; i < 45; i++) { in[0].jump = false; run(1); if (ev.lastTouch == 0 && ev.hit) got = ev.hit; }
+        CHECK(got == want, "%s: kind %d, the ball leaves at %.0f uu/s", name, got, len(s.ballVel));
+    };
+    shot(HIT_RED, "a front flip into the ball is a red shot", 0, 0, {0, 0, 1000}, {900, 0, 0}, {330, 0, 1010}, -1);
+    shot(HIT_GOLD, "a back flip into it a gold one", PI, 0, {0, 0, 1000}, {900, 0, 0}, {330, 0, 1010}, 1);
+    shot(HIT_PURPLE, "a jump off it a purple one", 0, 0, {0, 0, 1140}, {0, 0, -250}, {0, 0, 1000}, 0, 11);
+    put({0, 0, 17}, {1200, 0, 0}); physics::placeBall({500, 0, 93}, {}); in[0].throttle = 1;
+    int kinds = 0; for (int i = 0; i < 60; i++) { run(1); kinds += ev.hit != HIT_PLAIN; }
+    CHECK(!kinds && s.ballVel.x > 800, "driving into it has no colour");
+    // A flip reset: 30% more power until the flip is over or the wheels are down
+    auto reset = [] { put({0, 0, 1200}, {0, 0, 400}, 0, 0, PI); testSpent(); physics::placeBall({0, 0, 1420}, {0, 0, 200}); for (int i = 0; i < 60 && !me.aura; i++) run(1); return me.aura; };
+    CHECK(reset(), "a flip reset charges the car");
+    run(30);
+    in[0].pitch = -1; in[0].jump = true; run(2); in[0].jump = false; run(20);
+    const bool during = me.aura; physics::placeBall({3000, 4200, 1800}, {}); run(90);
+    CHECK(during && !me.aura, "the charge lasts through the flip it brings, and no longer");
+    reset(); run(20); testDrive({0, -2000, 60}, {0, 0, -300}, 0, 0, 0); run(40);
+    CHECK(!me.aura, "or until the car lands");
+    // Bumpers: 80% faster, onto the backboard, for the end the ball was heading for
+    float worst = 0, slowest = 9, fastest = 0; int hits = 0, bad = 0, tries = 0;
+    for (int b = 0; b < BUMPERS; b++) for (float vy : {-1500.f, -400.f, 400.f, 1500.f}) for (float vx : {900.f, 1700.f, 2600.f}) {
+        const V3 at = bumperPos(b); const float s0 = at.x > 0 ? 1.f : -1.f, T = 700 / vx;
+        put({0, 0, 17}); testSetCar(0, {0, 6000, 17}, {}, 0, 0, 0);
+        physics::placeBall({at.x - s0 * 900, at.y - vy * T, at.z + 325 * T * T - 100 * T}, {s0 * vx, vy, 100});
+        bool on = false; tries++;
+        for (int i = 0; i < 480; i++) {
+            const float speed = len(s.ballVel); run(1);
+            if (ev.bumper == b) { on = true; hits++; const float k = len(s.ballVel) / speed; slowest = fminf(slowest, k); if (speed > 2300) fastest = fmaxf(fastest, k); }
+            else if (on && fabsf(s.ballPos.y) > Y - 105) {
+                worst = fmaxf(worst, fmaxf(fabsf(s.ballPos.z - (GOAL_Z + H) / 2), fabsf(s.ballPos.x)));
+                bad += s.ballPos.y * vy < 0; break;
+            }
+        }
+    }
+    CHECK(hits == tries && !bad && worst < 60, "%d of %d balls off a bumper meet the backboard within %.0f of its middle", hits, tries, worst);
+    CHECK(slowest > 1.75f && fastest < 1.85f, "a bumper makes a ball at least %.0f%% faster, and a fast one %.0f%%", slowest * 100 - 100, fastest * 100 - 100);
+    // BOOMER: twice the power for one hit, a sure demolition, gone after ten seconds
+    uint8_t body[2] = {0, 0};
+    auto strike = [&](bool boom) {
+        physics::newMatch(1, 1, body, .5f);
+        testSetCar(1, {0, -3000, 17}, {}, 0, 0, 0);
+        testSetCar(0, boom ? boomerPos(1) : V3(0, 3000, 1000), {}, 0, 0, 0); run(1);
+        const bool has = me.boomer > 0;
+        put({0, 0, 1000}, {1100, 0, 100}); physics::placeBall({330, 0, 1000}, {}); in[0] = CarInput(); run(30);
+        CHECK(has == boom && me.boomer == 0, "a hit spends the Boomer");
+        return len(s.ballVel);
+    };
+    const float plain = strike(false), doubled = strike(true);
+    CHECK(doubled > plain * 1.8f && doubled < plain * 2.15f, "a Boomer hits twice as hard (%.0f against %.0f uu/s)", doubled, plain);
+    in[1] = CarInput();
+    auto bump = [&](bool boom) {
+        physics::newMatch(1, 1, body, .5f);
+        testSetCar(0, boom ? boomerPos(0) : V3(0, 3000, 1000), {}, 0, 0, 0); run(1);
+        testSetCar(1, {0, 2000, 17}, {}, PI / 2, 0, 0); put({-500, 2000, 17}, {1000, 0, 0}); in[0] = CarInput(); in[0].throttle = 1;
+        for (int i = 0; i < 60; i++) { run(1); if (ev.demoed & 2) return (ev.boomed & 1) ? 2 : 1; }
+        return 0;
+    };
+    const int off = bump(false), on = bump(true);
+    CHECK(off == 0 && on == 2, "bumping an opponent with it is a demolition at any speed (%d, %d)", off, on);
+    testSetCar(0, boomerPos(1), {}, 0, 0, 0); run(1);
+    const float had = me.boomer; run(1100); const float left = me.boomer; run(110);
+    CHECK(had > 9.9f && left > .5f && me.boomer == 0, "it wears off after ten seconds");
+    // Targets: all three make the other team burn its boost, which then takes three seconds to come back
+    physics::newMatch(1, 1, body, .5f);
+    int over = -1, got = 0;
+    for (int k = 0; k < TARGETS; k++) {
+        put({targetPos(k).x, -600, 17}); testSetCar(0, {targetPos(k).x, -600, targetPos(k).z}, {0, 1500, 0}, PI / 2, 0, 0);
+        testSetCar(1, {3000, 3000, 17}, {}, PI / 2, 0, 0);
+        physics::placeBall(targetPos(k) + V3(0, -420, 0), {});
+        for (int i = 0; i < 40; i++) { run(1); got += ev.target >= 0; if (ev.overload >= 0) over = ev.overload; }
+    }
+    CHECK(got == 3 && over == 1 && s.cars[1].overload && !me.overload, "three targets overload the other team (%d hit, team %d)", got, over);
+    testSetCar(1, {0, -5000, 17}, {}, PI / 2, 0, 0); in[1].throttle = -1; in[1].slide = true;
+    run(60); const bool forced = s.cars[1].boosting && s.cars[1].vel.y > 300;
+    int ticks = 0; while (s.cars[1].reboot <= 0 && ticks < 1200) { run(1); ticks++; }
+    CHECK(forced && s.cars[1].boost == 0, "it burns all it has and cannot brake");
+    int small = 0; while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1) small++;
+    const V3 pad = physics::padPos(small);
+    testSetCar(1, {pad.x, pad.y - 200, 17}, {0, 900, 0}, PI / 2, 0, 0); in[1] = CarInput(); in[1].boost = true;
+    bool used = false; ticks = 0;
+    const float b0 = 100; float most = 0;
+    while (s.cars[1].reboot > 0 && ticks < 600) { run(1); ticks++; used |= s.cars[1].boosting; most = fmaxf(most, s.cars[1].boost); }
+    CHECK(!used && most <= b0 && ticks > 230, "while it reboots (%.1f s so far) it neither uses boost nor picks any up", ticks / 120.f);
+    run(5);
+    CHECK(s.cars[1].boosting, "and then it works again");
+    in[1] = CarInput(); physics::newMatch(1, 0, body, .5f);
+}
 int main() {
     physics::init();
     uint8_t b[1] = {0};
@@ -371,6 +469,7 @@ int main() {
     handling();
     mechanics();
     extras();
+    pinball();
     assists();
     printf("%d failed\n", fails);
     return fails != 0;

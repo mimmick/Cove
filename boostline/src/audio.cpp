@@ -75,6 +75,66 @@ bool run(Voice& v, float dt, float& out) {
         len = .75f; f = 46 + 900 * fall(26);
         s = osc(v.ph) * .75f * fall(5) * end() + low(saw(v.ph * 1.5f) + noise() * .8f, .06f + .5f * fall(14)) * .5f * fall(7) * end() + osc(t * (1900 - 900 * t)) * .1f * fall(12) * end();
         break;
+    // The coloured hits, on top of the thump of the ball
+    case SFX_RED:  // a fiery swipe downwards
+        len = .34f; f = 190 + 620 * fall(13);
+        s = low(saw(v.ph) + saw(v.ph * 1.02f) + noise() * .7f, .08f + .5f * fall(9)) * .42f * end() * end();
+        break;
+    case SFX_PURPLE:  // a bubble of a note that bends up, with a wobble
+        len = .42f; f = 220 + 900 * t + 30 * osc(t * 22);
+        s = (osc(v.ph + osc(v.ph * .5f) * .5f) * .34f + osc(v.ph * 2.01f) * .1f) * fminf(1, t * 90) * end();
+        break;
+    case SFX_GOLD: {  // a handful of coins: four quick bells climbing a chord
+        len = .75f;
+        static const float notes[4] = {1047, 1319, 1568, 2093};
+        const int n = t < .15f ? int(t / .05f) : 3;
+        const float k = t < .15f ? fmodf(t, .05f) : t - .15f;
+        f = notes[n];
+        s = osc(v.ph + osc(v.ph * 3.01f) * .35f / (1 + k * 14)) * .24f * end() * end() + osc(t * 3135) * .06f * end();
+        break;
+    }
+    case SFX_AURA:  // the power of a flip reset lets go: a ringing sweep
+        len = .5f; f = 330 + 1300 * t * t * 4;
+        s = (bell(1.5f, .4f) * .22f + low(noise(), .3f) * .12f) * end();
+        break;
+    case SFX_CLANG:  // the crossbar: a steel tube, whose tones do not belong to one another
+        len = 1.3f; f = 407;
+        s = (osc(v.ph) * .36f * fall(2.2f) + osc(v.ph * 2.756f) * .3f * fall(4) + osc(v.ph * 5.404f) * .2f * fall(8) + osc(v.ph * 8.933f) * .12f * fall(16)) * end() + low(noise(), .6f) * .4f * fall(90);
+        break;
+    case SFX_BUMPER:  // the solenoid's thump, then the bell and a spring
+        len = .55f; f = 70 + 240 * fall(30);
+        s = osc(v.ph) * .8f * fall(12) * end() + low(noise(), .5f) * .35f * fall(80) +
+            (osc(t * 1245 + osc(t * 2490) * .25f * fall(8)) * .26f + osc(t * 1870) * .12f) * fall(5) * end() + osc(t * (520 + 90 * osc(t * 28))) * .13f * fall(7) * end();
+        break;
+    case SFX_BOOMER: {  // picked up: the charge climbs in steps, over a growl
+        len = .95f;
+        const float q = floorf(t * 14) / 14;
+        f = 82 + 330 * q;
+        s = low(saw(v.ph) + saw(v.ph * 1.012f) + saw(v.ph * .5f), .07f + .3f * t) * .34f * fminf(1, t * 25) * fminf(1, (len - t) * 7) + osc(t * (41 + 20 * t)) * .4f * end();
+        break;
+    }
+    case SFX_BOOM:  // and let loose: a cannon
+        len = 1.3f; f = 34 + 170 * fall(11);
+        s = osc(v.ph) * 1.05f * fall(2.6f) * end() + low(noise(), .04f + .5f * fall(12)) * 1.3f * fall(4) * end() + low(saw(t * 70), .3f) * .2f * fall(6);
+        break;
+    case SFX_FIZZLE: len = .5f; f = 300 * fall(5) + 40; s = low(saw(v.ph) + noise() * .8f, .15f) * .22f * end() * end(); break;
+    case SFX_TICK: len = .07f; f = 1480; s = low(osc(v.ph) > 0 ? 1.f : -1.f, .5f) * .13f * end(); break;
+    case SFX_TARGET1: case SFX_TARGET2: case SFX_TARGET3: {  // one note higher for each target of the three
+        static const float notes[3] = {784, 988, 1175};
+        len = .6f; f = notes[v.s - SFX_TARGET1] * (t < .07f ? 1 : 1.5f);
+        s = (bell(2, .4f) * .26f + low(osc(v.ph) > 0 ? 1.f : -1.f, .3f) * .07f) * end() * end();
+        break;
+    }
+    case SFX_OVERLOAD:  // a siren over an engine that runs away
+        len = 1.7f; f = 330 + 190 * osc(t * 3.2f);
+        s = low(saw(v.ph) + saw(v.ph * 1.01f) * .8f, .2f) * .22f * fminf(1, (len - t) * 4) + low(saw(t * (60 + 160 * t)) + noise() * .5f, .12f) * .28f * fminf(1, t * 6) * end();
+        break;
+    case SFX_DOWN: len = 1.1f; f = 24 + 420 * fall(4.5f); s = low(saw(v.ph) + saw(v.ph * .502f) + noise() * .25f, .05f + .3f * fall(5)) * .42f * end(); break;
+    case SFX_UP: {  // the propulsion starts again: three beeps, then a hum that catches
+        len = .8f; f = t < .36f ? 523 + 131 * int(t / .12f) : 90 + 260 * (t - .36f);
+        s = t < .36f ? osc(v.ph) * .2f * (fmodf(t, .12f) < .07f ? 1.f : 0.f) : low(saw(v.ph) + saw(v.ph * 1.5f), .16f) * .3f * fminf(1, (t - .36f) * 12) * end();
+        break;
+    }
     default: return false;
     }
     v.ph += f * dt;

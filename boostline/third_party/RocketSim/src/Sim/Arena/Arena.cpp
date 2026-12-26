@@ -368,7 +368,7 @@ void Arena::_BtCallback_OnCarCarCollision(Car* car1, Car* car2, btManifoldPoint&
 						isDemo = false;
 						break;
 					default:
-						isDemo = state.isSupersonic;
+						isDemo = state.isSupersonic || car1->boomer; // Boostline: or with a Boomer
 					}
 
 					if (isDemo && !_mutatorConfig.enableTeamDemos)
@@ -724,7 +724,7 @@ void Arena::Step(int ticksToSimulate) {
 				if (_config.useCustomBoostPads) {
 					// TODO: This is quite slow, we should use a sorting method of some sort
 					// Boostline: skip cars that can't take boost, as the grid does
-					if (car->_internalState.isDemoed || car->_internalState.boost >= RLConst::BOOST_MAX)
+					if (car->_internalState.isDemoed || car->noPickup || car->_internalState.boost >= RLConst::BOOST_MAX)
 						continue;
 					// Boostline: nor pads well out of reach
 					const Vec carPos = car->_rigidBody.getWorldTransform().m_origin;

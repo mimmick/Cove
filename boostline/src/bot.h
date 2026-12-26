@@ -23,7 +23,8 @@ struct Bot {
     float dodgePitch = 0, dodgeYaw = 0, aim = 0, flipSide = 0;
     int hop = 0;                  // ticks into a jump over a light wall
     bool alert = true;            // whether it is watching for them
-    float airLeft = 0;            // seconds until an aerial meets the ball
+    bool forBoomer = false;       // whether an aerial goes for a Boomer instead of the ball
+    float airLeft = 0;            // seconds until an aerial meets it
     V3 airTarget, lastF, lastR;
     uint32_t rng = 1;
     CarInput out;

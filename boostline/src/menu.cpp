@@ -564,6 +564,8 @@ void Game::menuDraw() {
             for (int k = 0; k < 4; k++)
                 text(k ? 420 + k * 180.f : 200, 158 + i * 42.f, i ? 30 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
         text(200, 536, 24, W, "Boosting while supersonic leaves a light wall. It wrecks opponents and stops team-mates.");
+        text(200, 664, 22, W, "Send the ball through all three targets and the other team burns its boost, then reboots.");
+        text(200, 690, 22, W, "Pink bumpers fire it at a backboard. A BOOMER above a goal doubles your next hit.");
         text(200, 564, 22, DIM, "These are the default buttons. Change any of them in Settings > Controls.");
         rect(200, 596, 200, 56, Y, -14);
         text(292, 601, 42, INK, "BACK", 1);

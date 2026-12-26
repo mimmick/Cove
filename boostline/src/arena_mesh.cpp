@@ -1,4 +1,5 @@
 #include "arena_mesh.h"
+#include "arcade.h"
 using namespace field;
 
 namespace {
@@ -10,7 +11,7 @@ struct Edge { float cx, cy, nx, ny, ramp; bool mouthStart; float round = FILLET;
 Edge flatEdge(V3 p, V3 n, float ramp, bool mouth = false) { return {p.x - n.x * FILLET, p.y - n.y * FILLET, n.x, n.y, ramp, mouth}; }
 V3 facing(float degrees) { return V3(cosf(degrees * float(M_PI) / 180), sinf(degrees * float(M_PI) / 180), 0); }
 // Where the side wall and the end wall meet the corner wall
-V3 cornerSide() { const float y = (CORNER - X) / (1 - SIDE_TAN); return {CORNER - y, y, 0}; }
+V3 cornerSide() { const float y = (CORNER - X - SIDE_TAN * FLAT) / (1 - SIDE_TAN); return {CORNER - y, y, 0}; }
 V3 cornerEnd() { const float x = (CORNER - Y - END_TAN * BEND) / (1 - END_TAN); return {x, CORNER - x, 0}; }
 
 // Ramps of the back wall tighten towards the posts
@@ -22,35 +23,32 @@ float backRamp(float x) {
 
 void outline(std::vector<Edge>& o) {
     const V3 S = cornerSide(), C = cornerEnd();
-    // Each corner of the outline, counter-clockwise: where, the way the wall faces after it, how round, how many pieces
-    struct Corner { V3 p; float after, round; int seg; };
-    const Corner v[14] = {{S, 45, FILLET, 6}, {C, 82, FILLET, 6}, {{BEND, Y, 0}, 90, 1200, 3},
-                          {{-BEND, Y, 0}, 98, 1200, 3}, {{-C.x, C.y, 0}, 135, FILLET, 6}, {{-S.x, S.y, 0}, 174, FILLET, 6}, {{-X, 0, 0}, 186, 3000, 6},
-                          {{-S.x, -S.y, 0}, 225, FILLET, 6}, {{-C.x, -C.y, 0}, 262, FILLET, 6}, {{-BEND, -Y, 0}, 270, 1200, 3},
-                          {{BEND, -Y, 0}, 278, 1200, 3}, {{C.x, -C.y, 0}, 315, FILLET, 6}, {{S.x, -S.y, 0}, 354, FILLET, 6}, {{X, 0, 0}, 366, 3000, 6}};
+    const float MID = (RAMP + RAMP_BACK) / 2, POSTS = -1;
+    // Each corner of the outline, counter-clockwise: where, the way the wall faces after it, how round, how many pieces, and
+    // the ramp from its start to its end. The ramps tighten from the side walls round to the back walls, and again at the posts.
+    struct Corner { V3 p; float after, round; int seg; float ramp0, ramp1; };
+    const Corner v[16] = {
+        {{S.x, S.y, 0}, 45, FILLET, 6, RAMP, MID},    {{C.x, C.y, 0}, 82, FILLET, 6, MID, RAMP_BACK},
+        {{BEND, Y, 0}, 90, 1200, 3, POSTS, POSTS},    {{-BEND, Y, 0}, 98, 1200, 3, POSTS, POSTS},
+        {{-C.x, C.y, 0}, 135, FILLET, 6, RAMP_BACK, MID}, {{-S.x, S.y, 0}, 174, FILLET, 6, MID, RAMP},
+        {{-X, FLAT, 0}, 180, 3000, 6, RAMP, RAMP},    {{-X, -FLAT, 0}, 186, 3000, 6, RAMP, RAMP},
+        {{-S.x, -S.y, 0}, 225, FILLET, 6, RAMP, MID}, {{-C.x, -C.y, 0}, 262, FILLET, 6, MID, RAMP_BACK},
+        {{-BEND, -Y, 0}, 270, 1200, 3, POSTS, POSTS}, {{BEND, -Y, 0}, 278, 1200, 3, POSTS, POSTS},
+        {{C.x, -C.y, 0}, 315, FILLET, 6, RAMP_BACK, MID}, {{S.x, -S.y, 0}, 354, FILLET, 6, MID, RAMP},
+        {{X, -FLAT, 0}, 360, 3000, 6, RAMP, RAMP},    {{X, FLAT, 0}, 366, 3000, 6, RAMP, RAMP}};
     float before = 6;
-    for (int i = 0; i < 14; i++) {
+    for (int i = 0; i < 16; i++) {
         const V3 n0 = facing(before), n1 = facing(v[i].after), c = v[i].p - (n0 + n1) * (v[i].round / (1 + dot(n0, n1)));
         for (int s = 0; s <= v[i].seg; s++) {
-            const V3 n = facing(lerpf(before, v[i].after, float(s) / v[i].seg));
-            const bool side = i == 5 || i == 6 || i == 7 || i == 12 || i == 13 || i == 0;
-            // Ramps tighten from the side walls round to the back walls
-            const float t = float(s) / v[i].seg, x = fabsf(c.x + n.x * v[i].round);
-            const float ramp = i == 1 || i == 8 ? lerpf((RAMP + RAMP_BACK) / 2, RAMP_BACK, t) : i == 4 || i == 11 ? lerpf(RAMP_BACK, (RAMP + RAMP_BACK) / 2, t)
-                             : i == 0 || i == 7 ? lerpf(RAMP, (RAMP + RAMP_BACK) / 2, t) : i == 5 || i == 12 ? lerpf((RAMP + RAMP_BACK) / 2, RAMP, t) : side ? RAMP : backRamp(x);
-            o.push_back({c.x, c.y, n.x, n.y, ramp, false, v[i].round});
+            const float t = float(s) / v[i].seg;
+            const V3 n = facing(lerpf(before, v[i].after, t));
+            o.push_back({c.x, c.y, n.x, n.y, v[i].ramp0 < 0 ? backRamp(fabsf(c.x + n.x * v[i].round)) : lerpf(v[i].ramp0, v[i].ramp1, t), false, v[i].round});
         }
-        before = v[i].after >= 360 ? v[i].after - 360 : v[i].after;
-        if (i == 1 || i == 8) {  // where the ramp starts to tighten
-            const float q = i == 1 ? 1.f : -1.f;
-            o.push_back(flatEdge({q * 1344, q * (Y - END_TAN * (1344 - BEND)), 0}, n1, RAMP_BACK));
-        }
-        if (i == 3 || i == 10) {
-            const float q = i == 3 ? 1.f : -1.f;
-            o.push_back(flatEdge({-q * 1344, q * (Y - END_TAN * (1344 - BEND)), 0}, n1, RAMP_BACK));
-        }
-        if (i == 2 || i == 9) {  // Split the back walls at the goal posts
-            const float q = i == 2 ? 1.f : -1.f;
+        before = v[i].after > 360 ? v[i].after - 360 : v[i].after;
+        const float q = i < 8 ? 1.f : -1.f, slope = q * (Y - END_TAN * (1344 - BEND));
+        if (i % 8 == 1) o.push_back(flatEdge({q * 1344, slope, 0}, n1, RAMP_BACK));   // where the ramp starts to tighten
+        if (i % 8 == 3) o.push_back(flatEdge({-q * 1344, slope, 0}, n1, RAMP_BACK));
+        if (i % 8 == 2) {  // Split the back walls at the goal posts
             const V3 n(0, q, 0);
             o.push_back(flatEdge({q * 960, q * Y, 0}, n, RAMP_POST));
             o.push_back(flatEdge({q * GOAL_X, q * Y, 0}, n, RAMP_POST, true));
@@ -135,6 +133,18 @@ void buildArena(ArenaMesh& out) {
         }
     }
 
+    for (int i = 0; i < arcade::BUMPERS; i++) {  // the bumpers: a dome on the wall each
+        const V3 c = arcade::bumperPos(i);
+        const float s = c.x > 0 ? -1.f : 1.f;
+        auto dome = [&](int ring, int k) {
+            const float r = arcade::BUMPER_R * ring / 4, a = 2 * float(M_PI) * k / 20;
+            const float rise = sqrtf(arcade::BUMPER_BALL * arcade::BUMPER_BALL - r * r) - arcade::BUMPER_BALL + arcade::BUMPER_RISE;
+            return V3(c.x + s * rise, c.y + r * cosf(a), c.z + r * sinf(a));
+        };
+        for (int ring = 0; ring < 4; ring++)
+            for (int k = 0; k < 20; k++) b.quad(dome(ring, k), dome(ring + 1, k), dome(ring + 1, k + 1), dome(ring, k + 1), {s, 0, 0}, S_BUMPER, uint8_t(ring));
+    }
+
     for (float sy : {-1.f, 1.f}) {
         for (float sx : {-1.f, 1.f}) {
             float x = sx * GOAL_X;
@@ -166,6 +176,29 @@ void buildArena(ArenaMesh& out) {
     }
 }
 
+int arcade::bumperShot(V3 p, V3& v, float ahead) {
+    for (int i = 0; i < BUMPERS; i++) {
+        const V3 b = bumperPos(i);
+        const V3 n = p - (b + V3(copysignf(BUMPER_BALL - BUMPER_RISE, b.x), 0, 0));
+        if (dot(v, n) > -30 * len(n) || len(n) > BUMPER_BALL + BALL_R + ahead) continue;
+        const float end = fabsf(v.y) > 60 ? copysignf(1, v.y) : copysignf(1, b.y);
+        const V3 to = V3(0, end * (Y - BALL_R), (GOAL_Z + H) / 2) - p;
+        // The flight takes T seconds, with gravity and the ball's drag. A longer flight starts slower, so halving finds the
+        // one with the right speed. The longest allowed still clears the ceiling, and lifts a slow ball all the way there.
+        constexpr float G = 650, DRAG = .0305f;
+        const float speed = fminf(len(v) * BUMPER_BOOST, BALL_TOP);
+        float lo = .3f, hi = 2.4f;
+        auto shot = [&](float T) {
+            const float reach = (1 - expf(-DRAG * T)) / DRAG;
+            return V3(to.x / reach, to.y / reach, (to.z + G * (T - reach) / DRAG) / reach);
+        };
+        for (int k = 0; k < 14; k++) { const float T = (lo + hi) / 2; (len(shot(T)) > speed ? lo : hi) = T; }
+        v = shot(hi);
+        return i;
+    }
+    return -1;
+}
+
 void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling) {
     std::vector<Edge> e;
     outline(e);
@@ -180,9 +213,10 @@ void wallLines(std::vector<V3>& q, float w) {
     outline(e);
     const V3 S = cornerSide(), C = cornerEnd();
     for (float s : {-1.f, 1.f}) {
-        up.push_back(flatEdge({s * (X - 3000 * (1 / SIDE_C - 1)), 0, 0}, {s, 0, 0}, RAMP));
-        for (int i = 1; i <= 5; i++)
-            for (float t : {-1.f, 1.f}) up.push_back(flatEdge({s * halfWidth(i * GRID), t * i * GRID, 0}, {s * SIDE_C, t * SIDE_S, 0}, RAMP));
+        for (int i = -5; i <= 5; i++) {
+            const float y = i * GRID;
+            up.push_back(flatEdge({s * halfWidth(y), y, 0}, fabsf(y) < FLAT ? V3(s, 0, 0) : V3(s * SIDE_C, copysignf(SIDE_S, y), 0), RAMP));
+        }
         for (float x : {-731.4f, 0.f, 731.4f}) up.push_back(flatEdge({x, s * Y, 0}, {0, s, 0}, RAMP_BACK, true));
         for (float t : {-1.f, 1.f}) {
             up.push_back(flatEdge({t * 1462.9f, s * (Y - END_TAN * (1462.9f - BEND)), 0}, {t * END_S, s * END_C, 0}, RAMP_BACK));

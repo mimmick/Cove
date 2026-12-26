@@ -16,10 +16,15 @@ struct Pulse {
     V3 at, n;               // where, relative to the ball if on it, and the direction the surface faces
     float t = 9;            // seconds since it began
     bool onBall = false;
+    uint32_t color = 0x7dffb2;
     static constexpr float LIFE = .85f;
 };
-constexpr int MAX_PULSES = 4;
+constexpr int MAX_PULSES = 6;
 constexpr uint32_t C_RESET = 0x7dffb2;  // the flip reset colour
+constexpr uint32_t C_PINCH = 0x8dff2e, C_BOOMER = 0xff2f6d, C_BUMPER = 0xff4fd8, C_TARGET = 0xe9ff4a, C_FAULT = 0xff3b30;
+constexpr uint32_t C_HIT[4] = {0xffffff, 0xff3346, 0xb14cff, 0xffd02e};  // by HitKind
+// The colour that a shot leaves on a car or on the ball. It fades from 1 to 0.
+struct Flash { float t = 0; uint32_t color = 0; };
 // How a car's body sits on its springs. Only for the eye: the physics and the hitbox know nothing of it.
 struct Sway { float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0, lean = 0; };
 struct Scene {
@@ -32,6 +37,9 @@ struct Scene {
     float time;
     bool ballHidden;
     const Pulse* pulses;
+    const Flash* flash;   // one for each car
+    const float* bumped;  // for each bumper, 1 when the ball has just hit it, then falling to 0
+    float pinched = 0;    // the same for a pinch
     uint8_t charged = 0;  // cars holding a flip from the ball
     uint32_t ballHue = 0xffffff;
     float mood = 0;       // 1 while there is no gravity

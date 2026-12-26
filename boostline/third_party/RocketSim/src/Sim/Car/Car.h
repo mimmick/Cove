@@ -166,6 +166,9 @@ public:
 	// Those values are only updated when GetState() is called
 	CarState _internalState;
 
+	bool boomer = false;  // Boostline: demolishes an opponent on any bump
+	bool noPickup = false;  // Boostline: can't take boost pads
+
 	// Get the forward direction as a unit vector
 	Vec GetForwardDir() const {
 		return _internalState.rotMat.forward;

@@ -1,5 +1,6 @@
 #pragma once
 #include "common.h"
+#include "arcade.h"
 
 // Everything the renderer, camera, HUD and bots need about one tick.
 struct CarView {
@@ -9,6 +10,10 @@ struct CarView {
     float wheel[4] = {};  // suspension travel at each wheel, up is positive
     uint8_t body = 0, team = 0;
     bool onGround = true, boosting = false, supersonic = false, demoed = false, canFlip = false;
+    bool aura = false;      // charged by a flip reset: it hits harder until that flip is over or the car lands
+    bool overload = false;  // the other team hit all three targets: it can only burn its boost, flat out
+    float reboot = 0;       // then the seconds until it can use boost again
+    float boomer = 0;       // seconds left of a Boomer
     float flipLeft = 0;  // share of the flip timer still to run, 1 when it has not started
 };
 struct Snapshot {
@@ -17,11 +22,16 @@ struct Snapshot {
     CarView cars[MAX_CARS];
     int numCars = 0;
     uint64_t pads = 0;  // bit set = boost pad ready
+    uint8_t boomers = 3;       // bit set = there to be picked up
+    uint8_t targets[2] = {};   // the ones each team has hit
 };
 struct CarInput {
     float throttle = 0, steer = 0, pitch = 0, yaw = 0, roll = 0;
     bool jump = false, boost = false, slide = false;
 };
+// Shots with a colour of their own, as in Rocket League Sideswipe: a flip into the ball with the front of the car, a jump or
+// flip that meets it with the underside, and one that meets it with the tail
+enum HitKind : uint8_t { HIT_PLAIN, HIT_RED, HIT_PURPLE, HIT_GOLD };
 struct TickEvents {
     int goalFor = -1;         // team that just scored
     float ballHit = 0;        // speed change of the ball from a car
@@ -36,6 +46,12 @@ struct TickEvents {
     int lastTouch = -1;
     uint8_t walled = 0;       // cars that a light wall demolished
     uint8_t bounced = 0;      // and those that ran into a team-mate's
+    HitKind hit = HIT_PLAIN;  // what kind of shot lastTouch has just made
+    uint8_t aura = 0, boomed = 0;    // cars that hit with the power of a flip reset, or spent their Boomer
+    uint8_t boomer = 0;       // cars that picked one up
+    int bumper = -1, target = -1;    // what the ball has just run into
+    int overload = -1;        // the team whose boost has just been overloaded
+    uint8_t down = 0, up = 0; // cars whose boost has run dry after that, and those whose is back
 };
 struct CarShape {  // hitbox, for building the car model
     V3 size, offset, frontWheel, backWheel;

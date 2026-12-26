@@ -18,7 +18,7 @@ namespace {
 struct SV { int16_t x, y, z, w; int8_t nx, ny, nz, nw; uint32_t c; int8_t ox, oy, oz, ow; };  // static models, 20 bytes
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
 struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
-constexpr int MAX_DV = 14000, MAX_UQ = 1400;
+constexpr int MAX_DV = 16000, MAX_UQ = 1400;
 DV dv[MAX_DV];
 UV uv[MAX_UQ * 4];
 int ndv = 0, nuv = 0;
@@ -569,6 +569,7 @@ uint32_t shadeOf(const Tri& t, V3 mid) {
     case S_TRIM: return rgba(NEON[!blue], GLOW);
     case S_WALL: return t.shade & 1 ? rgba(0x5546c4) : rgba(0x4a3cb0);
     case S_POST: return rgba(C_WHITE);
+    case S_BUMPER: return t.shade == 0 ? rgba(C_WHITE, GLOW) : t.shade == 2 ? rgba(0x2b1150) : rgba(C_BUMPER, GLOW);
     case S_NET: return blue ? (t.shade == 2 ? rgba(0x4b9bff) : t.shade ? rgba(0x3a86f5) : rgba(0x3f8dfb))
                             : (t.shade == 2 ? rgba(0xffa04a) : t.shade ? rgba(0xf98e36) : rgba(0xff963e));
     default: return rgba(C_WHITE);
@@ -965,12 +966,12 @@ bool seen(V3 p, float radius) {
 void rgb3(GLint u, uint32_t c, float a) { glUniform4f(u, (c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, a); }
 const V3 SUN = norm(V3(.35f, -.45f, .82f));
 
-void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, float outline = 0, float ambient = .62f, float sun = .5f) {
+void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, float outline = 0, float ambient = .62f, float sun = .5f, uint32_t ink = C_INK) {
     M4 mvp = mul(viewProj, model(pos, r, scale));
     glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp.m);
     if (outline > 0) {
         glUniform4f(uK, 1, 0, outline / scale, 0);
-        rgb3(uOver, C_INK, 1);
+        rgb3(uOver, ink, 1);
         glCullFace(GL_FRONT);
         glDrawElements(GL_TRIANGLES, m.ink, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
         glCullFace(GL_BACK);
@@ -982,9 +983,9 @@ void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, flo
     glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
 }
 
-void drawBall(V3 at, const Basis& r, const Camera& cam, uint32_t hue, float time) {
-    const M4 mvp = mul(viewProj, model(at, r, BALL_SCALE));
-    const V3 e = (cam.pos - at) * (1 / 91.25f);
+void drawBall(V3 at, const Basis& r, const Camera& cam, uint32_t hue, float time, float size = 1) {
+    const M4 mvp = mul(viewProj, model(at, r, BALL_SCALE * size));
+    const V3 e = (cam.pos - at) * (1 / (91.25f * size));
     glUseProgram(pBall);
     glUniformMatrix4fv(uBallMvp, 1, GL_FALSE, mvp.m);
     glUniform3f(uEye, dot(e, r.f), dot(e, r.r), dot(e, r.u));
@@ -995,7 +996,20 @@ void drawBall(V3 at, const Basis& r, const Camera& cam, uint32_t hue, float time
     glUseProgram(p3);
 }
 
-void drawCar(const CarView& c, const Sway& sway, float roll, float dist, float time) {
+// Whether a Boomer shows at this moment. In its last seconds it blinks, faster and faster.
+bool boomerLit(const CarView& c) { return c.boomer > arcade::BOOMER_WARN || (c.boomer > 0 && sinf(c.boomer * (62 - 12 * c.boomer)) > 0); }
+// The colour that a car's outline glows in, or false for plain ink
+bool rimOf(const CarView& c, const Flash& f, float time, uint32_t& color) {
+    if (f.t > .25f) color = f.color;
+    else if (boomerLit(c)) color = C_BOOMER;
+    else if (c.overload) color = sinf(time * 40) > 0 ? C_FAULT : C_YELLOW;
+    else if (c.reboot > 0) color = sinf(time * 13) > .3f ? 0x8f8ab8 : 0x3a3658;
+    else if (c.aura) color = C_RESET;
+    else return false;
+    return true;
+}
+
+void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll, float dist, float time) {
     if (!seen(c.pos, 170)) return;
     const bool far = dist > 1500, cycle = c.body >= FIRST_CYCLE;
     Basis car = c.rot;
@@ -1011,7 +1025,9 @@ void drawCar(const CarView& c, const Sway& sway, float roll, float dist, float t
     body.r = norm(car.r + car.u * sway.roll);
     body.u = cross(body.f, body.r);
     const V3 seat = at + car.u * sway.lift;
-    draw(mBody[c.body], seat, body, CAR_SCALE, TEAM[c.team], clampf(dist * .0022f, .9f, 9), .74f, .44f);
+    uint32_t rim = C_INK;
+    const bool lit = rimOf(c, flash, time, rim);
+    draw(mBody[c.body], seat, body, CAR_SCALE, TEAM[c.team], clampf(dist * (lit ? .0045f : .0022f), lit ? 2.6f : .9f, lit ? 14 : 9), c.reboot > 0 ? .4f : .74f, c.reboot > 0 ? .25f : .44f, rim);
     auto wheel = [&](float x, float y, float spring, float rad, float wide, bool front, bool hoop) {
         Basis b = car;
         if (front) {
@@ -1184,7 +1200,7 @@ void pulse(const Pulse& p, V3 ball, const Camera& cam) {
         const float t = (k - w * .16f) / .68f;
         if (t <= 0 || t >= 1) continue;
         const float go = 1 - (1 - t) * (1 - t), wide = .3f * (1 - t) + .05f;
-        const uint32_t c = rgba(w == 1 ? C_WHITE : C_RESET, int(235 * (1 - t * t)));
+        const uint32_t c = rgba(w == 1 ? C_WHITE : p.color, int(235 * (1 - t * t)));
         if (p.onBall) {
             const float R = 99 + w * 2, q0 = go * 2.5f, q1 = q0 + wide;
             V3 l0, l1;
@@ -1208,8 +1224,122 @@ void pulse(const Pulse& p, V3 ball, const Camera& cam) {
         for (int i = 0; i < 12; i++) {
             const float s = 2 * float(M_PI) * (i + .5f) / 12;
             const V3 d = a * cosf(s) + b * sinf(s), e = norm(cross(d, cam.pos - o)) * (7 * f);
-            dtri(o + d * r0 + e, o + d * r0 - e, o + d * r1, rgba(C_RESET, int(255 * f)));
+            dtri(o + d * r0 + e, o + d * r0 - e, o + d * r1, rgba(p.color, int(255 * f)));
         }
+    }
+}
+// A jagged spark between two points. It takes a new shape many times a second.
+void bolt(V3 a, V3 b, const Camera& cam, float width, uint32_t color, int seed) {
+    const V3 along = b - a, side = norm(cross(along, cam.pos - a)), up = norm(cross(side, along));
+    const float wild = len(along) * .16f;
+    V3 p = a;
+    for (int i = 1; i <= 4; i++) {
+        const uint32_t h = uint32_t(seed * 7 + i) * 2654435761u;
+        const V3 q = i == 4 ? b : a + along * (i / 4.f) + side * (wild * (float(h >> 16 & 255) / 127.5f - 1)) + up * (wild * (float(h >> 24) / 127.5f - 1));
+        const V3 w = side * width;
+        dtri(p - w, p + w, q + w, color);
+        dtri(p - w, q + w, q - w, color);
+        p = q;
+    }
+}
+// Spikes that stick out from a point in every direction and turn about it
+void spikes(V3 o, float in, float out, float wide, int n, float turn, const Camera& cam, uint32_t color) {
+    for (int i = 0; i < n; i++) {
+        const float z = 1 - 2 * (i + .5f) / n, r = sqrtf(1 - z * z), a = i * 2.39996f + turn;  // spread evenly over a sphere
+        const V3 d(cosf(a) * r, sinf(a) * r, z), e = norm(cross(d, cam.pos - o)) * wide;
+        dtri(o + d * in + e, o + d * in - e, o + d * out, color);
+    }
+}
+// What a car carries, seen from outside
+void carEffects(const CarView& c, const Flash& f, int targets, const Camera& cam, float time, int i) {
+    const V3 o = c.pos + c.rot.u * 8;
+    const float far = len(o - cam.pos);
+    const int spark = int(time * 24) * 13 + i * 5;
+    if (f.t > 0) {  // the colour of a shot spreads over the car and off it in two rings
+        const float go = 1 - f.t;
+        glow(o, cam.rot.r * 150, cam.rot.u * 110, 12, f.color, int(150 * f.t));
+        for (float k : {1.f, .7f}) band(o, c.rot.f * (70 + 150 * go * k), c.rot.r * (56 + 130 * go * k), .9f, 1, 20, rgba(f.color, int(230 * f.t)));
+    }
+    if (far > 6000) return;
+    if (c.aura) {  // a shell of light round the car, with bands that run over it
+        glow(o, cam.rot.r * 140, cam.rot.u * 105, 14, C_RESET, 80 + int(25 * sinf(time * 8)));
+        for (int k = 0; k < 3; k++) {
+            const float t = time * 2.6f + k * 2.0944f, cs = cosf(t), sn = sinf(t);
+            band(o, c.rot.f * 92, (c.rot.r * cs + c.rot.u * sn) * 68, .95f, 1, 22, rgba(k ? C_RESET : C_WHITE, 170));
+        }
+    }
+    if (boomerLit(c)) {
+        const float beat = 1 + .1f * sinf(time * 15);
+        glow(o, cam.rot.r * (170 * beat), cam.rot.u * (130 * beat), 14, C_BOOMER, 130);
+        spikes(o, 62, 112 * beat, 7, 14, time * 4, cam, rgba(C_BOOMER, 210));
+        for (int k = 0; k < 2; k++) bolt(o + c.rot.f * (k ? 60 : -60), o + c.rot.r * (sinf(float(spark + k)) * 90) + c.rot.u * 55, cam, 1.8f, rgba(C_WHITE, 230), spark + k * 31);
+    }
+    if (c.overload) {
+        glow(o, cam.rot.r * 150, cam.rot.u * 110, 12, C_FAULT, 110);
+        for (int k = 0; k < 4; k++) {
+            const float a = spark * 1.7f + k * 1.57f;
+            bolt(o + c.rot.f * (cosf(a) * 62) + c.rot.r * (sinf(a) * 44), o + c.rot.f * (cosf(a + 1.9f) * 74) + c.rot.r * (sinf(a + 1.9f) * 56) + c.rot.u * 34, cam, 2.2f, rgba(k & 1 ? C_YELLOW : 0xff8a5c, 240), spark + k * 17);
+        }
+    }
+    if (c.reboot > 0) {  // a ring over the car that closes as its systems come back
+        const V3 top = o + V3(0, 0, 58);
+        const float full = 1 - c.reboot / arcade::REBOOT;
+        const int N = 24;
+        for (int k = 0; k < N; k++) {
+            const float a = 2 * float(M_PI) * k / N, b = 2 * float(M_PI) * (k + .7f) / N;
+            const V3 p = cam.rot.u * cosf(a) + cam.rot.r * sinf(a), q = cam.rot.u * cosf(b) + cam.rot.r * sinf(b);
+            const uint32_t col = k < full * N ? rgba(NEON[c.team], 240) : rgba(0x3a3658, 200);
+            dtri(top + p * 17, top + p * 24, top + q * 24, col);
+            dtri(top + p * 17, top + q * 24, top + q * 17, col);
+        }
+        if (spark % 5 == 0) bolt(o - c.rot.r * 40, o + c.rot.r * 40 + c.rot.u * 20, cam, 1.4f, rgba(0x9ad8ff, 200), spark);
+    }
+    // One small light circles a car for each target its team has hit
+    for (int k = 0, n = 0; k < arcade::TARGETS; k++) {
+        if (!(targets >> k & 1)) continue;
+        const float a = time * 3.4f + n++ * 2.0944f;
+        const V3 p = o + c.rot.f * (cosf(a) * 92) + c.rot.r * (sinf(a) * 78) + c.rot.u * (14 + 8 * sinf(a * 2));
+        const float z = fmaxf(9, far * .003f);
+        glow(p, cam.rot.r * (z * 2.4f), cam.rot.u * (z * 2.4f), 8, C_TARGET, 150);
+        disc(p, cam.rot.r * z, cam.rot.u * z, 8, rgba(C_TARGET));
+        disc(p, cam.rot.r * (z * .5f), cam.rot.u * (z * .5f), 6, rgba(C_WHITE));
+    }
+}
+// The parts of the arena that the ball and the cars can hit or take
+void pinballParts(const Scene& sc, int team) {
+    using namespace arcade;
+    const Camera& cam = sc.cam;
+    for (int i = 0; i < BUMPERS; i++) {
+        const V3 at = bumperPos(i), n(at.x > 0 ? -1 : 1, 0, 0), y(0, 1, 0), z(0, 0, 1);
+        if (!seen(at, 420)) continue;
+        const float hit = sc.bumped[i], beat = .5f + .5f * sinf(sc.time * 3 + i);
+        glow(at + n * (BUMPER_RISE + 4), y * 330, z * 330, 18, C_BUMPER, int(50 + 25 * beat + 180 * hit));
+        band(at + n * 14, y * BUMPER_R, z * BUMPER_R, 1.04f, 1.13f + .1f * hit, 24, rgba(hit > .1f ? C_WHITE : C_BUMPER, 235));
+        if (hit > 0) disc(at + n * (BUMPER_RISE + 3), y * (BUMPER_R * .8f), z * (BUMPER_R * .8f), 20, rgba(C_WHITE, int(220 * hit)));
+    }
+    for (int i = 0; i < BOOMERS; i++) {
+        const V3 at = boomerPos(i);
+        const bool on = sc.s.boomers >> i & 1;
+        disc({0, at.y, field::H}, {210, 0, 0}, {0, -210, 0}, 8, rgba(on ? C_BOOMER : 0x6a6890, on ? 120 : 60));
+        if (!on || !seen(at, 260)) continue;
+        const float beat = 1 + .12f * sinf(sc.time * 6);
+        glow(at, cam.rot.r * (250 * beat), cam.rot.u * (250 * beat), 16, C_BOOMER, 150);
+        spikes(at, 70, 165 * beat, 15, 16, sc.time * 1.6f, cam, rgba(C_BOOMER, 235));
+    }
+    for (int i = 0; i < TARGETS; i++) {
+        const V3 at = targetPos(i);
+        if (!seen(at, 220)) continue;
+        const bool done = sc.s.targets[team] >> i & 1, theirs = sc.s.targets[1 - team] >> i & 1;
+        const float turn = sc.time * 1.4f + i, R = TARGET_R;
+        glow(at, cam.rot.r * 210, cam.rot.u * 210, 14, done ? NEON[team] : C_TARGET, done ? 60 : 110);
+        // Sights that turn round it, and a ring in the colour of each team that has hit it
+        if (!done) for (int k = 0; k < 4; k++) {
+            const float a = turn + k * 1.5708f;
+            const V3 d = cam.rot.r * cosf(a) + cam.rot.u * sinf(a), e = cam.rot.u * cosf(a) - cam.rot.r * sinf(a);
+            dtri(at + d * (R + 14), at + d * (R + 52) + e * 17, at + d * (R + 52) - e * 17, rgba(C_TARGET, 235));
+        }
+        if (done) band(at, cam.rot.r * (R + 22), cam.rot.u * (R + 22), .93f, 1, 26, rgba(NEON[team], 235));
+        if (theirs) band(at, cam.rot.r * (R + 36), cam.rot.u * (R + 36), .94f, 1, 26, rgba(NEON[1 - team], 235));
     }
 }
 // Shades the part of the ball that is over a goal line. It is a goal once all of it is dark.
@@ -1342,6 +1472,8 @@ void gfx::warm() {
     const Particle spark = {{0, 0, 200}, {}, 10, 1, 1, rgba(C_WHITE)};
     const Pulse pulse[MAX_PULSES] = {{{0, 0, 93}, {0, 0, 1}, .1f, true}, {{0, 0, 20}, {0, 0, 1}, .1f, false}};
     const Sway sway[MAX_CARS];
+    const Flash flash[MAX_CARS] = {{.5f, C_BOOMER}};
+    const float bumped[arcade::BUMPERS] = {};
     Scene sc = {};
     sc.s.numCars = 2;
     sc.s.cars[0].pos = {0, -300, 17};
@@ -1360,6 +1492,8 @@ void gfx::warm() {
     sc.waveT = .2f;
     sc.mood = .5f;
     sc.sway = sway;
+    sc.flash = flash;
+    sc.bumped = bumped;
     begin(320, 180, 0);
     scene(sc);
     end();
@@ -1468,7 +1602,18 @@ void gfx::scene(const Scene& sc) {
             dtri(at + a, at - a, at - b, c);
         }
     }
+    if (!sc.ballHidden && sc.pinched > .05f && len(s.ballPos - cam.pos) < 7000) {  // a pinched ball crackles
+        const int spark = int(sc.time * 26) * 11;
+        const float reach = 120 + 90 * sc.pinched;
+        for (int k = 0; k < 7; k++) {
+            const float a = spark * .9f + k * .9f, z = sinf(spark * 1.3f + k * 2.1f), q = sqrtf(1 - z * z);
+            const V3 d(cosf(a) * q, sinf(a) * q, z), e(cosf(a + .8f) * q, sinf(a + .8f) * q, -z * .4f);
+            bolt(s.ballPos + d * 92, s.ballPos + e * reach, cam, 3.4f, rgba(k % 3 ? C_PINCH : 0xffffff, int(255 * fminf(1, sc.pinched * 2))), spark + k * 19);
+        }
+        glow(s.ballPos, cam.rot.r * (260 * sc.pinched + 100), cam.rot.u * (260 * sc.pinched + 100), 16, C_PINCH, int(170 * sc.pinched));
+    }
     if (!sc.ballHidden) overLine(s.ballPos);
+    pinballParts(sc, s.cars[sc.car].team);
     if (sc.waveT < 1.6f)  // gravity goes: a ring races out across the floor from the goal
         for (int k = 0; k < 3; k++) {
             const float t = sc.waveT - k * .13f, r = t * 8200;
@@ -1485,7 +1630,9 @@ void gfx::scene(const Scene& sc) {
     }
     for (int i = 0; i < s.numCars; i++) {
         lastingWall(physics::wall(i), s.cars[i], cam, NEON[s.cars[i].team], i == sc.car);
-        if (!s.cars[i].demoed) trail(sc.trails[i], s.cars[i], cam);
+        if (s.cars[i].demoed) continue;
+        trail(sc.trails[i], s.cars[i], cam);
+        if (seen(s.cars[i].pos, 260)) carEffects(s.cars[i], sc.flash[i], s.targets[s.cars[i].team], cam, sc.time, i);
     }
     for (int i = 0; i < sc.numParts; i++) {
         const Particle& p = sc.parts[i];
@@ -1533,8 +1680,18 @@ void gfx::scene(const Scene& sc) {
 
     glDepthFunc(GL_LEQUAL);
     for (int i = 0; i < s.numCars; i++)
-        if (!s.cars[i].demoed) drawCar(s.cars[i], sc.sway[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
+        if (!s.cars[i].demoed) drawCar(s.cars[i], sc.sway[i], sc.flash[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
     if (!sc.ballHidden && seen(s.ballPos, 110)) drawBall(s.ballPos, s.ballRot, cam, sc.ballHue, sc.time);
+    const int team = s.cars[sc.car].team;
+    for (int i = 0; i < arcade::TARGETS; i++) {
+        const V3 at = arcade::targetPos(i);
+        Basis turn;
+        turn.f = {cosf(sc.time + i), sinf(sc.time + i), 0};
+        turn.r = {-turn.f.y, turn.f.x, 0};
+        if (seen(at, 130)) drawBall(at, turn, cam, s.targets[team] >> i & 1 ? 0x39365e : C_TARGET, sc.time + i, arcade::TARGET_R / arcade::BALL_R);
+    }
+    for (int i = 0; i < arcade::BOOMERS; i++)
+        if (s.boomers >> i & 1 && seen(arcade::boomerPos(i), 100)) drawBall(arcade::boomerPos(i), {}, cam, C_BOOMER, sc.time * 2, .8f);
     Basis spin;
     spin.f = {cosf(sc.time * 2), sinf(sc.time * 2), 0};
     spin.r = {-spin.f.y, spin.f.x, 0};
@@ -1675,6 +1832,6 @@ void gfx::preview(int body, int team, float angle, float x, float y, float w, fl
     c.rot.f = {cosf(angle), sinf(angle), 0};
     c.rot.r = {-sinf(angle), cosf(angle), 0};
     c.pos = c.rot.f * -9;
-    drawCar(c, Sway(), 0, 330, angle);
+    drawCar(c, Sway(), Flash(), 0, 330, angle);
     glViewport(0, 0, viewW, viewH);
 }

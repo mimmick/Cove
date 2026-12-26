@@ -10,6 +10,7 @@ void predictBall(const Snapshot& s, BallPath& o) {
     for (int i = 0; i < BallPath::N * 2; i++) {
         v.z -= 650 * dt;
         v = v * (1 - .03f * dt);
+        arcade::bumperShot(p, v, fmaxf(0, dot(v, norm(V3(p.x, 0, 0)))) * dt);
         p += v * dt;
         if (p.z < 93) { p.z = 93; v.z = v.z < -90 ? -v.z * .6f : 0; v.x *= .97f; v.y *= .97f; }
         if (p.z > H - 93) { p.z = H - 93; v.z = -fabsf(v.z) * .6f; }
@@ -98,6 +99,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
         const float ahead = (k.pos.y - s.ballPos.y) * side;
         if (!kickoff) t += clampf(ahead / 900, 0, 1.2f);
         if (bots[i].role == FIRST && !bots[i].human) t -= .12f;                    // finish what you started
+        if (k.boomer > 0 && !bots[i].human) t -= 1;                             // make the Boomer count
         if (bots[i].human && len(k.vel) < 150 && !kickoff) t += 1;              // a player who has stopped
         return t + i * .001f;
     };
@@ -141,6 +143,10 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
         // Shoot, or centre it from the corners
         V3 at = goal;
         if (meet.y * side > Y - 2144 && fabsf(meet.x) > 1700 && mates) at = V3(0, side * (Y - 1744), 0);
+        if (skill > 0 && !danger && !kickoff && meet.y * side < -1000) {  // clear it through a target on the side it is on
+            const int k = meet.x > 0 ? 2 : 0;
+            if (!(s.targets[c.team] >> k & 1) || !(s.targets[c.team] >> 1 & 1)) at = flat(arcade::targetPos(s.targets[c.team] >> k & 1 ? 1 : k));
+        }
         const V3 shot = norm(flat(at - meet));
         if ((rng >> 20) % 10 == 0) aim = rnd() * (skill == 0 ? 90 : skill == 1 ? 110 : skill == 2 ? 80 : 5);
         const V3 lateral(-shot.y, shot.x, 0), to = flat(meet - c.pos);
@@ -206,7 +212,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
     // ---- Driving
     if (flip) return;
     if (!c.onGround) {
-        if (air) {  // keep the meeting point fresh while flying
+        if (air && !forBoomer) {  // keep the meeting point fresh while flying
             const int k = int(clampf(airLeft / BallPath::DT - .5f, 0, BallPath::N - 1));
             airTarget = path.p[k] - norm(goal + V3(0, 0, 250) - path.p[k]) * 105;
         }
@@ -283,6 +289,21 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
         return;
     }
 
+    // ---- A Boomer: worth a tank of boost while the others have the ball in hand
+    if (skill >= 2 && flatOut && !kickoff && !danger && role != FIRST && c.boost > 120 && c.boomer <= 0 && fabsf(speed) < 1500)
+        for (int i = 0; i < arcade::BOOMERS; i++) {
+            const V3 at = arcade::boomerPos(i);
+            const float T = 4, off = len(flat(at - c.pos - c.vel * T));
+            if (!(s.boomers >> i & 1) || off > 2600 || len(flat(at - c.pos)) > 2600) continue;
+            air = 1;
+            forBoomer = true;
+            airLeft = T;
+            airTarget = at;
+            lastF = c.rot.f;
+            lastR = c.rot.r;
+            return;
+        }
+
     // ---- Aerials: the soonest point in the air this car can fly to
     if (skill >= 2 && flatOut && !kickoff && c.boost > (skill == 3 ? 24 : 45) && (role == FIRST || (skill == 3 && role == SECOND && danger)) && fabsf(speed) > 300) {
         for (int i = 5; i < 21; i++) {
@@ -298,6 +319,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, int skill, cons
             if (len(a) > (skill == 3 ? 820 : 620) || len(a) / 1060 * T * 33.3f > c.boost - 4) continue;
             if (theirs < T - .7f && !danger) break;
             air = 1;
+            forBoomer = false;
             airLeft = T;
             airTarget = at;
             lastF = c.rot.f;

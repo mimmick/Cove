@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 480; i++) {
             float before = len(s.ballVel);
             physics::tick(in, s, ev);
-            if (i && ev.ballHit == 0) maxGain = fmaxf(maxGain, len(s.ballVel) - before);  // the parked car may add speed
+            if (i && ev.ballHit == 0 && ev.bumper < 0) maxGain = fmaxf(maxGain, len(s.ballVel) - before);  // the parked car may add speed
             V3 p = s.ballPos, q = keepInside(p, 80);
             if (ev.goalFor >= 0) { goals++; if (ev.goalFor != (p.y > 0 ? 0 : 1) || fabsf(p.x) > field::GOAL_X || p.z > field::GOAL_Z) wrong++; break; }
             if (len(p - q) > 60) { out++; printf("      out at %.0f %.0f %.0f\n", p.x, p.y, p.z); break; }
