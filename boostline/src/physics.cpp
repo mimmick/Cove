@@ -50,6 +50,92 @@ constexpr float HIT_POWER[4] = {1, 1.1f, 1.2f, 1.35f};
 constexpr float KICK = 900;               // uu/s that a jump off the ball gives it
 constexpr float HIT_WINDOW = .35f;        // seconds after the start of a flip in which it still counts as timed right
 
+// Every wheel looks for the ground once a tick. Bullet goes through the whole arena from the top each time. This keeps the few
+// triangles around a car, which stay the same for a good many ticks, and finds the same point on them or on the floor. Where
+// the ball or another car is within reach of a wheel, Bullet does it
+struct Wheels final : btVehicleRaycaster {
+    static constexpr int MOST = 96;
+    static constexpr float ROOM = 230 * UU_TO_BT;
+    struct Face { btVector3 a, b, c, n, lo, hi; };
+    struct Gather final : btTriangleCallback {
+        Wheels* w;
+        void processTriangle(btVector3* t, int, int) override {
+            if (w->count == MOST) { w->full = true; return; }
+            Face& f = w->face[w->count++];
+            const btVector3 M(.02f, .02f, .02f);
+            f.a = f.lo = f.hi = t[0]; f.b = t[1]; f.c = t[2];
+            f.n = (t[1] - t[0]).cross(t[2] - t[0]);
+            for (int i : {1, 2}) { f.lo.setMin(t[i]); f.hi.setMax(t[i]); }
+            f.lo -= M; f.hi += M;
+        }
+    };
+    Face face[MOST];
+    int count = 0, others = 0;
+    bool full = false, ready = false;
+    const btBroadphaseProxy* near[MAX_CARS];  // what else is around
+    btVector3 lo, hi, mid{0, 0, 0};
+    btVehicleRaycaster* usual = nullptr;
+
+    // Before a tick
+    void begin(int car) {
+        const btVector3 p = cars[car]->_rigidBody.getWorldTransform().m_origin;
+        constexpr float NEAR = 420 * UU_TO_BT;
+        mid = p + cars[car]->_rigidBody.m_linearVelocity * .03f;  // room ahead, for the ticks to come
+        others = 0;
+        auto add = [&](const btRigidBody& b) { if (p.distance2(b.getWorldTransform().m_origin) < NEAR * NEAR) near[others++] = b.getBroadphaseHandle(); };
+        add(arena->ball->_rigidBody);
+        for (int i = 0; i < numCars; i++) if (i != car) add(cars[i]->_rigidBody);
+    }
+    void* castRay(const btVector3& from, const btVector3& to, const btCollisionObject* me, btVehicleRaycasterResult& out) override {
+        btVector3 a = from, b = from;
+        a.setMin(to); b.setMax(to);
+        for (int i = 0; i < others; i++) if (TestAabbAgainstAabb2(a, b, near[i]->m_aabbMin, near[i]->m_aabbMax)) return usual->castRay(from, to, me, out);
+        if (!ready || a.x() < lo.x() || a.y() < lo.y() || a.z() < lo.z() || b.x() > hi.x() || b.y() > hi.y() || b.z() > hi.z()) {
+            const btVector3 half(ROOM, ROOM, ROOM);
+            lo = mid - half; hi = mid + half;
+            count = 0;
+            full = false;
+            Gather g;
+            g.w = this;
+            for (auto* shape : arena->_worldCollisionBvhShapes) shape->processAllTriangles(&g, lo, hi);
+            ready = true;
+        }
+        if (full) return usual->castRay(from, to, me, out);
+        float best = 1;
+        btVector3 normal;
+        btRigidBody* hit = nullptr;
+        for (btRigidBody* r : arena->_worldCollisionRBs) {  // the floor, the ceiling and the planes behind the side walls
+            if (r->getCollisionShape()->getShapeType() != STATIC_PLANE_PROXYTYPE) continue;
+            const btVector3& n = static_cast<const btStaticPlaneShape*>(r->getCollisionShape())->getPlaneNormal();
+            const float d = n.dot(r->getWorldTransform().m_origin), da = n.dot(from) - d, db = n.dot(to) - d;
+            if (da * db >= 0 || da / (da - db) >= best) continue;
+            best = da / (da - db); hit = r; normal = da > 0 ? n : -n;
+        }
+        const Face* on = nullptr;
+        bool under = false;
+        for (int i = 0; i < count; i++) {  // as in btTriangleRaycastCallback
+            const Face& f = face[i];
+            if (!TestAabbAgainstAabb2(a, b, f.lo, f.hi)) continue;
+            const float d = f.a.dot(f.n), da = f.n.dot(from) - d, db = f.n.dot(to) - d;
+            if (da * db >= 0) continue;
+            const float t = da / (da - db);
+            if (t >= best) continue;
+            const float edge = f.n.length2() * -.0001f;
+            btVector3 p;
+            p.setInterpolate3(from, to, t);
+            const btVector3 pa = f.a - p, pb = f.b - p, pc = f.c - p;
+            if (pa.cross(pb).dot(f.n) < edge || pb.cross(pc).dot(f.n) < edge || pc.cross(pa).dot(f.n) < edge) continue;
+            best = t; on = &f; under = da <= 0;
+        }
+        if (on) { normal = on->n.normalized(); if (under) normal = -normal; hit = arena->_worldCollisionRBs[0]; }
+        if (!hit) return nullptr;
+        out.m_hitPointInWorld.setInterpolate3(from, to, best);
+        out.m_hitNormalInWorld = normal;
+        out.m_distFraction = best;
+        return hit;
+    }
+} wheels[MAX_CARS];
+
 V3 v(const rs::Vec& a) { return {a.x, a.y, a.z}; }
 const rs::CarConfig& config(int body) {
     static const rs::CarConfig* const C[NUM_BODIES] = {&rs::CAR_CONFIG_OCTANE, &rs::CAR_CONFIG_DOMINUS, &rs::CAR_CONFIG_PLANK, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_MERC, &rs::CAR_CONFIG_BREAKOUT,
@@ -555,6 +641,9 @@ void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz, in
         rs::CarConfig c = config(bodies[i]);
         if (players >> i & 1) c.dodgeDeadzone = dz;
         cars[i] = arena->AddCar(i < blue ? rs::Team::BLUE : rs::Team::ORANGE, c);
+        wheels[i].usual = cars[i]->_bulletVehicle.m_vehicleRaycaster;
+        wheels[i].ready = false;
+        cars[i]->_bulletVehicle.m_vehicleRaycaster = &wheels[i];
         wasJumping[i] = wasDemoed[i] = false;
         wasGrounded[i] = onWheels[i] = true;
         lastHitTick[i] = 0;
@@ -855,6 +944,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     demoMask = boomMask = 0;
     memset(demoBy, -1, sizeof demoBy);
     dangerBall(ev);
+    for (int i = 0; i < numCars; i++) wheels[i].begin(i);
     arena->Step(1);
     for (int i = 0; i < numCars; i++) if (kept[i] >= 0) boostBefore[i] = cars[i]->_internalState.boost = kept[i];
     if (pinball) keepers();

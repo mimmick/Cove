@@ -2,15 +2,15 @@
 #include "common.h"
 #include <vector>
 
-// The arena is generated, not loaded. The same triangles are used for the
-// collision mesh and for drawing, so what you see is what you hit.
+// The arena is generated, not loaded. The cars and the ball drive on the fine one. It is drawn from the same outline in about
+// half as many pieces, at most a few units off, which nobody can see.
 enum Surface : uint8_t { S_RAMP, S_TRIM, S_WALL, S_TOP, S_POST, S_NET, S_NETFLOOR };
 struct Tri { uint16_t a, b, c; Surface surf; uint8_t shade; };
 struct ArenaMesh {
     std::vector<V3> verts;
     std::vector<Tri> tris;
 };
-void buildArena(ArenaMesh& out);
+void buildArena(ArenaMesh& m, bool fine = true);
 // Outline of the flat part of the floor, counter-clockwise (x, y).
 void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling);
 // Light strips on the walls: upright ones from ramp to ceiling and a ring round the top.

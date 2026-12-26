@@ -3,6 +3,7 @@
 using namespace field;
 
 namespace {
+constexpr int RAMP_DRAWN = 5;
 // A point on the wall outline. Moving inwards by d is c + n * (round - d),
 // which keeps the rounded corners concentric all the way up the ramps.
 struct Edge { float cx, cy, nx, ny, ramp; bool mouthStart; float round = FILLET; };
@@ -21,7 +22,7 @@ float backRamp(float x) {
     return RAMP_BACK;
 }
 
-void outline(std::vector<Edge>& o) {
+void outline(std::vector<Edge>& o, bool fine = false) {
     const V3 S = cornerSide(), C = cornerEnd();
     const float MID = (RAMP + RAMP_BACK) / 2, POSTS = -1;
     // Each corner of the outline, counter-clockwise: where, the way the wall faces after it, how round, how many pieces, and
@@ -37,10 +38,12 @@ void outline(std::vector<Edge>& o) {
         {{C.x, -C.y, 0}, 315, FILLET, 6, RAMP_BACK, MID}, {{S.x, -S.y, 0}, 354, FILLET, 6, MID, RAMP},
         {{X, -FLAT, 0}, 360, 3000, 6, RAMP, RAMP},    {{X, FLAT, 0}, 366, 3000, 6, RAMP, RAMP}};
     float before = 6;
+    auto pieces = [&](const Corner& c) { return fine ? c.seg : c.round == FILLET ? 4 : 2; };
     for (int i = 0; i < 16; i++) {
         const V3 n0 = facing(before), n1 = facing(v[i].after), c = v[i].p - (n0 + n1) * (v[i].round / (1 + dot(n0, n1)));
-        for (int s = 0; s <= v[i].seg; s++) {
-            const float t = float(s) / v[i].seg;
+        const int seg = pieces(v[i]);
+        for (int s = 0; s <= seg; s++) {
+            const float t = float(s) / seg;
             const V3 n = facing(lerpf(before, v[i].after, t));
             o.push_back({c.x, c.y, n.x, n.y, v[i].ramp0 < 0 ? backRamp(fabsf(c.x + n.x * v[i].round)) : lerpf(v[i].ramp0, v[i].ramp1, t), false, v[i].round});
         }
@@ -48,6 +51,7 @@ void outline(std::vector<Edge>& o) {
         const float q = i < 8 ? 1.f : -1.f, slope = q * (Y - END_TAN * (1344 - BEND));
         if (i % 8 == 1) o.push_back(flatEdge({q * 1344, slope, 0}, n1, RAMP_BACK));   // where the ramp starts to tighten
         if (i % 8 == 3) o.push_back(flatEdge({-q * 1344, slope, 0}, n1, RAMP_BACK));
+        if (!fine && i % 8 == 6) o.push_back(flatEdge({-q * X, 0, 0}, n1, RAMP));  // the colours change sides halfway
         if (i % 8 == 2) {  // Split the back walls at the goal posts
             const V3 n(0, q, 0);
             o.push_back(flatEdge({q * 960, q * Y, 0}, n, RAMP_POST));
@@ -78,18 +82,18 @@ struct Builder {
 };
 // An outline round the inside of a goal: a rectangle with rounded corners
 struct Ring { float y, inset, round; };
-constexpr int RING_SEG = 6;
-std::vector<Ring> goalRings() {
+constexpr int RING_FINE = 6, RING_DRAWN = 3;
+std::vector<Ring> goalRings(bool fine) {
     std::vector<Ring> o;
-    for (float d : {0.f, 70.f, 140.f, 210.f, 280.f}) { const float t = d / 280; o.push_back({Y + d, 0, GOAL_RAMP * t * t * (3 - 2 * t)}); }
-    const int SEG = 8;
+    for (float d = 0; d < 281; d += fine ? 70 : 140) { const float t = d / 280; o.push_back({Y + d, 0, GOAL_RAMP * t * t * (3 - 2 * t)}); }
+    const int SEG = fine ? 8 : 4;
     for (int i = 0; i <= SEG; i++) {
         const float t = float(M_PI) / 2 * i / SEG;
         o.push_back({GOAL_Y - GOAL_RAMP * (1 - sinf(t)), GOAL_RAMP * (1 - cosf(t)), GOAL_RAMP * cosf(t)});
     }
     return o;
 }
-V3 ringAt(const Ring& g, int k) {
+V3 ringAt(const Ring& g, int k, int RING_SEG = RING_DRAWN) {
     k %= 4 * (RING_SEG + 1);
     const int c = k / (RING_SEG + 1);
     const float a = float(M_PI) / 2 * (c + float(k % (RING_SEG + 1)) / RING_SEG);
@@ -98,15 +102,15 @@ V3 ringAt(const Ring& g, int k) {
 }
 }  // namespace
 
-void buildArena(ArenaMesh& out) {
+void buildArena(ArenaMesh& out, bool fine) {
     Builder b{out};
     std::vector<Edge> e;
-    outline(e);
+    outline(e, fine);
 
     // s is the surface above this row. The first rows are the ramp, in units of its radius
     struct Row { float d, z; Surface s; };
     std::vector<Row> rows;
-    const int RSEG = 8;
+    const int RSEG = fine ? 8 : RAMP_DRAWN, RING_SEG = fine ? RING_FINE : RING_DRAWN;
     for (int i = 0; i <= RSEG; i++) {
         float t = float(M_PI) / 2 * i / RSEG;
         rows.push_back({1 - sinf(t), 1 - cosf(t), i < RSEG ? S_RAMP : S_TRIM});
@@ -146,11 +150,11 @@ void buildArena(ArenaMesh& out) {
         }
         // The goal is a box with rounded edges. The rounding fades out towards the mouth,
         // which stays square. At the back the outline shrinks as it curves into the end wall.
-        const std::vector<Ring> rings = goalRings();
+        const std::vector<Ring> rings = goalRings(fine);
         const int K = 4 * (RING_SEG + 1);
         for (size_t i = 0; i + 1 < rings.size(); i++)
             for (int k = 0; k < K; k++) {
-                const V3 p = ringAt(rings[i], k), q = ringAt(rings[i], k + 1), r = ringAt(rings[i + 1], k + 1), t = ringAt(rings[i + 1], k);
+                const V3 p = ringAt(rings[i], k, RING_SEG), q = ringAt(rings[i], k + 1, RING_SEG), r = ringAt(rings[i + 1], k + 1, RING_SEG), t = ringAt(rings[i + 1], k, RING_SEG);
                 if (p.z + q.z + r.z + t.z < .1f) continue;  // the floor is there already
                 const V3 mid = (p + q + r + t) * .25f, hint = V3(0, GOAL_Y - 400, GOAL_Z / 2) - mid;
                 auto side = [&](V3 v) { return V3(v.x, sy * v.y, v.z); };
@@ -158,7 +162,7 @@ void buildArena(ArenaMesh& out) {
             }
         const V3 end(0, sy * GOAL_Y, GOAL_Z / 2);
         for (int k = 0; k < K; k++) {
-            const V3 p = ringAt(rings.back(), k), q = ringAt(rings.back(), k + 1);
+            const V3 p = ringAt(rings.back(), k, RING_SEG), q = ringAt(rings.back(), k + 1, RING_SEG);
             b.tri(b.vert(end), b.vert({p.x, sy * p.y, p.z}), b.vert({q.x, sy * q.y, q.z}), {0, -sy, 0}, S_NET, 1);
         }
     }
@@ -239,7 +243,7 @@ void wallLines(std::vector<V3>& q, float w) {
         V3 side(-d.ny * w, d.nx * w, 0), a = at(d, d0, z0), b = at(d, d1, z1);
         for (V3 p : {a - side, a + side, b + side, b - side}) q.push_back(p);
     };
-    const int N = 8;
+    const int N = RAMP_DRAWN, TOP = 4;
     for (auto& d : up) {
         if (!d.mouthStart)  // over a goal the strip starts above the frame
             for (int i = 0; i < N; i++) {
@@ -247,8 +251,8 @@ void wallLines(std::vector<V3>& q, float w) {
                 strip(d, (1 - sinf(t0)) * d.ramp, (1 - cosf(t0)) * d.ramp, (1 - sinf(t1)) * d.ramp, (1 - cosf(t1)) * d.ramp);
             }
         strip(d, 0, d.mouthStart ? GOAL_Z + 46 : d.ramp, 0, H - RAMP_TOP);
-        for (int i = 0; i < N; i++) {
-            float t0 = float(M_PI) / 2 * i / N, t1 = float(M_PI) / 2 * (i + 1) / N;
+        for (int i = 0; i < TOP; i++) {
+            float t0 = float(M_PI) / 2 * i / TOP, t1 = float(M_PI) / 2 * (i + 1) / TOP;
             strip(d, RAMP_TOP * (1 - cosf(t0)), H - RAMP_TOP + RAMP_TOP * sinf(t0), RAMP_TOP * (1 - cosf(t1)), H - RAMP_TOP + RAMP_TOP * sinf(t1));
         }
     }
@@ -265,7 +269,7 @@ void wallLines(std::vector<V3>& q, float w) {
 void goalLines(std::vector<V3>& q, int end, float w) {
     const float s = end ? 1.f : -1.f, IN = 4;
     auto put = [&](V3 a, V3 b, V3 c, V3 d) { for (V3 p : {a, b, c, d}) q.push_back({p.x, s * p.y, p.z}); };
-    const int K = 4 * (RING_SEG + 1);
+    const int K = 4 * (RING_DRAWN + 1);
     for (float y : {Y + 290, Y + 600})  // hoops round it
         for (int k = 0; k < K; k++) {
             const V3 a = ringAt({y, IN, GOAL_RAMP - IN}, k), b = ringAt({y, IN, GOAL_RAMP - IN}, k + 1), o(0, w, 0);

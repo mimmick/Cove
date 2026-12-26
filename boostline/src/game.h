@@ -42,6 +42,10 @@ public:
     void pause();                     // app lost focus
     void resync(int64_t now);         // after a gap in time
     bool quit = false, videoChanged = false;
+    void notice(const char* text);    // a line across the top of the screen for a moment
+    bool hdrScreen = false;           // whether the screen takes HDR
+    bool hdrSlow = false;             // whether it was turned off because it made a match stutter
+    bool playing() const { return screen == SC_NONE && phase != P_OVER; }
     Stats stats;
     // For tests
     const Snapshot& now() const { return cur; }
@@ -60,7 +64,6 @@ private:
     float loud(V3 p) const;
     void events(const TickEvents& ev);
     void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
-    void notice(const char* text);
     void crowd(Sfx what, float gain, float wait);
     void hideBall();
     void drill(const InputEvent& e);

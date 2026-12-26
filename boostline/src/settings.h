@@ -10,7 +10,9 @@ enum Setting {
     S_LOOK_DEADZONE,
     S_NAMEPLATES, S_FREE_BOOST, S_VOL_MUSIC, S_VOL_CROWD, S_SPLIT, S_MATCH_MUSIC,
     S_FORM,  // not in a menu: how well the player has been doing against the bots, -1 to 1
-     // new settings go at the end, so that older files still load
+    S_HDR, S_SMOOTH,
+    S_STEP,  // not in a menu: how many steps below the chosen resolution it draws, see governor.h
+    // new settings go at the end, so that older files still load
     S_COUNT
 };
 struct Settings {

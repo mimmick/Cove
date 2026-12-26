@@ -12,7 +12,7 @@ constexpr int WALL_BUMPERS = 14, BUMPERS = 20, BOOMERS = 2, TARGETS = 3;
 constexpr float BUMPER_R = 230, BUMPER_RIM = 1.13f, BUMPER_RISE = 22, LIFT_SIZE = 1.25f, LIFT_RISE = 6;  // the rim is a share of the radius
 constexpr float BUMPER_BOOST = 1.8f, BALL_TOP = 6000, BALL_R = 91.25f;
 constexpr float LIFT_TOP = field::H - 3 * BALL_R;  // where the middle of the ball turns: one ball short of touching
-constexpr float LIFT_KEEP = .3f, LIFT_DRIFT = 90;  // the share of its way along the floor that it keeps, and the least it moves by
+constexpr float LIFT_KEEP = .5f, LIFT_DRIFT = 450;  // the share of its way along the floor that it keeps, and the least it moves by
 inline V3 bumperPos(int i) {
     if (i >= WALL_BUMPERS) {
         constexpr float L[3][2] = {{1900, 0}, {2100, -4800}, {2100, 4800}};
@@ -69,6 +69,6 @@ constexpr float AURA_POWER = 1.3f;
 // The bumper that a ball at p moving by v sets off within `seconds`, or -1. One that has just been sent off is too fast to do it again
 int bumperAt(V3 p, V3 v, float seconds);
 // The same, and v becomes its way out. Off a wall: 80% faster, in an arc that meets the backboard halfway between the crossbar
-// and the top of the wall, at the end the ball was heading for. Off the floor: up to LIFT_TOP, with a little of its old way.
+// and the top of the wall, at the end the ball was heading for. Off the floor: up to LIFT_TOP, with half of its old way, so that it comes down somewhere else.
 int bumperShot(V3 p, V3& v, float seconds);
 }

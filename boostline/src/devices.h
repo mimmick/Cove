@@ -81,6 +81,31 @@ inline void unbuffer(ANativeActivity* activity) {
     failed();
     env->PopLocalFrame(nullptr);
 }
+// Whether the screen, with what is between it and this device, takes HLG, and nobody has turned that off. A screen that only
+// takes HDR10 won't do: the system would have to convert every frame on the graphics chip, which makes the game stutter
+inline bool takesHdr(ANativeActivity* a) {
+#ifdef TEST_HDR
+    return true;
+#endif
+    bool ok = false;
+    if (!env || env->PushLocalFrame(12)) { if (env) failed(); return false; }
+    jobject wm = env->CallObjectMethod(a->clazz, env->GetMethodID(env->GetObjectClass(a->clazz), "getWindowManager", "()Landroid/view/WindowManager;"));
+    jclass wc = env->FindClass("android/view/WindowManager"), dc = env->FindClass("android/view/Display"), hc = env->FindClass("android/view/Display$HdrCapabilities");
+    if (wm && wc && dc && hc && !env->ExceptionCheck())
+        if (jobject d = env->CallObjectMethod(wm, env->GetMethodID(wc, "getDefaultDisplay", "()Landroid/view/Display;")))
+            if (jobject h = env->CallObjectMethod(d, env->GetMethodID(dc, "getHdrCapabilities", "()Landroid/view/Display$HdrCapabilities;"))) {
+                jintArray t = jintArray(env->CallObjectMethod(h, env->GetMethodID(hc, "getSupportedHdrTypes", "()[I")));
+                if (t && !env->ExceptionCheck()) {
+                    jint type[8] = {};
+                    const int n = std::min(8, int(env->GetArrayLength(t)));
+                    env->GetIntArrayRegion(t, 0, n, type);
+                    for (int i = 0; i < n; i++) ok |= type[i] == 3;
+                }
+            }
+    failed();
+    env->PopLocalFrame(nullptr);
+    return ok;
+}
 // Call once, on the thread that will ask
 inline void init(ANativeActivity* activity) {
     if (activity->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
