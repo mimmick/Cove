@@ -124,12 +124,12 @@ bool Pad::apply(const InputEvent& e) {
         return false;
     }
     keys[e.code >> 5] |= bit;
-    if (enter && !typed) keys[DPAD_CENTER >> 5] |= 1u << (DPAD_CENTER & 31);
+    if (enter && !typed && !PC) keys[DPAD_CENTER >> 5] |= 1u << (DPAD_CENTER & 31);
     // Some remotes call themselves keyboards, so only what a device sends tells. A remote may have digits
     if (!e.gamepad && ((e.code >= A && e.code <= 54) || (e.code >= SHIFT_L && e.code <= SPACE) || e.code == CTRL_L)) typed = true;
     const bool arrow = e.code >= DPAD_UP && e.code <= DPAD_RIGHT, remoteKey = ((arrow || enter) && !typed) || e.code == DPAD_CENTER || e.code == MEDIA_PLAY_PAUSE;
     if (e.gamepad) { onRemote = false; onPad = true; make = e.make; }
-    else if (remoteKey) onRemote = true;
+    else if (remoteKey && !PC) onRemote = true;
     else if (e.code != BACK && e.code != MENU) onRemote = onPad = false;
     else return false;
     return true;
@@ -202,13 +202,17 @@ void bindName(uint16_t c, char* out, int n) {
     if (c >= 29 && c <= 54) { snprintf(out, n, "%c", 'A' + c - 29); return; }
     if (c >= 7 && c <= 16) { snprintf(out, n, "%c", '0' + c - 7); return; }
     static const struct { uint16_t c; const char* s; } t[] = {
-        {DPAD_UP, "D-pad up"}, {DPAD_DOWN, "D-pad down"}, {DPAD_LEFT, "D-pad left"}, {DPAD_RIGHT, "D-pad right"},
+        {DPAD_UP, TV_PC("D-pad up", "Up")}, {DPAD_DOWN, TV_PC("D-pad down", "Down")}, {DPAD_LEFT, TV_PC("D-pad left", "Left")}, {DPAD_RIGHT, TV_PC("D-pad right", "Right")},
         {DPAD_CENTER, "OK"}, {SHIFT_L, "Shift"}, {60, "R-Shift"}, {TAB, "Tab"}, {SPACE, "Space"}, {ENTER, "Enter"},
         {MENU, "Menu"}, {MEDIA_PLAY_PAUSE, "Play/Pause"}, {BTN_A, "A / Cross"}, {BTN_B, "B / Circle"},
         {BTN_X, "X / Square"}, {BTN_Y, "Y / Triangle"}, {BTN_L1, "LB / L1"}, {BTN_R1, "RB / R1"}, {BTN_L2, "L2 button"},
         {BTN_R2, "R2 button"}, {BTN_L3, "L3"}, {BTN_R3, "R3"}, {BTN_SELECT, "Select"}, {CTRL_L, "Ctrl"}, {114, "R-Ctrl"},
         {57, "Alt"}, {87, "Next"}, {88, "Previous"}, {89, "Rewind"}, {90, "Fast fwd"}, {166, "Channel up"},
-        {167, "Channel down"}, {183, "Red"}, {184, "Green"}, {185, "Yellow"}, {186, "Blue"}};
+        {167, "Channel down"}, {183, "Red"}, {184, "Green"}, {185, "Yellow"}, {186, "Blue"},
+        {55, ","}, {56, "."}, {58, "R-Alt"}, {67, "Backspace"}, {68, "`"}, {69, "-"}, {70, "="}, {71, "["}, {72, "]"}, {73, "\\"}, {74, ";"}, {75, "'"}, {76, "/"},
+        {92, "Page up"}, {93, "Page down"}, {112, "Delete"}, {122, "Home"}, {123, "End"}, {124, "Insert"}, {NUM_ENTER, "Num Enter"}};
     for (auto& e : t) if (e.c == c) { snprintf(out, n, "%s", e.s); return; }
+    if (c >= 131 && c <= 142) { snprintf(out, n, "F%d", c - 130); return; }
+    if (c >= 144 && c <= 153) { snprintf(out, n, "Num %d", c - 144); return; }
     snprintf(out, n, "Key %d", c);
 }

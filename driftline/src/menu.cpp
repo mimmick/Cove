@@ -7,7 +7,7 @@
 namespace {
 enum Kind : uint8_t { ACT, SLIDER, CHOICE };
 enum Act { AC_NONE, AC_CUP, AC_SINGLE, AC_TRIAL, AC_JOIN, AC_START, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
-           AC_BINDS, AC_RESUME, AC_AGAIN, AC_LEAVE, AC_BACK, AC_NEXT, AC_CHANGE, AC_PADS, AC_RESET_CAM, AC_RESET_CTL };
+           AC_BINDS, AC_RESUME, AC_AGAIN, AC_LEAVE, AC_BACK, AC_NEXT, AC_CHANGE, AC_PADS, AC_RESET_CAM, AC_RESET_CTL, AC_WINDOW, AC_STORE };
 struct Item {
     const char* label;
     Kind kind;
@@ -21,12 +21,20 @@ struct Item {
 const char* const OFF_ON[] = {"Off", "On"};
 const char* const VSYNC[] = {"Off (immediate)", "On"};
 const char* const LIMIT[] = {"30", "50", "60", "90", "120", "144", "165", "240", "Unlimited"};
-const char* const RES[] = {"540p", "720p", "900p", "1080p"};
+const char* const RES[] = {"540p", "720p", "900p", "1080p"
+#ifdef _WIN32
+    , "1440p", "Full"
+#endif
+};
 const char* const AA[] = {"Off", "2x", "4x"};
 const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
 const char* const SPEED[] = {"Cruise", "Rush", "Hyper"};
 const char* const SKILL[] = {"Easy", "Normal", "Hard"};
-const char* const WHO[] = {"Off", "TV remote only", "Always"};
+const char* const WHO[] = {"Off", TV_PC("TV remote only", "On")
+#ifndef _WIN32
+    , "Always"
+#endif
+};
 const char* const HINTS[] = {"Off", "When useful", "Always"};
 const char* const CUP[] = {"Circuit Cup", "Eclipse Cup", "Arcade Cup", "Final Level Cup"};
 const char* const TRACK[] = {"Bitstream Speedway", "Prism Harbor", "Relay Canyon", "Skyline Exchange", "Voltage Foundry", "Ghost Sector", "Helix Tower", "Eclipse Core",
@@ -59,12 +67,19 @@ const Item TRIAL_[] = {DO("START", AC_START), PICK("Track", S_TRACK, TRACK), COM
 const Item SPLIT_CUP_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RACES), PICK("Cup", S_CUP, CUP), SHARED};
 const Item SPLIT_ONE_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RACES), PICK("Track", S_TRACK, TRACK), SHARED};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, steering help and deadzone"), DO("CAMERA", AC_CAMERA, "Distance, height and field of view"),
-                          DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume, and music on or off")};
+                          DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume, and music on or off")
+#ifdef _WIN32
+                          , DO("FULL SCREEN", AC_WINDOW, "From the whole screen to a window and back. F11 does the same.")
+                          , DO("MICROSOFT STORE", AC_STORE, "Updates, and a place to rate the game")  // the last: see pageOf
+#endif
+                          };
 const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 60 ticks a second either way."),
-                       PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate. Three or four players run at 30."),
+                       PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate." TV_PC(" Three or four players run at 30.", "")),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a race can't keep up."),
+#ifndef _WIN32
                        PICK("HDR", S_HDR, HDR, "Lights that glow, on a black that stays black. It turns itself off if races run slowly with it."),
+#endif
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
                        PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars."), PICK("CRT screen", S_TUBE, OFF_ON, "Faint lines across the picture, like an old arcade screen.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 200, 500, 10, "%.0f"),
@@ -89,7 +104,7 @@ Page pageOf(Screen s, Mode setup, bool split, Mode mode) {
     case SC_MAIN: return page("", MAIN_);
     case SC_SETUP: return split ? cfg.i(S_SPLIT_RACE) ? page("SPLIT SCREEN", SPLIT_ONE_) : page("SPLIT SCREEN", SPLIT_CUP_)
                                 : setup == M_CUP ? page("GRAND PRIX", CUP_) : setup == M_SINGLE ? page("SINGLE RACE", SINGLE_) : page("TIME TRIAL", TRIAL_);
-    case SC_SETTINGS: return page("SETTINGS", SETTINGS_);
+    case SC_SETTINGS: { Page p = page("SETTINGS", SETTINGS_); if (PC && !pc::store) p.n--; return p; }
     case SC_VIDEO: return page("VIDEO", VIDEO_);
     case SC_CAMERA: return page("CAMERA", CAMERA_);
     case SC_CONTROLS: return page("CONTROLS", CONTROLS_);
@@ -114,7 +129,7 @@ void prompt(float x, float y, float h, uint32_t colour, uint8_t make, std::initi
     x -= (w - 8) / 2;
     for (const Bit& b : bits) x += (b.key ? keyCap(x, y, h, b.key, make) : gfx::text(x, y, h * .92f, colour, b.text)) + 8;
 }
-const char MERGED[] = "This TV reports %d controllers as one, so it can't tell them apart. Use one with a cable, or of another kind.";
+const char MERGED[] = "This " TV_PC("TV", "PC") " reports %d controllers as one, so it can't tell them apart. Use one with a cable, or of another kind.";
 constexpr uint32_t DIM_ = 0xa9a5cc, ROW_ = 0x2b2566, NEON[2] = {0x55e6ff, 0xffa83d};
 }  // namespace
 
@@ -191,6 +206,8 @@ void Game::activate(int act) {
     case AC_AUDIO: open(SC_AUDIO); break;
     case AC_BINDS: open(SC_BINDS); break;
     case AC_PADS: open(SC_PADS); break;
+    case AC_WINDOW: if (pc::fullscreen) pc::fullscreen(); break;
+    case AC_STORE: if (pc::store) pc::store(); break;
     case AC_RESUME: case AC_BACK: back(); break;
     case AC_CHANGE: case AC_LEAVE: {
         const bool split = numPlayers > 1;
@@ -403,7 +420,7 @@ void Game::joinDraw() {
         rect(340 - k, 612, 600 + 2 * k, 62, Y, -16);
         prompt(640, 622, 42, INK, input.make, {{0, "PRESS"}, {yesKey(input), ""}, {0, "TO GO ON"}});
     } else if (joined()) prompt(640, 624, 28, DIM, input.make, {{0, "Left / right  changes vehicle     Up / down  changes colour    "}, {noKey(input), ""}, {0, "leaves"}});
-    else text(640, 624, 26, DIM, "Up to four can play. Each needs a controller, a keyboard or a remote.", 1);
+    else text(640, 624, 26, DIM, TV_PC("Up to four can play. Each needs a controller, a keyboard or a remote.", "Up to four can play. One can use the keyboard, the others need a controller."), 1);
     const int pads = input.gamepads();
     int copies = 1;
     for (const Device& d : input.devices) if (d.id != Input::NOBODY && d.copies > copies) copies = d.copies;
@@ -558,7 +575,7 @@ void Game::menuDraw() {
 
     if (screen == SC_BINDS) {
         text(130, 44, 60, W, "CHANGE BUTTONS");
-        static const char* const cols[BIND_SLOTS] = {"GAMEPAD", "GAMEPAD 2", "GAMEPAD 3", "KEYBOARD", "TV REMOTE"};
+        static const char* const cols[BIND_SLOTS] = {"GAMEPAD", "GAMEPAD 2", "GAMEPAD 3", "KEYBOARD", TV_PC("TV REMOTE", "ARROW KEYS")};
         for (int k = 0; k < BIND_SLOTS; k++) text(520 + k * 144.f, 122, 22, DIM, cols[k], 1);
         for (int r = 0; r < BIND_ROWS; r++) {
             int a = r + scroll;
@@ -579,7 +596,7 @@ void Game::menuDraw() {
         if (waitBind > 0) {
             rect(330, 290, 620, 120, Y, -20);
             text(640, 300, 46, INK, "PRESS A BUTTON OR MOVE A STICK", 1);
-            snprintf(t, sizeof t, "%s clears it.  Keeps the old one in %d", input.onRemote || input.onPad ? "Back on a remote" : "Esc", int(waitBind) + 1);
+            snprintf(t, sizeof t, "%s clears it.  Keeps the old one in %d", !PC && (input.onRemote || input.onPad) ? "Back on a remote" : "Esc", int(waitBind) + 1);
             text(640, 356, 28, INK, t, 1);
         } else prompt(640, 644, 28, DIM, input.make, {{yesKey(input), ""}, {0, "changes it    Left / right picks the column   "}, {noKey(input), ""}, {0, "when done"}});
         return;
@@ -595,7 +612,7 @@ void Game::menuDraw() {
         static const struct { const char* what; Action a, with; const char* remote; } rows[] = {{"Accelerate", A_GAS, A_COUNT, "By itself"}, {"Brake, reverse", A_BRAKE, A_COUNT, nullptr},
             {"Steer", A_STEER_L, A_STEER_R, nullptr}, {"Drift, hop, trick", A_DRIFT, A_COUNT, "Hold Left / Right"}, {"Boost, hover in the air", A_BOOST, A_COUNT, nullptr},
             {"Use item", A_ITEM, A_COUNT, nullptr}, {"Throw it behind you", A_UP, A_ITEM, nullptr}, {"Look behind", A_REAR, A_COUNT, nullptr}};
-        static const char* const heads[] = {"GAMEPAD", "KEYBOARD", "TV REMOTE"};
+        static const char* const heads[] = {"GAMEPAD", "KEYBOARD", TV_PC("TV REMOTE", "ARROW KEYS")};
         static constexpr int FROM[] = {0, 3, 4, 5};
         for (int k = 0; k < 3; k++) text(620 + k * 200.f, 138, 22, DIM, heads[k], 1);
         for (int i = 0; i < 9; i++) {
@@ -604,9 +621,9 @@ void Game::menuDraw() {
             for (int k = 0; k < 3; k++) {
                 uint16_t c[6];
                 int n = 0;
-                if (i == 8) c[n++] = k == 0 ? key::BTN_START : k == 1 ? key::ESCAPE : key::BACK;
+                if (i == 8) c[n++] = k == 0 ? key::BTN_START : k == 1 || PC ? key::ESCAPE : key::BACK;
                 else for (Action a : {rows[i].a, rows[i].with}) if (a < A_COUNT) for (int b = FROM[k]; b < FROM[k + 1]; b++) if (cfg.bind[a][b] && n < 6) c[n++] = cfg.bind[a][b];
-                if (k == 2 && i < 8 && rows[i].remote) text(620 + k * 200.f, y, 25, W, rows[i].remote, 1);
+                if (!PC && k == 2 && i < 8 && rows[i].remote) text(620 + k * 200.f, y, 25, W, rows[i].remote, 1);
                 else if (n) keyCaps(620 + k * 200.f - keyCaps(0, 0, 28, c, n, input.make, 0) / 2, y, 28, c, n, input.make);
             }
         }

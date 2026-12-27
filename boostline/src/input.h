@@ -1,5 +1,6 @@
 #pragma once
 #include "common.h"
+#include "platform.h"
 
 // Key codes are Android's, on every platform.
 namespace key {
@@ -57,7 +58,7 @@ public:
     bool busy() const;       // something is held or pushed
     int navX() const;        // the way a menu should move: D-pad, arrows, WASD or left stick
     int navY() const;
-    DeviceKind kind = REMOTE;  // of the device, or of the one used last
+    DeviceKind kind = PC ? KEYBOARD : REMOTE;  // of the device, or of the one used last
 protected:
     friend class Input;
     float read(uint16_t code) const;

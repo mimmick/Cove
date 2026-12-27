@@ -1,4 +1,5 @@
 #pragma once
+#include "platform.h"
 #include "input.h"
 
 enum Setting {
@@ -37,5 +38,10 @@ struct Records {
 extern Records records;
 
 constexpr int FPS_LIMITS[] = {30, 50, 60, 90, 120, 144, 165, 240, 0};  // 0 = unlimited
+#ifdef _WIN32
+constexpr int RES_HEIGHTS[] = {540, 720, 900, 1080, 1440, 1 << 20};  // the last: as many as the window has
+#else
 constexpr int RES_HEIGHTS[] = {540, 720, 900, 1080};
+#endif
+constexpr int RESOLUTIONS = sizeof RES_HEIGHTS / sizeof *RES_HEIGHTS;
 constexpr int MSAA_SAMPLES[] = {0, 2, 4};

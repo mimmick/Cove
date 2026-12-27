@@ -13,9 +13,9 @@ constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
 void Settings::defaults() {
     const float d[S_COUNT] = {
-        1, 8, 1, 2, 0, 1,        // v-sync on, unlimited, 720p, 4x, no counter, nameplates
+        1, 8, PC ? RESOLUTIONS - 1.f : 1, 2, 0, 1,  // v-sync on, unlimited, 720p, 4x, no counter, nameplates
         84, 415, 168, 1,         // camera
-        1, .12f, 1, 1,           // sticks. Automatic throttle and steering help for the TV remote only
+        1, .12f, !PC, !PC,       // sticks. Automatic throttle and steering help for the TV remote only
         80, 55, 100, 65,
         1, 1, 0, 0, 0, 6, CYAN,  // the second speed class, with the first light cycle
         0, 0, 1, 1,              // button tips when they are useful, and the look of an old screen
@@ -42,6 +42,12 @@ void Settings::defaultBinds() {
         {axisCode(AX_LY, -1), 0, 0, 0, 0},                // Nose down
     };
     memcpy(bind, d, sizeof bind);
+#ifdef _WIN32
+    // The last column is the right half of a keyboard instead, with the arrow keys
+    constexpr uint16_t SHIFT_R = 60, CTRL_R = 114, M = 41;
+    const uint16_t arrows[A_COUNT] = {DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, CTRL_R, SHIFT_R, ENTER, M, DPAD_DOWN, 0};
+    for (int a = 0; a < A_COUNT; a++) bind[a][4] = arrows[a];
+#endif
 }
 
 void Settings::load(const char* dir) {
@@ -64,7 +70,7 @@ void Settings::load(const char* dir) {
         const int was = t.i(S_COLOUR);
         t.v[S_COLOUR] = was >= 0 && was < 10 ? NOW[was] : CYAN;
     }
-    static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, 4}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
+    static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, RESOLUTIONS}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
         {S_MIRROR, 2}, {S_CUP, 4}, {S_TRACK, 16}, {S_BODY, NUM_BODIES}, {S_COLOUR, NUM_COLOURS}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}};
     for (auto& l : LIMITS) if (t.i(l.s) < 0 || t.i(l.s) >= l.n) return;
     if (n < S_LEVEL) {  // the camera moved back in 2.0: whoever never touched it gets the new one
@@ -89,6 +95,9 @@ static void write(const char* path, uint32_t m, const void* data, size_t n) {
     if (!f) return;
     bool ok = fwrite(&m, 4, 1, f) == 1 && fwrite(data, n, 1, f) == 1;
     ok &= fclose(f) == 0;
+#ifdef _WIN32
+    if (ok) remove(path);  // Windows does not rename over a file
+#endif
     if (ok) rename(tmp, path); else remove(tmp);
 }
 void Settings::save() const { write(path, magic(S_COUNT), this, sizeof *this); }

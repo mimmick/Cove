@@ -24,7 +24,7 @@ void Game::resync(int64_t now) { tickTime = lastFrame = now; }
 int Game::frameLimit() const {
     const int n = FPS_LIMITS[cfg.i(S_FPS_LIMIT)];
     // Three or four views at a steady 30 look better than at a rate that jumps about
-    return mode != M_MENU && numPlayers > 2 && !n ? 30 : n;
+    return !PC && mode != M_MENU && numPlayers > 2 && !n ? 30 : n;
 }
 
 // Loading ----------------------------------------------------------------------
@@ -252,7 +252,7 @@ void Game::control(int p, KartInput& c) {
         return;
     }
     if (me.blocked) { if (pad.held(A_ITEM) || pad.held(A_GAS) || pad.held(A_BOOST)) return; me.blocked = false; }
-    auto wants = [&](Setting s) { return cfg.i(s) == 2 || (cfg.i(s) == 1 && pad.onRemote); };
+    auto wants = [&](Setting s) { return cfg.i(s) == 2 || (cfg.i(s) == 1 && (PC || pad.onRemote)); };
     const bool help = wants(S_HELP);
     const float gas = pad.action(A_GAS);
     float brake = pad.action(A_BRAKE);

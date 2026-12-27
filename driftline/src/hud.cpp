@@ -152,7 +152,7 @@ void Game::advise(Player& p) {
     const Track& t = race.track;
     const float speed = len(k.vel);
     Tip now = TIP_NONE;
-    const bool pushing = p.pad->held(A_GAS) || cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && p.pad->onRemote);
+    const bool pushing = p.pad->held(A_GAS) || cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && (PC || p.pad->onRemote));
     p.stuck = speed < 200 && race.clock > 3 && pushing ? p.stuck + realDt : 0;
     if (race.racer[p.car].wrongWay || p.stuck > 1) now = TIP_REVERSE;
     else if (race.clock < 9) return;  // every button is on show then
@@ -199,7 +199,7 @@ void Game::tips(const Player& p) {
     }
     uint16_t a[6], b[6];
     const int nb = pad.binds(A_BRAKE, b);
-    const bool shared = pad.binds(A_DRIFT, a) == nb && nb && !memcmp(a, b, nb * 2), auto_ = cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && pad.onRemote);
+    const bool shared = pad.binds(A_DRIFT, a) == nb && nb && !memcmp(a, b, nb * 2), auto_ = cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && (PC || pad.onRemote));
     const bool all = !r.done && race.clock > -3.4f && (mode == 2 || race.clock < 9);
     if (all && r.warn < .02f && p.tipTime <= 0) {
         if (!auto_) add({A_GAS}, "Accelerate");
@@ -559,7 +559,7 @@ void Game::board(const Snapshot& s) {
         }
         if (numPlayers == 1 && c > -.4f) {
             uint16_t k[6];
-            const bool auto_ = cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && input.solo.onRemote);
+            const bool auto_ = cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && (PC || input.solo.onRemote));
             const int n = input.solo.binds(auto_ ? A_BOOST : A_GAS, k);
             const float v = race.revs[players[0].car];
             static const char* const SAY[4] = {"Hold from the second light", "Good, keep holding", "Perfect, keep holding", "Too much, let go"};

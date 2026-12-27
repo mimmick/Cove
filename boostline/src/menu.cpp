@@ -6,7 +6,7 @@ namespace {
 enum Kind : uint8_t { ACT, SLIDER, CHOICE };
 enum Act { AC_NONE, AC_PLAY, AC_START, AC_FREE, AC_START_FREE, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
            AC_BINDS, AC_RESUME, AC_LEAVE, AC_BACK, AC_REMATCH, AC_RESET_CAM, AC_RESET_CTL, AC_JOIN, AC_START_SPLIT,
-           AC_CAM, AC_DRILLS, AC_SWAP, AC_DEVICES, AC_DRILL };  // AC_DRILL + 0 to 4
+           AC_CAM, AC_DRILLS, AC_SWAP, AC_DEVICES, AC_WINDOW, AC_STORE, AC_DRILL };  // AC_DRILL + 0 to 4
 struct Item {
     const char* label;
     Kind kind;
@@ -20,7 +20,11 @@ struct Item {
 const char* const OFF_ON[] = {"Off", "On"};
 const char* const VSYNC[] = {"Off (immediate)", "On"};
 const char* const LIMIT[] = {"30", "50", "60", "90", "120", "144", "165", "240", "Unlimited"};
-const char* const RES[] = {"540p", "720p", "900p", "1080p"};
+const char* const RES[] = {"540p", "720p", "900p", "1080p"
+#ifdef _WIN32
+    , "1440p", "Full"
+#endif
+};
 const char* const AA[] = {"Off", "2x", "4x"};
 const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
 const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
@@ -49,12 +53,20 @@ const Item SPLIT_[] = {DO("START MATCH", AC_START_SPLIT), PICK("Teams", S_TEAM_S
                        PICK("Screen", S_SPLIT, SPLIT, "How two or three views share the screen. Four are always quarters.")};
 const Item FREE_[] = {DO("START", AC_START_FREE), PICK("Boost", S_FREE_BOOST, FREE_BOOST), PICK("Arena", S_ARENA, ARENA), PICK("Car", S_BODY, BODY)};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, sensitivity and deadzones"), DO("CAMERA", AC_CAMERA, "The same sliders as Rocket League"),
-                          DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume")};
+                          DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume")
+#ifdef _WIN32
+                          , DO("FULL SCREEN", AC_WINDOW, "From the whole screen to a window and back. F11 does the same.")
+                          , DO("MICROSOFT STORE", AC_STORE, "Updates, and a place to rate the game")  // the last: see pageOf
+#endif
+                          };
 const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 120 ticks a second either way."),
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The physics speed never changes with the frame rate."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a match can't keep up."),
-                       PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
+#ifndef _WIN32
+                       PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have."),
+#endif
+                       PICK("Show FPS", S_SHOW_FPS, OFF_ON),
                        PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars."),
                        PICK("Goal replays", S_REPLAYS, OFF_ON, "From the cameras of those who made the goal. Jump skips one.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 100, 400, 10, "%.0f"),
@@ -63,12 +75,14 @@ const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widen
                         SLIDE("Swivel speed", S_CAM_SWIVEL, 1, 10, .1f, "%.1f", "How fast the right stick turns the camera."),
                         SLIDE("Transition speed", S_CAM_TRANSITION, 1, 2, .1f, "%.1f", "How fast ball camera switches on and off."),
                         PICK("Camera shake", S_CAM_SHAKE, OFF_ON), DO("Reset camera", AC_RESET_CAM)};
-const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), DO("CONNECTED CONTROLLERS", AC_DEVICES, "Everything the TV reports. Press a button to see which is which."), SLIDE("Steering sensitivity", S_STEER_SENS, .1f, 10, .05f, "%.2f", "Multiplies the stick on the ground."),
+const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), DO("CONNECTED CONTROLLERS", AC_DEVICES, TV_PC("Everything the TV reports.", "Everything the PC reports.") " Press a button to see which is which."), SLIDE("Steering sensitivity", S_STEER_SENS, .1f, 10, .05f, "%.2f", "Multiplies the stick on the ground."),
                           SLIDE("Aerial sensitivity", S_AIR_SENS, .1f, 10, .05f, "%.2f", "Multiplies the stick in the air."),
                           SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."),
                           SLIDE("Free look deadzone", S_LOOK_DEADZONE, 0, .9f, .01f, "%.2f", "The same for the right stick."),
                           SLIDE("Dodge deadzone", S_DODGE_DEADZONE, .05f, 1, .01f, "%.2f", "How far the stick must be for a second jump to be a dodge."),
+#ifndef _WIN32
                           PICK("TV remote auto-drive", S_REMOTE_ASSIST, OFF_ON, "Drives forward by itself when you play with a TV remote."),
+#endif
                           DO("Reset controls", AC_RESET_CTL)};
 const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f"),
                        SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f"), SLIDE("Crowd", S_VOL_CROWD, 0, 100, 5, "%.0f"),
@@ -91,7 +105,7 @@ Page pageOf(Screen s) {
     case SC_PLAY: return page("MATCH", PLAY_);
     case SC_SPLIT: return page("SPLIT SCREEN", SPLIT_);
     case SC_FREE: return page("FREE PLAY", FREE_);
-    case SC_SETTINGS: return page("SETTINGS", SETTINGS_);
+    case SC_SETTINGS: { Page p = page("SETTINGS", SETTINGS_); if (PC && !pc::store) p.n--; return p; }
     case SC_VIDEO: return page("VIDEO", VIDEO_);
     case SC_CAMERA: return page("CAMERA", CAMERA_);
     case SC_CONTROLS: return page("CONTROLS", CONTROLS_);
@@ -160,6 +174,8 @@ void Game::activate(int act) {
     case AC_AUDIO: open(SC_AUDIO); break;
     case AC_BINDS: open(SC_BINDS); break;
     case AC_DEVICES: open(SC_DEVICES); break;
+    case AC_WINDOW: if (pc::fullscreen) pc::fullscreen(); break;
+    case AC_STORE: if (pc::store) pc::store(); break;
     case AC_DRILLS: open(SC_DRILLS); break;
     case AC_DRILL: case AC_DRILL + 1: case AC_DRILL + 2: case AC_DRILL + 3: case AC_DRILL + 4:
         drillWait = act - AC_DRILL;
@@ -324,7 +340,7 @@ static void reported(float y) {
     if (input.pads < 0) return;
     char t[128];
     if (input.folded) snprintf(t, sizeof t, "The TV treats two of your controllers as one. Connect one of them by cable, or use another model.");
-    else snprintf(t, sizeof t, "The TV reports %d gamepad%s", input.pads, input.pads == 1 ? "" : "s");
+    else snprintf(t, sizeof t, TV_PC("The TV", "The PC") " reports %d gamepad%s", input.pads, input.pads == 1 ? "" : "s");
     gfx::text(640, y, 22, rgba(input.folded ? C_YELLOW : 0x8d86c4), t, 1);
 }
 
@@ -353,8 +369,8 @@ void Game::joinDraw() {
             rect(cx - 58, cy - 10, 26, 8, rgba(0x1f1a4e)); rect(cx - 49, cy - 19, 8, 26, rgba(0x1f1a4e));
             arc(cx + 52, cy - 2, 0, 6, 0, 6.2832f, rgba(0x1f1a4e)); arc(cx + 38, cy - 12, 0, 6, 0, 6.2832f, rgba(0x1f1a4e));
             text(mid, y + 306, 40, W, "PRESS  A", 1);
-            text(mid, y + 350, 22, DIM, "on a controller to join, or OK", 1);
-            text(mid, y + 376, 22, DIM, "on a remote, Enter on a keyboard", 1);
+            text(mid, y + 350, 22, DIM, TV_PC("on a controller to join, or OK", "on a controller to join,"), 1);
+            text(mid, y + 376, 22, DIM, TV_PC("on a remote, Enter on a keyboard", "or Enter on the keyboard"), 1);
             continue;
         }
         const uint32_t team = p.team ? C_ORANGE : C_BLUE;
@@ -376,7 +392,7 @@ void Game::joinDraw() {
         const float k = 6 * sinf(time * 5);
         rect(340 - k, 612, 600 + 2 * k, 62, Y, -16);
         text(636, 618, 44, INK, input.kind == GAMEPAD ? "PRESS  A  TO GO ON" : input.kind == KEYBOARD ? "PRESS  ENTER  TO GO ON" : "PRESS  OK  TO GO ON", 1);
-    } else text(640, 616, 26, DIM, joined() ? "Left / right  changes car     Up / down  changes team     B or Back  leaves" : "Up to four can play. Each needs a controller, a keyboard or a remote.", 1);
+    } else text(640, 616, 26, DIM, joined() ? "Left / right  changes car     Up / down  changes team     B or " TV_PC("Back", "Esc") "  leaves" : TV_PC("Up to four can play. Each needs a controller, a keyboard or a remote.", "Up to four can play. One can use the keyboard, the others need a controller."), 1);
     reported(684);
 }
 
@@ -508,7 +524,7 @@ void Game::menuDraw() {
             else for (int k = 0; k < numPlayers; k++) if (input.lost[k]) {
                 snprintf(t, sizeof t, "PLAYER %d HAS NO CONTROLLER", k + 1);
                 text(866, 270, 44, rgba(PLAYER_COLOR[k]), t, 1);
-                text(866, 334, 28, W, "Press A or OK on the one to use.", 1);
+                text(866, 334, 28, W, TV_PC("Press A or OK on the one to use.", "Press A or Enter on the one to use."), 1);
                 break;
             }
         }
@@ -521,7 +537,7 @@ void Game::menuDraw() {
 
     if (screen == SC_BINDS) {
         text(200, 44, 60, W, "CHANGE BUTTONS");
-        static const char* const cols[BIND_SLOTS] = {"GAMEPAD", "KEYBOARD", "TV REMOTE"};
+        static const char* const cols[BIND_SLOTS] = {"GAMEPAD", "KEYBOARD", TV_PC("TV REMOTE", "ARROW KEYS")};
         for (int k = 0; k < BIND_SLOTS; k++) text(610 + k * 190.f, 122, 22, DIM, cols[k], 1);
         for (int r = 0; r < BIND_ROWS; r++) {
             int a = r + scroll;
@@ -542,9 +558,9 @@ void Game::menuDraw() {
         if (waitBind > 0) {
             rect(330, 290, 620, 120, Y, -20);
             text(640, 300, 46, INK, "PRESS A BUTTON OR MOVE A STICK", 1);
-            snprintf(t, sizeof t, "Back or Start clears it.  Keeps the old one in %d", int(waitBind) + 1);
+            snprintf(t, sizeof t, TV_PC("Back", "Esc") " or Start clears it.  Keeps the old one in %d", int(waitBind) + 1);
             text(640, 356, 28, INK, t, 1);
-        } else text(640, 646, 24, DIM, "OK to change     Left / right picks the column     Back when done", 1);
+        } else text(640, 646, 24, DIM, TV_PC("OK to change     Left / right picks the column     Back when done", "Enter or A to change     Left / right picks the column     Esc or B when done"), 1);
         return;
     }
 
@@ -574,10 +590,17 @@ void Game::menuDraw() {
         return;
     }
     if (screen == SC_HELP) {
+#ifdef _WIN32
+        static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "ARROW KEYS"}, {"Drive / reverse", "R2 / L2", "W / S", "Up / Down"},
+            {"Steer, tilt in the air", "Left stick", "A D W S", "Arrows"}, {"Jump, again to dodge", "A", "Space", "Enter"},
+            {"Boost", "B", "Shift", "R-Shift"}, {"Powerslide, air roll", "X", "Ctrl", "R-Ctrl"}, {"Ball camera", "Y", "C", "M"}, {"Pause", "Start", "Esc", "Esc"},
+            {"Free play drills", "D-pad", "1 2 3 4", "1 2 3 4"}};
+#else
         static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Drive / reverse", "R2 / L2", "W / S", "Drives itself / Down"},
             {"Steer, tilt in the air", "Left stick", "A D W S", "Left / Right"}, {"Jump, again to dodge", "A", "Space", "OK"},
             {"Boost", "B", "Shift", "Up"}, {"Powerslide, air roll", "X", "Ctrl", "-"}, {"Ball camera", "Y", "C", "Menu, or pause"}, {"Pause", "Start", "Esc", "Back"},
             {"Free play drills", "D-pad", "1 2 3 4", "Back"}};
+#endif
         for (int i = 0; i < 9; i++)
             for (int k = 0; k < 4; k++)
                 text(k ? 420 + k * 180.f : 200, 158 + i * 42.f, i ? 30 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);

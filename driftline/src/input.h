@@ -1,5 +1,6 @@
 #pragma once
 #include "common.h"
+#include "platform.h"
 
 // Key codes are Android's, on every platform.
 namespace key {
@@ -48,8 +49,8 @@ public:
     bool held(Action a) const { return action(a) > 0.5f; }
     bool keyDown(uint16_t k) const { return k < key::COUNT && (keys[k >> 5] >> (k & 31) & 1); }
     float axis(Axis a) const { return axes[a]; }
-    bool onRemote = true;    // last used device was a TV remote
-    bool onPad = true;       // ... or a gamepad rather than a keyboard
+    bool onRemote = !PC;    // last used device was a TV remote
+    bool onPad = !PC;       // ... or a gamepad rather than a keyboard
     uint8_t make = MAKE_XBOX;
     int binds(Action a, uint16_t* out) const;  // the buttons for it on whatever was used last, up to three
 private:

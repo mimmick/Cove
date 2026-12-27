@@ -1,0 +1,49 @@
+name: Windows games
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['windows-games/**', '.github/workflows/windows-games.yml']
+permissions:
+  contents: read
+concurrency:
+  group: windows-games-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64 nsis imagemagick libegl-dev libgles-dev
+      - run: windows-games/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-games
+          path: windows-games/build/out
+  try:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [Boostline, Driftline]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-games
+          path: out
+      - name: Install, play and uninstall
+        shell: pwsh
+        run: windows-games/try.ps1 -Game ${{ matrix.game }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-${{ matrix.game }}
+          path: test
