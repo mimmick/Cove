@@ -212,6 +212,7 @@ int main(int argc, char** argv) {
         if (what == "shots") return 0;
     }
     if (what.empty() || what == "start") {  // the start turbo, and no walls of light right after it
+        input.releaseAll();  // what comes before leaves keys down
         const float gas = cfg.v[S_AUTO_GAS];
         cfg.v[S_AUTO_GAS] = 0;
         g.players[0] = Player(); g.players[0].body = 6; g.players[0].colour = CYAN; g.numPlayers = 1; g.screen = SC_NONE; g.autopilot = false;

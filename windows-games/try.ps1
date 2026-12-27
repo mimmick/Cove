@@ -42,7 +42,7 @@ Add-AppxPackage $msix
 $installed = Get-AppxPackage $m.Package.Identity.Name
 $dir = (New-Item -ItemType Directory -Force "$test\packaged").FullName
 Invoke-CommandInDesktopPackage -PackageFamilyName $installed.PackageFamilyName -AppId Game -Command "$($installed.InstallLocation)\$Game.exe" -Args "--test `"$dir`""
-for ($i = 0; $i -lt 90 -and -not (Select-String -Quiet '^(PASSED|FAILED)' "$dir\report.txt" -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+for ($i = 0; $i -lt 90 -and -not ((Test-Path "$dir\report.txt") -and (Select-String -Quiet '^(PASSED|FAILED)' "$dir\report.txt")); $i++) { Start-Sleep 1 }
 Get-Content "$dir\log.txt", "$dir\report.txt"
 if (-not (Select-String -Quiet '^PASSED' "$dir\report.txt")) { throw 'the packaged game failed' }
 if (-not (Select-String -Quiet '^package ' "$dir\log.txt")) { throw 'the game does not know that it is a package' }
