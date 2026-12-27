@@ -179,7 +179,7 @@ final class GeckoEngine extends Engine {
         a.getPreferences(0).edit().putBoolean("asked",true).apply();
         Popup.inputs(new AlertDialog.Builder(a).setTitle("Install uBlock Origin?")
           .setMessage("Download Raymond Hill’s signed extension from Mozilla (about 6 MB). It can read and change data on all sites, see tabs and navigation, block requests, change privacy settings and store filter lists. Lists update periodically. Applies only to Cove Browser.")
-          .setNegativeButton("Not now",(d,i)->a.startHome()).setPositiveButton("Install",(d,i)->{
+          .setNegativeButton("Not now",(d,i)->a.startHome()).setOnCancelListener(d->a.startHome()).setPositiveButton("Install",(d,i)->{
               busy=true;a.shield.setText("Installing…");
               extensions.install(XPI).accept(e->{
                   if(e==null||!ID.equals(e.id)){failed();return;}
