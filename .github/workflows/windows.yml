@@ -10,8 +10,8 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: windows-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: windows
@@ -19,50 +19,54 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
-            ~/.cargo/git
             windows/target
-          key: windows-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
-          restore-keys: windows-${{ hashFiles('windows/Cargo.lock') }}-
-      - name: Get the gallery's pictures
-        shell: bash
-        run: ./get-art.sh
-      - name: Test the shared code
-        run: cargo test --release --locked
-      - name: Build the installers and Store packages
-        shell: pwsh
-        run: |
-          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
-          if (Test-Path target\release\packages) { Remove-Item -Recurse target\release\packages }
-          ./package/build.ps1
-      # Kept even when a later test fails, so the next build is quick.
-      - uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            windows/target
-          key: windows-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
+          key: windows-linux-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-linux-${{ hashFiles('windows/Cargo.lock') }}-
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 nsis
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: ./get-art.sh && cargo test --locked
+      - run: ./build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Cove-Windows
-          path: windows/target/release/packages/*
+          path: windows/target/packages/*
           retention-days: 14
-      - name: Use both apps on a desktop
-        timeout-minutes: 6
+  try:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
         shell: pwsh
-        run: |
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size: $_" }
-          cd test; npm install --no-audit --no-fund; cd ..
-          node test/app.mjs target/release target/shots
-      - name: Install, update and remove them
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cove-Windows
+          path: windows/target/packages
+      - name: Give the desktop the size of a common screen
+        run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size. $_" }
+      - name: Install, update and remove both apps
         timeout-minutes: 8
-        if: ${{ !cancelled() }}
-        shell: pwsh
         run: ./test/packages.ps1
+      - name: Use both apps
+        timeout-minutes: 6
+        run: |
+          foreach ($app in "Cove", "CovePlayer") { Start-Process (Get-Item "target\packages\$app-Windows-*-setup.exe") "/S" -Wait }
+          New-Item -ItemType Directory target\apps | Out-Null
+          foreach ($app in "Cove", "CovePlayer") { Copy-Item "$env:LOCALAPPDATA\Programs\$app\*" target\apps }
+          cd test; npm install --no-audit --no-fund; cd ..
+          node test/app.mjs target/apps target/shots
+      - name: Show the screenshots
+        if: ${{ !cancelled() }}
+        run: ./test/sheet.ps1
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

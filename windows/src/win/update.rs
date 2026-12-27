@@ -68,9 +68,9 @@ pub fn download(app: &App, r: &Release, progress: impl Fn(u32)) -> Result<PathBu
     std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
     Ok(file)
 }
-/// Starts a checked installer. Cove's own two close the running app by themselves. A game's shows its own steps.
+/// Starts a checked installer. Cove's own two close the running app and open it again. A game's shows its own steps.
 pub fn install(file: &std::path::Path, steps: bool) -> bool {
-    let quiet: &[&str] = if steps { &[] } else { &["/SILENT", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH"] };
+    let quiet: &[&str] = if steps { &[] } else { &["/S", "/RELAUNCH"] };
     std::process::Command::new(file).args(quiet).spawn().is_ok()
 }
 /// Removes installers from earlier updates.

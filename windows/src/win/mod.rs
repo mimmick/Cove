@@ -31,10 +31,6 @@ pub fn begin(assets: Assets, title: &str, app: fn() -> windows::core::Result<()>
     }));
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
-        // Gives the taskbar button and the Start menu shortcut the same identity. A package has its own.
-        if store::family().is_none() {
-            let _ = windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(if title == "Cove" { "Cove.Home" } else { "Cove.Player" }));
-        }
     }
     if let Err(e) = app() {
         tell(title, &format!("{title} could not start. It needs Microsoft Edge WebView2, which comes with Windows 10 and 11 and can be installed again from microsoft.com.\n\n{e}"));
@@ -96,11 +92,12 @@ pub fn release_notes(app: &str) -> String {
     let edition = if crate::STORE { "Microsoft Store" } else { "GitHub" };
     format!("{app} {} for Windows, experimental ({edition})\n\n{}\n\n{}", crate::VERSION, text("PRIVACY.txt"), text("NOTICE.txt"))
 }
-/// Where Windows keeps one of Cove's own apps, or nothing when it is not installed.
+/// Where Windows keeps one of Cove's own apps, or nothing when it is not installed. The games' installer writes a folder.
 pub fn installed(app: &crate::release::App) -> Option<PathBuf> {
     use windows::Win32::System::Registry::HKEY_CURRENT_USER;
     apps::registry(HKEY_CURRENT_USER, &format!("Software\\Cove\\{}", app.file), "Path")
         .map(PathBuf::from)
+        .or_else(|| apps::registry(HKEY_CURRENT_USER, &format!("Software\\{}", app.file), "Folder").map(|d| PathBuf::from(d).join(format!("{}.exe", app.file))))
         .or_else(|| std::env::current_exe().ok()?.parent().map(|d| d.join(format!("{}.exe", app.file))))
         .filter(|p| p.is_file())
 }

@@ -152,7 +152,7 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
                 if skipped(&name, &app) || app.contains("://") {
                     continue;
                 }
-                if name == "Cove" && (app.ends_with("!Cove") || app == "Cove.Home") {
+                if name == "Cove" && (app.ends_with("!Cove") || app.ends_with("\\Cove.exe")) {
                     continue;
                 }
                 let own = release::APPS.iter().find(|a| a.label == name && a.id != release::HOME);

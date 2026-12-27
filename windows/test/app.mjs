@@ -36,7 +36,7 @@ const server=http.createServer((q,r)=>{
 await new Promise(r=>server.listen(0,'0.0.0.0',r));
 const site='http://127.0.0.1:'+server.address().port;
 fs.mkdirSync(path.join(data,'Cove','Player'),{recursive:true});
-fs.writeFileSync(path.join(data,'Cove','Player','settings.json'),JSON.stringify({homepage:site+'/',blank:false,'shield.asked':true,'shield.own':'||127.0.0.1^*/blocked$document','shield.checked':Date.now()}));
+fs.writeFileSync(path.join(data,'Cove','Player','settings.json'),JSON.stringify({homepage:site+'/',blank:false,'shield.asked':true,'shield.own':'||127.0.0.1^*/blocked$document\n127.0.0.1,localhost###ad','shield.checked':Date.now()}));
 
 const attach=async port=>until(async()=>{const b=await chromium.connectOverCDP('http://127.0.0.1:'+port);return b.contexts()[0]?.pages().length?b:null},40000);
 const find=(b,test)=>until(()=>b.contexts()[0].pages().find(p=>test(p.url())));
@@ -68,6 +68,7 @@ await bar.click('#back');check('Back works',await until(()=>web.url()===site+'/'
 await bar.fill('#address',site+'/second');await bar.press('#address','Enter');check('typing an address works',await until(()=>web.url().endsWith('/second')));
 await web.goto(site+'/blocked').catch(()=>{});
 check('blocked pages show a warning',await until(async()=>(await web.title())==='Page blocked'));desktop('player-warning');
+await web.goto('https://example.com/');check('general rules hide adverts too',await until(()=>web.evaluate(()=>{let d=document.querySelector('.adsbygoogle-wrapper');if(!d){d=document.createElement('div');d.className='adsbygoogle-wrapper';d.textContent='advert';document.body.append(d)}return getComputedStyle(d).display==='none'}),6000));
 await web.goto(site+'/watch');await web.click('#play');await wait(800);
 await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));desktop('player-full');
 await web.evaluate(()=>document.exitFullscreen());check('and brings them back',await until(()=>web.evaluate(()=>innerHeight<screen.height-20)));

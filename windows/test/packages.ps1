@@ -1,6 +1,6 @@
 # Installs the finished installers and Store packages on this machine, starts them, and removes them again. For test machines only.
 $ErrorActionPreference = "Stop"
-$out = Resolve-Path (Join-Path $PSScriptRoot "..\target\release\packages")
+$out = Resolve-Path (Join-Path $PSScriptRoot "..\target\packages")
 $shots = Join-Path $PSScriptRoot "..\target\shots"
 New-Item -ItemType Directory -Force $shots | Out-Null
 Add-Type -A System.Windows.Forms, System.Drawing
@@ -13,7 +13,7 @@ function Finish($file, $arguments) { $p = Start-Process $file $arguments -PassTh
 function Must($ok, $what) { if ($ok) { "ok     $what" } else { throw "FAILED $what" } }
 foreach ($app in "Cove", "CovePlayer") {
   $setup = Get-Item "$out\$app-Windows-*-setup.exe"
-  Must ((Finish $setup "/VERYSILENT /NORESTART") -eq 0) "$app installs"
+  Must ((Finish $setup "/S") -eq 0) "$app installs"
   $path = (Get-ItemProperty "HKCU:\Software\Cove\$app").Path
   Must (Test-Path $path) "$app is at $path"
   Start-Process $path; Start-Sleep 8
@@ -21,16 +21,16 @@ foreach ($app in "Cove", "CovePlayer") {
   Shot "installed-$app"
   # Installing over the running app closes it and opens it again.
   $old = (Get-Process $app).Id
-  Must ((Finish $setup "/SILENT /NORESTART /CLOSEAPPLICATIONS /RELAUNCH") -eq 0) "$app installs again"; Start-Sleep 5
+  Must ((Finish $setup "/S /RELAUNCH") -eq 0) "$app installs again"; Start-Sleep 5
   $new = Get-Process $app -ErrorAction SilentlyContinue
   Must ($new -and $new.Id -ne $old) "$app updates itself while it runs"
-  Stop-Process -Name $app -Force; Start-Sleep 1
-  $null = Finish (Join-Path (Split-Path $path) "unins000.exe") "/VERYSILENT"; Start-Sleep 5
+  # The uninstaller asks the app to close.
+  $null = Finish (Join-Path (Split-Path $path) "uninstall.exe") "/S"; Start-Sleep 5
   Must (!(Test-Path $path) -and !(Test-Path "HKCU:\Software\Cove\$app")) "$app uninstalls"
 }
 # The Store signs packages itself. Here a throwaway certificate stands in for it.
 $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=Cove" -KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My -TextExtension "2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}"
-$cer = Join-Path $env:TEMP "cove-test.cer"; Export-Certificate $cert -FilePath $cer | Out-Null
+$cer = Join-Path $env:TEMP "cove-test.cer"; Export-Certificate -Cert $cert -FilePath $cer | Out-Null
 Import-Certificate $cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 $sign = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
 foreach ($app in "Cove", "CovePlayer") {

@@ -775,7 +775,7 @@ fn strem(host: &str) -> bool {
 /// The version of one of Cove's other apps, as its installer wrote it down.
 fn version(a: &release::App) -> Option<String> {
     super::installed(a)?;
-    apps::registry(windows::Win32::System::Registry::HKEY_CURRENT_USER, &format!("Software\\Cove\\{}", a.file), "Version").filter(|v| release::version(v).is_some())
+    apps::registry(windows::Win32::System::Registry::HKEY_CURRENT_USER, &format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}", a.file), "DisplayVersion").filter(|v| release::version(v).is_some())
 }
 
 struct Events;

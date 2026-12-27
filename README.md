@@ -43,6 +43,6 @@ Each app comes in two forms:
 
 Windows releases use tags that start with `windows-home-v` and `windows-player-v`. The TV apps look for tags that start with `home-v` and `player-v`, so a TV is never offered a Windows file, or the other way around.
 
-To build them on Windows, install Rust, Inno Setup 6 and the Windows SDK, run `windows/get-art.sh` in Git Bash, then `windows/package/build.ps1`. Once the Store has given the apps their names, pass them with `-Prefix`, `-Publisher` and `-PublisherName`.
+`windows/build.sh` builds everything on Linux. It needs the Rust target `x86_64-pc-windows-gnu`, `gcc-mingw-w64-x86-64` and `nsis`. Once the Store has given the apps their names, set `STORE_PREFIX`, `PUBLISHER` and `PUBLISHER_NAME` before running it.
 
 The full episode prompt, the TV guide keys and detection of shows inside other apps are not in the Windows versions yet.
