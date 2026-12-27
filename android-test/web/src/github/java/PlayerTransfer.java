@@ -25,8 +25,8 @@ final class PlayerTransfer {
         volatile CachedPage first;
     }
 
-    PlayerRelease check(String version,String abi,Cache cache)throws Exception{
-        PlayerRelease.Index result=new PlayerRelease.Index(version,abi);
+    PlayerRelease check(String version,String abi,boolean beta,Cache cache)throws Exception{
+        PlayerRelease.Index result=new PlayerRelease.Index(version,abi,beta);
         for(int i=1;i<=MAX_PAGES;i++){
             running();
             CachedPage old=i==1?cache.first:null;

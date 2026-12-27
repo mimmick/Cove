@@ -93,19 +93,27 @@ final class PlayerUpdater {
         IO.execute(()->{
             try{
                 String abi=PlayerRelease.abi(android.os.Process.is64Bit(),Build.SUPPORTED_ABIS);
-                PlayerRelease r=task.check(installed,abi,cache);
+                PlayerRelease r=task.check(installed,abi,beta(),cache);
                 deliver(task,()->{
-                    if(r==null)info("Browser is up to date","Cove Player Browser "+installed+" is installed.");
+                    if(r==null)dialog=Popup.inputs(box("Browser is up to date","Cove Player Browser "+installed+" is installed.\nReleases: "+(beta()?"Beta":"Stable"))
+                        .setPositiveButton("Close",null).setNeutralButton("Stable or beta",(d,i)->channel()).show());
                     else prompt(r);
                 });
             }catch(Exception e){failure(task,e);}
         });
     }
+    private boolean beta(){return a.getPreferences(0).getBoolean("beta",false);}
+    private void channel(){
+        String[] rows={"Stable  ·  Finished releases","Beta  ·  Pre-releases too, as soon as they are out"};
+        dialog=Popup.inputs(new AlertDialog.Builder(a).setTitle("Browser releases").setSingleChoiceItems(rows,beta()?1:0,(d,i)->{
+            d.dismiss();a.getPreferences(0).edit().putBoolean("beta",i==1).apply();check();
+        }).setNegativeButton("Close",null).show());
+    }
     private void prompt(PlayerRelease r){
         long mb=(r.size+1048575L)/1048576L;
         dialog=Popup.inputs(box("Browser "+r.version+" is available",
             "Installed version "+installed+"\nDownload "+mb+" MB from "+PlayerRelease.REPO+" on GitHub? Android will ask you to confirm installation.")
-            .setNegativeButton("Later",null).setPositiveButton("Download",(d,i)->allow(r)).show());
+            .setNeutralButton("Stable or beta",(d,i)->channel()).setNegativeButton("Later",null).setPositiveButton("Download",(d,i)->allow(r)).show());
     }
     private void allow(PlayerRelease r){
         if(a.getPackageManager().canRequestPackageInstalls()){download(r);return;}

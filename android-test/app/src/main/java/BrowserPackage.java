@@ -27,5 +27,13 @@ final class BrowserPackage {
         }
         return first;
     }
+    /** The version made for Google Play came with 1.13.0. It may not install apps, and the GitHub version always may. */
+    static boolean play(PackageManager pm){
+        PackageInfo p=installed(pm,ID,PackageManager.GET_PERMISSIONS);
+        if(p==null)return false;
+        if(p.requestedPermissions!=null)for(String s:p.requestedPermissions)
+            if("android.permission.REQUEST_INSTALL_PACKAGES".equals(s))return false;
+        try{return !Release.newer("1.13.0",p.versionName);}catch(java.io.IOException unknown){return false;}
+    }
     static boolean supported(){return abi(null)!=null;}
 }

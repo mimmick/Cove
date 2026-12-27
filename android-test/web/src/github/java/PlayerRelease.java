@@ -34,18 +34,19 @@ final class PlayerRelease {
     }
     static final class Index {
         final String current,arch;
+        private final boolean beta;
         private boolean published,newer;
         private PlayerRelease best;
-        Index(String current,String arch)throws IOException{
+        Index(String current,String arch,boolean beta)throws IOException{
             if(current==null||!VERSION.matcher(current).matches())throw new IOException("Unknown installed browser version.");
-            this.current=current;this.arch=arch;
+            this.current=current;this.arch=arch;this.beta=beta;
         }
         /** GitHub lists the newest first, so older pages cannot change the answer. */
         boolean settled(){return published&&(best!=null||!newer);}
         void add(JSONArray page){
             for(int i=0;i<page.length();i++){
                 JSONObject r=page.optJSONObject(i);
-                if(r==null||r.optBoolean("draft",true)||r.optBoolean("prerelease",true)
+                if(r==null||r.optBoolean("draft",true)||r.optBoolean("prerelease",true)&&!beta
                         ||r.isNull("published_at")||r.optString("published_at","").isEmpty())continue;
                 String tag=r.optString("tag_name","");
                 if(!tag.startsWith("player-v"))continue;

@@ -32,7 +32,13 @@ final class Release {
     final App app;
     final String tag,url,sha256,abi;
     final long size;
-    Release(App kind,String t,String u,long n,String digest,String arch){app=kind;tag=t;url=u;size=n;sha256=digest;abi=arch;}
+    /** A GitHub pre-release. */
+    final boolean beta;
+    /** The browser made for Google Play. */
+    final boolean play;
+    Release(App kind,String t,String u,long n,String digest,String arch,boolean beta,boolean play){
+        app=kind;tag=t;url=u;size=n;sha256=digest;abi=arch;this.beta=beta;this.play=play;
+    }
     static boolean valid(String repo){
         return repo.matches("[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/[a-zA-Z0-9_.-]{1,100}") &&
             !repo.endsWith("/.") && !repo.endsWith("/..");
@@ -47,15 +53,14 @@ final class Release {
         for(int i=0;i<3;i++)if(x[i]!=y[i])return x[i]>y[i];
         return false;
     }
-    static boolean stable(JSONObject r){
-        return r!=null&&!r.optBoolean("draft",true)&&!r.optBoolean("prerelease",true)
-            &&!r.isNull("published_at")&&!r.optString("published_at","").isEmpty();
+    static boolean published(JSONObject r){
+        return r!=null&&!r.optBoolean("draft",true)&&!r.isNull("published_at")&&!r.optString("published_at","").isEmpty();
     }
     private static Release asset(JSONObject r,String repo,String v,Track track){
         JSONArray files=r.optJSONArray("assets");
         if(files==null)return null;
         App app=track.app;
-        String tag=r.optString("tag_name"),expected=app.file(v,track.abi);
+        String tag=r.optString("tag_name"),expected=track.file(v);
         for(int i=0;i<files.length();i++){
             JSONObject f=files.optJSONObject(i);
             if(f==null||!"uploaded".equals(f.optString("state")))continue;
@@ -65,7 +70,7 @@ final class Release {
             long n=f.optLong("size",0);
             if(!url.equalsIgnoreCase(f.optString("browser_download_url"))||n<=0||
                 n>app.limit||!hash.matches("sha256:[0-9a-fA-F]{64}"))continue;
-            return new Release(app,v,url,n,hash.substring(7),track.abi);
+            return new Release(app,v,url,n,hash.substring(7),track.abi,r.optBoolean("prerelease",true),track.play);
         }
         return null;
     }
@@ -75,11 +80,22 @@ final class Release {
         final String prefix,installed,abi;
         Release next;
         boolean seen,incomplete;
+        /** Pre-releases count too. */
+        boolean beta;
+        /** Which browser to look for, and whether that is not the one installed. */
+        boolean play,swap;
         Track(App app,String prefix,String installed,String abi){this.app=app;this.prefix=prefix;this.installed=installed;this.abi=abi;}
         boolean supported(){return app==App.HOME||abi!=null;}
+        String file(String v){return play?"CovePlayer-Play-"+v+"-"+abi+".apk":app.file(v,abi);}
+        /** Android accepts the same version again, which is how one browser replaces the other, but never an older one. */
+        private boolean fits(String v)throws IOException{
+            return installed==null||newer(v,installed)||swap&&!newer(installed,v);
+        }
+        static String edition(boolean play){return play?"Google Play":"GitHub";}
         String summary(){
             String text=!supported()?"Unsupported device":
-                next!=null?(installed==null?"Install "+next.tag:installed+" → "+next.tag):
+                next!=null?(installed==null?"Install "+next.tag:(swap?edition(!play)+" ":"")+installed+" → "+(swap?edition(play)+" ":"")+next.tag)+(next.beta?" beta":""):
+                swap?"No "+edition(play)+" version to switch to yet":
                 incomplete?(app==App.HOME?"No compatible download":"No verified "+abi+" download"):
                 !seen?(app==App.HOME?installed+" · No releases found":"No releases found"):
                 installed==null?"Not installed":installed+" · Up to date";
@@ -109,11 +125,11 @@ final class Release {
         void add(JSONArray page)throws IOException{
             for(int i=0;i<page.length();i++){
                 JSONObject r=page.optJSONObject(i);
-                if(!stable(r))continue;
+                if(!published(r))continue;
                 String tag=r.optString("tag_name","");
                 Track track=null;
                 for(Track t:tracks)if(tag.startsWith(t.prefix))track=t;
-                if(track==null||!track.supported())continue;
+                if(track==null||!track.supported()||r.optBoolean("prerelease",true)&&!track.beta)continue;
                 String v=tag.substring(track.prefix.length());
                 if(!v.matches("[0-9]{1,9}[.][0-9]{1,9}[.][0-9]{1,9}"))continue;
                 track.seen=true;
@@ -121,7 +137,7 @@ final class Release {
                     Release option=asset(r,repo,v,track);
                     if(option!=null)history.add(option);
                 }
-                if(track.installed!=null&&!newer(v,track.installed)||track.next!=null&&!newer(v,track.next.tag))continue;
+                if(!track.fits(v)||track.next!=null&&!newer(v,track.next.tag))continue;
                 Release candidate=asset(r,repo,v,track);
                 if(candidate==null)track.incomplete=true;
                 else track.next=candidate;

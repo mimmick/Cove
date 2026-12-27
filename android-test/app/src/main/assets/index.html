@@ -250,7 +250,7 @@ function openItem(){
  if(a.id==='@look'){openLook();return}
  if(a.id==='@grid'){chooseLayout();return}
  if(a.id==='@sports'||a.id==='@cinema'){openStudio(a.id==='@sports'?0:1);return}
- if(['@check','@auto','@mute','@repo'].includes(a.id)){if(native)Cove.updates(a.id.slice(1));else toast('Update settings are available on TV');return}
+ if(['@check','@channel','@browserChannel','@browser','@auto','@mute','@repo'].includes(a.id)){if(native)Cove.updates(a.id.slice(1));else toast('Update settings are available on TV');return}
  if(a.id==='@gallery'){if(native)Cove.gallerySettings();else toast('Gallery settings are available on TV');return}
  if(a.id==='@ambient'){if(native){returnHome();Cove.ambient()}else toast('Ambient Mode is available on TV');return}
  if(a.id==='@home'){if(native)Cove.homeSettings();else toast('The home screen guide is available on TV');return}

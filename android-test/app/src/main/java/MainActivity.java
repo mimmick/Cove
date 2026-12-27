@@ -725,8 +725,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean compactArt(){return !android.os.Process.is64Bit()||((android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE)).isLowRamDevice();}
         @JavascriptInterface public String repository(){return updater.repo();}
         @JavascriptInterface public boolean muted(){return updater.hidden();}
+        @JavascriptInterface public boolean beta(boolean browser){return updater.beta(browser);}
+        @JavascriptInterface public boolean playBrowser(){return updater.play();}
         @JavascriptInterface public boolean automatic(){return updater.automatic();}
-        @JavascriptInterface public void updates(String cmd){runOnUiThread(()->{if("auto".equals(cmd))updater.toggleAutomatic();else if("check".equals(cmd))updater.check(true);else if("repo".equals(cmd))updater.versions();else if("mute".equals(cmd))updater.hide(!updater.hidden());});}
+        @JavascriptInterface public void updates(String cmd){runOnUiThread(()->{if("auto".equals(cmd))updater.toggleAutomatic();else if("check".equals(cmd))updater.check(true);else if("repo".equals(cmd))updater.versions();else if("mute".equals(cmd))updater.hide(!updater.hidden());else if("channel".equals(cmd))updater.chooseChannel(false);else if("browserChannel".equals(cmd))updater.chooseChannel(true);else if("browser".equals(cmd))updater.chooseBrowser();});}
         @JavascriptInterface public void loadMedia(){runOnUiThread(()->requestMedia(false));}
         @JavascriptInterface public String files(){return files;}
         @JavascriptInterface public void connect(){runOnUiThread(()->{for(String p:permissions())if(checkSelfPermission(p)!=0){requestPermissions(permissions(),7);return;}requestMedia(true);});}

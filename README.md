@@ -14,13 +14,20 @@ To make Cove your home screen, use a launcher tool such as TROYPOINT TV Optimize
 
 ## Updates
 
-Cove checks this repository for published stable releases. In Settings you can check manually, disable automatic checks, or hide startup prompts. Nothing downloads until you choose it, and Android asks you to approve every install.
+Cove checks this repository for published releases. In Settings you can check manually, disable automatic checks, or hide startup prompts. Nothing downloads until you choose it, and Android asks you to approve every install.
+
+Settings also has three choices:
+
+- **Cove TV releases** and **Browser releases**: Stable, or Beta to get pre-releases as well.
+- **Browser version**: GitHub or Google Play. Choosing the other version offers to switch to it. Each version keeps its own website sign-ins and ad blocker settings.
+
+Android does not allow an older version over a newer one, so after leaving Beta a TV keeps its beta until a newer stable release is out.
 
 ## Cove Player
 
 Cove Player is a browser made for a remote, a controller, a keyboard and a mouse. It comes in two versions with the same controls and menus:
 
-- **CovePlayer** uses Mozilla's GeckoView and uBlock Origin, and updates itself from this repository. Use this one with Cove.
+- **CovePlayer** uses Mozilla's GeckoView and uBlock Origin, and updates itself from this repository.
 - **CovePlayer-Play** is the version made for Google Play. It uses Android System WebView and a built-in ad blocker with the EasyList, EasyPrivacy and URLhaus lists.
 
 Both have the same app ID, so installing one replaces the other. Choose armeabi-v7a for most TVs and arm64-v8a for 64-bit ones.

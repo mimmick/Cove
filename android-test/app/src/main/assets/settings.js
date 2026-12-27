@@ -20,6 +20,9 @@ function settingsItems(){
    {id:'@settings',name:'Google TV settings',glyph:'⚙'}]],
   ['Updates',[
    {id:'@check',name:'Check for updates',glyph:'↓'},
+   {id:'@channel',name:'Cove TV releases: '+(native&&Cove.beta(false)?'Beta':'Stable'),glyph:'⚑'},
+   {id:'@browserChannel',name:'Browser releases: '+(native&&Cove.beta(true)?'Beta':'Stable'),glyph:'⚑'},
+   {id:'@browser',name:'Browser version: '+(native&&Cove.playBrowser()?'Google Play':'GitHub'),glyph:'◍'},
    {id:'@auto',name:'Auto checks: '+(native&&Cove.automatic()?'On':'Off'),glyph:'↻'},
    {id:'@mute',name:'Startup prompts: '+(native&&Cove.muted()?'Off':'On'),glyph:'◉'},
    {id:'@repo',name:'Repository · Versions',glyph:'⌘'}]],

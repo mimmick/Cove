@@ -41,6 +41,36 @@ final class Updater {
         prefs.edit().putBoolean("dailyChecks",enable).apply();
         say(enable?"Automatic checks enabled, at most once daily.":"Automatic checks off. Manual checks still work.");refresh();
     }
+    private static String key(boolean browser){return browser?"browserBeta":"homeBeta";}
+    boolean beta(boolean browser){return prefs.getBoolean(key(browser),false);}
+    /** The chosen browser, or the one already installed until the person chooses. */
+    boolean play(){return prefs.contains("browserPlay")?prefs.getBoolean("browserPlay",false):BrowserPackage.play(a.getPackageManager());}
+    private boolean busy(){
+        if(!checking&&transfer==null&&!waiting&&!installing)return false;
+        say("Finish the current update first.");return true;
+    }
+    void chooseChannel(boolean browser){
+        if(busy())return;
+        Release.App app=browser?Release.App.PLAYER:Release.App.HOME;
+        String[] rows={"Stable  ·  Finished releases","Beta  ·  Pre-releases too, as soon as they are out"};
+        Popup.inputs(box(app.label+" releases").setSingleChoiceItems(rows,beta(browser)?1:0,(d,i)->{
+            d.dismiss();
+            if(beta(browser)==(i==1))return;
+            prefs.edit().putBoolean(key(browser),i==1).apply();refresh();
+            if(i==1)check(true,app);
+            else say("Only stable releases from now on. A beta you already have stays until a newer stable release is out.");
+        }).setNegativeButton("Close",null).show());
+    }
+    void chooseBrowser(){
+        if(busy())return;
+        String[] rows={"GitHub  ·  Mozilla engine and uBlock Origin","Google Play  ·  Android's own engine and a built-in ad blocker, much smaller"};
+        Popup.inputs(box("Cove Player Browser version").setSingleChoiceItems(rows,play()?1:0,(d,i)->{
+            d.dismiss();
+            boolean installed=BrowserPackage.installed(a.getPackageManager(),BrowserPackage.ID,0)!=null;
+            prefs.edit().putBoolean("browserPlay",i==1).apply();refresh();
+            if(!installed||BrowserPackage.play(a.getPackageManager())!=(i==1))browser();
+        }).setNegativeButton("Close",null).show());
+    }
     boolean hidden(){return prefs.getBoolean("hide",false);}
     void hide(boolean value){
         prefs.edit().putBoolean("hide",value).apply();
@@ -75,7 +105,7 @@ final class Updater {
     private void loadVersions(Release.App app){
         String source=repo();
         Release.Transfer task=new Release.Transfer();transfer=task;
-        AlertDialog loading=Popup.inputs(box("Finding stable releases…").setNegativeButton("Cancel",null)
+        AlertDialog loading=Popup.inputs(box("Finding releases…").setNegativeButton("Cancel",null)
             .setOnCancelListener(d->task.stop()).show());
         loading.getButton(-2).setOnClickListener(v->loading.cancel());
         worker.execute(()->{
@@ -90,21 +120,23 @@ final class Updater {
                     try{return Release.newer(x.tag,y.tag)?-1:Release.newer(y.tag,x.tag)?1:0;}
                     catch(IOException ignored){return 0;}
                 });
-                String current=c.track(app).installed;
+                Release.Track track=c.track(app);
+                String current=track.installed;
+                boolean swap=track.swap;
                 String[] labels=new String[choices.size()];
                 for(int i=0;i<labels.length;i++){
                     Release r=choices.get(i);
-                    labels[i]=r.tag+"   •   "+size(r)+(r.tag.equals(current)?"   •   Installed":
-                        current!=null&&!Release.newer(r.tag,current)?"   •   Older":i==0?"   •   Latest":"");
+                    labels[i]=r.tag+(r.beta?" beta":"")+"   •   "+size(r)+(r.tag.equals(current)&&!swap?"   •   Installed":
+                        current!=null&&Release.newer(current,r.tag)?"   •   Older":i==0?"   •   Latest":"");
                 }
                 deliver(()->{
                     transfer=null;if(!loading.isShowing())return;loading.dismiss();
-                    if(choices.isEmpty()){say("No compatible stable releases found");return;}
-                    Popup.inputs(box(app.label).setItems(labels,(dlg,index)->{
+                    if(choices.isEmpty()){say("No compatible releases found");return;}
+                    Popup.inputs(box(app.label+(track.play?" • Google Play version":"")).setItems(labels,(dlg,index)->{
                         Release r=choices.get(index);
                         try{
-                            if(r.tag.equals(current)){say("Already installed");return;}
-                            if(current!=null&&!Release.newer(r.tag,current)){
+                            if(r.tag.equals(current)&&!swap){say("Already installed");return;}
+                            if(current!=null&&Release.newer(current,r.tag)){
                                 Popup.inputs(box("Older version").setMessage("Android blocks installing this older build over your current app. Cove keeps your app and data in place.")
                                     .setPositiveButton("OK",null).show());return;
                             }
@@ -120,7 +152,7 @@ final class Updater {
         if(transfer!=null||waiting||installing){say("Finish the current update first.");return;}
         EditText input=new EditText(a);
         input.setSingleLine();input.setText(repo());input.selectAll();
-        AlertDialog dialog=Popup.inputs(box("Public GitHub repository").setMessage("Enter owner/repository. Only published stable releases are checked.")
+        AlertDialog dialog=Popup.inputs(box("Public GitHub repository").setMessage("Enter owner/repository. Cove checks the releases published there.")
             .setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).show());
         dialog.getButton(-1).setOnClickListener(v->{
             String s=input.getText().toString().trim().replaceFirst("^https://github[.]com/","").replaceFirst("/$","");
@@ -175,8 +207,11 @@ final class Updater {
             games.add(new Release.Track(app,app.game.prefix,game==null?null:game.versionName,BrowserPackage.abi(game)));
         }
         String prefix=a.getPackageName().equals("tv.cove.home")?"v":"home-v";
-        return new Release.Catalog(source,new Release.Track(Release.App.HOME,prefix,version,null),
-            new Release.Track(Release.App.PLAYER,"player-v",browser==null?null:browser.versionName,BrowserPackage.abi(browser)),games);
+        Release.Track home=new Release.Track(Release.App.HOME,prefix,version,null),
+            player=new Release.Track(Release.App.PLAYER,"player-v",browser==null?null:browser.versionName,BrowserPackage.abi(browser));
+        home.beta=beta(false);player.beta=beta(true);player.play=play();
+        player.swap=browser!=null&&player.play!=BrowserPackage.play(pm);
+        return new Release.Catalog(source,home,player,games);
     }
     private String error(Exception e){
         if(e instanceof java.net.UnknownHostException||e instanceof java.net.ConnectException)
@@ -211,13 +246,15 @@ final class Updater {
         List<Release> offers=new ArrayList<>(updates);
         if(fresh!=null)offers.add(0,fresh);
         if(fresh!=null&&fresh.app==Release.App.PLAYER&&legacy)text+="\n\nPlayer installs separately. The original blue browser and its data will stay on the TV.";
+        if(c.player.swap&&offers.contains(c.player.next))
+            text+="\n\nThis replaces the "+Release.Track.edition(!c.player.play)+" version. Each version keeps its own website sign-ins and ad blocker settings.";
         if(game!=null)text="Version "+offers.get(0).tag+"   ·   "+size(offers.get(0));
         else for(Release r:offers)text+=(r==offers.get(0)?"\n\n":"\n")+r.app.label+" download   "+size(r);
         AlertDialog.Builder prompt=box(title).setNegativeButton("Later",null);
         final Release install=fresh;
         if(offers.size()==1){
             Release r=offers.get(0);
-            prompt.setPositiveButton((r==fresh?"Install ":"Update ")+r.app.label,(d,i)->start(r));
+            prompt.setPositiveButton((r==fresh?"Install ":r==c.player.next&&c.player.swap?"Switch ":"Update ")+r.app.label,(d,i)->start(r));
         }else if(updates.size()==1){
             Release r=updates.get(0);
             prompt.setPositiveButton("Update "+r.app.label,(d,i)->start(r))
@@ -225,7 +262,7 @@ final class Updater {
         }else{
             text+="\n\nUpdates install one at a time. Android asks you to confirm each app.";
             String[] labels=new String[offers.size()+1];
-            for(int i=0;i<offers.size();i++)labels[i]=offers.get(i).app.label+" "+offers.get(i).tag;
+            for(int i=0;i<offers.size();i++)labels[i]=offers.get(i).app.label+" "+offers.get(i).tag+(offers.get(i).beta?" beta":"");
             labels[offers.size()]="Cancel";
             prompt.setPositiveButton(updates.size()==2?"Update both":"Update all",(d,i)->start(updates.toArray(new Release[0])))
                 .setNeutralButton("Choose one",(d,i)->Popup.inputs(box("Choose an app")
@@ -269,7 +306,7 @@ final class Updater {
             deliver(()->{
                 PackageInfo now=BrowserPackage.installed(a.getPackageManager(),id(sent.app),0);
                 boolean success=false;
-                if(now!=null)try{success=!Release.newer(sent.tag,now.versionName);}catch(IOException ignored){}
+                if(now!=null)try{success=!Release.newer(sent.tag,now.versionName)&&(sent.app!=Release.App.PLAYER||BrowserPackage.play(a.getPackageManager())==sent.play);}catch(IOException ignored){}
                 if(!success){
                     say(rest.length==0?"Installation was not completed.":sent.app.label+" installation did not finish. Remaining updates paused.");
                     return;
@@ -338,6 +375,8 @@ final class Updater {
     }
     @SuppressWarnings("deprecation")
     private static long code(PackageInfo p){return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
+    /** The same version of the other browser may be installed over this one. */
+    private boolean swaps(Release r){return r.app==Release.App.PLAYER&&BrowserPackage.play(a.getPackageManager())!=r.play;}
     @SuppressWarnings("deprecation")
     private void verify(File file,Release r)throws Exception{
         PackageManager pm=a.getPackageManager();
@@ -345,7 +384,7 @@ final class Updater {
         String id=id(r.app);
         PackageInfo current=BrowserPackage.installed(pm,id,flags),next=pm.getPackageArchiveInfo(file.getPath(),flags);
         if(next==null||!id.equals(next.packageName)||!r.tag.equals(next.versionName)||
-            current!=null&&code(next)<=code(current)||current==null&&r.app==Release.App.HOME)
+            current!=null&&(swaps(r)?code(next)<code(current):code(next)<=code(current))||current==null&&r.app==Release.App.HOME)
             throw new IOException("The APK does not match the requested app or version.");
         Signature[] cert=signers(next);
         if(cert==null||cert.length==0||current!=null&&!Arrays.equals(signers(current),cert))
@@ -358,7 +397,7 @@ final class Updater {
                 boolean found=false;
                 for(Enumeration<? extends java.util.zip.ZipEntry> e=zip.entries();!found&&e.hasMoreElements();){
                     String name=e.nextElement().getName();
-                    found=browser?name.equals("lib/"+r.abi+"/libxul.so"):name.startsWith("lib/"+r.abi+"/");
+                    found=browser?name.equals("lib/"+r.abi+(r.play?"/libcoveblock.so":"/libxul.so")):name.startsWith("lib/"+r.abi+"/");
                 }
                 if(!found)throw new IOException("Incorrect processor type for "+r.app.label+".");
             }
