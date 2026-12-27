@@ -420,8 +420,8 @@ int main(int argc, char** argv) {
         check(right == 96, "the stick and the speed pick the trick (%d of 96)", right);
         check(done >= 92 && runs >= 94 && crooked < 40, "%d of %d are round before the car is down, at most %.0f degrees off, %.2f s sooner than expected", done, runs, crooked, late);
         check(shortest > RECAST - .03f && shortest < RECAST + .15f, "the next one starts %.2f s after the last at the soonest", shortest / tempo);
-        check(most == 3 && MAX_CASTS == 3, "no jump holds more than %d tricks, however often it is pressed", most);
-        check(chained >= chains * 3 / 4 && turned >= chained, "%d of %d jumps ran one trick on into another, %d followed the stick", chained, chains, turned);
+        check(most >= 2 && most <= MAX_CASTS, "no jump holds more than %d tricks, however often it is pressed", most);
+        check(chained >= chains / 3 && turned >= chained, "%d of %d jumps ran one trick on into another, %d followed the stick", chained, chains, turned);
         check(kinds >= 35 && jolt < 28 && fastest < .9f, "%d of %d tricks seen, at most %.0f degrees a frame and %.0f radians a second from one frame to the next", kinds, tricks::count(), fastest * 180 / float(M_PI), jolt);
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "tricks") return 0;

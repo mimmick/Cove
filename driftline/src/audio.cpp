@@ -120,75 +120,92 @@ struct Osc {  // a sawtooth that costs one addition
     float next() { p += d; return int32_t(p) * (1.f / 2147483648.f); }
 };
 
-// The band: seven players and a machine, all reading from one song of songs.h. Each plays or rests on its own, by the
-// section and by what happens in the race, so that the same song never goes the same way twice.
+// The band: seven players and a machine, all reading from one song of songs.h. A song has parts: it waits on its intro until the
+// race starts, goes through verses, choruses, a break and a solo, and jumps to its last chorus for the last lap.
 struct Music {
     enum { PAD, KEYS, BASS, HAT, DRUMS, PERC, LEAD, ARP, HITS, LAYERS };
     const Song* song = &SONGS[0];
     int id = 0, next_ = 0;                   // the song that plays, and the one that is wanted
     float race = 0, late = 0, heat = 0, front = 0, fade = 0, muff = 0;
     float gain[LAYERS] = {};
-    int at = -1, chordNow = -1;              // sixteenths since the start
-    float step = 0;
-    uint32_t dice = 5;
-    float half = 1 / 24000.f;
+    int where = 0, at = -1;                  // the part, and how many sixteenths into it
+    bool go = false, last = false, jumped = false, lift = false;
+    float step = 0, half = 1 / 24000.f;
 
-    Osc pad[4], low, arp[2], voice[4], lead[2];
+    Osc pad[4], low, arp[2], voice[4], lead[4];
     float notes[4] = {}, root = 0, after = 0;  // the chord, in semitones above the low A
+    char type = 'm';
     float p1 = 0, p2 = 0, wob = .06f, wow = 0, slow = 0;
-    float bassEnv = 0, bassTo = 55, b1 = 0, b2 = 0;
+    float bassEnv = 0, bassTo = 55, bassLeft = 0, pop = 0, b1 = 0, b2 = 0;
     float keyEnv = 0, keyFall = .9997f, k1 = 0, swell = 0, trem = 0;
-    float kick = 0, kickAt = 0, snare = 0, snareAt = 0, hat = 0, hatFall = .997f, ride = 0, perc = 0, percAt = 0, percHz = 300, h1 = 0, n1 = 0, duck = 0;
+    float kick = 0, kickAt = 0, snare = 0, snareAt = 0, hat = 0, hatFall = .997f, ride = 0, crash = 0, perc = 0, percAt = 0, percHz = 300, h1 = 0, n1 = 0, duck = 0, rise = 0, r1 = 0;
+    bool clap = false;
     uint32_t bell1 = 0, bell2 = 0;
-    float leadOn = 0, leadEnv = 0, leadHz = 440, leadTo = 440, second = 1, l1 = 0, l2 = 0, lb = 0, vib = 0, since = 0, glide = 30;
-    int deg = 7, solo = 0;
+    float leadOn = 0, leadEnv = 0, leadLeft = 0, leadHz = 440, leadTo = 440, second = 1, both = 0, bite = 0, l1 = 0, l2 = 0, lb = 0, vib = 0, since = 0;
     float arpEnv = 0, a1 = 0, a2 = 0, hits = 0, hit1 = 0;
     int16_t echo[12000] = {};
     int head = 0, gap = 9000;
     float out1 = 0, cut = 1;
 
-    int roll(int n) { dice = dice * 1664525 + 1013904223; return int(dice >> 16) % n; }
-    float hz(float semis) const { return 55 * exp2f((semis + song->key + (late > .5f ? 1 : 0)) / 12); }
-    int section() const { return at < 0 ? 0 : at / 128; }                // eight bars
-    // How a song goes: which half of the chords, which riffs, and who rests. 4 is a solo
-    struct Part { uint8_t half, riff; uint16_t rest; };
+    float hz(float semis) const { return 55 * exp2f((semis + song->key + (lift ? 1 : 0)) / 12); }
+    // bars: how long. text: which tune, and which chords. band: the groove of the verse or of the chorus. loud: each layer, in tenths
+    enum { VERSE, BUILD, HOOK, BREAK_, SOLO, NONE };
+    struct Part { uint8_t bars, text, chords, band; bool thick; uint8_t loud[LAYERS]; };
+    enum { P_INTRO, P_START, P_VERSE, P_SOLO = 10, P_ROLL, P_BIG, PARTS };
     const Part& part() const {
-        static constexpr Part FORM[8] = {{0, 0, 1 << ARP}, {0, 0, 0}, {1, 2, 1 << PERC}, {0, 4, 1 << HITS}, {1, 9, 1 << DRUMS | 1 << HITS}, {0, 0, 0}, {1, 2, 0}, {1, 4, 1 << ARP | 1 << PAD}};
-        return FORM[section() & 7];
+        static constexpr Part FORM[PARTS] = {
+            {4, NONE, 0, 0, false, {10, 6, 5, 6, 4, 6, 0, 5, 0}},          // before the start
+            {4, NONE, 2, 1, false, {5, 10, 10, 10, 10, 10, 0, 7, 10}},     // GO
+            {8, VERSE, 0, 0, false, {4, 7, 10, 8, 9, 4, 9, 0, 0}},
+            {4, BUILD, 1, 0, false, {8, 7, 9, 8, 9, 8, 9, 7, 0}},
+            {8, HOOK, 2, 1, false, {8, 10, 10, 10, 10, 8, 10, 3, 8}},
+            {4, NONE, 2, 1, false, {4, 10, 10, 10, 10, 10, 0, 8, 10}},
+            {8, VERSE, 0, 0, false, {6, 9, 10, 9, 10, 9, 9, 4, 3}},
+            {4, BUILD, 1, 0, true, {9, 8, 9, 9, 9, 9, 9, 8, 0}},
+            {8, HOOK, 2, 1, true, {9, 10, 10, 10, 10, 9, 10, 6, 9}},
+            {8, BREAK_, 3, 0, false, {10, 6, 8, 4, 8, 4, 9, 3, 0}},        // at half the pace
+            {8, SOLO, 0, 1, false, {5, 9, 10, 10, 10, 10, 10, 0, 6}},
+            {4, BUILD, 1, 0, true, {8, 6, 5, 7, 9, 5, 9, 10, 0}},          // a roll that gets faster, then nothing at all for a beat
+            {16, HOOK, 2, 1, true, {10, 10, 10, 10, 10, 10, 10, 8, 10}}};  // the big one
+        return FORM[where];
     }
     // What stands above the root, without the root itself: that is the bass's
     static const int8_t* kind(char q) {
-        static constexpr int8_t K[9][4] = {{3, 7, 10, 14}, {4, 7, 11, 14}, {4, 10, 14, 21}, {4, 10, 15, 20}, {5, 10, 14, 21}, {3, 6, 10, 14}, {3, 6, 9, 12}, {3, 7, 9, 14}, {3, 7, 12, 14}};
-        for (int i = 0; i < 9; i++) if ("mM7xshd6n"[i] == q) return K[i];
+        static constexpr int8_t K[10][4] = {{3, 7, 10, 14}, {4, 7, 11, 14}, {4, 7, 10, 14}, {4, 10, 13, 16}, {5, 10, 14, 21}, {3, 6, 10, 12}, {3, 6, 9, 12}, {3, 7, 9, 14}, {3, 7, 12, 14}, {7, 10, 14, 21}};
+        for (int i = 0; i < 10; i++) if ("mM7xshd6no"[i] == q) return K[i];
         return K[0];
     }
     void chord(int bar) {  // the notes stay in the same octave, so that they move by small steps
-        const char* c = song->chords[part().half] + bar % 8 * 2;
-        auto num = [](char d) { return d <= '9' ? d - '0' : d - 'a' + 10; };
-        const int r = num(c[0]), top = 29 - song->key;
-        root = float(r > 7 - song->key ? r - 12 : r);
-        const char* n = song->chords[part().half] + (bar + 1) % 8 * 2;
-        const int r2 = num(n[0]);
-        after = float(r2 > 7 - song->key ? r2 - 12 : r2);
+        const char* c = song->chords[part().chords];
+        const int count = part().chords == 1 ? 4 : 8, high = 7 - song->key;
+        auto num = [&](int b) { const char d = c[b % count * 2]; return d <= '9' ? d - '0' : d - 'a' + 10; };
+        const int r = num(bar), r2 = num(bar + 1), top = 29 - song->key;
+        type = c[bar % count * 2 + 1];
+        root = float(r > high ? r - 12 : r);
+        after = float(r2 > high ? r2 - 12 : r2);
         for (int i = 0; i < 4; i++) {
-            int k = r + kind(c[1])[i];
+            int k = r + kind(type)[i];
             while (k < top - 11) k += 12;
             while (k > top) k -= 12;
             notes[i] = float(k);
         }
     }
-    // A step of the song's scale, 0 the key note low in the range of the lead. Notes that carry weight go to the chord
-    float scale(int d, bool weight) const {
+    bool fits(int k) const {
+        if ((k - int(root) + 120) % 12 == 0) return true;
+        for (float n : notes) if ((k - int(n) + 120) % 12 == 0) return true;
+        return false;
+    }
+    // A note of the text in semitones above the low A
+    int note(char c, int below = 0) const {
         static constexpr int8_t S[7][7] = {{0, 2, 3, 5, 7, 9, 10}, {0, 2, 3, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 10}, {0, 2, 4, 6, 7, 9, 11}, {0, 2, 3, 5, 7, 8, 11}, {0, 1, 4, 5, 7, 8, 10}, {0, 2, 4, 5, 7, 9, 11}};
-        const int o = (d + 70) / 7 - 10;
-        int s = o * 12 + S[song->scale][d - o * 7];
-        auto in = [&](int k) {
-            if ((k - int(root) + 120) % 12 == 0) return true;
-            for (float n : notes) if ((k - int(n) + 120) % 12 == 0) return true;
-            return false;
-        };
-        if (weight) for (int by : {0, -1, 1, -2, 2}) if (in(s + by)) { s += by; break; }
-        return float(s + (song->lead == 2 ? song->key > 2 ? 24 : 36 : 24));
+        int d = c <= '7' ? c - '1' : c >= 'a' ? c - 'a' + 7 : c - 'A' + 14, off = 0;
+        if (c == 'n') d = 7, off = -1;
+        else if (c == 'N') d = 14, off = -1;
+        else if (c == 'x') d = 4, off = -1;
+        else if (c == 'X') d = 11, off = -1;
+        if (below) d -= below, off = 0;
+        const int o = (d + 7) / 7 - 1;
+        return 24 + o * 12 + S[song->scale][d - o * 7] + off;
     }
     // Root, third, fifth and the root again, going up from about the middle of the keyboard: for the notes of the tricks
     void climb(float* to) const {
@@ -198,120 +215,150 @@ struct Music {
         const float up[4] = {0, third, 7, 12};
         for (int i = 0; i < 4; i++) to[i] = hz(36 + r + up[i]);
     }
-    void sing(int d, bool weight) {
-        deg = d;
-        const float s = scale(d, weight);
-        leadTo = hz(s);
-        second = exp2f((scale(d - 2, weight) - s) / 12);  // a voice below it
-        leadOn = 1; since = 0;
-        if (song->lead == 4 || leadEnv < .05f) leadHz = leadTo * (song->lead == 2 ? .94f : .985f);
+    void sing(const char* t, int i) {
+        const int k = note(t[i]);
+        int size = 1;
+        while (i + size < 32 && t[i + size] == '-') size++;
+        const bool open = i + size < 32 && t[i + size] == '.', rested = leadOn == 0 && since > .2f;
+        leadLeft = float(size) + (open ? .5f : -.16f);
+        leadTo = hz(float(k));
+        int under = note(t[i], 2);  // a voice below it, on a note of the chord if there is one near
+        if (!fits(under) && fits(note(t[i], 3))) under = note(t[i], 3);
+        second = exp2f(float(under - k) / 12);
+        // Up into it from half a step below after a rest, or over from the last one if that is close
+        const float from = leadHz / leadTo;
+        if (rested && size > 1) leadHz = leadTo * .944f;
+        else if (!(song->lead == 2 || song->lead == 3) || rested || from < .8f || from > 1.25f) leadHz = leadTo;
+        if (t[i] == 'X' || t[i] == 'x') leadHz = leadTo * .944f;
+        leadOn = i % 4 == 0 || size > 1 ? 1 : .84f;
+        bite = leadOn; since = 0;
     }
     void sixteenth(float dt) {
-        at++;
         const Song& s = *song;
+        const bool menu = id < 2;
+        at++;
+        if (at >= part().bars * 16) {
+            at = 0;
+            if (where != P_INTRO || menu) where = where == P_BIG ? last ? P_SOLO : P_VERSE : where + 1;
+            if (where == P_BIG || !last) lift = last;
+        }
+        if (!menu) {  // what the race asks for does not wait for the end of a part
+            if (go && where == P_INTRO && at % 4 == 0) { where = P_START; at = 0; }
+            if (!go && where != P_INTRO && at % 16 == 0) { where = P_INTRO; at = 0; lift = jumped = false; }
+            if (!last) jumped = false;
+            else if (!jumped && at % 16 == 0) { jumped = true; if (where != P_BIG && where != P_ROLL) { where = P_ROLL; at = 32; } }
+        }
         const Part& p = part();
-        const int q = at % 16, i = at % 32, bar = at / 16;
+        const int q = at % 16, i = at % 32, bar = at / 16, left = p.bars * 16 - at;
+        const bool slowed = p.text == BREAK_, roll = where == P_ROLL, stop = roll && left <= 4;
         if (q == 0) chord(bar);
-        const bool fill = bar % 8 == 7 && q >= 8 && race > .5f;
+        if (at == 0 && where != P_INTRO && !slowed && p.text != BUILD) crash = 1;
         // Bass
-        if (s.walk) {
-            const char c = s.walk[i];
-            const int up = c == '3' ? (notes[0] - root < 0 ? 3 : int(notes[0] - root) % 12) : c == '5' ? 7 : c == '7' ? 10 : c == '8' ? 12 : 0;
-            if (c != '.' && c != '-') { bassTo = hz(root + float(up)); bassEnv = 1; }
-        } else if (q % 4 == 0) {  // round the chord and into the next one from a half step away
-            const int beat = q / 4, third = (int(notes[0]) - int(root) + 120) % 12;
-            const float w = beat == 0 ? root : beat == 1 ? root + float(roll(3) ? third : 7) : beat == 2 ? root + float(roll(3) ? 7 : 12) : after + (roll(2) ? 1.f : -1.f);
-            bassTo = hz(w); bassEnv = 1;
-        } else if (q % 4 == 2 && roll(6) == 0) bassEnv = .8f;
+        if (const char c = s.walk[p.band][i]; stop) bassLeft = 0;
+        else if (slowed || roll) { if (q == 0 || (slowed && q == 10)) { bassTo = hz(root); bassEnv = 1; pop = .3f; bassLeft = q ? 5 : 9; } }
+        else if (c != '.' && c != '-') {
+            const int up = c == '3' ? type == 'm' || type == 'h' ? 3 : 4 : c == '5' ? type == 'h' ? 6 : 7 : c == '6' ? 9 : c == '7' ? type == 'M' ? 11 : 10 : c == '8' ? 12 : 0;
+            bassTo = hz(c == 'n' ? after - 1 : root + float(up));
+            bassEnv = q % 4 == 0 ? 1 : .88f; pop = c == '8' ? 1 : .45f;
+            int size = 1;
+            while (i + size < 32 && s.walk[p.band][i + size] == '-') size++;
+            bassLeft = float(size) + (s.walk[p.band][(i + size) % 32] == '.' ? .35f : -.12f);
+        }
         // Drums
-        auto strike = [&](char c) { return c == 'x' ? 1.f : c == 'o' ? .42f : 0.f; };
-        if (const float k = strike(s.kick[q]); k > 0 && !(fill && q > 10)) { kick = k; kickAt = 0; duck = k; }
-        if (float k = strike(s.snare[q]); k > 0 || (fill && (q & 1 || q > 12))) { snare = fmaxf(k, fill ? .5f + .03f * float(q) : 0); snareAt = 0; }
-        if (const float k = strike(s.ride[q]); k > 0) { hat = k; hatFall = q % 8 == 6 ? .9992f : .9975f; if (s.by == 8 || section() & 2) ride = k; }
-        else if (late > .5f && q % 2 == 0) hat = .6f;
-        if (const float k = strike(s.perc[q]); k > 0) { perc = k; percAt = 0; percHz = 260 + 90 * float((q * 5 + section()) % 4); }
-        // Keys: the chord by its rhythm, now and then early or once more
-        const char c = s.comp[i];
-        if (c == 'x' || c == 'X' || (c == '.' && q % 4 == 2 && roll(14) == 0)) { keyEnv = 1; swell = 0; keyFall = c == 'X' ? .99994f : s.keys == 1 || s.keys == 4 ? .9996f : .9998f; }
-        if (q == 0 || (q == 6 && roll(2)) || (late > .5f && q == 10)) hits = (q == 0 && bar % 4 == 0) || late > .5f || heat > .5f ? 1.f : hits;
+        const Groove& g = GROOVES[s.groove[p.band]];
+        auto strike = [&](const char* t) { const char c = t[t[16] ? i : q]; return c == 'x' || c == 'O' ? 1.f : c == 'o' ? .38f : 0.f; };
+        float k = strike(g.kick), n = strike(g.snare), h = strike(g.hat), o = strike(g.perc);
+        const bool ring = g.hat[q] == 'O';
+        percHz = 230 + 85 * float((q * 5 + bar) % 4);
+        if (where == P_INTRO) { k = q % 4 == 0; n = 0; }
+        else if (slowed) { k = q == 0 || (q == 10 && bar & 1); n = q == 8; h = q % 4 == 0 ? .6f : 0; if (left <= 8) n = .5f; }
+        else if (roll) {
+            const int every = bar == 0 ? 4 : bar == 1 ? 2 : 1;
+            k = q % 4 == 0; n = at % every == 0 ? .35f + .65f * float(at) / 64 : 0;
+        } else if (left <= (p.text == BUILD ? 8 : 6) && p.bars > 4 - (p.text == BUILD)) {  // a fill, down over the toms
+            n = left & 1 ? .5f : 1; k = left % 4 == 0; o = left <= 4; percHz = 130 + 45 * float(left);
+        }
+        if (stop) k = n = h = o = 0;
+        if (k > 0) { kick = k; kickAt = 0; duck = k; }
+        if (n > 0) { snare = n; snareAt = 0; clap = p.band == 1 && s.kit > 0 && n == 1; }
+        if (h > 0) { hat = h; hatFall = ring ? .9994f : .9972f; }
+        if (s.kit == 0 ? q % 4 == 0 : p.band == 1 && s.kit == 3 && q % 4 == 0) ride = .8f;
+        if (o > 0) { perc = o; percAt = 0; }
+        // Keys: the chord by its rhythm
+        const char c = stop ? '.' : slowed || where == P_INTRO ? q == 0 ? 'X' : '.' : s.comp[p.band][i];
+        if (c == 'x' || c == 'X') { keyEnv = 1; swell = 0; keyFall = c == 'X' ? .9999f : s.keys == 2 || s.keys == 0 ? .99975f : .9994f; }
+        if (q == 0 && bar % 4 == 0) hits = 1;
+        else if (p.band && c == 'X') hits = 1;
+        else if (heat > .5f && q % 8 == 6) hits = .8f;
         // The machine in the back: sixteenths up and down the chord
         static constexpr uint8_t SHAPE[4][8] = {{0, 1, 2, 3, 2, 1, 2, 3}, {3, 9, 1, 3, 9, 1, 3, 2}, {0, 2, 9, 3, 0, 3, 9, 2}, {2, 9, 3, 9, 1, 2, 9, 3}};  // 9 rests
-        if (const int n = SHAPE[(id + section()) & 3][at & 7]; n < 9) {
-            const float f = hz(notes[n] + 12);
+        if (const int m = SHAPE[id & 3][at & 7]; m < 9 && !stop) {
+            const float f = hz(notes[m] + 12);
             arp[0].hz(f, dt); arp[1].hz(f * 1.006f, dt);
             arpEnv = at % 4 ? .75f : 1;
         }
-        // Lead: a riff and its answer, or a solo made up from small steps on the same scale
-        bool improvise = p.riff == 4;
-        if (p.riff == 9) leadOn = 0;
-        else if (!improvise) {
-            const int two = bar / 2 % 4;
-            const char r = s.riff[p.riff + (two & 1)][i];
-            if (two == 3 && i >= 16 && section() & 4) improvise = true;  // the last answer differs the second time round
-            else if (r == '.') { if (i == 0 || leadOn > 0) leadOn = 0; }
-            else if (r == 'x') { sing(4, false); leadTo = leadHz = hz(scale(4, false) - 1); }
-            else if (r != '-') sing(r <= '7' ? r - '1' : r - 'a' + 7, q % 4 == 0 || s.riff[p.riff + (two & 1)][(i + 2) % 32] == '-');
+        // Lead
+        if (p.text != NONE && !stop) {
+            const char *const *const lines[5] = {s.verse, s.build, s.hook, s.bridge, s.solo};
+            const int line = at / 32 % (p.text == BUILD ? 2 : 4);
+            const char* t = lines[p.text][line];
+            if (!t) t = lines[p.text][line - 2];
+            if (t[i] != '.' && t[i] != '-') sing(t, i);
         }
-        if (improvise && --solo <= 0) {
-            static constexpr uint8_t LONG[8] = {2, 2, 1, 1, 2, 4, 6, 3};
-            solo = LONG[roll(8)];
-            if (roll(5) == 0) { leadOn = 0; solo += 1 + roll(3); }
-            else {
-                int d = deg + (roll(4) ? roll(2) ? 1 : -1 : roll(5) - 2);
-                if (d > 12) d -= 3;
-                if (d < 1) d += 3;
-                sing(d, q % 4 == 0 || solo > 2);
-            }
-        }
+        both = p.thick || song->lead == 4 ? 1 : 0;
     }
     void tune(float dt, float racing, float muffled, float urgent, float hot, float ahead) {  // every 32 samples
         const float d = dt * 32;
         const Song& s = *song;
-        race += (racing - race) * d * 1.5f;
+        go = racing > .5f; last = urgent > .5f;
+        race += (racing - race) * d * 6;
         late += (urgent - late) * d * 2;
         heat += (hot - heat) * d * (hot > heat ? 5 : .8f);
         front += (ahead - front) * d * .7f;
         muff += (muffled - muff) * d * (muffled > muff ? .9f : 4);
         half = dt;
         if (id != next_) {  // out with the old song, then in with the new
-            if ((fade -= d * 4) <= 0) { fade = 0; id = next_; song = &SONGS[id]; at = -1; step = .99f; leadOn = leadEnv = 0; }
+            if ((fade -= d * 4) <= 0) { fade = 0; id = next_; song = &SONGS[id]; at = -1; where = 0; lift = jumped = false; step = .99f; leadOn = leadEnv = crash = 0; }
         } else fade = fminf(1, fade + d * 3);
         // The first of each pair of notes takes longer than the second: that is the swing
         const float w = s.swing * .01f;
         const int q = at < 0 ? 3 : at % 4;
-        const float len = s.by == 8 ? (q < 2 ? w : 1 - w) * 2 : (q & 1 ? 1 - w : w) * 2;
-        const float bpm = s.bpm * (1 + .07f * late);
-        step += d * bpm / 15 / len;
+        const float size = s.by == 8 ? (q < 2 ? w : 1 - w) * 2 : (q & 1 ? 1 - w : w) * 2;
+        const float bpm = s.bpm * (1 + .05f * late), by = d * bpm / 15 / size;
+        step += by;
+        if ((leadLeft -= by) <= 0) leadOn = 0;
+        bassLeft -= by;
         if (step >= 1) { step -= 1; sixteenth(dt); }
 
-        const uint16_t rest = part().rest;
-        const bool menu = id < 2;
-        const float full = menu ? .6f : race;
-        const float want[LAYERS] = {1 - .35f * full, .75f + .25f * full, menu ? .8f : .25f + .75f * full, .4f + .6f * full, full, .3f + .7f * full,
-                                    .25f + .55f * full + .3f * front + .15f * late, (menu ? .1f : .3f) + .3f * late, .5f * full + .5f * late};
+        const Part& p = part();
+        const bool menu = id < 2, roll = where == P_ROLL;
         for (int k = 0; k < LAYERS; k++) {
-            float g = want[k];
-            if (rest >> k & 1 && late < .5f) g *= k == DRUMS ? .25f : 0;
-            if (k == ARP) g = fminf(1, g * full + heat);
-            if (k == HITS) g = fminf(1, g + heat * .6f);
-            gain[k] += (g - gain[k]) * d * (k == ARP || k == HITS ? 4 : 1.6f);
+            float g = p.loud[k] * .1f;
+            if (menu && (k == DRUMS || k == HITS || k == LEAD)) g *= .8f;
+            if (k == ARP || k == HITS) g = fminf(1, g + heat * .5f);
+            if (k == PERC) g = fminf(1, g + front * .3f);
+            gain[k] += (g - gain[k]) * d * (where == P_INTRO ? 3 : 14);
         }
+        // Air that rises into the next chorus
+        const float to_go = float(p.bars * 16 - at) / 64;
+        rise = p.text == BUILD ? (1 - to_go) * (roll ? 1 : .5f) : 0;
+        if (roll && to_go < .07f) rise = 0;
         slow += d * .19f; if (slow > 64) slow -= 64;
         wow += d * .8f; if (wow > 64) wow -= 64;
-        vib += d * 5.3f; if (vib > 64) vib -= 64;
-        trem = .75f + .25f * osc(vib * (s.keys == 1 ? 1.f : .8f));
-        const float bend = 1 + .0011f * osc(wow) + .0014f * osc(slow);  // an old tape
-        const float k = 4294967296.f * bend * dt;
+        vib += d * 5.6f; if (vib > 64) vib -= 64;
+        trem = .8f + .2f * osc(vib * (s.keys == 1 ? 1.f : .8f));
+        const float k = 4294967296.f * dt;
         auto to = [&](Osc& o, float f, float g) { o.d += int32_t(int32_t(uint32_t(f * k) - o.d) * g); };
-        for (int n = 0; n < 4; n++) { const float f = hz(notes[n]); to(pad[n], f * (n & 1 ? .5015f : 1.003f), .08f); to(voice[n], f, 1); }
-        to(low, bassTo, s.bass == 0 ? .5f : .25f);
+        for (int n = 0; n < 4; n++) { const float f = hz(notes[n]); to(pad[n], f * (n & 1 ? .5015f : 1.003f), .3f); to(voice[n], f, 1); }
+        to(low, bassTo, s.bass == 0 ? .6f : .4f);
         since += d;
-        glide = s.lead == 2 ? 9.f : 45.f;
-        leadHz += (leadTo - leadHz) * fminf(1, d * glide);
-        const float v = leadHz * (1 + (s.lead == 2 ? .011f : .006f) * osc(vib) * fminf(1, since * 2.2f));
-        to(lead[0], v, 1); to(lead[1], v * lerpf(1.004f, second, front > .5f || late > .5f ? 1 : 0), 1);
-        wob = .05f + .02f * osc(slow * .5f) + .05f * heat;
-        cut = 1 - .86f * muff;
+        leadHz += (leadTo - leadHz) * fminf(1, d * (s.lead == 2 ? 22.f : 38.f));
+        const float v = leadHz * (1 + (s.lead == 2 ? .011f : s.lead == 5 ? 0 : .007f) * osc(vib) * clampf(since * 4 - .8f, 0, 1));
+        // What the voices of the lead add to the note itself, and the second voice
+        static constexpr float WITH[6][2] = {{1.0075f, .5f}, {1.004f, .5f}, {2, 3}, {1.006f, .5f}, {1.005f, .9955f}, {3.5f, 2}};
+        to(lead[0], v, 1); to(lead[1], v * WITH[s.lead][0], 1); to(lead[2], v * WITH[s.lead][1], 1); to(lead[3], v * second, 1);
+        wob = .05f + .02f * osc(slow * .5f) + .05f * heat + .12f * rise;
+        cut = (1 - .86f * muff) * (where == P_INTRO ? .45f : roll ? clampf(1.15f - to_go, .35f, 1) : 1);
         gap = int(3 * 15 / bpm / dt);
         if (gap > 11999) gap = 11999;
     }
@@ -339,28 +386,27 @@ struct Music {
         for (int i = 0; i < 4; i++) voice[i].p = p[i];
         keyEnv = env; swell = sw;
     }
-    template <class F> void melody(Bus& bus, int count, F tone) {  // tone: both voices, a sample's number, how open the player is, and the filter to set
-        const int kind = song->lead;
-        const float on = leadOn, rise = kind == 2 ? .0012f : .004f, loud = LOUD_LEAD[kind];
-        const float g = gain[LEAD];
-        Osc one = lead[0], two = lead[1];
-        float env = leadEnv, f1 = l1, f2 = l2, f3 = lb;
+    template <class F> void melody(Bus& bus, int count, float up, float fall, F tone) {  // tone: four oscillators, a sample's number, how hard the note was hit, and the filter to set
+        const float on = leadOn, down = since > .02f && leadLeft < -.3f ? .0012f : .005f, loud = LOUD_LEAD[song->lead] * gain[LEAD];
+        U4 p = {lead[0].p, lead[1].p, lead[2].p, lead[3].p};
+        const U4 d = {lead[0].d, lead[1].d, lead[2].d, lead[3].d};
+        float env = leadEnv, hit = bite, f1 = l1, f2 = l2;
         for (int k = 0; k < count; k++) {
-            env += (on - env) * (on > env ? rise : .0009f);
+            env += (on - env) * (on > env ? up : down);
+            hit *= fall;
             if (env <= .002f) continue;
-            const float a = one.next(), b = two.next();
+            p += d;
             float open;
-            float x = tone(a, b, k, env, open, one.p, two.p);
+            const float x = tone(p, k, hit, open);
             f1 += (x - f1) * open;
-            f2 += (f1 - f2) * open * 1.5f;
-            if (kind == 1) { f3 += (f2 - f3) * .09f; x = (f2 - f3) * 1.7f; } else x = f2;
-            x = grit(x * 1.3f) * env * loud * g;
-            bus.dry[k] += x; bus.send[k] += x * .55f;
+            f2 += (f1 - f2) * fminf(1, open * 1.6f);
+            const float y = grit((f2 + (f1 - f2) * .5f) * 1.4f) * env * (.72f + .4f * hit) * loud;
+            bus.dry[k] += y; bus.send[k] += y * .4f;
         }
-        lead[0] = one; lead[1] = two;
-        leadEnv = env; l1 = f1; l2 = f2; lb = f3;
+        for (int i = 0; i < 4; i++) lead[i].p = p[i];
+        leadEnv = env; bite = hit; l1 = f1; l2 = f2;
     }
-    static constexpr float LOUD_KEYS[5] = {.19f, .2f, .17f, .24f, .2f}, LOUD_LEAD[5] = {.2f, .24f, .12f, .19f, .2f};
+    static constexpr float LOUD_KEYS[5] = {.25f, .26f, .22f, .31f, .26f}, LOUD_LEAD[6] = {.32f, .34f, .27f, .28f, .28f, .25f};
     Noise air{7};
     void play(float* out, int count) {
         const Song& s = *song;
@@ -390,7 +436,7 @@ struct Music {
                     h *= .99962f;
                     e.p += e.d; f.p += f.d; i.p += i.d;
                     z += (e.p * (UNIT * .5f) + i.p * (UNIT * .5f) - 1 + (f.p * (UNIT * .5f) - .5f) * 2 - z) * (.05f + .4f * h * h);
-                    accent[k] = z * h * .15f * g2;
+                    accent[k] = z * h * .26f * g2;
                 }
                 hits = h; hit1 = z; accents = true;
             } else { for (int k = 0; k < count; k++) hits *= .99962f; accents = false; }
@@ -405,56 +451,65 @@ struct Music {
             default: { float f = k1; keys(bus, count, [&f](U4 p, float, float g) { const float x = sum(saws(p)); f += (x - f) * (.03f + .32f * g); return grit(f * 1.2f * g); }); k1 = f; break; }  // brass
         } else for (int k = 0; k < count; k++) keyEnv *= keyFall;
         {  // Bass, and the kick that ducks it all
-            const float fall = s.bass ? .99985f : .99979f, loud = (s.bass ? .135f : .2f) * gain[BASS], dg = gain[DRUMS];
+            const float fall = bassLeft <= 0 ? .9975f : s.bass ? .99988f : .99982f, loud = (s.bass ? .155f : .22f) * gain[BASS], dg = gain[DRUMS];
             const int kind = s.bass;
             uint32_t p = low.p; const uint32_t d = low.d;
-            float e = bassEnv, f = b1, l = b2, u = duck;
+            float e = bassEnv, f = b1, l = b2, u = duck, z = pop;
             for (int k = 0; k < count; k++) {
-                e *= fall; p += d;
+                e *= fall; z *= .9994f; p += d;
                 const float body = sine(p);
                 float x;
                 if (kind == 0) x = body + sine(p * 2 + bent(body * .5f)) * .45f * e + sine(p * 3) * .2f * e * e;
-                else {
-                    f += (int32_t(p) * UNIT + (kind == 2 ? sine(p * 2) * .5f : 0) - f) * (.025f + .2f * e * e);
-                    x = body * .6f + grit(f * (kind == 2 ? 3.f : 1.6f));
+                else if (kind == 1) {  // made of rubber
+                    f += (int32_t(p) * UNIT - f) * (.03f + .1f * e * e + .4f * z);
+                    x = body * .7f + grit(f * 2);
+                } else {  // it growls
+                    f += (int32_t(p) * UNIT + (p * 2 > 0x90000000u ? .6f : -.6f) - f) * (.05f + .14f * e * e + .35f * z);
+                    x = body * .6f + grit(f * 3.2f);
                 }
-                l += (x * fminf(1, e * 1.5f) - l) * .3f;
-                u *= .9995f;
-                dry[k] = (dry[k] + l * loud) * (1 - .4f * u * dg);
+                l += (x * fminf(1, e * 1.5f) - l) * .4f;
+                u *= .9996f;
+                dry[k] = (dry[k] * (1 - .6f * u * dg)) + l * loud * (1 - .35f * u * dg);
             }
-            low.p = p; bassEnv = e; b1 = f; b2 = l; duck = u;
+            low.p = p; bassEnv = e; b1 = f; b2 = l; duck = u; pop = z;
         }
         // Drums
         const float dg = gain[DRUMS], dt = half;
         {
             float e = kick, t = kickAt;
-            for (int k = 0; k < count; k++) { e *= .99973f; t += dt; if (e > .003f) dry[k] += (osc(t * 46 + 1.5f * (1 - 1 / (1 + t * 42))) * e * .35f + hiss[k] * e * .12f / (1 + t * 900)) * dg; }
+            // How low a kick ends, how far it falls, how long it lasts and how hard it clicks; then the note, the noise and the length of the snare
+            struct Kit { float low, drop, fall, click, note, air, ring; };
+            static constexpr Kit KITS[4] = {{52, 1.1f, .9997f, .1f, 190, .28f, .99945f}, {47, 1.9f, .99972f, .2f, 175, .34f, .9995f}, {42, 2.6f, .99976f, .32f, 150, .42f, .9996f}, {50, 1.7f, .99965f, .24f, 205, .38f, .9994f}};
+            const Kit kit = KITS[s.kit];
+            for (int k = 0; k < count; k++) { e *= kit.fall; t += dt; if (e > .003f) dry[k] += (osc(t * kit.low + kit.drop * (1 - 1 / (1 + t * 42))) * e * .46f + hiss[k] * e * kit.click / (1 + t * 900)) * dg; }
             kick = e; kickAt = t;
-        }
-        {
-            float e = snare, t = snareAt;
+            e = snare; t = snareAt;
             for (int k = 0; k < count; k++) {
-                e *= .99955f; t += dt;
-                if (e > .003f) { const float x = (hiss[k] * .3f + soft[k] * .05f + osc(t * 185 + .5f / (1 + t * 60)) * .13f) * e * e * dg; dry[k] += x; send[k] += x * .15f; }
+                e *= kit.ring; t += dt;
+                if (e > .003f) {
+                    float x = (hiss[k] * kit.air + soft[k] * .07f) * e * e + osc(t * kit.note + .6f / (1 + t * 60)) * .2f * e * e * e;
+                    if (clap && t < .034f) x += (hiss[k] + soft[k] * .6f) * .4f * (1 - (t * 88 - float(int(t * 88))));  // three hands, not quite together
+                    x *= dg; dry[k] += x; send[k] += x * .12f;
+                }
             }
             snare = e; snareAt = t;
         }
         {
-            float e = hat, r = ride, l = h1; const float fall = hatFall, g = gain[HAT];
+            float e = hat, r = ride, l = h1, c = crash, up = r1; const float fall = hatFall, g = gain[HAT];
             uint32_t a = bell1, b = bell2;  // two clangs for the cymbal
             for (int k = 0; k < count; k++) {
-                e *= fall; r *= .99982f; a += 1057000000u; b += 1416000000u;
-                const float x = hiss[k] * e * .19f + (float(int32_t(a ^ b) >> 30) + hiss[k]) * r * r * .036f;
+                e *= fall; r *= .99982f; c *= .99993f; up += (soft[k] - up) * (.05f + .8f * rise); a += 1057000000u; b += 1416000000u;
+                const float x = hiss[k] * e * .27f + (float(int32_t(a ^ b) >> 30) + hiss[k]) * r * r * .036f + hiss[k] * c * c * .3f;
                 l += (x - l) * .7f;
-                dry[k] += (x + (x - l) * .5f) * g;
+                dry[k] += (x + (x - l) * .5f) * g + up * rise * rise * .2f;
             }
-            hat = e; ride = r; h1 = l; bell1 = a; bell2 = b;
+            hat = e; ride = r; h1 = l; crash = c; r1 = up; bell1 = a; bell2 = b;
         }
         {
             float e = perc, t = percAt; const float f = percHz, g = gain[PERC];
             for (int k = 0; k < count; k++) {
                 e *= .9991f; t += dt;
-                if (e > .003f) { const float x = (osc(t * f * (1 + .25f / (1 + t * 90))) * .2f + hiss[k] * .09f) * e * e * g; dry[k] += x; send[k] += x * .5f; }
+                if (e > .003f) { const float x = (osc(t * f * (1 + .25f / (1 + t * 90))) * .27f + hiss[k] * .11f) * e * e * g; dry[k] += x; send[k] += x * .5f; }
             }
             perc = e; percAt = t;
         }
@@ -474,23 +529,30 @@ struct Music {
         } else for (int k = 0; k < count; k++) arpEnv *= .99955f;
         if (accents) for (int k = 0; k < count; k++) { dry[k] += accent[k]; send[k] += accent[k] * .6f; }
         // Lead
-        if (leadEnv > .002f || leadOn > 0) switch (s.lead) {
-            case 0: melody(bus, count, [&](float a, float b, int k, float e, float& open, uint32_t, uint32_t) { open = .1f + .22f * e; return a + .5f * b + hiss[k] * .25f; }); break;           // a saxophone, nearly
-            case 1: melody(bus, count, [&](float a, float b, int, float, float& open, uint32_t, uint32_t) { open = .2f; return (a > .55f ? 1.3f : -.35f) + b * .4f; }); break;                  // a trumpet behind its mute
-            case 2: melody(bus, count, [&](float, float, int k, float, float& open, uint32_t p, uint32_t q) { open = .7f; return sine(p) * 1.2f + sine(q) * .35f + soft[k] * .06f; }); break;   // something that whistles
-            case 3: { const float h = .6f + .4f * heat; melody(bus, count, [&](float a, float b, int, float e, float& open, uint32_t, uint32_t) { open = .06f + .3f * e * h; return grit((a + b) * 2.4f); }); break; }  // a synthesiser through a broken amplifier
-            default: { const float w = .7f + .3f / (1 + since * 6); melody(bus, count, [&](float a, float, int, float, float& open, uint32_t, uint32_t q) { open = .14f; return (a > 0 ? .75f : -.75f) * w + sine(q) * .3f; }); break; }  // a clarinet
+        if (leadEnv > .002f || leadOn > 0) {
+            const float h = both, hot = .06f * heat;
+            switch (s.lead) {
+            case 0: { const F4 m = {.8f, .7f, .5f, .75f * h}; melody(bus, count, .02f, .99985f, [=](U4 p, int, float hit, float& open) { open = .17f + hot + .45f * hit * hit; return sum(saws(p) * m); }); break; }  // a wall of synthesisers
+            case 1: { const float m = .6f * h; float f = lb; melody(bus, count, .008f, .9998f, [=, &f](U4 p, int k, float hit, float& open) {  // a trumpet with its mute in
+                open = .3f + .2f * hit; const F4 w = saws(p); const float x = (w[0] > .5f ? 1.2f : -.4f) + w[1] * .5f + w[3] * m + hiss[k] * .15f; f += (x - f) * .1f; return (x - f) * 1.2f; }); lb = f; break; }
+            case 2: { const F4 m = {1.15f, .32f, .12f, .7f * h}; melody(bus, count, .004f, .9998f, [=](U4 p, int k, float hit, float& open) { open = .8f; return sum(sines(p) * m) + soft[k] * (.1f + .5f * hit * hit); }); break; }  // something that whistles
+            case 3: { const F4 m = {1, .9f, .8f, .8f * h}; melody(bus, count, .025f, .99982f, [=](U4 p, int, float hit, float& open) { open = .16f + hot + .4f * hit * hit; return grit(sum(saws(p) * m) * 2.6f) * 1.2f; }); break; }  // a guitar, or a synthesiser that thinks it is one
+            case 4: { const F4 m = {.9f, .8f, .7f, .8f * h}; melody(bus, count, .01f, .9997f, [=](U4 p, int, float hit, float& open) { open = .1f + hot + .34f * (1 - hit) * hit * 2 + .16f * hit; return sum(saws(p) * m) * 1.1f; }); break; }  // four horns
+            default: { const float m = .7f * h; melody(bus, count, .05f, .99987f, [=](U4 p, int, float hit, float& open) {  // bells
+                open = .8f; const F4 w = sines(p); const uint32_t b = bent(w[1] * .55f * hit * hit); return (sine(p[0] + b) * 1.3f + w[2] * .35f * hit + sine(p[3] + b) * m) * (.25f + hit); }); break; }
+            }
         } else for (int k = 0; k < count; k++) leadEnv += (leadOn - leadEnv) * .0009f;
         // Echo, three sixteenths later
         {
             int h = head, back = head - gap; if (back < 0) back += 12000;
-            float o = out1; const float c = cut, loud = 1.1f * fade;
+            float o = out1; const float c = cut, loud = .85f * fade;
             for (int k = 0; k < count; k++) {
                 const float e = echo[back] * (1 / 32768.f);
                 echo[h] = int16_t(clampf(send[k] * 2 + e * .42f, -1, 1) * 32767);
                 if (++h == 12000) h = 0;
                 if (++back == 12000) back = 0;
-                o += (grit((dry[k] + e * .3f) * 1.6f) * loud - o) * c;  // tape
+                const float x = clampf((dry[k] + e * .3f) * 1.25f, -3, 3), y = x * x;
+                o += (x * (27 + y) / (27 + 9 * y) * loud - o) * c;  // tape
                 out[k] = o;
             }
             head = h; out1 = o;

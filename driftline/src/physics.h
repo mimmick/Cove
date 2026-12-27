@@ -69,7 +69,7 @@ inline float driftKick(float t) {  // speed at once. t as above
 }
 inline float driftStick(float arc) { return clampf(arc < DRIFT_MID ? (arc - DRIFT_MID) / (DRIFT_MID - DRIFT_WIDE) : (arc - DRIFT_MID) / (DRIFT_TIGHT - DRIFT_MID), -1, 1); }
 constexpr int MAX_CASTS = 3;       // tricks in one jump
-constexpr float RECAST = .4f, ROOM = .36f;  // a trick turns into another one after this long, a quarter of a second for the player, if there is this much time left
+constexpr float RECAST = 1.2f, ROOM = .45f;  // a trick turns into another one after this long, three quarters of a second for the player, if there is this much time left
 constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
 
 constexpr float GRID_ROW = 420, GRID_LANE = 520;  // the grid: four side by side, each a little behind the one before

@@ -14,7 +14,7 @@ struct Engine { float speed = 0, throttle = 0, boost = 0, drift = 0, hover = 0; 
 void play(Sfx s, float gain = 1);                // game thread
 void engine(const Engine& e);
 // What the band knows of the race: which of songs.h to play (0 the menus, 1 the results, 2 and up a track each), racing:
-// 0 before the start and 1 from there, urgent: 1 on the last lap, faster and a tone up, heat: boosting, front: 1 for a player who leads
+// 0 before the start and 1 from there, urgent: 1 on the last lap, faster and on to the last chorus, heat: boosting, front: 1 for a player who leads
 struct Score { int song = 0; float racing = 0, urgent = 0, muffled = 0, heat = 0, front = 0; };
 void score(const Score& s);
 void volumes(const Volumes& v);

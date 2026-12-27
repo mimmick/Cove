@@ -29,8 +29,10 @@ int main() {
     std::vector<float> all;
     float quiet = 9, loud = 0;
     for (int s = 0; s < NUM_SONGS; s++) {  // each from the start to the last lap, with a boost on the way
-        for (const char* p : {SONGS[s].chords[0], SONGS[s].chords[1]}) if (strlen(p) != 16) printf("FAIL chords of %s\n", SONGS[s].name);
-        for (const char* p : SONGS[s].riff) if (strlen(p) != 32) printf("FAIL riff of %s\n", SONGS[s].name);
+        const Song& o = SONGS[s];
+        auto fit = [&](const char* p, size_t n) { if (p && strlen(p) != n) printf("FAIL %s: %s\n", o.name, p); };
+        for (int i = 0; i < 4; i++) { fit(o.chords[i], i == 1 ? 8 : 16); fit(o.verse[i], 32); fit(o.hook[i], 32); fit(o.bridge[i], 32); fit(o.solo[i], 32); }
+        for (int i = 0; i < 2; i++) { fit(o.walk[i], 32); fit(o.comp[i], 32); fit(o.build[i], 32); }
         audio::Score c;
         c.song = s;
         a.clear();

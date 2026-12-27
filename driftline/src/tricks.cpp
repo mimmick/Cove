@@ -9,6 +9,7 @@ struct Clip {
     float time;              // how long it takes at its own pace
     Key key[5];              // between flat at 0 and flat again at 1, or round by whole turns. The first with t = 0 is not used
 };
+constexpr float SLOW = 1.25f;  // how much longer than that they all take, so that there is time to see them
 constexpr uint8_t N = ASK_NONE, S = ASK_SIDE, F = ASK_FRONT, B = ASK_BACK, FS = ASK_FRONT_SIDE, BS = ASK_BACK_SIDE;
 // The styled ones are laid over, held a moment while they still move a little, and snapped back past the middle.
 // Those that go round start with a kick, hang at the top and slow down before they are flat
@@ -156,7 +157,7 @@ int tricks::match(const Motion& m, const Kart& k, uint32_t& rng, float& at) {
         cost += float(rng & 1023) * (1.1f / 1023);
         if (cost >= least) continue;
         for (int f = 0; f <= (resting ? 0 : FRAMES * 9 / 16); f += 2) {
-            const float s = float(f) / FRAMES, rate = (1 - s) / left, pace = rate * q.time;
+            const float s = float(f) / FRAMES, rate = (1 - s) / left, pace = rate * q.time * SLOW;
             const float hurry = fabsf(logf(pace));
             float sum = cost + 1.7f * hurry * hurry + (pace > 1.35f ? 8 * (pace - 1.35f) : 0);
             if (sum >= least) break;  // from here on there is only less of it left
@@ -200,7 +201,7 @@ void Motion::step(const Kart& k, float side, float pitch, uint32_t& rng) {
         }
         // It ends just before the car is down, by where that will be as seen from here
         const float want = (1 - at) / fmaxf(k.land - .07f, .05f);
-        rate += (clampf(want, .55f / CLIPS[clip].time, 2.6f / CLIPS[clip].time) - rate) * fminf(1, 7.2f * DT);
+        rate += (clampf(want, .55f / (CLIPS[clip].time * SLOW), 2.6f / (CLIPS[clip].time * SLOW)) - rate) * fminf(1, 7.2f * DT);
         at = fminf(1, at + rate * DT);
         to = frame(clip, at, way);
     } else if (clip >= 0) {  // down, or hit: whatever is left goes in a moment
