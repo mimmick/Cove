@@ -454,13 +454,15 @@ impl Home {
         let key = |k: &str, or: &str| Value::from(self.saved.text(k, or));
         let result = |ticket: i64| move |d: &str| format!("myList.result({ticket},{})", js(d));
         match name {
-            "ready" => {
+            "ready" => json!({"version": VERSION, "store": STORE, "packaged": store::family().is_some()}),
+            // Every script of the page is there now.
+            "loaded" => {
                 self.ready.set(true);
                 window::post(|| if let Some(a) = app() {
                     a.run("boardState(true)");
                     for m in a.waiting.take() { a.heard(m); }
                 });
-                json!({"version": VERSION, "store": STORE, "packaged": store::family().is_some()})
+                Value::Null
             }
             "touched" => {
                 TOUCHED.store(now(), Ordering::Relaxed);

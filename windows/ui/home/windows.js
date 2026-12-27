@@ -225,3 +225,4 @@ const Win=(()=>{
 })();
 inputDevice('keyboard');
 refresh();
+Cove.ask('loaded');
