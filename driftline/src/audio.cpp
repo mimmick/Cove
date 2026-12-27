@@ -662,7 +662,7 @@ void audio::render(float* out, int n, int rate) {
             for (Voice& o : voice) { if (!o.on) { v = &o; break; } if (o.t > v->t) v = &o; }
             *v = {s, g, -wait, 0, hz, true};
         };
-        if (c.s == SFX_NOTE1) music.climb(combo);
+        if (c.s == SFX_NOTE1 || (c.s == SFX_CHORD && !music.go)) music.climb(combo);
         if (c.s == SFX_CHORD) for (int i = 0; i < 4; i++) start(SFX_NOTE1, c.g * .75f, i * .035f, combo[i]);
         else start(c.s, c.g, 0, c.s >= SFX_NOTE1 && c.s <= SFX_NOTE3 ? combo[c.s - SFX_NOTE1] : 0);
     }

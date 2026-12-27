@@ -344,8 +344,8 @@ void Game::hud(const Snapshot& s, Player& p) {
     }
     const float rush = (p.wide - .6f) / .4f * (1 - p.aloft);
     if (me.supersonic && rush > .02f && screen == SC_NONE) {  // faint streaks at the very edges of the view, none in the air
-        for (int i = 0; i < 12; i++) {
-            const float a = 2 * PI * (i + .5f * sinf(i * 7.3f)) / 12, k = fmodf(time * 2.6f + i * .37f, 1), r0 = 590 + 200 * k, r1 = r0 + 80 + 70 * k;
+        for (int i = 0; i < 4; i++) {
+            const float a = 2 * PI * (i + .5f + .2f * sinf(i * 7.3f)) / 4, k = fmodf(time * 2.6f + i * .37f, 1), r0 = 590 + 200 * k, r1 = r0 + 80 + 70 * k;
             const V3 d(cosf(a) * W / 1280, sinf(a) * .72f * H / 720, 0), n(-sinf(a) * .72f, cosf(a), 0), o(midX, midY * .97f, 0);
             const V3 q[4] = {o + d * r0, o + d * r0, o + d * r1 + n * 1.8f, o + d * r1 - n * 1.8f};
             quad(q, rgba(neon, int(60 * k * (1 - k) * 4 * rush)));
@@ -456,10 +456,10 @@ void Game::hud(const Snapshot& s, Player& p) {
         arc(cx, cy, 86, 89, a0, a1, rgba(neon));
         const uint32_t fill = me.free > 0 || me.charge > 0 ? C_WHITE : b > .15f ? C_YELLOW : 0xff5a3c;
         if (b > .005f) arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), rgba(fill));
-        if (!race.running && race.revs[p.car] > 0) {  // on the grid: how the engine revs. Green is right, red is too much
+        if (!race.running && race.revs[p.car] > 0) {  // on the grid: how the engine revs, in the colours of the start turbo
             const float v = race.revs[p.car];
             arc(cx, cy, 48, 56, a0, a1, rgba(C_WHITE, 60));
-            arc(cx, cy, 48, 56, a0, lerpf(a0, a1, clampf(v / Race::REV_MOST, .01f, 1)), rgba(v > Race::REV_MOST ? 0xff4f5e : v >= Race::REV_BEST ? 0x5dff6a : C_YELLOW));
+            arc(cx, cy, 48, 56, a0, lerpf(a0, a1, clampf(v / Race::REV_MOST, .01f, 1)), rgba(REV[Race::revved(v)]));
         }
         if (me.drift) {
             static const float AT[4] = {0, DRIFT_PAYS * tempo, DRIFT_MORE * tempo, DRIFT_FULL * tempo};
@@ -561,10 +561,13 @@ void Game::board(const Snapshot& s) {
             uint16_t k[6];
             const bool auto_ = cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && input.solo.onRemote);
             const int n = input.solo.binds(auto_ ? A_BOOST : A_GAS, k);
-            static const char* const HOW = "Hold from the second light";
+            const float v = race.revs[players[0].car];
+            static const char* const SAY[4] = {"Hold from the second light", "Good, keep holding", "Perfect, keep holding", "Too much, let go"};
+            const int at = Race::revved(v);
+            const char* const HOW = SAY[at];
             const float w = keyCaps(0, 0, 28, k, n, input.solo.make, 0) + 8, all = w + gfx::textWidth(26, HOW);
             keyCaps(640 - all / 2, mid - 14, 28, k, n, input.solo.make);
-            text(640 - all / 2 + w, mid - 14, 26, rgba(C_WHITE), HOW);
+            text(640 - all / 2 + w, mid - 14, 26, rgba(at ? REV[at] : C_WHITE), HOW);
         }
     } else if (race.clock < .9f) {
         const float k = 1 + .5f * fmaxf(0, 1 - race.clock * 6);

@@ -406,7 +406,7 @@ void Race::moveWalls(RaceEvents& ev) {
             LightWall& w = walls[i];
             LightWall::Post& o = w.post[w.head];
             w.head = (w.head + 1) % LightWall::N;
-            const bool item = racer[i].walling > 0, on = (item || k.supersonic || k.charge > 0) && k.gone <= 0 && k.spin <= 0;
+            const bool item = racer[i].walling > 0, on = lays(i);
             o.kind = on ? item ? 2 : 1 : 0;
             o.until = clock + (item ? 4.9f : .585f) / tempo;
             if (o.kind) w.lit = o.until;
@@ -815,6 +815,16 @@ void Race::finish() {
     }
 }
 
+void Race::ignite(int i, float held, RaceEvents& ev) {
+    Kart& k = physics::kart(i);
+    const float good = clampf((held - REV_SOME) / (REV_BEST - REV_SOME), 0, 1);
+    k.perfect = good >= 1;
+    k.free = k.start = k.perfect ? 2.8f : lerpf(.7f, 1.9f, good);
+    if (k.perfect) k.boost = fmaxf(k.boost, 35);
+    physics::push(i, k.rot.f * (k.perfect ? 420 : 260 * good));
+    ev.add(FX_START, i, k.pos, k.perfect ? IT_SURGE : IT_NONE);
+}
+
 void Race::tick(KartInput* in, RaceEvents& ev) {
     ticks++;
     clock += realDt;
@@ -824,11 +834,9 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
         physics::hold(false);
         for (int i = 0; i < cars; i++) {
             // The accelerator, held since the second light, is a rocket start. Later gives less of one, and earlier spins the wheels
-            Kart& k = physics::kart(i);
             const float held = racer[i].human ? revs[i] : int(rnd() % 100) < 5 + skill * 15 + int(bots[i].grade) * 15 ? REV_BEST : 0;
-            if (held > REV_MOST) { stall[i] = .9f; ev.add(FX_STALL, i, k.pos); }
-            else if (held >= REV_BEST) { k.free = 1.1f; k.boost = 20; ev.add(FX_START, i, k.pos, IT_SURGE); }
-            else if (held > REV_SOME) { k.free = lerpf(.2f, .8f, (held - REV_SOME) / (REV_BEST - REV_SOME)); ev.add(FX_START, i, k.pos); }
+            if (held > REV_MOST) { stall[i] = .9f; ev.add(FX_STALL, i, physics::kart(i).pos); }
+            else if (held > REV_SOME) ignite(i, held, ev);
         }
     }
     if (ticks % THINK == 0) herd();
@@ -872,7 +880,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
         itemHeld[i] = in[i].item;
         r.warn = fmaxf(0, r.warn - realDt * 2);
         r.shield = fmaxf(0, r.shield - realDt);
-        r.walling = fmaxf(0, r.walling - DT);
+        if (clock >= NO_WALLS) r.walling = fmaxf(0, r.walling - DT);
         r.clash = fmaxf(0, r.clash - realDt);
         if (r.roll > 0 && (r.roll -= realDt) <= 0) {
             r.roll = 0;

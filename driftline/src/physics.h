@@ -32,6 +32,8 @@ struct Kart {
     float gone = 0;               // real seconds until it comes back. Above 0 it is not on the track
     float charge = 0;             // overclocked: faster, and nothing can hurt it
     float slow = 0;               // its connection is gone: everyone else's DDoS
+    float start = 0;              // what is left of a start turbo
+    bool perfect = false;         // and whether it was the best kind
     float virus = 0;              // infected by a corrupt sector: slower, and its boost leaks away
     float ride = 0;               // carried along by an uplink
     float pace = 1;               // the bots' difficulty and catching up
@@ -70,7 +72,8 @@ inline float driftKick(float t) {  // speed at once. t as above
 inline float driftStick(float arc) { return clampf(arc < DRIFT_MID ? (arc - DRIFT_MID) / (DRIFT_MID - DRIFT_WIDE) : (arc - DRIFT_MID) / (DRIFT_TIGHT - DRIFT_MID), -1, 1); }
 constexpr int MAX_CASTS = 3;       // tricks in one jump
 constexpr float RECAST = 1.2f, ROOM = .45f;  // a trick turns into another one after this long, three quarters of a second for the player, if there is this much time left
-constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1950, 2130, 2300};
+constexpr float CLASS_BASE[3] = {1330, 1530, 1720}, CLASS_TOP[3] = {1764, 1950, 2126};  // by class: without boost, and with it
+constexpr float SURE = 1.092f;     // Overclock, Uplink and the magnetic chambers go this much faster than boost does
 
 constexpr float GRID_ROW = 420, GRID_LANE = 520;  // the grid: four side by side, each a little behind the one before
 

@@ -797,7 +797,7 @@ void Game::podiumDraw() {
         rect(x, 622, w, 58, i == sel ? Y : rgba(ROW_), -14);
         text(x + w / 2 - 5, 629, 38, i == sel ? INK : W, p.items[i].label, 1);
     }
-    for (int i = 0; i < 46; i++) {  // light falling like confetti
+    for (int i = 0; i < 15; i++) {  // light falling like confetti
         const float s = fmodf(sinf(i * 91.7f) * 437.5f, 1), y = fmodf(time * (90 + 60 * fabsf(s)) + i * 137.f, 760) - 20, x = 640 + 640 * sinf(i * 2.39f) + 14 * sinf(time * 2 + i);
         rect(x, y, 6, 12, rgba(COLOURS[apart(i)].neon, 170), -4);
     }

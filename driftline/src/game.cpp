@@ -366,6 +366,15 @@ void Game::tick() {
     ev = RaceEvents();
     race.tick(in, ev);
     race.copy(cur);
+    if (race.clock < 0)
+        for (int p = 0; p < numPlayers; p++) {  // it can be heard and felt when the engine is where it should be
+            const float now = race.revs[players[p].car];
+            auto past = [&](float at) { return now >= at && now - realDt < at; };
+            if (past(Race::REV_SOME)) audio::play(SFX_TIER, .5f);
+            if (past(Race::REV_BEST)) { audio::play(SFX_GOT, .9f); players[p].flash = .5f; players[p].flashColor = REV[2]; }
+            if (past(Race::REV_MOST)) audio::play(SFX_WARN);
+            if (now > Race::REV_SOME) players[p].shake = fmaxf(players[p].shake, now >= Race::REV_BEST ? .3f : .16f);
+        }
     if (race.clock < 0 && race.clock >= -3 && floorf(before) != floorf(race.clock)) audio::play(SFX_COUNT_LOW);
     if (before < 0 && race.clock >= 0) { audio::play(SFX_COUNT_GO); phase = P_RACE; }
     events(ev);
@@ -444,6 +453,7 @@ void Game::springs() {
         w.lean += (-clampf(pull * .5f, -.7f, .7f) - c.drift * .12f - w.lean) * .14f;
         w.air.step(c, in[i].steer, in[i].pitch, trickRng);
         w.flair = fmaxf(0, w.flair - realDt / .8f);
+        w.ignite = fmaxf(0, w.ignite - realDt / .6f);
         // How far a drift has got: from 0 to 3, and what it was goes out quickly afterwards
         w.charge = fmaxf(0, w.charge - realDt / .35f);
         const float held = c.driftTime / tempo;
@@ -462,8 +472,8 @@ void Game::springs() {
 }
 
 void Game::emit(V3 p, V3 v, float size, float life, uint32_t c) {
-    // Voxels are thin on the ground and see-through, so that they never hide a car: about one in four of what is asked for
-    if ((partDue += .26f) < 1) return;
+    // Voxels are few and see-through, so that they never hide a car: about one in twelve of what is asked for
+    if ((partDue += .087f) < 1) return;
     partDue -= 1;
     spark(p, v, size, life, (c & 0xffffff) | uint32_t((c >> 24) * .42f) << 24, {});
 }
@@ -507,7 +517,7 @@ void Game::effects() {
             t.p[t.head] = c.pos - c.rot.f * 34 - c.rot.u * 12;
             t.side[t.head] = c.rot.r * (slim(c.body) ? 9.f : 33.f);
             t.up[t.head] = c.rot.u;
-            t.on[t.head] = c.gone > 0 ? 0 : uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drift && c.onGround ? 4 : 0));
+            t.on[t.head] = c.gone > 0 ? 0 : uint8_t((c.supersonic && race.clock >= Race::NO_WALLS ? 1 : 0) | (c.boosting && race.clock >= Race::NO_WALLS ? 2 : 0) | (c.drift && c.onGround ? 4 : 0));
             t.tier[t.head] = c.tier;
             t.head = (t.head + 1) % Trail::N;
         }
@@ -646,7 +656,7 @@ void Game::events(const RaceEvents& e) {
             flash.clash = true;
             flash.v = c->vel * .93f;  // it is seen from a car that moves as fast
             const V3 away = norm(c->pos - f.at), back = norm(c->vel) * -1;
-            for (int k = 0; k < (hard ? 34 : 20); k++) {
+            for (int k = 0; k < (hard ? 11 : 7); k++) {
                 const V3 d = away * (120 + 260 * fabsf(rnd())) + back * (260 * rnd() + 60) + up * (170 + 300 * rnd()) + V3(rnd(), rnd(), rnd()) * 240;
                 spark(f.at, c->vel * .93f + d, 3.2f, .28f + .2f * fabsf(rnd()), rgba(k % 3 == 0 ? C_WHITE : k % 3 == 1 ? 0xffd890 : glow), d * .055f);
             }
@@ -692,7 +702,21 @@ void Game::events(const RaceEvents& e) {
             boom.v = c->vel * .82f;  // the car leaves it behind little by little
             break;
         }
-        case FX_START: audio::play(SFX_START, g); if (mine) tell(f.car, f.item ? C_YELLOW : 0x9fe8ff, f.item ? "PERFECT START" : "GOOD START"); break;
+        case FX_START: {
+            const bool perfect = f.item != IT_NONE;
+            const uint32_t rgb = REV[perfect ? 2 : 1];
+            audio::play(SFX_START, g);
+            sway[f.car].ignite = 1;
+            const V3 tail = f.at - c->rot.f * 60;
+            shock(tail, c->rot.f, !mine ? 70 : perfect ? 230 : 130, rgb);
+            if (perfect && mine) {  // a second ring that runs ahead, a boom, and a chord
+                shock(f.at, up, 260, REV_GOLD);
+                audio::play(SFX_SONIC, g * .9f);
+                audio::play(SFX_CHORD);
+            }
+            if (mine) { lit(f.car, rgb, perfect ? .75f : .4f); jolt(f.car, perfect ? .9f : .4f); tell(f.car, rgb, perfect ? "PERFECT START" : "GOOD START"); }
+            break;
+        }
         case FX_STALL:
             audio::play(SFX_SPIN, g);
             if (mine) tell(f.car, 0xff6a78, "TOO EARLY");
@@ -717,7 +741,7 @@ void Game::sound() {
             const Kart& c = cur.kart[players[p].car];
             if (c.gone > 0) continue;
             e.active = race.clock > -3.6f;
-            e.speed = fmaxf(e.speed, clampf(len(c.vel) / 2300, 0, 1));
+            e.speed = fmaxf(e.speed, race.running ? clampf(len(c.vel) / 2300, 0, 1) : .45f * clampf(race.revs[players[p].car] / Race::REV_BEST, 0, 1.2f));  // on the grid it climbs as it revs
             e.throttle = fmaxf(e.throttle, race.running ? fabsf(in[players[p].car].throttle) : in[players[p].car].throttle > .3f ? 1 : .3f);
             e.boost = fmaxf(e.boost, c.boosting ? 1 : 0);
             e.hover = fmaxf(e.hover, sway[players[p].car].hover);

@@ -82,7 +82,13 @@ public:
     bool trial = false;           // alone against the clock
     // The start: how long the accelerator has been held when the lights go out. Just right is from the second light on
     static constexpr float REV_SOME = .2f, REV_BEST = 1.25f, REV_MOST = 2.05f;
+    static int revved(float v) { return v > REV_MOST ? 3 : v >= REV_BEST ? 2 : v > REV_SOME ? 1 : 0; }
     float revs[MAX_CARS] = {};
+    // A perfect one is worth a great push, and any other the more the longer it was held
+    void ignite(int i, float held, RaceEvents& ev);
+    // Nobody leaves walls of light until the field has come apart a little
+    static constexpr float NO_WALLS = 5;
+    bool lays(int i) const { const Kart& k = physics::kart(i); return clock >= NO_WALLS && (racer[i].walling > 0 || k.supersonic || k.charge > 0) && k.gone <= 0 && k.spin <= 0; }
     bool running = false;         // the countdown is over
     Turnover phase;                  // goes by the lap that the leader is in
     float clock = 0;              // seconds since GO. Negative before it

@@ -23,6 +23,7 @@ struct Sway {
     V3 tip[N][2];
     int head = 0, tips = 0;
     float flair = 0;              // 1 when a trick has just been landed, then down to 0
+    float ignite = 0;             // 1 as a start turbo goes off, then down to 0
     float built = 0, charge = 0;  // the drift: how far it has built up, 0 to 3, and 1 just as it reaches the next colour
     float tow = 0, trail = 0;     // how far out the item behind the car is, and how it swings
     // The way it looks from outside, from the way its physics points
@@ -75,6 +76,8 @@ inline uint32_t mix(uint32_t a, uint32_t c, float t) {
     return o;
 }
 constexpr uint32_t C_INK = 0x14122b, C_WHITE = 0xffffff, C_YELLOW = 0xffd21f;
+// The start turbo has colours of its own: the engine too low, a good start, a perfect one with the second colour in it, and too much
+constexpr uint32_t REV[4] = {0xffe9b0, 0x9dff2e, 0xff3fd0, 0xff3a4a}, REV_GOLD = 0xffc21f;
 constexpr uint32_t TIER[4] = {0x9fc8ff, 0x55e6ff, 0xffa83d, 0xff4fa8};  // drift sparks, by how far it has built up
 
 namespace gfx {

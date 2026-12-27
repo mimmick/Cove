@@ -508,6 +508,7 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
     }
     });
     if (k.boosting) {
+        if (k.start > 0) tint = k.perfect ? int(time * 18) & 1 ? REV[2] : REV_GOLD : REV[1];
         const V3 n = VEHICLES[k.body].nozzle;
         Basis b = body;
         const float big = k.free > 0 ? 1.45f : 1;  // free boost burns longer
@@ -676,12 +677,12 @@ void cube(V3 o, float z, uint32_t color, const Camera& cam) {
     dquad(o, o - x + y, o - x - y, o - h, mid);
     dquad(o, o - h, o + x - y, o + x + y, lo);
 }
-void trail(const Trail& t, const Kart& c, const Camera& cam, uint32_t neon) {
+void trail(const Trail& t, const Kart& c, const Camera& cam, uint32_t neon, bool lit) {
     constexpr int N = Trail::N + 1;
     V3 p[N];
     uint8_t on[N];
     const V3 now = c.pos - c.rot.f * 34 - c.rot.u * 12, side = c.rot.r * (slim(c.body) ? 9 : 33);
-    on[0] = uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drift && c.onGround ? 4 : 0));
+    on[0] = uint8_t((c.supersonic && lit ? 1 : 0) | (c.boosting && lit ? 2 : 0) | (c.drift && c.onGround ? 4 : 0));
     uint8_t any = on[0];
     for (int i = 1; i < N; i++) any |= on[i] = t.on[(t.head - i + Trail::N) % Trail::N];
     if (!any) return;
@@ -718,6 +719,31 @@ void drawDynamic(int first, int count) {
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (void*)(size_t(first) * 2));
     glDisable(GL_BLEND);
     glEnable(GL_CULL_FACE);
+}
+
+// The engine as it revs on the grid, and the start turbo: a glow and tongues of fire behind the car, in the colours of REV
+void ignition(const Kart& k, const Sway& sway, float revs, const Camera& cam, float time) {
+    if ((revs <= 0 && k.start <= 0 && sway.ignite <= 0) || k.gone > 0 || !seen(k.pos, 600)) return;
+    const bool off = k.start > 0 || sway.ignite > 0;
+    const int at = off ? k.perfect ? 2 : 1 : Race::revved(revs);
+    const float power = off ? fmaxf(sway.ignite, clampf(k.start * 1.6f, 0, 1)) : clampf(revs / Race::REV_BEST, 0, 1) * (at == 3 ? .55f + .45f * sinf(time * 45) : 1);
+    const uint32_t c = REV[at], in = at == 2 ? REV_GOLD : C_WHITE;
+    const V3 tail = k.pos - k.rot.f * 66 + k.rot.u * 4;
+    glow(k.pos - k.rot.u * 12, k.rot.f * (150 + 50 * power), k.rot.r * (120 + 40 * power), 14, c, int(150 * power));  // on the road
+    glow(tail, cam.rot.r * (70 + 60 * power), cam.rot.u * (55 + 45 * power), 12, c, int(170 * power));
+    const float l = (off ? 330 : 95) * power;
+    for (int i = 0; i < 4; i++) {  // a long one inside a wide one on each side
+        const float s = slim(k.body) ? 0 : i & 1 ? 26.f : -26.f, beat = .8f + .2f * sinf(time * (61 + 13 * i) + i * 2), z = i < 2 ? 1 : .55f;
+        const V3 o = tail + k.rot.r * s, d = k.rot.f * (-l * beat * (i < 2 ? 1 : .8f)) + k.rot.u * (l * .05f), n = norm(cross(d, cam.pos - o)) * (17 * z * (.6f + .4f * power));
+        dtri(o + n, o - n, o + d, rgba(i < 2 ? c : in, 225));
+    }
+    if (sway.ignite > 0) {  // hoops that the car leaves behind as it takes off
+        const float q = 1 - sway.ignite;
+        for (int i = 0; i < (k.perfect ? 3 : 1); i++) {
+            const float x = clampf(q * 1.5f - i * .2f, 0, 1);
+            if (x > 0 && x < 1) band(k.pos - k.rot.f * (60 + 260 * x), k.rot.r * (60 + 70 * x), k.rot.u * (48 + 60 * x), .85f, 1, 12, rgba(i & 1 ? in : c, int(235 * (1 - x))));
+        }
+    }
 }
 
 // Everything that glows on or round one car
@@ -775,8 +801,8 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
     if (k.trick > 0) {
         const float in = clampf(k.trick * 6, 0, 1);
         glow(k.pos, cam.rot.r * 190, cam.rot.u * 150, 12, show, int(60 * in));
-        for (int i = 0; i < 6; i++) {
-            const float a = time * 9 + i * 1.0472f, z = 9 + 4 * sinf(time * 21 + i * 2);
+        for (int i = 0; i < 2; i++) {
+            const float a = time * 9 + i * 3.1416f, z = 9 + 4 * sinf(time * 21 + i * 2);
             const V3 at = k.pos + cam.rot.r * (cosf(a) * 104) + cam.rot.u * (sinf(a) * 70), x = cam.rot.r * z, y = cam.rot.u * z;
             dtri(at + x * 2, at + y * .4f, at - y * .4f, rgba(C_WHITE, int(240 * in))); dtri(at - x * 2, at + y * .4f, at - y * .4f, rgba(C_WHITE, int(240 * in)));
             dtri(at + y * 2, at + x * .4f, at - x * .4f, rgba(show, int(240 * in))); dtri(at - y * 2, at + x * .4f, at - x * .4f, rgba(show, int(240 * in)));
@@ -824,7 +850,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
     if (k.charge > 0) {
         const uint32_t c = rainbow(time * 14);
         glow(k.pos, cam.rot.r * 210, cam.rot.u * 210, 14, c, 90);
-        for (int i = 0; i < 10; i++) {
+        for (int i = 0; i < 3; i++) {
             const float a = time * 5 + i * 1.9f, z = 7 + 5 * sinf(time * 13 + i);
             const V3 at = k.pos + k.rot.f * (cosf(a) * 96) + k.rot.r * (sinf(a) * 74) + k.rot.u * (22 * sinf(a * 1.7f)), x = cam.rot.r * z, y = cam.rot.u * z;
             dtri(at + x, at + y, at - x, rgba(C_WHITE, 240));
@@ -832,7 +858,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
         }
     }
     if (k.slow > 0)  // sparks crawl over a car hit by an EMP
-        for (int i = 0; i < 5; i++) {
+        for (int i = 0; i < 2; i++) {
             uint32_t q = uint32_t(int(time * 16) * 7919 + i * 104729);
             auto rnd = [&] { q ^= q << 13; q ^= q >> 17; q ^= q << 5; return float(q & 0xffff) / 32768.f - 1; };
             V3 p = k.pos + k.rot.f * (rnd() * 70) + k.rot.r * (rnd() * 44) + k.rot.u * (15 + rnd() * 24);
@@ -1413,7 +1439,7 @@ void gfx::scene(const Scene& sc) {
         if (f.kind != FT_SLUDGE || hidden(i, 3800) || f.there(s.phase) < .9f) continue;
         const Sample mid = t.on(f.way, f.s + f.len / 2);
         if (len(mid.pos - cam.pos) > 3800 || !seen(mid.pos, f.w + f.len)) continue;
-        for (int j = 0; j < 9; j++) {
+        for (int j = 0; j < 3; j++) {
             const float q = fmodf(sc.time * .7f + j * .37f, 1), x = fmodf(j * .618f + floorf(sc.time * .7f + j * .37f) * .31f, 1) * .7f + .15f, y = fmodf(j * .381f + floorf(sc.time * .7f + j * .37f) * .47f, 1) * 1.2f - .6f, z = 26 * sinf(q * float(M_PI));
             const Sample k = t.on(f.way, f.s + f.len * x);
             const V3 p = t.surface(k, f.here(s.clock, s.phase) + f.w * y) + k.u * 16;
@@ -1670,12 +1696,13 @@ void gfx::scene(const Scene& sc) {
         for (int i = 0; i < race.cars; i++) {
             const Kart& k = s.kart[i];
             const uint32_t neon = COLOURS[sc.colour[i]].neon;
-            const bool laying = k.gone <= 0 && k.spin <= 0 && (k.supersonic || k.charge > 0 || race.racer[i].walling > 0);
+            const bool laying = race.lays(i);
             veil = i == sc.car ? 1 - .7f * sc.aloft : 1;
             lightWall(race.walls[i], k, cam, neon, s.clock, i == sc.car, laying);
             if (k.gone > 0) continue;
             aura(k, sc.sway[i], race.racer[i], t, cam, neon, sc.time);
-            trail(sc.trails[i], k, cam, neon);
+            ignition(k, sc.sway[i], race.running || !race.racer[i].human ? 0 : race.revs[i], cam, sc.time);
+            trail(sc.trails[i], k, cam, neon, s.clock >= Race::NO_WALLS);
             if (const Sway& w = sc.sway[i]; w.tips > 1 && seen(k.pos, 600))  // a fast trick winds two ribbons of light round itself
                 for (int e = 0; e < 2; e++) {
                     V3 p[Sway::N]; uint8_t on[Sway::N];
@@ -1704,7 +1731,7 @@ void gfx::scene(const Scene& sc) {
             const float k = q.t / Shock::LIFE, go = 1 - (1 - k) * (1 - k) * (1 - k), cell = q.size * .05f;
             const V3 x = norm(cross(V3(0, 0, 1), q.n)), y = cross(q.n, x);
             for (int ring = 0; ring < 3; ring++) {
-                const int n = 4 + ring * 2;
+                const int n = 2;
                 const float r = 40 + q.size * go * (.45f + .3f * ring), back = q.size * (ring * .32f * (.4f + go) - .1f), z = cell * (1.1f - .12f * ring) * fminf(1, (1 - k) * 1.8f);
                 const uint32_t c = rgba(ring == 0 ? C_WHITE : ring == 1 ? mix(q.color, 0xffffff, .45f) : q.color, int(120 * fminf(1, (1 - k) * 2.2f)));
                 band(q.at - q.n * back, x * r, y * r, 1 - .1f * (1 - k), 1, 12, rgba(q.color, int(90 * (1 - k))));

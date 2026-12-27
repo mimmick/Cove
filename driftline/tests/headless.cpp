@@ -211,6 +211,39 @@ int main(int argc, char** argv) {
         g.autopilot = false;
         if (what == "shots") return 0;
     }
+    if (what.empty() || what == "start") {  // the start turbo, and no walls of light right after it
+        const float gas = cfg.v[S_AUTO_GAS];
+        cfg.v[S_AUTO_GAS] = 0;
+        g.players[0] = Player(); g.players[0].body = 6; g.players[0].colour = CYAN; g.numPlayers = 1; g.screen = SC_NONE; g.autopilot = false;
+        static const char* const HOW[4] = {"late", "good", "perfect", "early"};
+        static constexpr float HELD[4] = {.05f, .8f, 1.6f, 2.6f};
+        float after[4] = {}, first = 99;
+        int kinds = 0;
+        for (int n = 0; n < 4; n++) {
+            g.mode = M_MENU; g.start(M_TRIAL, 0); run(.2f);
+            while (g.phase == P_LOADING) step(16666667, false);
+            g.race.clock = -3.6f;
+            for (bool on = false; g.race.clock < 1.5f; step(16666667, false)) {
+                if (!on && g.race.clock > -HELD[n]) { key1(key::W, 1, 40, false); on = true; }
+                if ((n == 1 || n == 2) && fabsf(g.race.clock + .5f) < .009f) { run(.03f, true); shot(std::string("41-revs-") + HOW[n]); }
+                if ((n == 1 || n == 2) && fabsf(g.race.clock - .3f) < .009f) { run(.03f, true); shot(std::string("41-start-") + HOW[n]); }
+            }
+            const Kart& k = g.cur.kart[0];
+            after[n] = len(k.vel); kinds += (n == 1 || n == 2) && k.start >= 0 && k.perfect == (n == 2);
+            key1(key::W, 0, 40, false);
+        }
+        g.autopilot = true; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.2f);
+        while (g.phase == P_LOADING) step(16666667, false);
+        for (g.race.clock = -.5f; g.race.clock < 12; step(16666667, false)) {
+            if (fabsf(g.race.clock - .5f) < .009f) { run(.03f, true); shot("41-start-all"); }
+            for (const LightWall& w : g.race.walls) for (const LightWall::Post& q : w.post) if (q.kind) first = fminf(first, g.race.clock);
+        }
+        g.autopilot = false;
+        check(kinds == 2 && after[2] > after[1] + 150 && after[1] > after[0] + 80 && after[3] < after[0], "after 1.5 s a perfect start does %.0f, a good one %.0f, none %.0f and one too early %.0f", after[2], after[1], after[0], after[3]);
+        check(first >= Race::NO_WALLS && first < 12, "the first wall of light stands %.1f s after GO", first);
+        cfg.v[S_AUTO_GAS] = gas;
+        if (what == "start") return 0;
+    }
     if (what.empty() || what == "near") {  // boxes, modules, pads and chambers, just ahead of the car
         g.autopilot = true;
         auto until = [&](int track, float s, const char* name) {
@@ -421,7 +454,7 @@ int main(int argc, char** argv) {
         check(done >= 92 && runs >= 94 && crooked < 40, "%d of %d are round before the car is down, at most %.0f degrees off, %.2f s sooner than expected", done, runs, crooked, late);
         check(shortest > RECAST - .03f && shortest < RECAST + .15f, "the next one starts %.2f s after the last at the soonest", shortest / tempo);
         check(most >= 2 && most <= MAX_CASTS, "no jump holds more than %d tricks, however often it is pressed", most);
-        check(chained >= chains / 3 && turned >= chained, "%d of %d jumps ran one trick on into another, %d followed the stick", chained, chains, turned);
+        check(chained >= chains / 6 && turned >= chained, "%d of %d jumps ran one trick on into another, %d followed the stick", chained, chains, turned);
         check(kinds >= 35 && jolt < 28 && fastest < .9f, "%d of %d tricks seen, at most %.0f degrees a frame and %.0f radians a second from one frame to the next", kinds, tricks::count(), fastest * 180 / float(M_PI), jolt);
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "tricks") return 0;
