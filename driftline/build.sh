@@ -4,7 +4,7 @@
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=2.5.3 VERSION_CODE=22 MIN_SDK=26
+VERSION=2.5.4 VERSION_CODE=23 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -24,8 +24,10 @@ build_abi() { # abi target flags
         echo "$BIN/clang $flags -Wno-unused-parameter -c $GLUE/android_native_app_glue.c -o $o/glue.o"
     } | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{} || exit 255'
     mkdir -p $OUT/apk/lib/$abi
+    # Android looks for one function. Whatever else is visible outside (the C++ library, the physics) could not be left out when unused
     $BIN/clang++ $flags -shared $o/*.o -o $OUT/apk/lib/$abi/libdriftline.so -static-libstdc++ \
         -Wl,--gc-sections,--icf=all,--no-undefined,-s,-z,max-page-size=16384 -u ANativeActivity_onCreate \
+        -Wl,--version-script=android/exports.map,-Bsymbolic,--hash-style=gnu,--pack-dyn-relocs=android \
         -landroid -lEGL -lGLESv2 -laaudio -llog -lm
 }
 rm -rf $OUT/apk
