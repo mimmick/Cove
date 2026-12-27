@@ -339,6 +339,7 @@ static void mechanics() {
     CHECK(!mate && !s.cars[1].demoed && !physics::wall(0).lit, "a team-mate bounces off it and breaks it too (at y %.0f)", s.cars[1].pos.y);
 }
 void testMagnet(bool on);
+void testRed(bool on);
 void testPinch(bool on);
 void testSpent();
 static void assists() {
@@ -732,6 +733,40 @@ static void pinball() {
         }
         CHECK(got >= 0 && used > 0 && used <= 12, "a bot flips %d ticks after a flip reset", used);
         in[0] = CarInput();
+    }
+    {   // Anywhere on the three plates of a back wall counts, slow or fast, straight on or along it
+        struct Go { float into, along; }; int tries = 0, found = 0, wrong = 0, by[3] = {}, of[3] = {}; float worst[3] = {};
+        for (int team = 0; team < 2; team++) for (int k = 0; k < TARGETS; k++) for (int gx = 0; gx < 9; gx++) for (int gz = 0; gz < 6; gz++) for (Go go : {Go{250, 0}, Go{700, 500}, Go{2500, -900}}) {
+            const float x = k == 1 ? -1840 + 460.f * gx : (k - 1) * (960 + 200.f * gx), z = k == 1 ? 960 + 200.f * gz : 100 + 330.f * gz, ax = fabsf(x);
+            const Plate& t = PLATE[k == 1]; bool on = true;
+            for (int e = 0; e < t.n; e++) { const float *a = t.p[e], *b = t.p[(e + 1) % t.n]; on &= (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (ax - a[0]) <= 0; }
+            if (!on) continue;
+            const Wall &c = WALLS[2], &w = WALLS[3]; const float y1 = (w.d - ax * w.nx) / w.ny, y2 = (c.d - ax * c.nx) / c.ny, y = fminf(Y, fminf(y1, y2));
+            V3 n = y == Y ? V3(0, -1, 0) : y == y1 ? V3(-w.nx, -w.ny, 0) : V3(-c.nx, -c.ny, 0); if (x < 0) n.x = -n.x;
+            V3 at(x, y, z); if (team) { at.y = -at.y; n.y = -n.y; }
+            const V3 side(n.y, -n.x, 0); const float T = 250 / go.into;
+            physics::newMatch(1, 1, body, .5f); testSetCar(0, {0, 0, 17}, {}, 0, 0, 0); testSetCar(1, {300, 0, 17}, {}, 0, 0, 0); in[0] = in[1] = CarInput(); testTouch(team);
+            physics::placeBall(at + n * (250 + BALL_R) - side * (go.along * T), n * -go.into + side * go.along + V3(0, 0, 325 * T));
+            int got = -1; for (int i = 0; i < 130 && got < 0; i++) { run(1); got = ev.target; }
+            tries++; of[k]++; if (got == k) { found++; by[k]++; } else if (got >= 0) wrong++;
+        }
+        CHECK(found > tries * .97f && wrong < tries / 50, "a ball counts anywhere on the plates: %d of %d (%d/%d left, %d/%d middle, %d/%d right), %d on the plate next to it", found, tries, by[0], of[0], by[1], of[1], by[2], of[2], wrong);
+        // but not in the goal, on the floor in front of them, or in the middle of the field
+        int bad = 0; for (float x = -2100; x <= 2100; x += 100) { bad += targetAt(0, {x, Y - 420, 93}, {0, 900, 0}) >= 0; if (fabsf(x) < GOAL_X - 95) for (float z : {93.f, 400.f, GOAL_Z - 95}) bad += targetAt(0, {x, Y - 60, z}, {0, 2000, 0}) >= 0; }
+        CHECK(!bad, "and nowhere else (%d)", bad);
+    }
+    {   // Red shots, with and without the pull: a car that boosts or flips at the ball, off to one side by so much, and presses a little early or late
+        int reds[2][2] = {}, all = 0; float back = 0, none = 0;
+        for (int help = 0; help < 2; help++) for (int boosts = 0; boosts < 2; boosts++) for (int off = 0; off < 9; off++) for (int wait = 0; wait < 11; wait++) for (int up = -1; up < 2; up += 2) {
+            testRed(help); put({0, 0, 900}, {1000, 0, 0}, 0, 0, 0); physics::placeBall({620, 45.f * off, 900 + 60.f * up}, {}); run(1);
+            in[0] = CarInput(); in[0].boost = boosts; bool red = false;
+            for (int i = 0; i < 130 && !red; i++) { in[0].jump = i == 2 + wait * 6; in[0].pitch = i >= wait * 6 && i <= 2 + wait * 6 ? -1 : 0; const V3 had = me.vel; run(1); red = ev.hit == HIT_RED && ev.lastTouch == 0; if (red && help) { back += dot(had - me.vel, norm(s.ballPos - me.pos)); none++; } }
+            reds[help][boosts] += red; all += !help && !boosts; testRed(true);
+        }
+        CHECK(reds[1][0] > reds[0][0] * 1.3f && reds[1][1] > reds[0][1] * 1.7f, "red shots of %d: %d with a flip, %d without the pull; boosting too %d, and %d without. The car slows by %.0f", all, reds[1][0], reds[0][0], reds[1][1], reds[0][1], back / none);
+        // No pull for a car that only falls past the ball, or that drives
+        float drift = 0; for (int help = 0; help < 2; help++) { testRed(help); put({0, 0, 900}, {600, 0, 0}, 0, 0, 0); physics::placeBall({500, 220, 900}, {}); in[0] = CarInput(); run(60); drift = help ? fabsf(drift - me.pos.y) : me.pos.y; }
+        CHECK(drift < .5f, "a car that neither boosts nor flips is not drawn (%.1f)", drift); testRed(true);
     }
     // Targets: all three make the other team burn its boost, which then takes six seconds to come back
     physics::newMatch(1, 1, body, .5f);

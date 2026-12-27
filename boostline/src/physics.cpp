@@ -26,16 +26,19 @@ bool wallsOff = false;             // while everyone floats after a goal
 // Flip resets, made a little easier. Belly to the ball in mid-air, the wheels are drawn to it very slightly, two of
 // them on it count as a touch, and afterwards the two drift apart by a share of what the pull added.
 struct Magnet { float pull = 0, turn = 0; int rest = 0; } magnet[MAX_CARS];
-bool magnetOn = true;
+bool magnetOn = true, redHelp = true;
 constexpr float PULL_MOST = 50, TURN_MOST = .5f;  // uu/s and radians a second it may add in all
 
 // The pinball parts, and the powers that cars carry
 struct Power {
     bool aura = false, overload = false;
     float boomer = 0, reboot = 0;
-    int sinceJump = 999, sinceHit = 999;  // ticks
+    int sinceJump = 999, sinceHit = 999, plainAge = 999;  // ticks
     bool doubled = false;
     float hit = 1;                        // how much harder the touch under way is
+    float drawn = 0;                      // uu/s that the pull towards a red shot has given it
+    V3 plain;                             // what its last touch without a colour gave the ball, in case a flip follows
+    bool boomed = false;                  // and whether that had a Boomer in it
 } power[MAX_CARS];
 int dangerBy = -1;                       // see Snapshot
 bool dangerLain = false;                 // whether the dangerous ball was pressed against something a step ago
@@ -51,7 +54,7 @@ arcade::Bumpers bumpers;
 bool pinball = true;
 constexpr float HIT_POWER[5] = {1, 1.1f, 1.2f, 1.35f, arcade::SQUEEZE_BOOST};
 constexpr float KICK = 900;               // uu/s that a jump off the ball gives it
-constexpr float HIT_WINDOW = .35f;        // seconds after the start of a flip in which it still counts as timed right
+constexpr float HIT_WINDOW = .35f, RED_WINDOW = .65f;  // seconds after the start of a flip in which it still counts as timed right. All of it does for a red one
 
 // Every wheel looks for the ground once a tick. Bullet goes through the whole arena from the top each time. This keeps the few
 // triangles around a car, which stay the same for a good many ticks, and finds the same point on them or on the floor. Where
@@ -232,6 +235,30 @@ void magnetRelease(int i) {
     const float share = b.getInvMass() / (a.getInvMass() + b.getInvMass());
     b.setLinearVelocity(b.getLinearVelocity() + p * share);
     a.setLinearVelocity(a.getLinearVelocity() - p * (1 - share));
+}
+
+// A red shot is easier too: once a car is in the air and boosts or flips towards the ball, it is drawn onto it
+void redDraw(int i, bool boosts) {
+    float& drawn = power[i].drawn;
+    const auto& s = cars[i]->_internalState;
+    const V3 to = v(arena->ball->_internalState.pos) - v(s.pos), r = v(s.vel) - v(arena->ball->_internalState.vel), u = v(s.rotMat.up);
+    const float d = len(to), in = dot(r, to) / fmaxf(d, 1);  // how fast they close
+    if (s.isOnGround || s.isDemoed || s.isJumping || !(s.isFlipping || (boosts && s.boost > 0)) || d > arcade::RED_REACH || in < 150 || in < .6f * len(r)) { if (power[i].sinceHit > 12) drawn = 0; return; }
+    if (drawn >= arcade::RED_MOST || power[i].sinceHit <= 12) return;
+    if (!s.isFlipping && dot(to, u) < -.75f * d) return;  // wheels first it is after a flip reset, which has a pull of its own
+    const V3 miss = to - norm(r) * dot(to, norm(r));       // mostly onto the line, and a little faster along it
+    const float add = fminf(arcade::RED_PULL * clampf((arcade::RED_REACH - d) / 160, .35f, 1) * TICK_DT, arcade::RED_MOST - drawn);
+    const V3 p = norm(norm(to) + miss * (1 / 50.f)) * (add * UU_TO_BT);
+    auto& body = cars[i]->_rigidBody;
+    body.setLinearVelocity(body.getLinearVelocity() + btVector3(p.x, p.y, p.z));
+    drawn += add;
+}
+void redBounce(int i, float hit) {
+    const float back = fminf(power[i].drawn * arcade::RED_BACK + hit * arcade::RED_KICK, arcade::RED_BACK_MOST);
+    power[i].drawn = 0;
+    const V3 p = norm(v(cars[i]->_internalState.pos) - v(arena->ball->_internalState.pos)) * (back * UU_TO_BT);
+    auto& body = cars[i]->_rigidBody;
+    body.setLinearVelocity(body.getLinearVelocity() + btVector3(p.x, p.y, p.z));
 }
 
 // A pinch: the ball caught between a car and the arena, which shoots it out faster than the car came in. With a lot of
@@ -574,8 +601,9 @@ HitKind hitKind(int i, V3 ball) {
     const V3 off = boxOff(i), d = ball - (v(s.pos) + f * off.x + u * off.z);
     const float along = dot(d, f), up = dot(d, u);
     const bool belly = up < -half.z && fabsf(along) < half.x + 25, flip = s.isFlipping && s.flipTime <= HIT_WINDOW;
+    const bool nose = s.isFlipping && s.flipTime <= RED_WINDOW;
     if (belly && !s.isOnGround && (flip || power[i].sinceJump <= 24)) return HIT_PURPLE;
-    return !flip ? HIT_PLAIN : along < -half.x * .4f ? HIT_GOLD : HIT_RED;
+    return flip && along < -half.x * .4f ? HIT_GOLD : nose && along >= -half.x * .4f ? HIT_RED : HIT_PLAIN;
 }
 // After a step: a touch by a car that carries a power, or a shot of one of the special kinds, sends the ball off harder.
 // `rest` is how fast the ball would go had nobody touched it.
@@ -593,7 +621,7 @@ void hitPower(V3 rest, TickEvents& ev) {
         p.sinceHit = 0;
         return p.hit;
     };
-    int kicker = -1;
+    int kicker = -1, late = -1;
     for (int i = 0; i < numCars; i++) {
         Power& p = power[i];
         p.sinceHit++;
@@ -603,13 +631,18 @@ void hitPower(V3 rest, TickEvents& ev) {
             const Meet m = meeting(cars[i]);  // wheels do not push what they stand on, so a jump off the ball kicks it here
             if (m.down > 60 && m.down < 140 && m.side < 75) kicker = i;
         }
+        if (flipped && p.plainAge <= arcade::RED_LATE && !s.isDemoed && kicker != i && hitKind(i, V3(at.x(), at.y(), at.z())) == HIT_RED) late = i;
+        p.plainAge++;
         p.sinceJump = s.isJumping || (s.hasDoubleJumped && !p.doubled) ? 0 : p.sinceJump + 1;
         p.doubled = s.hasDoubleJumped;
         const auto& info = s.ballHitInfo;
         if (!info.isValid || info.tickCountWhenHit == lastHitTick[i]) continue;
         if (p.sinceHit > 12) {  // a new touch. A gentle one, as in a dribble, costs nothing
             if (len(dv) < 150) continue;
-            use(i, hitKind(i, V3(at.x(), at.y(), at.z())));
+            const bool boomer = p.boomer > 0;
+            const HitKind kind = hitKind(i, V3(at.x(), at.y(), at.z()));
+            use(i, kind);
+            if (kind == HIT_RED) redBounce(i, len(dv)); else if (kind == HIT_PLAIN) { p.plain = dv * p.hit; p.plainAge = 0; p.boomed = boomer; }
         }
         p.sinceHit = 0;
         most = fmaxf(most, p.hit);
@@ -618,8 +651,18 @@ void hitPower(V3 rest, TickEvents& ev) {
         most = 1;
         ev.lastTouch = kicker;
     }
-    if (most == 1 && kicker < 0) return;
+    if (late >= 0 && (kicker >= 0 || most > 1)) late = -1;
+    if (most == 1 && kicker < 0 && late < 0) return;
     V3 to = rest + dv * most;
+    if (late >= 0) {  // the flip came a moment after the touch: that counts as well
+        Power& p = power[late];
+        to += p.plain * (HIT_POWER[HIT_RED] - 1);
+        ev.hit = HIT_RED;
+        ev.lastTouch = late;
+        if (p.boomed) { ev.danger = dangerBy = late; danger = arcade::DANGER_TIME; }
+        redBounce(late, len(p.plain));
+        p.plainAge = 999;
+    }
     if (kicker >= 0) to += norm(meeting(cars[kicker]).to) * (KICK * use(kicker, HIT_PURPLE));
     if (len(to) > arcade::BALL_TOP) to = norm(to) * arcade::BALL_TOP;
     ball.setLinearVelocity(btVector3(to.x, to.y, to.z) * UU_TO_BT);
@@ -681,9 +724,9 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
     }
     if (targetRest > 0) targetRest--;
     if (lastBy < 0 || targetRest || hold.by >= 0) return;
-    const int team = lastBy >= blueCars;
+    const int team = lastBy >= blueCars, at = arcade::targetAt(team, o.ballPos, o.ballVel);
     for (int k = 0; k < arcade::TARGETS; k++) {
-        if (targetsHit[team] >> k & 1 || !arcade::targetAt(team, k, o.ballPos) || dot(o.ballVel, arcade::targetNormal(team, k)) > -arcade::TARGET_FORCE) continue;
+        if (k != at || targetsHit[team] >> k & 1) continue;
         targetsHit[team] |= 1 << k;
         ev.target = k;
         if (targetsHit[team] != (1 << arcade::TARGETS) - 1) continue;
@@ -1102,6 +1145,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         swell(i);
         if (magnetOn && hold.by < 0) magnetPull(i);
         if (pinchHelp && hold.by < 0) pinchDraw(i);
+        if (redHelp && hold.by < 0) redDraw(i, c.boost);
         ceilingGrip(i);
         nudged(i);
         was[i] = v(cars[i]->_internalState.vel);
@@ -1207,6 +1251,7 @@ void testDanger(int by) { dangerBy = by; danger = arcade::DANGER_TIME; }
 void testBoost(int i, float boost) { cars[i]->_internalState.boost = boost; }
 void testTouch(int team) { lastBy = team ? blueCars : 0; }
 void testMagnet(bool on) { magnetOn = on; }
+void testRed(bool on) { redHelp = on; }
 void testPinch(bool on) { pinchHelp = on; }
 float testPull() { return magnet[0].pull; }
 void testSpent() { auto& s = cars[0]->_internalState; s.hasJumped = s.hasFlipped = true; s.airTimeSinceJump = 5; }

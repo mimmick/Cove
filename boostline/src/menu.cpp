@@ -576,7 +576,7 @@ void Game::menuDraw() {
     if (screen == SC_HELP) {
         static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Drive / reverse", "R2 / L2", "W / S", "Drives itself / Down"},
             {"Steer, tilt in the air", "Left stick", "A D W S", "Left / Right"}, {"Jump, again to dodge", "A", "Space", "OK"},
-            {"Boost", "B", "Shift", "Up"}, {"Powerslide, air roll", "X", "Ctrl", "-"}, {"Ball camera", "Y", "C", "Menu, or pause"}, {"Pause", "Start", "Esc", "Back"},
+            {"Boost", "R1 / RB", "Shift", "Up"}, {"Powerslide, air roll", "L1 / LB", "Ctrl", "-"}, {"Ball camera", "Y", "C", "Menu, or pause"}, {"Pause", "Start", "Esc", "Back"},
             {"Free play drills", "D-pad", "1 2 3 4", "Back"}};
         for (int i = 0; i < 9; i++)
             for (int k = 0; k < 4; k++)
