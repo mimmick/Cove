@@ -251,7 +251,10 @@ void Game::control(int p, KartInput& c) {
         race.bots[me.car].act(race, me.car, c);
         return;
     }
-    if (me.blocked) { if (pad.held(A_ITEM) || pad.held(A_GAS) || pad.held(A_BOOST)) return; me.blocked = false; }
+    if (me.blocked) {  // the accelerator may stay down from the flight on: at GO the car leaves with everyone else
+        if (pad.held(A_ITEM) || pad.held(A_BOOST) || (pad.held(A_GAS) && race.clock < 0)) return;
+        me.blocked = false;
+    }
     auto wants = [&](Setting s) { return cfg.i(s) == 2 || (cfg.i(s) == 1 && (PC || pad.onRemote)); };
     const bool help = wants(S_HELP);
     const float gas = pad.action(A_GAS);

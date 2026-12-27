@@ -1,23 +1,23 @@
 # Tries a game on a real Windows: the installer, the game itself, and the package for the Microsoft Store with a throwaway signature
 param([Parameter(Mandatory)][string]$Game)
 $ErrorActionPreference = 'Stop'
-$test = New-Item -ItemType Directory -Force test
+$test = (New-Item -ItemType Directory -Force test).FullName
 function Play($exe, $name) {
-    $dir = New-Item -ItemType Directory -Force "$test\$name"
+    $dir = (New-Item -ItemType Directory -Force "$test\$name").FullName
     $p = Start-Process $exe -ArgumentList '--test', "`"$dir`"" -PassThru
     if (-not $p.WaitForExit(150000)) { $p.Kill(); Get-Content "$dir\log.txt", "$dir\report.txt"; throw "$name hangs" }
     Get-Content "$dir\log.txt", "$dir\report.txt"
-    if (-not (Select-String -Quiet '^PASSED' "$dir\report.txt")) { throw "$name failed, exit code $($p.ExitCode)" }
     Add-Type -AssemblyName System.Drawing
     # All of them on one small sheet, which goes into the log as text, for whoever can read the log but not download the files
     $all = @(Get-ChildItem "$dir\*.bmp")
     $sheet = New-Object Drawing.Bitmap 1280, (360 * [Math]::Ceiling($all.Count / 2))
     $g = [Drawing.Graphics]::FromImage($sheet)
-    for ($i = 0; $i -lt $all.Count; $i++) { $b = [Drawing.Image]::FromFile($all[$i]); $g.DrawImage($b, 640 * ($i % 2), 360 * [Math]::Floor($i / 2), 640, 360); $b.Dispose() }
+    for ($i = 0; $i -lt $all.Count; $i++) { $b = [Drawing.Image]::FromFile($all[$i].FullName); $g.DrawImage($b, 640 * ($i % 2), 360 * [Math]::Floor($i / 2), 640, 360); $b.Dispose() }
     $m = New-Object IO.MemoryStream
     $sheet.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
     "SHEET " + (([Convert]::ToBase64String($m.ToArray()) -split '(.{4000})' | Where-Object { $_ }) -join "`nSHEET ")
-    Get-ChildItem "$dir\*.bmp" | ForEach-Object { $i = [Drawing.Image]::FromFile($_); $i.Save($_.FullName -replace 'bmp$', 'png'); $i.Dispose(); Remove-Item $_ }
+    Get-ChildItem "$dir\*.bmp" | ForEach-Object { $i = [Drawing.Image]::FromFile($_.FullName); $i.Save($_.FullName -replace 'bmp$', 'png'); $i.Dispose(); Remove-Item $_ }
+    if (-not (Select-String -Quiet '^PASSED' "$dir\report.txt")) { throw "$name failed, exit code $($p.ExitCode)" }
 }
 $setup = (Get-Item "out\$Game-Windows-*-x64-setup.exe").FullName
 Start-Process $setup /S -Wait
@@ -40,7 +40,7 @@ Import-Certificate "$env:TEMP\test.cer" -CertStoreLocation Cert:\LocalMachine\Tr
 if ($LASTEXITCODE) { throw 'signtool does not take the package' }
 Add-AppxPackage $msix
 $installed = Get-AppxPackage $m.Package.Identity.Name
-$dir = New-Item -ItemType Directory -Force "$test\packaged"
+$dir = (New-Item -ItemType Directory -Force "$test\packaged").FullName
 Invoke-CommandInDesktopPackage -PackageFamilyName $installed.PackageFamilyName -AppId Game -Command "$($installed.InstallLocation)\$Game.exe" -Args "--test `"$dir`""
 for ($i = 0; $i -lt 90 -and -not (Select-String -Quiet '^(PASSED|FAILED)' "$dir\report.txt" -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
 Get-Content "$dir\log.txt", "$dir\report.txt"

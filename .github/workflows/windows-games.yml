@@ -40,7 +40,7 @@ jobs:
           name: windows-games
           path: out
       - name: Install, play and uninstall
-        shell: pwsh
+        shell: powershell  # the newer one has no commands for packages
         run: windows-games/try.ps1 -Game ${{ matrix.game }}
       - uses: actions/upload-artifact@v4
         if: always()
