@@ -85,16 +85,37 @@ inline float plateGap(int team, V3 p) {
     }
     return d;
 }
-constexpr float TARGET_FORCE = 600;  // how fast the ball has to go into one: rolling up the wall is not a hit
-inline bool targetAt(int team, int i, V3 p) {  // the ball hits it, or comes within its own radius of that
-    if (plateGap(team, p) > 2 * BALL_R) return false;
-    const Plate& t = PLATE[i == 1];
-    const float x = i == 0 ? -p.x : p.x;
-    for (int k = 0; k < t.n; k++) {  // they go round clockwise
-        const float *a = t.p[k], *b = t.p[(k + 1) % t.n];
-        if ((b[0] - a[0]) * (p.z - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0) return false;
+constexpr float TARGET_NEAR = 1.55f * BALL_R /* the ball touches it, with room for its rounded seams */, TARGET_AHEAD = 2 * BALL_R, TARGET_FORCE = 300 /* it goes into it this fast, so it is as good as there */,
+                TARGET_RIM = 45;  // how far outside a plate the middle of the ball may be: its side is over it then
+// Which target a ball at p that moves by v hits, or -1. Anywhere on a plate counts, at any speed, rolling along it included. Where two plates meet it is the one that has more of it
+inline int targetAt(int team, V3 p, V3 v) {
+    const float gap = plateGap(team, p);
+    if (gap > TARGET_AHEAD) return -1;
+    // Where on the wall the ball is, up to its curves and out into the corner
+    float x = fabsf(p.x), z = p.z;
+    const float y = team ? -p.y : p.y;
+    const field::Wall &c = field::WALLS[2], &e = field::WALLS[3];
+    const float back = field::Y - y, end = e.d - x * e.nx - y * e.ny, corner = c.d - x * c.nx - y * c.ny, d = fminf(back, fminf(end, corner));
+    const V3 out = d == corner ? V3(c.nx, c.ny, 0) : d == end ? V3(e.nx, e.ny, 0) : V3(0, 1, 0);
+    if (gap > TARGET_NEAR && (p.x < 0 ? -v.x : v.x) * out.x + (team ? -v.y : v.y) * out.y < TARGET_FORCE) return -1;
+    x += out.x * d;
+    for (int k = 0; k < 2; k++) {
+        const float r = k ? field::RAMP_TOP : field::RAMP_BACK, up = r - (k ? field::H - p.z : p.z);
+        if (up > 0 && d < r) { const float at = r - r * up / sqrtf((r - d) * (r - d) + up * up); z = k ? field::H - at : at; }
     }
-    return true;
+    if (z < PLATE[0].p[0][1]) return -1;  // still on the floor
+    int best = -1;
+    float least = TARGET_RIM;
+    for (int i = 0; i < 2; i++) {
+        const Plate& t = PLATE[i];
+        float over = -1e9f;
+        for (int k = 0; k < t.n; k++) {  // they go round clockwise
+            const float *a = t.p[k], *b = t.p[(k + 1) % t.n], ex = b[0] - a[0], ez = b[1] - a[1];
+            over = fmaxf(over, (ex * (z - a[1]) - ez * (x - a[0])) / sqrtf(ex * ex + ez * ez));
+        }
+        if (over < least) { least = over; best = i ? 1 : p.x > 0 ? 2 : 0; }
+    }
+    return best;
 }
 
 // A red shot with a Boomer makes the ball dangerous: it demolishes the other team's cars and rolls on. A flip that began less
@@ -126,6 +147,10 @@ constexpr float NUDGE = 55, NUDGE_MOST = 240;  // uu/s each second that a bot ma
 constexpr float HOME_REFILL = 14;  // boost a second in a car's own half, while it is not using any
 constexpr float GROW = 1.35f;  // how much bigger a car is while it has a Boomer
 constexpr float AURA_POWER = 1.3f;
+// Help with red shots. A car in the air that flips or boosts towards the ball is drawn onto it: from RED_REACH away, by RED_PULL uu/s each second and
+// RED_MOST in all. When it then hits a red shot it bounces back by RED_BACK of what the pull gave it and RED_KICK of what the ball got
+constexpr float RED_REACH = 650, RED_PULL = 4000, RED_MOST = 650, RED_BACK = .5f, RED_KICK = .07f, RED_BACK_MOST = 320;
+constexpr int RED_LATE = 14;  // ticks after a touch in which a flip still makes it a red shot
 
 // The bumper that a ball at p moving by v sets off within `seconds`, or -1. One that has just been sent off is too fast to do it again
 int bumperAt(V3 p, V3 v, float seconds, const Bumpers& b);
