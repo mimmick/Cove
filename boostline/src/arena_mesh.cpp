@@ -179,7 +179,7 @@ int arcade::bumperAt(V3 p, V3 v, float seconds, const Bumpers& b) {
         const bool wall = i < WALL_BUMPERS;
         const V3 d = p - discs.at[i];
         const float up = dot(d, discs.up[i]), into = -dot(v, discs.up[i]), r = BUMPER_R * BUMPER_RIM * REACH * bumperSize(i, b.rest[i]);
-        if (into > (wall ? -500 : -1000) && up < bumperRise(i) + CLOSE + fmaxf(0, into) * seconds && dot(d, d) - up * up < r * r) return i;
+        if (into > (wall ? -500 : -1000) && up < bumperRise(i) + (wall ? CLOSE : LIFT_CLOSE) + fmaxf(0, into) * seconds && dot(d, d) - up * up < r * r) return i;
     }
     return -1;
 }
@@ -189,7 +189,7 @@ int arcade::bumperShot(V3 p, V3& v, float seconds, const Bumpers& b) {
     const int i = bumperAt(p, v, seconds, b);
     if (i < 0) return i;
     if (i >= WALL_BUMPERS) {
-        const V3 along(v.x, v.y, 0);
+        const V3 along(v.x, b.by < 0 ? v.y : fabsf(v.y) * (b.by ? -1 : 1), 0);
         float lo = 0, hi = 3000;
         for (int k = 0; k < 14; k++) {  // the speed that rises that far against the drag
             const float mid = (lo + hi) / 2;
@@ -199,9 +199,8 @@ int arcade::bumperShot(V3 p, V3& v, float seconds, const Bumpers& b) {
         v.z = hi;
         return i;
     }
-    // For the end that the ball is heading for. A slow one that meets an outer bumper goes for the near end: the other is too far
-    const float by = bumperPos(i).y, end = copysignf(1, fabsf(v.y) > (fabsf(by) > FLAT ? 600 : 60) ? v.y : by ? by : p.y);
-    const int team = end < 0;
+    // For the end that the last team to touch it attacks. Before anyone has, the one that it is heading for
+    const int team = b.by >= 0 ? b.by : (fabsf(v.y) > 60 ? v.y : p.y) < 0;
     const V3 to = targetPos(team, b.aim[i]) + targetNormal(team, b.aim[i]) * BALL_R - p;
     // The flight takes T seconds, with gravity and the ball's drag. A longer flight starts slower, so halving finds the
     // one with the right speed. The longest allowed still clears the ceiling, and is the slowest that gets there.

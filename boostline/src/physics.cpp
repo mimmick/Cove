@@ -914,6 +914,7 @@ static void readPowers(Snapshot& o) {
     for (int k = 0; k < arcade::BOOMERS; k++) if ((o.boomerIn[k] = fmaxf(0, boomerBack[k])) <= 0) o.boomers |= 1 << k;
     memcpy(o.targets, targetsHit, sizeof targetsHit);
     o.bumpers = bumpers;
+    o.bumpers.by = int8_t(lastBy < 0 ? -1 : lastBy >= blueCars);
 }
 void physics::read(Snapshot& o) {
     rs::BallState b = arena->ball->GetState();
@@ -1047,6 +1048,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     if (bumperRest > 0) bumperRest--;
     else if (pinball && hold.by < 0) {
         const V3 at = v(arena->ball->_internalState.pos);
+        bumpers.by = int8_t(lastBy < 0 ? -1 : lastBy >= blueCars);
         ev.bumper = arcade::bumperShot(at, before, TICK_DT, bumpers);
         if (ev.bumper >= 0) {
             arena->ball->_rigidBody.setLinearVelocity(btVector3(before.x, before.y, before.z) * UU_TO_BT);
@@ -1181,6 +1183,7 @@ bool physics::padBig(int i) { return arena->GetBoostPads()[i]->config.isBig; }
 void testPower(int i, bool aura, bool overload, float boomer, float reboot) { power[i].aura = aura; power[i].overload = overload; power[i].boomer = boomer; power[i].reboot = reboot; }
 void testDanger(int by) { dangerBy = by; danger = arcade::DANGER_TIME; }
 void testBoost(int i, float boost) { cars[i]->_internalState.boost = boost; }
+void testTouch(int team) { lastBy = team ? blueCars : 0; }
 void testMagnet(bool on) { magnetOn = on; }
 void testPinch(bool on) { pinchHelp = on; }
 float testPull() { return magnet[0].pull; }

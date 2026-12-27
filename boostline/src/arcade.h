@@ -4,11 +4,11 @@
 // The pinball side of the arena: where its parts are and what a bumper does to the ball. No physics engine is needed
 // for this, so the renderer and the bots use it as well.
 namespace arcade {
-constexpr int WALL_BUMPERS = 10, BUMPERS = 16, BOOMERS = 2, TARGETS = 3;
+constexpr int WALL_BUMPERS = 6, BUMPERS = 12, BOOMERS = 2, TARGETS = 3;
 
-// Flat discs of light that only the ball runs into. Each side wall has five, which fire it at a target on a backboard: one near the ceiling
-// in the middle, and on either side of that a high one and a low one by the corner. Six on the floor, two on
-// the halfway line and one by each corner, send it up to just below the ceiling.
+// Flat discs of light that only the ball runs into. Each side wall has three, which fire it at a target on a backboard: one near the ceiling
+// in the middle, and a lower one on either side of that. Six on the floor, two on the halfway line and one by each corner, send it up to
+// just below the ceiling. All of them send it towards the goal that the team which touched it last attacks.
 constexpr float BUMPER_R = 230, BUMPER_RIM = 1.13f, BUMPER_RISE = 22, WALL_SIZE = .9f, LIFT_SIZE = .875f, LIFT_RISE = 6;  // the rim is a share of the radius
 constexpr float BUMPER_BOOST = 1.2f, BALL_TOP = 6000, BALL_R = 91.25f;
 constexpr float LIFT_TOP = field::H - 3 * BALL_R;  // where the middle of the ball turns: one ball short of touching
@@ -19,7 +19,7 @@ inline V3 bumperPos(int i) {
         const float* at = L[(i - WALL_BUMPERS) / 2];
         return {i & 1 ? at[0] : -at[0], at[1], 0};
     }
-    constexpr float W[5][2] = {{-5100, 500}, {-3300, 950}, {0, 1950}, {3300, 950}, {5100, 500}};
+    constexpr float W[3][2] = {{-3300, 950}, {0, 1950}, {3300, 950}};
     const float *at = W[i / 2], x = field::halfWidth(at[0]);
     return {i & 1 ? x : -x, at[0], at[1]};
 }
@@ -32,14 +32,15 @@ inline V3 bumperNormal(int i) {
 constexpr float TIRED_TIME = 15, TIRED_SIZE = .8f, TIRED_IN = .2f, TIRED_OUT = 3;  // seconds in all, its size, and how long it takes to get there and back
 struct Bumpers {
     float rest[BUMPERS] = {};  // seconds until each one is itself again
-    uint8_t aim[WALL_BUMPERS] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};  // the target that each one shoots at next
+    uint8_t aim[WALL_BUMPERS] = {1, 1, 1, 1, 1, 1};  // the target that each one shoots at next
+    int8_t by = -1;  // the team that touched the ball last, or -1
 };
 inline float tired(float rest) { return rest <= 0 ? 0 : fminf(1, fminf((TIRED_TIME - rest) / TIRED_IN, rest / TIRED_OUT)); }  // 0 to 1
 inline float bumperSize(int i, float rest = 0) { return (i < WALL_BUMPERS ? WALL_SIZE : LIFT_SIZE) * (1 - (1 - TIRED_SIZE) * tired(rest)); }
 inline float bumperRise(int i) { return i < WALL_BUMPERS ? BUMPER_RISE : LIFT_RISE; }
 // Bumpers and targets work without a touch: once the middle of the ball is over them, or over the eighth more that REACH adds all
-// round, with less than its own height between the two
-constexpr float REACH = 1.125f, CLOSE = 3 * BALL_R;
+// round, with less than its own height between the two, or a fifth of that over those on the floor
+constexpr float REACH = 1.125f, CLOSE = 3 * BALL_R, LIFT_CLOSE = 1.4f * BALL_R;
 
 // Boost pads. On the floor, two curves from goal to goal are cut into short pieces with a big pad in each, and a run by either side
 // wall joins them at the halfway line, where two more big ones lie. The middle of the field has only small ones. One big pad is halfway
@@ -78,13 +79,17 @@ inline bool targetAt(int team, int i, V3 p) {
 // A red shot with a Boomer makes the ball dangerous: it demolishes the other team's cars and rolls on. A flip that began less
 // than PARRY ago survives it and ends it.
 constexpr float DANGER_TIME = 6, DANGER_LEAST = 700, PARRY = .35f;  // seconds, the speed below which it cools off, seconds
-// Each goal has a box in front of it, as in Rematch, that goes up its back wall. The car of the defending team that is
+// Each goal has a box in front of it, as in Rematch, that is wider at the back wall and goes up nearly to the ceiling. The car of the defending team that is
 // farthest back in there is its goalkeeper: its boost never runs down, and a ball that it touches in any way sticks to it,
 // over the goal line too, until its next flip, which flings the ball the way it flips, or HOLD_TIME is up. With the ball it can fly
 // out of the box and is still the goalkeeper, until a wheel touches anything out there. It has two jumps or flips in the air, one to get to the ball and one to throw it.
-constexpr float KEEP_X = 1500, KEEP_DEPTH = 2400, KEEP_Z = 1500, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
+constexpr float KEEP_X = 1500 /* half its width at the front */, KEEP_BACK = 2000 /* and at the back */, KEEP_DEPTH = 2550, KEEP_Z = field::H - 3 * BALL_R /* a ball and a half below the ceiling */, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
+constexpr float keepX(float off) { return KEEP_BACK - (KEEP_BACK - KEEP_X) / KEEP_DEPTH * off; }  // half its width, `off` in front of the goal line
 // Whether a car at p is in it. Any part over the painted line counts, which is KEEP_TOUCH from the car's middle
-inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) { return p.x < KEEP_X + over && p.x > -KEEP_X - over && p.z < KEEP_Z + over && (team ? p.y : -p.y) > field::Y - KEEP_DEPTH - over; }
+inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) {
+    const float off = field::Y - (team ? p.y : -p.y);
+    return off < KEEP_DEPTH + over && p.z < KEEP_Z + over && fabsf(p.x) < keepX(fmaxf(off, 0)) + over;
+}
 // A team pinch: two cars of a team hit the ball at once from different sides. It leaves faster, and its way is bent by a share of
 // what is missing towards the nearest inside corner of the other goal
 constexpr float SQUEEZE_BOOST = 1.2f, SQUEEZE_AIM = .3f, SQUEEZE_SPREAD = .55f /* cosine of the least angle between them */, SQUEEZE_CLOSE = 500 /* the least speed at which they close */;
@@ -98,6 +103,7 @@ constexpr float AURA_POWER = 1.3f;
 // The bumper that a ball at p moving by v sets off within `seconds`, or -1. One that has just been sent off is too fast to do it again
 int bumperAt(V3 p, V3 v, float seconds, const Bumpers& b);
 // The same, and v becomes its way out. Off a wall: 20% faster, or just fast enough if that is not, in an arc that meets the target it
-// aims at, on the backboard that the ball was heading for. Off the floor: up to LIFT_TOP, with half of its old way, so that it comes down somewhere else.
+// aims at, on the backboard that b.by attacks, or the one that the ball was heading for if nobody has touched it. Off the floor: up to
+// LIFT_TOP, with half of its old speed along the floor, turned round if that was the wrong way.
 int bumperShot(V3 p, V3& v, float seconds, const Bumpers& b);
 }

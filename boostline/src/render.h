@@ -31,7 +31,7 @@ struct Pulse {
 constexpr int MAX_PULSES = 6;
 constexpr uint32_t C_CHARGE = 0x3dff7a;  // boost that fills up by itself, green like a battery
 constexpr uint32_t C_RESET = 0x7dffb2;  // the flip reset colour
-constexpr uint32_t C_PINCH = 0x8dff2e, C_BOOMER = 0xff2f6d, C_BUMPER = 0xff4fd8, C_LIFT = 0x35f0ff, C_PULSE = 0xb95cff, C_KEEP = 0xb05cff, C_TARGET = 0xe9ff4a, C_FAULT = 0xff3b30, C_MARK = 0xff1f2d;
+constexpr uint32_t C_PINCH = 0x8dff2e, C_BOOMER = 0xff2f6d, C_BUMPER = 0xff4fd8, C_LIFT = 0x35f0ff, C_TIRED = 0xff8a00, C_PULSE = 0xb95cff, C_KEEP = 0xb05cff, C_TARGET = 0xe9ff4a, C_FAULT = 0xff3b30, C_MARK = 0xff1f2d;
 constexpr uint32_t C_HIT[5] = {0xffffff, 0xff3346, 0xb14cff, 0xffd02e, 0x2bf5ff};  // by HitKind
 // The colour that a shot leaves on a car or on the ball. It fades from 1 to 0.
 struct Flash { float t = 0; uint32_t color = 0; };

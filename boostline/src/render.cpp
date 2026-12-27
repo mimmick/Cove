@@ -788,14 +788,19 @@ void buildLand(MeshBuilder& b, Land& l, int arena) {
         floorOutline(edge, top);
         // The floor of each goalkeeper's box, striped in its team's colour. It is solid, so it costs no blending
         for (int i = 0; i < 2; i++) {
-            constexpr float KX = arcade::KEEP_X;
-            const float s = i ? 1.f : -1.f, front = Y - arcade::KEEP_DEPTH, deep = Y - END_TAN * (KX - BEND) - RAMP_BACK;
+            const float s = i ? 1.f : -1.f, front = Y - arcade::KEEP_DEPTH;
+            // From `t` across the front, -1 to 1, straight to the same share of the back, where the ramp begins
+            auto back = [&](float t) {
+                const float x = t * arcade::keepX(RAMP_BACK + END_TAN * (arcade::KEEP_BACK - BEND) * fabsf(t));
+                return V3(x, s * (Y - END_TAN * fmaxf(fabsf(x) - BEND, 0) - RAMP_BACK), 0);
+            };
             const uint32_t c[2] = {rgba(i ? 0x843d6c : 0x225aa4), rgba(i ? 0x9f5562 : 0x2e78b8)};
             constexpr int STRIPES = 18;
             for (int k = 0; k < STRIPES; k++) {
-                const float x0 = -KX + 2 * KX * k / STRIPES, x1 = x0 + 2 * KX / STRIPES;
-                b.quad({x0, s * front, 0}, {x1, s * front, 0}, {x1, s * deep, 0}, {x0, s * deep, 0}, UP, c[k & 1]);
+                const float t0 = -1 + 2.f * k / STRIPES, t1 = t0 + 2.f / STRIPES;
+                b.quad({t0 * arcade::KEEP_X, s * front, 0}, {t1 * arcade::KEEP_X, s * front, 0}, back(t1), back(t0), UP, c[k & 1]);
             }
+            const float deep = Y - RAMP_BACK;
             b.quad({-GOAL_X, s * deep, 0}, {GOAL_X, s * deep, 0}, {GOAL_X, s * Y, 0}, {-GOAL_X, s * Y, 0}, UP, c[0]);
         }
         const float CELL[2] = {731.4f, GRID};
@@ -1332,36 +1337,41 @@ void spikes(V3 o, float in, float out, float wide, int n, float turn, const Came
         dtri(o + d * in + e, o + d * in - e, o + d * out, color);
     }
 }
-// The goalkeeper's box, in its team's colour: a low curtain of light round the painted floor, and a pane up the back
-// wall. It is brighter while somebody keeps the goal
+// The goalkeeper's box, in its team's colour: a low curtain of light round the painted floor, and lines up the back wall to its
+// top, where a pane of light hangs that fades on its way down. It is brighter while somebody keeps the goal
 void keeperBox(int team, bool kept, const Camera& cam, float time) {
     const float s = team ? 1.f : -1.f, front = field::Y - arcade::KEEP_DEPTH, X = arcade::KEEP_X, top = arcade::KEEP_Z;
-    if (!seen({0, s * (field::Y - 600), 500}, 2100)) return;
+    if (!seen({0, s * (field::Y - 1200), 1200}, 2700)) return;
     const uint32_t hue = NEON[team];
-    const float R = field::RAMP_BACK, wall = field::Y - field::END_TAN * (X - field::BEND), on = kept ? 1.35f + .1f * sinf(time * 4) : 1;
+    constexpr float R = field::RAMP_BACK, ROOF = field::RAMP_TOP, BEND_Z = field::H - ROOF, WIDE = 1975;  // half its width where it meets the back wall
+    const float on = kept ? 1.35f + .1f * sinf(time * 4) : 1;
     auto pane = [&](V3 a, V3 b, V3 c, V3 d, float ab, float cd) {  // a to b at one strength, c to d at the other
         const uint32_t c0 = rgba(hue, int(fminf(255, ab * on))), c1 = rgba(hue, int(fminf(255, cd * on)));
         dquad(a, b, c, d, c0, c0, c1, c1);
     };
     auto at = [&](float x, float y, float z) { return V3(x, s * y, z); };
-    auto wallY = [&](float x) { return field::Y - field::END_TAN * fmaxf(0, fabsf(x) - field::BEND); };
+    auto up = [&](float x, float z) {  // on the back wall, which curves into the ceiling
+        const float h = fmaxf(0, z - BEND_Z);
+        return at(x, field::Y - field::END_TAN * fmaxf(0, fabsf(x) - field::BEND) - ROOF + sqrtf(ROOF * ROOF - h * h), z);
+    };
     pane(at(-X, front, 0), at(X, front, 0), at(X, front, 130), at(-X, front, 130), 120, 0);
+    const float wall = field::Y - field::END_TAN * (WIDE - field::BEND);
     for (float q : {-1.f, 1.f}) {
         V3 p = at(q * X, front, 0);
         for (int k = 0; k <= 4; k++) {  // along the floor, then round the ramp
-            const float b = k * float(M_PI) / 8, rise = 130 * (1 - k / 4.f);
-            const V3 next = at(q * X, wall - R + R * sinf(b), R - R * cosf(b)), in(-q * 45, 0, 0);
+            const float b = k * float(M_PI) / 8, rise = 130 * (1 - k / 4.f), y = wall - R + R * sinf(b);
+            const V3 next = at(q * arcade::keepX(field::Y - y), y, R - R * cosf(b)), in(-q * 45, 0, 0);
             if (k) pane(p, next, next + in, p + in, 235, 235);
             if (rise > 0) pane(p, next, next + V3(0, 0, rise), p + V3(0, 0, k ? rise : 130), 120, 0);
             p = next;
         }
-        const float in = X - 45;
-        pane(at(q * X, wallY(X), R), at(q * X, wallY(X), top), at(q * in, wallY(in), top), at(q * in, wallY(in), R), 235, 235);
-        const float xs[4] = {X, field::BEND, field::GOAL_X, 0};
-        for (int k = 0; k < 3; k++) {
-            const float x0 = q * xs[k], x1 = q * xs[k + 1], low = k < 2 ? R : field::GOAL_Z;
-            pane(at(x0, wallY(x0), top - 40), at(x1, wallY(x1), top - 40), at(x1, wallY(x1), top), at(x0, wallY(x0), top), 235, 235);
-            pane(at(x0, wallY(x0), top), at(x1, wallY(x1), top), at(x1, wallY(x1), low), at(x0, wallY(x0), low), 70, 34);
+        const float edge = q * WIDE, in = q * (WIDE - 45), z[4] = {R, BEND_Z, (BEND_Z + top) / 2, top};
+        for (int k = 0; k < 3; k++) pane(up(edge, z[k]), up(edge, z[k + 1]), up(in, z[k + 1]), up(in, z[k]), 235, 235);
+        for (int k = 0; k < 2; k++) {
+            const float x0 = q * (k ? field::BEND : WIDE), x1 = k ? 0 : q * field::BEND;
+            pane(up(x0, top - 40), up(x1, top - 40), up(x1, top), up(x0, top), 235, 235);
+            pane(up(x0, top), up(x1, top), up(x1, BEND_Z), up(x0, BEND_Z), 80, 62);
+            pane(up(x0, BEND_Z), up(x1, BEND_Z), up(x1, 1400), up(x0, 1400), 62, 0);
         }
     }
 }
@@ -1485,8 +1495,8 @@ void seeker(const Scene& sc) {
         in = p; out = q; was = c;
     }
 }
-// Pink on the walls and light blue on the floor, and a shade darker while it cools down from a hit
-uint32_t bumperColor(int i, float rest) { return i < arcade::WALL_BUMPERS ? mix(C_BUMPER, 0x8a5cff, .75f * arcade::tired(rest)) : mix(C_LIFT, 0x4a7dff, .75f * arcade::tired(rest)); }
+// Pink on the walls and light blue on the floor, and amber, rings and all, while it cools down from a hit
+uint32_t bumperColor(int i, float rest) { return mix(i < arcade::WALL_BUMPERS ? C_BUMPER : C_LIFT, C_TIRED, arcade::tired(rest)); }
 // The parts of the arena that the ball and the cars can hit or take
 // Bumpers and targets. They go down with the paint, under everything that moves, and cars drive through their light
 void bumpers(const Scene& sc) {
@@ -1530,18 +1540,18 @@ void pinballParts(const Scene& sc) {
         const float dist = len(at - cam.pos);
         const bool far = dist > 2800, tiny = dist > 5500;  // twenty of them have to stay cheap
         const float rest = sc.s.bumpers.rest[i], R0 = BUMPER_R * bumperSize(i, rest), RISE = bumperRise(i);
-        const uint32_t rgb = bumperColor(i, rest);
+        const uint32_t rgb = bumperColor(i, rest), pulse = mix(C_PULSE, C_TIRED, tired(rest));
         const float hit = sc.bumped[i], beat = .5f + .5f * sinf(sc.time * 3 + i);
         glow(at + n * (RISE + 8), y * (R0 * 1.45f), z * (R0 * 1.45f), far ? 8 : 12, hit > .1f ? C_WHITE : rgb, int(22 + 14 * beat + 150 * hit));
         // Rings run over it. Off a wall they are purple, start together with a pulse, spread and rise as far as it reaches for the ball. On the floor they stay flat and close in
         for (int k = 0; k < (tiny ? 1 : far ? 2 : 3); k++) {
             const float t = fmodf(sc.time * (.55f + 1.2f * hit) + k / 3.f + (lift ? 0 : i * .13f), 1), R = R0 * (lift ? 1.4f - .8f * t : .8f + .5f * t);
             const float fade = (1 - t) * fminf(t * 6, 1);
-            band(at + n * (RISE + 8 + (lift ? 0 : 2 * BALL_R) * t), y * R, z * R, lift ? .93f : .84f + .06f * t, 1, tiny ? 8 : far ? 10 : 14, rgba(lift ? rgb : C_PULSE, int((lift ? 215 + 40 * hit : 255) * fade)));
+            band(at + n * (RISE + 8 + (lift ? 0 : 2 * BALL_R) * t), y * R, z * R, lift ? .93f : .84f + .06f * t, 1, tiny ? 8 : far ? 10 : 14, rgba(lift ? rgb : pulse, int((lift ? 215 + 40 * hit : 255) * fade)));
         }
         if (!lift && !tiny) {  // a flash that swells out of the middle
             const float t = fmodf(sc.time * .55f + i * .13f, 1), R = R0 * (.5f + 1.1f * t);
-            glow(at + n * (RISE + 20 + 80 * t), y * R, z * R, far ? 8 : 12, C_PULSE, int((95 + 120 * hit) * (1 - t) * fminf(t * 8, 1)));
+            glow(at + n * (RISE + 20 + 80 * t), y * R, z * R, far ? 8 : 12, pulse, int((95 + 120 * hit) * (1 - t) * fminf(t * 8, 1)));
         }
         if (lift && !far)
             for (int k = 0; k < 4; k++) {  // arrows on the floor point in
