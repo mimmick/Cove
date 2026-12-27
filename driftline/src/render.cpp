@@ -1,4 +1,5 @@
 #include "cars.h"
+#include "platform.h"
 #include "world.h"
 #include "../../boostline/src/font_data.h"
 #include <EGL/egl.h>
