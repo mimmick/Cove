@@ -1,5 +1,6 @@
 // Runs the whole game without a window: scripted input in, PNG-ready frames out.
 #include "../src/game.h"
+#include "../src/arena_mesh.h"
 #include "../src/audio.h"
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -42,6 +43,7 @@ int main() {
     if (!n || !eglMakeCurrent(d, s, s, x)) { printf("no EGL %x\n", eglGetError()); return 1; }
     if (!gfx::init()) { printf("gfx init failed\n"); return 1; }
     g.init("/tmp", now);
+    gfx::warm();
     run(6, true); shot("01-main");
     press(key::BTN_A); shot("02-play");
     press(key::BTN_B); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");
@@ -78,7 +80,7 @@ int main() {
     printf("%s %d goals in %d matches\n", goals ? "ok  " : "FAIL", goals, played);
     // After a goal: no gravity until the next kickoff, then all of it back, for the ball as well
     {
-        cfg.v[S_TEAM_SIZE] = 0; g.autopilot = false; input.releaseAll(); g.screen = SC_NONE; g.start(M_MATCH);
+        cfg.v[S_TEAM_SIZE] = 0; cfg.v[S_REPLAYS] = 0; g.autopilot = false; input.releaseAll(); g.screen = SC_NONE; g.start(M_MATCH);
         run(3.1f);
         physics::placeBall({0, 5900, 400}, {0, 2500, 0});
         for (int i = 0; i < 60 && g.phase != P_GOAL; i++) run(.02f);
@@ -93,6 +95,95 @@ int main() {
         const float ball = g.now().ballVel.z, car = g.now().cars[0].vel.z;
         printf("%s celebration lasts %.1f s, cars float (%.0f uu/s after 2 s), gravity is back afterwards (ball %.0f, car %.0f)\n",
                fabsf(held - 5.7f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
+    }
+    // Replays: what is played back is what happened, each one ends by itself, a button skips it, and it leaves the match as it was
+    {
+        cfg.v[S_REPLAYS] = 1;
+        extern void testSetCar(int, V3, V3, float, float, float);
+        auto toGoal = [&] {
+            g.screen = SC_NONE; g.start(M_MATCH); run(3.1f);
+            testSetCar(0, {0, 5000, 17}, {0, 1500, 0}, 1.5708f, 0, 0); physics::placeBall({0, 5300, 93}, {0, 900, 0});
+        };
+        toGoal();
+        V3 car[900], ball[900], up[900]; int n = 0;
+        while (g.phase == P_LIVE && n < 900) { now += 8333334; g.update(now); if (g.phase == P_LIVE) { car[n] = g.cur.cars[0].pos; ball[n] = g.cur.ballPos; up[n++] = g.cur.cars[0].rot.u; } }
+        float off = 0, tilt = 0; const float end = g.replay.length();
+        for (int i = 60; i < n; i++) {
+            Snapshot s = g.cur; const float t = end - (n - i) * TICK_DT; if (t < 0) continue;
+            g.replay.at(t, s);
+            off = fmaxf(off, fmaxf(len(s.cars[0].pos - car[i]), len(s.ballPos - ball[i]))); tilt = fmaxf(tilt, len(s.cars[0].rot.u - up[i]));
+        }
+        printf("%s a replay shows what happened, within %.0f uu and %.1f degrees\n", n > 60 && off < 60 && tilt < .1f ? "ok  " : "FAIL", off, tilt * 57.3f);
+        while (g.phase == P_GOAL) run(.02f);
+        const bool began = g.phase == P_REPLAY; const int by = g.eyes.car, clips = g.numClips, was = g.score[0];
+        run(.5f, true); const int64_t from = now;
+        while (g.phase == P_REPLAY && now - from < 20e9) run(.02f, true);
+        const float took = (now - from) / 1e9f + .5f;
+        printf("%s it shows %d views, the first from the scorer's camera, for %.1f s, then comes the kickoff\n", began && by == 0 && clips >= 1 && took < 11 && g.phase == P_COUNTDOWN && g.score[0] == was && len(g.cur.ballPos - V3(0, 0, 93)) < 20 ? "ok  " : "FAIL", clips, took);
+        toGoal(); while (g.phase == P_LIVE || g.phase == P_GOAL) run(.02f);
+        run(.1f); press(key::BTN_A); const bool early = g.phase == P_REPLAY;
+        run(.4f); press(key::BTN_X); press(key::BTN_B); press(key::DPAD_LEFT); const bool others = g.phase == P_REPLAY;
+        press(key::BTN_START); const bool paused = g.screen == SC_PAUSE && g.phase == P_REPLAY; press(key::BTN_START);
+        press(key::BTN_A);
+        printf("%s only jump skips it, but not in its first moment, and it can be paused\n", early && others && paused && g.phase == P_COUNTDOWN ? "ok  " : "FAIL");
+        // Points
+        g.screen = SC_NONE; g.start(M_MATCH); run(3.1f);
+        auto save = [&](bool keeper, float from) {
+            const int had = g.tally[0].points; g.tally[0].saves = 0; g.saveTime[0] = g.hitTime[0] = -999999;
+            for (Snapshot* s : {&g.prev, &g.cur}) { s->cars[0].keeper = keeper; s->ballPos = V3(0, -field::Y + from, 300); }
+            g.prev.ballVel = V3(0, -3000, 0); g.cur.ballVel = V3(300, 900, 200); g.clearTime[0] = g.tickCount;
+            g.touched(0);
+            return g.tally[0].points - had - points::HIT;
+        };
+        const int far = save(false, 3000), close = save(false, 500), keeper = save(true, 3000);
+        printf("%s saves: %d points, %d at the last moment, %d as goalkeeper\n", far == 50 && close == 75 && keeper == 20 ? "ok  " : "FAIL", far, close, keeper);
+        g.start(M_MATCH); run(3.1f);
+        TickEvents e; g.touch[0] = 0; g.passTime[0] = g.tickCount; e.goalFor = 0; g.events(e);
+        printf("%s a goal is worth %d points\n", g.tally[0].points >= 100 && g.tally[0].goals == 1 ? "ok  " : "FAIL", g.tally[0].points);
+        cfg.v[S_REPLAYS] = 0;
+    }
+    // The crowd judges goals and saves by the speed of the ball, and likes a flip reset or a ceiling shot
+    {
+        auto live = [&] { g.screen = SC_NONE; g.start(M_MATCH); run(3.1f); };
+        auto goal = [&](float speed, uint8_t stunt) {
+            live();
+            g.touch[0] = 0; g.passTime[0] = g.tickCount; g.stunt = stunt;
+            g.prev.ballVel = g.cur.ballVel = V3(0, speed, 0);
+            TickEvents e; e.goalFor = 0; g.events(e);
+            return g.crowdGain;
+        };
+        const float slow = goal(500, 0), fast = goal(3500, 0), fancy = goal(3500, 1);
+        printf("%s goals: slow %.2f, fast %.2f, fast off a reset or the ceiling %.2f\n", slow < fast * .7f && fancy > fast * 1.3f ? "ok  " : "FAIL", slow, fast, fancy);
+        auto save = [&](float speed) {
+            live(); g.crowdGain = 0;
+            g.prev.ballPos = V3(0, -field::Y + 1200, 300); g.prev.ballVel = V3(0, -speed, 0);
+            g.cur.ballPos = g.prev.ballPos; g.cur.ballVel = V3(300, 900, 200);
+            g.touched(0);
+            return g.crowdGain;
+        };
+        const float a = save(900), b = save(3300);
+        printf("%s saves: slow %.2f, fast %.2f\n", a > 0 && b > a * 1.5f ? "ok  " : "FAIL", a, b);
+        auto hit = [&](V3 v, float hard) {
+            live(); run(1.5f); g.crowdGain = 0;
+            g.cur.ballPos = V3(0, 0, 300); g.cur.ballVel = v;
+            TickEvents e; e.ballHit = hard; g.events(e);
+            return g.crowdGain;
+        };
+        const float at = hit(V3(200, 3000, 300), 2500), soft = hit(V3(0, 900, 0), 700), side = hit(V3(3000, 200, 0), 2500);
+        printf("%s hits: hard at a goal %.2f, soft %.2f, hard but sideways %.2f\n", at > 0 && !soft && !side ? "ok  " : "FAIL", at, soft, side);
+        // A ceiling shot is noticed: off the roof, onto the ball
+        extern void testSetCar(int, V3, V3, float, float, float);
+        live(); physics::placeBall({0, 0, 1000}, {});
+        testSetCar(0, {0, 0, field::H - 17}, {600, 0, 150}, 0, 0, float(M_PI));
+        bool roof = false; for (int i = 0; i < 100 && !g.stunt; i++) { run(.01f); roof |= g.offRoof & 1; if (roof && i % 8 == 0) physics::placeBall(g.cur.cars[0].pos - V3(0, 0, 190), g.cur.cars[0].vel + V3(0, 0, 900)); }
+        const float roofGoal = [&] { g.touch[0] = 0; g.passTime[0] = g.tickCount; g.prev.ballVel = g.cur.ballVel = V3(0, 3500, 0); g.phase = P_LIVE; TickEvents e; e.goalFor = 0; g.events(e); return g.crowdGain; }();
+        printf("%s and a goal from it is cheered as much as one from a reset (%.2f)\n", fabsf(roofGoal - fancy) < .01f ? "ok  " : "FAIL", roofGoal);
+        printf("%s a touch after letting go of the ceiling counts as a ceiling shot\n", roof && g.stunt & 1 ? "ok  " : "FAIL");
+    }
+    {   // Everything that is placed on the field stands inside its slanting walls
+        int out = 0;
+        for (int i = 0; i < WALL_PADS; i++) { const V3 p = physics::padPos(i); out += len(flat(keepInside(p, field::RAMP * .4f) - p)) > 1; }
+        printf("%s %d boost pads stand on the ramps or outside\n", out ? "FAIL" : "ok  ", out);
     }
     // Frame rate must not change the simulation: the same timed input at 24, 60 and 500 fps. Input that is known
     // beforehand gives the very same drive. Input that arrives while playing may land one tick apart, no more.
@@ -164,6 +255,24 @@ int main() {
         input.releaseAll(); testSetCar(0, {0, 0, 400}, {0, 0, -600}, 0, 0, 0); for (int i = 0; i < 60; i++) { run(.016f); dip = fminf(dip, g.sway[0].lift); }
         printf("%s suspension: squats %.1f degrees, leans %.1f, dips %.1f uu on landing\n", squat > .008f && squat < .06f && lean > .008f && lean < .07f && dip < -.8f && dip > -5 ? "ok  " : "FAIL", squat * 57.3f, lean * 57.3f, dip);
     }
+    {  // A light cycle leans into a bend, stands up again, and every body can be chosen
+        extern void testSetCar(int, V3, V3, float, float, float);
+        float right = 0, left = 0;
+        for (float dir : {1.f, -1.f}) {
+            cfg.v[S_BODY] = 6; input.releaseAll(); g.start(M_FREE); testSetCar(0, {0, 0, 17}, {0, 1200, 0}, float(M_PI) / 2, 0, 0);
+            input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); input.push({now, uint16_t(AXIS_FLAG | AX_LX), true, dir}); run(.6f, true);
+            (dir > 0 ? right : left) = g.sway[0].lean;
+            shot(dir > 0 ? "34-lean-right" : "35-lean-left");
+            input.releaseAll();
+        }
+        run(1.5f);
+        printf("%s a cycle leans %.0f degrees right and %.0f left, then %.1f\n", right > .15f && left < -.15f && fabsf(g.sway[0].lean) < .03f ? "ok  " : "FAIL", right * 57.3f, left * 57.3f, g.sway[0].lean * 57.3f);
+        bool seen = true;
+        for (int i = 0; i < NUM_BODIES; i++) { cfg.v[S_BODY] = float(i); const int f = Game::firstPlate(); seen &= f >= 0 && i >= f && i < f + Game::PLATES && f + Game::PLATES <= NUM_BODIES; }
+        g.start(M_MENU); g.screen = SC_NONE; g.open(SC_PLAY); run(.5f, true); shot("36-cycles");
+        printf("%s the chosen car is always in the row\n", seen ? "ok  " : "FAIL");
+        cfg.defaults();
+    }
     // Split screen: controllers join, each drives only its own car, and the views leave no gap
     {
         const int32_t D[4] = {11, 12, 13, 14};
@@ -197,6 +306,92 @@ int main() {
         input.push({now, key::BTN_A, true, 1, 99}); run(.05f);
         printf("%s a controller that reconnects gets its car back\n", input.owner(99) == 3 ? "ok  " : "FAIL");
         input.releaseAll(); tap(2, key::BTN_START); shot("33-pause");
+    }
+    {  // Several devices at once. A made-up system says what is connected
+        static struct Fake { int32_t id; int pads; uint32_t hash; const char* name; bool here; } fake[] = {
+            {21, 1, 101, "Xbox Wireless Controller", true}, {22, 1, 102, "DualSense Wireless Controller", true}, {23, 0, 103, "Google TV Remote", true},
+            {24, 0, 104, "USB Keyboard", true}, {25, 1, 101, "Xbox Wireless Controller", false}, {26, 0, 105, "HDMI", true}};
+        deviceInfo = [](int32_t id, DeviceInfo& d) { for (Fake& f : fake) if (f.id == id && f.here) { d = {f.pads, f.hash, ""}; snprintf(d.name, sizeof d.name, "%s", f.name); return true; } return false; };
+        deviceList = [](int32_t* ids, int most) { int n = 0; for (Fake& f : fake) if (f.here && n < most) ids[n++] = f.id; return n; };
+        enum { XB = 21, PS, TV, KB, XB2 };
+        auto key = [&](int d, int k, bool on) { input.push({now, uint16_t(k), d == XB || d == PS || d == XB2, on ? 1.f : 0.f, d}); run(.03f); };
+        auto tap = [&](int d, int k) { key(d, k, true); key(d, k, false); };
+        auto axis = [&](int d, Axis a, float v) { input.push({now, uint16_t(AXIS_FLAG | a), true, v, d}); run(.03f); };
+        auto check = [&](bool ok, const char* what) { printf("%s %s\n", ok ? "ok  " : "FAIL", what); };
+        auto fresh = [&](Mode m) { input.releaseAll(); cfg.defaults(); g.numPlayers = 1; g.start(m); g.screen = SC_NONE; run(.6f); };
+        input = Input();
+
+        fresh(M_FREE);
+        tap(XB, key::BTN_X); axis(XB, AX_RT, 1); axis(XB, AX_LX, .8f);
+        axis(PS, AX_LX, .02f); axis(PS, AX_RT, 1); key(PS, key::BTN_B, true);
+        check(input.action(A_STEER_R) > .7f && !input.held(A_BOOST), "one car: a second gamepad neither disturbs nor drives");
+        axis(XB, AX_LX, 0); axis(XB, AX_RT, 0); key(PS, key::BTN_B, false); axis(PS, AX_RT, 0); run(.7f); tap(PS, key::BTN_X); axis(PS, AX_LX, -.9f);
+        check(input.action(A_STEER_L) > .8f, "it takes over once the first is at rest");
+        axis(PS, AX_LX, 0); key(KB, key::W, true); key(KB, key::DPAD_LEFT, true);
+        check(input.held(A_THROTTLE) && input.held(A_STEER_L) && input.kind == KEYBOARD, "the keyboard takes over, and its arrows are not a remote's");
+        key(KB, key::W, false); key(KB, key::DPAD_LEFT, false); key(TV, key::DPAD_LEFT, true); run(.1f);
+        check(input.kind == REMOTE && g.in[0].throttle == 1 && g.in[0].steer < -.9f, "the remote takes over, and the car drives itself");
+        key(TV, key::DPAD_LEFT, false); key(TV, key::ENTER, true); check(input.held(A_JUMP), "a remote whose OK sends Enter can jump"); key(TV, key::ENTER, false);
+        run(.7f); key(XB2, key::BTN_R2, true); check(input.action(A_THROTTLE) == 1, "a trigger that is only a button works too"); key(XB2, key::BTN_R2, false);
+
+        fresh(M_FREE); tap(XB, key::BTN_X); axis(XB, AX_RT, 1); fake[0].here = false; run(.7f);
+        check(g.screen == SC_PAUSE && input.action(A_THROTTLE) == 0, "a gamepad that switches off pauses and lets go"); shot("37-lost");
+        tap(TV, key::DPAD_CENTER); check(g.screen == SC_NONE, "and the remote can carry on");
+        fake[0].here = true;
+
+        // Two of them in split screen, each with a car of its own
+        input = Input(); input.releaseAll(); g.numPlayers = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN); run(.6f); shot("38-main-pads");
+        g.activate(19 /* AC_JOIN */); check(g.screen == SC_JOIN, "join screen");
+        for (int d : {XB, PS}) tap(d, key::BTN_A);
+        tap(KB, key::SPACE); tap(TV, key::DPAD_CENTER); check(g.joined() == 4, "two gamepads, a keyboard and a remote join"); run(.6f, true); shot("39-join-mixed");
+        tap(KB, key::D); check(g.players[2].body == 3 && g.players[0].body == 0 && g.players[1].body == 1, "each changes only its own car, WASD included");
+        tap(KB, key::ESCAPE); tap(TV, key::BACK); check(g.joined() == 2, "and leaves alone"); run(.3f, true); shot("43-join-two");
+        fake[1].here = false; run(.6f); check(g.joined() == 1, "a gamepad that switches off leaves the join screen"); fake[1].here = true;
+        tap(PS, key::BTN_A); for (int d : {XB, PS, XB}) tap(d, key::BTN_A); tap(XB, key::BTN_A); run(.7f);
+        axis(XB, AX_LX, 1); axis(PS, AX_LX, -1);
+        check(g.numPlayers == 2 && input.player[0].action(A_STEER_R) == 1 && input.player[0].action(A_STEER_L) == 0 && input.player[1].action(A_STEER_L) == 1, "two gamepads steer two cars");
+        axis(XB, AX_LX, 0); axis(PS, AX_LX, 0);
+        fake[0].here = false; run(.7f); check(g.screen == SC_PAUSE && input.lost[0], "split screen pauses when one is lost"); run(.3f, true); shot("40-lost-split");
+        fake[4].here = true; run(.7f); check(input.owner(XB2) == 0 && !input.anyLost(), "the same gamepad gets its place back by itself");
+        fake[4].here = false; run(.7f); tap(TV, key::DPAD_CENTER); check(input.owner(TV) == 0 && g.screen == SC_PAUSE, "or any other device takes it");
+        fake[0].here = true;
+        tap(PS, key::DPAD_DOWN); tap(PS, key::DPAD_DOWN); tap(PS, key::BTN_A); check(input.lost[0] && input.lost[1], "swap controllers"); tap(PS, key::BTN_A); tap(XB, key::BTN_A);
+        check(input.owner(PS) == 0 && input.owner(XB) == 1, "and they swap");
+
+        // Every page, with each kind of device alone
+        for (int d : {XB, KB, TV}) {
+            const int up = d == KB ? key::W : key::DPAD_UP, dn = d == KB ? key::S : key::DPAD_DOWN, rt = d == KB ? key::D : key::DPAD_RIGHT;
+            const int ok = d == XB ? key::BTN_A : d == KB ? key::ENTER : key::DPAD_CENTER, no = d == XB ? key::BTN_B : d == KB ? key::ESCAPE : key::BACK;
+            input = Input(); cfg.defaults(); g.numPlayers = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN);
+            int pages = 0;
+            auto enter = [&](int row, Screen s) { for (int i = 0; i < row; i++) tap(d, dn); tap(d, ok); pages += g.screen == s; };
+            enter(0, SC_PLAY); tap(d, dn); tap(d, rt); const bool changed = cfg.i(S_TEAM_SIZE) == 1; tap(d, no);
+            enter(1, SC_JOIN); tap(d, no); enter(1, SC_FREE); tap(d, no); enter(1, SC_SETTINGS);
+            enter(0, SC_CONTROLS); enter(0, SC_BINDS); tap(d, rt); tap(d, ok); const bool asks = g.waitBind > 0; tap(d, d == XB ? key::BTN_START : no); const bool cleared = !g.waitBind && !cfg.bind[0][1]; tap(d, no);
+            enter(1, SC_DEVICES); if (d == TV) { key(TV, key::DPAD_LEFT, true); run(.1f, true); shot("41-devices"); key(TV, key::DPAD_LEFT, false); } tap(d, no); tap(d, no);
+            enter(1, SC_CAMERA); tap(d, no); enter(1, SC_VIDEO); tap(d, no); enter(1, SC_AUDIO); tap(d, no); tap(d, no); enter(1, SC_HELP); tap(d, no);
+            tap(d, up); tap(d, up); tap(d, ok); tap(d, ok); run(.5f); const bool playing = g.mode == M_FREE && g.screen == SC_NONE;
+            tap(d, d == XB ? key::BTN_START : no); pages += g.screen == SC_PAUSE; if (d == TV) { run(.4f, true); shot("42-pause-free"); }
+            enter(1, SC_DRILLS); tap(d, dn); tap(d, ok); run(.2f); const bool drilled = g.screen == SC_NONE && g.cur.ballPos.z > 300;
+            tap(d, d == XB ? key::BTN_START : no); tap(d, dn); tap(d, dn); tap(d, ok); const bool cam = !g.players[0].ballCam; tap(d, no);
+            printf("%s %s reaches every page (%d of 13), changes a setting, clears a button, drills and switches the camera %d%d%d%d%d%d\n", pages == 13 && changed && asks && cleared && playing && drilled && cam ? "ok  " : "FAIL",
+                   d == XB ? "gamepad" : d == KB ? "keyboard" : "remote", pages, changed, asks, cleared, playing, drilled, cam);
+        }
+        check(unshift(97) == key::BTN_A && unshift(105) == key::BTN_START && unshift(103) == key::BTN_R2, "a PlayStation pad without its driver");
+        deviceInfo = nullptr; deviceList = nullptr; input = Input(); cfg.defaults(); g.numPlayers = 1;
+    }
+    {  // Bots that keep up with the player: opponents get a little better after goals of theirs, and worse after goals against them
+        cfg.defaults(); input.releaseAll(); g.numPlayers = 1; g.autopilot = false; g.screen = SC_NONE; g.start(M_MATCH);
+        const float base = cfg.v[S_BOT_SKILL];
+        const bool even = g.botLevel(1) == base && g.botLevel(0) == base;
+        g.adapt(0, .1f); const bool up = g.botLevel(1) > base && g.botLevel(0) == base;
+        for (int i = 0; i < 40; i++) g.adapt(1, .1f);
+        const float low = g.botLevel(1); const bool down = low < base - .3f && low > base - .7f && g.botLevel(0) > base;
+        g.numPlayers = 2; g.players[0].team = 0; g.players[1].team = 1; const bool both = g.botLevel(0) == base && g.botLevel(1) == base; g.numPlayers = 1; g.players[1] = Player();
+        cfg.save(); Settings kept; kept.load("/tmp"); cfg.v[S_FORM] = 0; cfg.save();
+        printf("%s opponents adapt a little to the player, and it is remembered\n", even && up && down && both && kept.v[S_FORM] == -1 ? "ok  " : "FAIL");
+        g.screen = SC_NONE; g.open(SC_MAIN); g.open(SC_PLAY); g.sel = 2; run(.4f, true); shot("43-bots");
+        cfg.defaults();
     }
     float buf[4800], peak = 0;
     {  // Music: in the menu, not in a match, unless it is switched on

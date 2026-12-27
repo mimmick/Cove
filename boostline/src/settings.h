@@ -8,7 +8,12 @@ enum Setting {
     S_VOL_MASTER, S_VOL_ENGINE, S_VOL_SFX,
     S_TEAM_SIZE, S_BOT_SKILL, S_MATCH_MIN, S_BODY,
     S_LOOK_DEADZONE,
-    S_NAMEPLATES, S_FREE_BOOST, S_VOL_MUSIC, S_VOL_CROWD, S_SPLIT, S_MATCH_MUSIC,  // new settings go at the end, so that older files still load
+    S_NAMEPLATES, S_FREE_BOOST, S_VOL_MUSIC, S_VOL_CROWD, S_SPLIT, S_MATCH_MUSIC,
+    S_FORM,  // not in a menu: how well the player has been doing against the bots, -1 to 1
+    S_HDR, S_SMOOTH,
+    S_STEP,  // not in a menu: how many steps below the chosen resolution it draws, see governor.h
+    S_REPLAYS, S_ARENA,
+    // new settings go at the end, so that older files still load
     S_COUNT
 };
 struct Settings {
@@ -24,6 +29,7 @@ struct Settings {
 extern Settings cfg;
 void applyVolumes();
 
+constexpr int ARENAS = 2;
 constexpr int FPS_LIMITS[] = {30, 50, 60, 90, 120, 144, 165, 240, 0};  // 0 = unlimited
 constexpr int RES_HEIGHTS[] = {540, 720, 900, 1080};
 constexpr int MSAA_SAMPLES[] = {0, 2, 4};
