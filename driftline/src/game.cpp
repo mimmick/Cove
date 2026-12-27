@@ -251,7 +251,11 @@ void Game::control(int p, KartInput& c) {
         race.bots[me.car].act(race, me.car, c);
         return;
     }
-    if (me.blocked) { if (pad.held(A_ITEM) || pad.held(A_GAS) || pad.held(A_BOOST)) return; me.blocked = false; }
+    if (me.blocked) {  // what is held since the menu or the flight does nothing on the grid, but at GO the car leaves with everyone else
+        const bool uses = pad.held(A_ITEM) || pad.held(A_BOOST);
+        if (race.clock < 0 && (uses || pad.held(A_GAS))) return;
+        me.blocked = uses;
+    }
     auto wants = [&](Setting s) { return cfg.i(s) == 2 || (cfg.i(s) == 1 && pad.onRemote); };
     const bool help = wants(S_HELP);
     const float gas = pad.action(A_GAS);
@@ -272,8 +276,8 @@ void Game::control(int p, KartInput& c) {
         if (me.upHeld && c.pitch < 0) c.pitch = 0;
     }
     c.hop = drift;
-    c.boost = pad.held(A_BOOST);
-    c.item = pad.held(A_ITEM);
+    c.boost = !me.blocked && pad.held(A_BOOST);
+    c.item = !me.blocked && pad.held(A_ITEM);
     // Where an item goes. The direction holds for a moment, so that letting go of the stick a little before the press, or
     // pressing one key after another on a remote, still counts. Only a stick throws ahead: Up is the accelerator or
     // the boost on everything else
