@@ -1,5 +1,6 @@
 package tv.cove.browser;
 
+import tv.cove.input.Popup;
 import android.app.*;
 import android.content.*;
 import android.graphics.Color;
@@ -65,20 +66,21 @@ final class MediaStrip {
         if(!editing){
             draftS=Math.max(1,s);draftN=Math.max(1,n);editing=true;
             if(a.mouse||a.touched){
-                NumberPicker season=new NumberPicker(a),number=new NumberPicker(a);
+                View[] save={null};
+                NumberPicker number=new NumberField(a,()->save[0].requestFocus()),season=new NumberField(a,()->number.requestFocus());
                 LinearLayout selectors=new LinearLayout(a);selectors.setGravity(Gravity.CENTER);
-                season.setMinValue(1);season.setMaxValue(999);season.setValue(draftS);season.setWrapSelectorWheel(false);
-                number.setMinValue(1);number.setMaxValue(Math.max(1,counts.optInt(""+draftS,9999)));number.setValue(draftN);number.setWrapSelectorWheel(false);
+                season.setMinValue(1);season.setMaxValue(999);season.setValue(draftS);
+                number.setMinValue(1);number.setMaxValue(Math.max(1,counts.optInt(""+draftS,9999)));number.setValue(draftN);
                 season.setOnValueChangedListener((v,old,value)->{draftS=value;number.setMaxValue(Math.max(1,counts.optInt(""+value,9999)));});
                 for(NumberPicker picker:new NumberPicker[]{season,number}){
                     picker.setContentDescription(picker==season?"Season":"Episode");
                     selectors.addView(picker,a.dp(120),a.dp(170));
                 }
-                new AlertDialog.Builder(a).setTitle("Season   /   Episode").setView(selectors)
+                AlertDialog box=Popup.inputs(new AlertDialog.Builder(a).setTitle("Season   /   Episode").setView(selectors)
                     .setPositiveButton("Save",(d,i)->{selectors.clearFocus();draftS=season.getValue();draftN=number.getValue();
                         if(counts.length()>0&&counts.optInt(""+draftS,0)<draftN){editing=false;update();a.message("Unknown season or episode");return;}
                         editing=true;edit();}).setNegativeButton("Cancel",null)
-                    .setOnDismissListener(d->{editing=false;update();}).show();return;
+                    .setOnDismissListener(d->{editing=false;update();}).show());save[0]=box.getButton(AlertDialog.BUTTON_POSITIVE);season.requestFocus();return;
             }
             a.message("Up/down • Episode     Left/right • Season     OK • Save     Back • Cancel");
         }else{

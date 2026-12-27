@@ -85,6 +85,8 @@ public final class PinActivity extends Activity {
             if(e.getAction()==0&&(e.getRepeatCount()==0||k>=19&&k<=22))view.evaluateJavascript(InputHints.prefix(e)+"key("+k+")",null);
             return true;
         }
+        // Android would turn the other controller buttons into OK or Back.
+        if(KeyEvent.isGamepadButton(k))return true;
         return super.dispatchKeyEvent(e);
     }
     @Override protected void onDestroy(){

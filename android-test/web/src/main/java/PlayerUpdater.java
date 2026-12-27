@@ -1,5 +1,6 @@
 package tv.cove.browser;
 
+import tv.cove.input.Popup;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.*;
@@ -55,7 +56,7 @@ final class PlayerUpdater {
         return new AlertDialog.Builder(a).setTitle(title).setMessage(message);
     }
     private void info(String title,String message){
-        dialog=box(title,message).setPositiveButton("Close",null).show();
+        dialog=Popup.inputs(box(title,message).setPositiveButton("Close",null).show());
     }
     private void deliver(PlayerTransfer task,Runnable action){
         a.runOnUiThread(()->{
@@ -72,15 +73,15 @@ final class PlayerUpdater {
             e instanceof java.net.SocketTimeoutException?"GitHub took too long to respond. Try again later.":
             e instanceof IOException&&e.getMessage()!=null&&e.getMessage().length()<140?
             e.getMessage():"Could not verify the browser update. Try again later.";
-        deliver(task,()->dialog=box("Browser update unavailable",why)
-            .setPositiveButton("Check again",(d,i)->check()).setNegativeButton("Close",null).show());
+        deliver(task,()->dialog=Popup.inputs(box("Browser update unavailable",why)
+            .setPositiveButton("Check again",(d,i)->check()).setNegativeButton("Close",null).show()));
     }
     private PlayerTransfer begin(String title,String text,ProgressBar bar){
         PlayerTransfer task=new PlayerTransfer();job=task;
         AlertDialog.Builder builder=box(title,text)
             .setNegativeButton("Cancel",(d,i)->cancel()).setOnCancelListener(d->cancel());
         if(bar!=null)builder.setView(bar);
-        dialog=builder.show();
+        dialog=Popup.inputs(builder.show());
         return task;
     }
     void check(){
@@ -102,13 +103,13 @@ final class PlayerUpdater {
     }
     private void prompt(PlayerRelease r){
         long mb=(r.size+1048575L)/1048576L;
-        dialog=box("Browser "+r.version+" is available",
+        dialog=Popup.inputs(box("Browser "+r.version+" is available",
             "Installed version "+installed+"\nDownload "+mb+" MB from "+PlayerRelease.REPO+" on GitHub? Android will ask you to confirm installation.")
-            .setNegativeButton("Later",null).setPositiveButton("Download",(d,i)->allow(r)).show();
+            .setNegativeButton("Later",null).setPositiveButton("Download",(d,i)->allow(r)).show());
     }
     private void allow(PlayerRelease r){
         if(a.getPackageManager().canRequestPackageInstalls()){download(r);return;}
-        dialog=box("Allow browser updates","Select Cove Player Browser on the next screen, allow installs, then press Back to continue.")
+        dialog=Popup.inputs(box("Allow browser updates","Select Cove Player Browser on the next screen, allow installs, then press Back to continue.")
             .setNegativeButton("Cancel",null).setPositiveButton("Open settings",(d,i)->{
                 try{
                     waiting=r;
@@ -118,7 +119,7 @@ final class PlayerUpdater {
                     waiting=null;
                     info("Open Google TV settings","Under Install unknown apps, allow Cove Player Browser. Then select Updates again.");
                 }
-            }).show();
+            }).show());
     }
     boolean permissionResult(int request){
         if(request!=SETTINGS)return false;

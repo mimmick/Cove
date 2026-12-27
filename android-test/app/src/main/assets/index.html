@@ -104,8 +104,11 @@ function nativeApps(){
  }
  return nativeCatalog
 }
+// localeCompare loads the browser's language tables, which took longer than the rest of a refresh. Accents still sort with their letter.
+function nameKey(name){return (/^[\x00-\x7f]*$/.test(name)?name:name.normalize('NFD').replace(/[\u0300-\u036f]/g,'')).toLowerCase()}
+function byName(a,b){const x=nameKey(a.name),y=nameKey(b.name);return x<y?-1:x>y?1:0}
 function refresh(){
- if(native){apps=nativeApps().concat(Cove.sites?JSON.parse(Cove.sites()):[]);files=JSON.parse(Cove.files());apps.sort((a,b)=>a.name.localeCompare(b.name))}
+ if(native){apps=nativeApps().concat(Cove.sites?JSON.parse(Cove.sites()):[]);files=JSON.parse(Cove.files());apps.sort(byName)}
  const map=appIndex();
  if(apps.some(a=>!a.site))order=order.filter(id=>map.has(id)&&!map.get(id).get);let known=new Set(order);apps.forEach(a=>{if(!known.has(a.id)&&!a.get){if(a.site)order.unshift(a.id);else order.push(a.id)}});
  if(move&&!map.has(move))move=null;

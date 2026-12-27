@@ -1,4 +1,5 @@
 package tv.cove.browser;
+import tv.cove.input.Popup;
 import android.app.AlertDialog;
 import java.util.Locale;
 import org.json.JSONObject;
@@ -35,7 +36,7 @@ final class SiteTools implements WebExtension.MessageDelegate {
     final String link=a.url;
     String h=host(link);
     if(h==null||h.isEmpty()){a.message("Open a website first.");return;}
-    dialog=new AlertDialog.Builder(a).setTitle(h).setItems(new String[]{
+    dialog=Popup.inputs(new AlertDialog.Builder(a).setTitle(h).setItems(new String[]{
         "Lite feeds  ·  "+(lite(h)?"On":"Off"),"Clear cached files for this site","Set as My List source"},(d,i)->{
 
         if(i==2){a.saveSource(link);return;}
@@ -44,6 +45,6 @@ final class SiteTools implements WebExtension.MessageDelegate {
             a.message("Reload to apply to this site.");
         }else a.runtime.getStorageController().clearDataFromHost(h,StorageController.ClearFlags.ALL_CACHES)
             .accept(v->a.message("Cleared cache for "+h),err->a.message("Could not clear cache"));
-    }).show();
+    }).show());
  }
 }

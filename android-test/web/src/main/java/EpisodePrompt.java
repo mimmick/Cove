@@ -57,10 +57,11 @@ final class EpisodePrompt {
         a.stopMotion();if(media!=null)media.pause();else a.videos.command("pause");
         dialog=new Dialog(a,android.R.style.Theme_Material_Dialog_NoActionBar){
             private void input(){if(countdown!=null&&countdown.counting())countdown.restart();}
-            @Override public boolean dispatchKeyEvent(KeyEvent e){input();return super.dispatchKeyEvent(tv.cove.input.PadLayout.event(e));}
+            @Override public boolean dispatchKeyEvent(KeyEvent e){input();return super.dispatchKeyEvent(e);}
             @Override public boolean dispatchTouchEvent(MotionEvent e){input();return super.dispatchTouchEvent(e);}
             @Override public boolean dispatchGenericMotionEvent(MotionEvent e){if(!e.isFromSource(InputDevice.SOURCE_JOYSTICK))input();return super.dispatchGenericMotionEvent(e);}
         };
+        tv.cove.input.Popup.inputs(dialog);
         Window window=dialog.getWindow();
         window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));window.setDimAmount(.46f);
         panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);
@@ -69,7 +70,7 @@ final class EpisodePrompt {
         panel.setClipChildren(false);panel.setClipToPadding(false);
         GradientDrawable frost=a.pane(0xe637435f,0xf00d1429,0x8288e9ee);
         frost.setCornerRadius(a.dp(23));panel.setBackground(frost);
-        ScrollView scroll=new ScrollView(a);scroll.addView(panel);dialog.setContentView(scroll);
+        ScrollView scroll=new ScrollView(a);scroll.setFocusable(false);scroll.addView(panel);dialog.setContentView(scroll);
         dialog.setOnDismissListener(d->{
             dialog=null;panel=null;detail=null;countdown=null;a.check.settle();
             if(!a.foreground||a.isFinishing()||a.isDestroyed())return;
@@ -79,6 +80,8 @@ final class EpisodePrompt {
         dialog.show();
         window.setLayout(Math.min(a.dp(520),(int)(a.getResources().getDisplayMetrics().widthPixels*.90f)),WindowManager.LayoutParams.WRAP_CONTENT);
     }
+    // A window that is still opening can refuse the focus, which left the first press of OK without an answer.
+    private void focus(View first){if(!first.requestFocus())first.post(first::requestFocus);}
     private Button button(String label,Runnable action){
         Button b=a.episodeButton(panel,label);b.setOnClickListener(v->action.run());return b;
     }
@@ -132,7 +135,7 @@ final class EpisodePrompt {
             if(on)ring.restart();else ring.stop();
         });
         LinearLayout.LayoutParams below=new LinearLayout.LayoutParams(-1,-2);below.topMargin=a.dp(12);panel.addView(auto,below);
-        yes.requestFocus();
+        focus(yes);
         if(auto.isChecked())ring.restart();
     }
 
@@ -140,7 +143,7 @@ final class EpisodePrompt {
     void match(int s,int n,String title,EpisodeReason reason){
         show("Are you watching S"+s+" E"+n+"?",a.shortcutName+(title.isEmpty()?"":"  ·  "+title)+"\n"+listed());
         why(reason);
-        button("Yes, S"+s+" E"+n,()->save(s,n)).requestFocus();
+        focus(button("Yes, S"+s+" E"+n,()->save(s,n)));
         button("No, still S"+a.strip.s+" E"+a.strip.n,()->{a.check.quiet=true;close();});
         others();
     }
@@ -156,7 +159,7 @@ final class EpisodePrompt {
             if(a.check.placed())close();else pick(null);
         });
         button(shelf==null?"No, something else":"Something else",this::other);
-        (theirs==null?mine:theirs).requestFocus();
+        focus(theirs==null?mine:theirs);
     }
     /** This show is playing, but its episode was never chosen for this source. */
     void pick(EpisodeReason reason){
@@ -171,7 +174,7 @@ final class EpisodePrompt {
         Button add=button("A new show to add",this::add);
         if(a.check.shelf().rows.length>0)button("A title already in My List",this::shelf);
         button("Don’t add it",()->{a.declined=true;a.check.ignored=true;close();});
-        add.requestFocus();
+        focus(add);
     }
     private void shelf(){
         ShelfList shelf=a.check.shelf();
@@ -230,17 +233,7 @@ final class EpisodePrompt {
     }
     // Up and down change the number, so OK has to lead on to the next field.
     private NumberPicker picker(Runnable next){
-        NumberPicker p=new NumberPicker(a){
-            private boolean pressed;
-            @Override public boolean dispatchKeyEvent(KeyEvent e){
-                int k=e.getKeyCode();
-                if(k!=KeyEvent.KEYCODE_DPAD_CENTER&&k!=KeyEvent.KEYCODE_ENTER&&k!=KeyEvent.KEYCODE_NUMPAD_ENTER&&k!=KeyEvent.KEYCODE_SPACE&&k!=KeyEvent.KEYCODE_BUTTON_A)return super.dispatchKeyEvent(e);
-                // The release of the key that opened this window is not a press here.
-                if(e.getAction()==KeyEvent.ACTION_DOWN)pressed=true;
-                else if(pressed){pressed=false;if(!e.isCanceled())next.run();}
-                return true;
-            }
-        };
+        NumberPicker p=new NumberField(a,next);
         p.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
         StateListDrawable glow=new StateListDrawable();
         glow.addState(new int[]{android.R.attr.state_focused},a.pane(0x5566ddda,0x3366ddda,0xffd2fff8));
@@ -264,7 +257,7 @@ final class EpisodePrompt {
             LinearLayout column=new LinearLayout(a);column.setOrientation(LinearLayout.VERTICAL);
             TextView label=new TextView(a);label.setText(picker==season?"Season":"Episode");
             label.setGravity(Gravity.CENTER);label.setTextColor(0xffd3dfef);label.setTextSize(15);
-            picker.setWrapSelectorWheel(false);picker.setContentDescription(label.getText());
+            picker.setContentDescription(label.getText());
             column.addView(label);column.addView(picker,a.dp(145),a.dp(142));fields.addView(column);
         }
         panel.addView(fields);

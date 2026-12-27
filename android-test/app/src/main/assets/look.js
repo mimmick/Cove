@@ -10,7 +10,15 @@ const sceneURLs=['sky0.webp','sky1.webp','sky2.webp','sky3.webp'].map(path=>new 
 function syncDrift(){
  const enabled=!dash.eco&&look.drift&&look.scene<3&&!reduceMotion.matches;
  sky.classList.toggle('drifting',enabled);
- sky.classList.toggle('paused',!visibleSky||document.hidden||!!resumeDrift)
+ sky.classList.toggle('paused',!visibleSky||document.hidden||!!resumeDrift||resting)
+}
+// A moving background redraws the whole screen 60 times a second. Two minutes after the last press nobody is choosing, so let the TV rest.
+const REST=120000;
+let resting=false,restTimer=0;
+function rest(){
+ const left=lastInput+REST-performance.now();
+ if(left>0){restTimer=setTimeout(rest,Math.ceil(left));return}
+ restTimer=0;resting=true;syncDrift()
 }
 let driftDue=0,lastInput=-Infinity;
 function resumeWhenQuiet(){
@@ -20,6 +28,8 @@ function resumeWhenQuiet(){
 }
 function pauseDrift(){
  lastInput=performance.now();
+ if(resting){resting=false;syncDrift()}
+ if(!restTimer)restTimer=setTimeout(rest,REST);
  if(!sky.classList.contains('drifting'))return;
  driftDue=performance.now()+280;
  if(resumeDrift)return;
@@ -31,6 +41,7 @@ function skyVisibility(v){
  if(!v){clearTimeout(resumeDrift);resumeDrift=0}
  syncDrift()
 }
+restTimer=setTimeout(rest,REST);
 document.addEventListener('visibilitychange',syncDrift);
 document.addEventListener('pointerdown',pauseDrift,{passive:true});
 reduceMotion.addListener(syncDrift);

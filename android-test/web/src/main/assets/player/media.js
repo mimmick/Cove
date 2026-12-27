@@ -9,8 +9,9 @@
   port.onMessage.addListener(m=>{
    if(m.op==='clues'){port?.postMessage({clues:readClues()});return}
    if(!video)return;
-   if(m.op==='pause')video.pause();
-   else if(m.op==='play')Promise.resolve(video.play()).catch(()=>{})
+   if(m.op==='seek'){if(video.seekable.length)video.currentTime=Math.max(0,Math.min(video.duration-1,video.currentTime+m.by));return}
+   if(m.op==='pause'||m.op==='toggle'&&!video.paused)video.pause();
+   else if(m.op==='play'||m.op==='toggle')Promise.resolve(video.play()).catch(()=>{})
   });
   return port
  }

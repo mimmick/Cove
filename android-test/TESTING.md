@@ -12,6 +12,9 @@ These are reconstructed sources. The launcher also needs Rust with the armv7-lin
 - Follow a team that plays within two days. After a few seconds on the sports banner its next game should say Confirmed. During a game the score should refresh every 30 seconds while the banner is selected and every minute otherwise.
 
 - Connect two controllers and a remote. Hold a direction on one while the others rest, tap and unplug. Only the device in use should lead, and each OK should count once. The hints below the grid should name the buttons of the device used last.
+- Open every popup in both apps and answer it with a remote, an Xbox and a PlayStation controller, a keyboard, a mouse and a finger. ✕ or A accepts, ○, B, Esc or a right-click goes back, and L1 and R1 page through lists. The first OK must work without moving first.
+- In Cove Player, press play/pause, rewind and fast forward on a remote and a keyboard. In a full-screen video, X or □ pauses, L1 and R1 skip 10 seconds, and Y or △ does nothing.
+- On a touch screen, pull down from the top edge in Cove Player to open the controls. Enter an episode with the number keys and with the wheel.
 
 ## Banner data
 

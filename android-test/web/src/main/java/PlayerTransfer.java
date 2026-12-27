@@ -8,7 +8,7 @@ import org.json.*;
 
 /** One cancellable transfer. Requests are performed only by an explicit user action. */
 final class PlayerTransfer {
-    static final int PAGE=50,MAX_PAGES=10,MAX_JSON=2*1024*1024;
+    static final int PAGE=30,MAX_PAGES=10,MAX_JSON=2*1024*1024;
     private volatile boolean canceled;
     interface Progress { void percent(int n); }
     void cancel(){canceled=true;}
@@ -33,9 +33,9 @@ final class PlayerTransfer {
             CachedPage data=page(i,old);
             if(i==1)cache.first=data;
             result.add(data.releases);
-            if(data.releases.length()<PAGE)return result.finish();
+            if(data.releases.length()<PAGE||result.settled())break;
         }
-        throw new IOException("Too many pages of releases to check safely.");
+        return result.finish();
     }
     private CachedPage page(int number,CachedPage old)throws Exception{
         URL url=new URL(PlayerRelease.API+"?per_page="+PAGE+"&page="+number);

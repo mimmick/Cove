@@ -1,5 +1,6 @@
 package tv.cove.home;
 
+import tv.cove.input.Popup;
 import android.app.*;
 import android.content.*;
 import android.database.Cursor;
@@ -21,12 +22,12 @@ final class GallerySettings {
         return labels;
     }
     private void pick(String title,String[] values,String key,int def){
-        new AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(values,p.getInt(key,def),(d,i)->{
+        Popup.inputs(new AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(values,p.getInt(key,def),(d,i)->{
             d.dismiss();
             if(key.equals("mode")&&i==5){albums();return;}
             if(key.equals("units")&&i>0&&!p.contains("city")){city(i);return;}
             p.edit().putInt(key,i).apply();show();
-        }).setNegativeButton("Back",(d,i)->show()).show();
+        }).setNegativeButton("Back",(d,i)->show()).show());
     }
     private void flip(String key,boolean def){p.edit().putBoolean(key,!p.getBoolean(key,def)).apply();show();}
     void show(){
@@ -38,7 +39,7 @@ final class GallerySettings {
             "Photo credits  ·  "+on("credit",true),"Fit entire image  ·  "+on("fit",false),
             "My photos  ·  "+p.getString("album","All albums"),
             "Show my filenames  ·  "+on("names",false),"Wi-Fi name  ·  "+on("ssid",false),"Controls and sources"};
-        new AlertDialog.Builder(a).setTitle("Cove Gallery").setItems(items,(d,i)->{
+        Popup.inputs(new AlertDialog.Builder(a).setTitle("Cove Gallery").setItems(items,(d,i)->{
             switch(i){
                 case 0:a.startSaver();break;
                 case 1:pick("Photo source",Gallery.SOURCES,"mode",0);break;
@@ -54,14 +55,14 @@ final class GallerySettings {
                 case 11:flip("names",false);break;
                 case 12:
                     if(p.getBoolean("ssid",false)||a.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION")==0)flip("ssid",false);
-                    else new AlertDialog.Builder(a).setTitle("Show Wi-Fi name?")
+                    else Popup.inputs(new AlertDialog.Builder(a).setTitle("Show Wi-Fi name?")
                         .setMessage("Android requires precise location permission to reveal the network name. Cove reads the name locally and does not request GPS coordinates. If hidden, the gallery shows Wi-Fi and signal strength.")
                         .setPositiveButton("Continue",(box,n)->a.requestPermissions(new String[]{"android.permission.ACCESS_COARSE_LOCATION","android.permission.ACCESS_FINE_LOCATION"},72))
-                        .setNegativeButton("Back",(box,n)->show()).show();
+                        .setNegativeButton("Back",(box,n)->show()).show());
                     break;
-                default:new AlertDialog.Builder(a).setTitle("Cove Gallery").setMessage("Only landscape photos appear. Left / Right browse photos. Play / Pause pauses the slideshow. OK or Back returns to Cove.\n\nOnline modes stream classic Chromecast images from Google-hosted links archived by Deirdre Connolly. Offline gallery includes Unsplash, NASA and The Met. Weather data by Open-Meteo (https://open-meteo.com), rounded and converted under CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. My photos stays on your TV.").setPositiveButton("Back",(box,n)->show()).show();
+                default:Popup.inputs(new AlertDialog.Builder(a).setTitle("Cove Gallery").setMessage("Only landscape photos appear. Left / Right, the wheel or a swipe changes the photo. Play / Pause, X, □, a right-click or a long press pauses. OK, Back, a click or a tap returns to Cove.\n\nOnline modes stream classic Chromecast images from Google-hosted links archived by Deirdre Connolly. Offline gallery includes Unsplash, NASA and The Met. Weather data by Open-Meteo (https://open-meteo.com), rounded and converted under CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. My photos stays on your TV.").setPositiveButton("Back",(box,n)->show()).show());
             }
-        }).setNegativeButton("Done",null).show();
+        }).setNegativeButton("Done",null).show());
     }
     private void tell(String m){Toast.makeText(a,m,Toast.LENGTH_LONG).show();}
     void albums(){
@@ -74,22 +75,22 @@ final class GallerySettings {
             List<String> entries=new ArrayList<>(names);entries.add(0,"All albums");
             a.runOnUiThread(()->{
                 if(a.isFinishing()||a.isDestroyed())return;
-                new AlertDialog.Builder(a).setTitle("My photos on this device").setItems(entries.toArray(new String[0]),(d,i)->{
+                Popup.inputs(new AlertDialog.Builder(a).setTitle("My photos on this device").setItems(entries.toArray(new String[0]),(d,i)->{
                     SharedPreferences.Editor e=p.edit().putInt("mode",5);
                     if(i==0)e.remove("album");else e.putString("album",entries.get(i));
                     e.apply();show();
-                }).show();
+                }).show());
             });
         }).start();
     }
     private void city(int units){
         EditText input=new EditText(a);input.setSingleLine();input.setHint("City or postal code");
-        new AlertDialog.Builder(a).setTitle("Weather location").setMessage("Open-Meteo receives the search and selected city coordinates.").setView(input)
+        Popup.inputs(new AlertDialog.Builder(a).setTitle("Weather location").setMessage("Open-Meteo receives the search and selected city coordinates.").setView(input)
             .setNegativeButton("Cancel",null).setPositiveButton("Search",(d,i)->{
                 String q=input.getText().toString().trim();if(q.isEmpty())return;
                 tell("Searching…");
                 new Thread(()->search(q,units)).start();
-            }).show();
+            }).show());
     }
     private void search(String q,int units){
         try{
@@ -107,10 +108,10 @@ final class GallerySettings {
             }
             a.runOnUiThread(()->{
                 if(a.isFinishing()||a.isDestroyed())return;
-                new AlertDialog.Builder(a).setTitle("Choose a city").setItems(labels,(d,j)->{
+                Popup.inputs(new AlertDialog.Builder(a).setTitle("Choose a city").setItems(labels,(d,j)->{
                     JSONObject h=hits.optJSONObject(j);
                     p.edit().putString("city",h.optString("name")).putFloat("lat",(float)h.optDouble("latitude")).putFloat("lon",(float)h.optDouble("longitude")).putInt("units",units).apply();show();
-                }).show();
+                }).show());
             });
         }catch(Exception e){a.runOnUiThread(()->tell("No location found. Check the city or connection."));}
     }

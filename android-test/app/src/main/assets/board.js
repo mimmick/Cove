@@ -446,4 +446,4 @@ function changeSite(a,n){
  if(n<0){apps=apps.filter(x=>x!==a);order=order.filter(x=>x!==a.id);fav=fav.filter(x=>x!==a.id);recent=recent.filter(x=>x!==a.id);delete groups[a.id]}
  else {a.design=n;const node=nodes.get(a);if(node)node.remove();nodes.delete(a)}
 }
-function syncSites(){if(native&&Cove.sites&&JSON.stringify(apps.filter(a=>a.site))!==JSON.stringify(JSON.parse(Cove.sites()).sort((a,b)=>a.name.localeCompare(b.name))))refresh()}
+function syncSites(){if(native&&Cove.sites&&JSON.stringify(apps.filter(a=>a.site))!==JSON.stringify(JSON.parse(Cove.sites()).sort(byName)))refresh()}

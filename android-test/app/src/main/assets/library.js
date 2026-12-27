@@ -65,7 +65,7 @@ const myList=(()=>{
   if(sorted&&lastFilter===filter)return sorted;
   lastFilter=filter;
   return sorted=saved.filter(t=>filter==='All'||filter==='Movies'&&t.type==='movie'||filter==='TV Shows'&&t.type==='series'||filter==='Watched'&&t.watched||filter.startsWith('#')&&t.group===filter.slice(1)).sort((a,b)=>Number(!!b.pinned)-Number(!!a.pinned)||
-   (view.sort==='A–Z'?a.name.localeCompare(b.name):view.sort==='Newest year'?(parseInt(b.year)||0)-(parseInt(a.year)||0):view.sort==='Unwatched first'?Number(!!a.watched)-Number(!!b.watched):0)||recency(b)-recency(a))
+   (view.sort==='A–Z'?byName(a,b):view.sort==='Newest year'?(parseInt(b.year)||0)-(parseInt(a.year)||0):view.sort==='Unwatched first'?Number(!!a.watched)-Number(!!b.watched):0)||recency(b)-recency(a))
  }
  const groups=()=>[...new Set(saved.map(t=>t.group).filter(Boolean))].sort();
  const filters=()=>['All','Movies','TV Shows','Watched',...groups().map(s=>'#'+s)];

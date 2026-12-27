@@ -39,9 +39,10 @@ final class VideoReports implements WebExtension.MessageDelegate,WebExtension.Po
         if(source!=p)return;
         source=null;moving=false;a.videoGone();
     }
-    boolean command(String op){
+    boolean command(String op){return command(op,0);}
+    boolean command(String op,int by){
         if(source==null)return false;
-        try{source.postMessage(new JSONObject().put("op",op));return true;}
+        try{source.postMessage(new JSONObject().put("op",op).put("by",by));return true;}
         catch(Exception closed){return false;}
     }
 }

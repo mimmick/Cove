@@ -40,6 +40,8 @@ final class PlayerRelease {
             if(current==null||!VERSION.matcher(current).matches())throw new IOException("Unknown installed browser version.");
             this.current=current;this.arch=arch;
         }
+        /** GitHub lists the newest first, so older pages cannot change the answer. */
+        boolean settled(){return published&&(best!=null||!newer);}
         void add(JSONArray page){
             for(int i=0;i<page.length();i++){
                 JSONObject r=page.optJSONObject(i);

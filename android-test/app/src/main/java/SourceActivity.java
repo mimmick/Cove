@@ -1,5 +1,6 @@
 package tv.cove.home;
 
+import tv.cove.input.Popup;
 import android.app.*;
 import android.os.Bundle;
 import android.content.pm.PackageManager;
@@ -44,9 +45,9 @@ public final class SourceActivity extends Activity {
             JSONObject t=list.getJSONObject(i);
             names[i]=t.getString("name")+"   ·   "+("series".equals(t.optString("type"))?"TV":"Movie")+"   "+t.optString("year");
         }
-        dialog=new AlertDialog.Builder(this).setTitle("My List  ·  Choose a title")
+        dialog=Popup.inputs(new AlertDialog.Builder(this).setTitle("My List  ·  Choose a title")
             .setItems(names,(d,i)->confirm(list.optJSONObject(i),true))
-            .setNegativeButton("Cancel",(d,i)->finish()).setOnCancelListener(d->finish()).show();
+            .setNegativeButton("Cancel",(d,i)->finish()).setOnCancelListener(d->finish()).show());
     }
     void back(boolean picker){
         if(!picker){finish();return;}
@@ -56,7 +57,7 @@ public final class SourceActivity extends Activity {
         if(title==null){missing();return;}
         String old=title.optString("url"),id=title.optString("id");
         String action=old.isEmpty()?"Set source":"Replace source";
-        dialog=new AlertDialog.Builder(this).setTitle(action+" for "+title.optString("name")+"?")
+        dialog=Popup.inputs(new AlertDialog.Builder(this).setTitle(action+" for "+title.optString("name")+"?")
             .setMessage(url+"\n\nOnly save a link you trust. Avoid private sign-in links.")
             .setNegativeButton(picker?"Back":"Cancel",(d,i)->back(picker))
             .setOnCancelListener(d->back(picker))
@@ -76,8 +77,9 @@ public final class SourceActivity extends Activity {
                     }
                 }catch(Exception ignored){}
                 missing();
-            }).show();
-        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+            }).show());
+        android.view.View safe=dialog.getButton(AlertDialog.BUTTON_NEGATIVE);
+        if(!safe.requestFocus())safe.post(safe::requestFocus);
     }
     @Override protected void onDestroy(){if(dialog!=null)dialog.dismiss();super.onDestroy();}
 }

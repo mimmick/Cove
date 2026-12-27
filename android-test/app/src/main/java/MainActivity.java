@@ -1,5 +1,6 @@
 package tv.cove.home;
 
+import tv.cove.input.Popup;
 import android.app.Activity;
 import android.os.Bundle;
 import android.content.*;
@@ -28,9 +29,9 @@ public class MainActivity extends Activity {
     }
     /** Words only. Cove never opens, downloads or changes anything for this. */
     private void homeGuide(){
-        new android.app.AlertDialog.Builder(this).setTitle("Make Cove your home screen")
+        Popup.inputs(new android.app.AlertDialog.Builder(this).setTitle("Make Cove your home screen")
             .setMessage("1.  Install TROYPOINT's Launcher Manager or TV Optimizer on this TV.\n\n2.  Open it. If it asks, allow USB debugging.\n\n3.  In its launcher options, choose Cove TV.")
-            .setPositiveButton("Close",null).show();
+            .setPositiveButton("Close",null).show());
     }
     private WebView web;
     private HoverBridge hoverBridge;
@@ -324,7 +325,11 @@ public class MainActivity extends Activity {
         gallery.close();gallery=null;web.requestFocus();arm();boardState(resumed);
     }
     @Override public boolean dispatchTouchEvent(MotionEvent event){
-        if(gallery!=null){if(event.getAction()==MotionEvent.ACTION_UP)dismissSaver();return true;}
+        if(gallery!=null){
+            int photo=gallery.touch(event);
+            if(photo==Gallery.LEAVE)dismissSaver();else if(photo!=0)gallery.control(photo);
+            return true;
+        }
         if(ready&&event.getActionMasked()==MotionEvent.ACTION_DOWN){
             stopStick();
             web.evaluateJavascript(event.isFromSource(InputDevice.SOURCE_MOUSE)?"inputDevice('mouse')":"inputDevice('touch')",null);
@@ -371,8 +376,8 @@ public class MainActivity extends Activity {
         android.widget.EditText text=new android.widget.EditText(this);
         text.setSingleLine();text.setHint(shows?"Show title or keyword":"Team, league or event");
         text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
-        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this).setTitle(shows?"Episode reminders":"Find a favorite").setView(text)
-            .setNegativeButton("Cancel",null).setPositiveButton(shows?"Add":"Search",(d,i)->web.evaluateJavascript("boardSearch("+js(text.getText().toString().trim())+")",null)).create();
+        android.app.AlertDialog dialog=Popup.inputs(new android.app.AlertDialog.Builder(this).setTitle(shows?"Episode reminders":"Find a favorite").setView(text)
+            .setNegativeButton("Cancel",null).setPositiveButton(shows?"Add":"Search",(d,i)->web.evaluateJavascript("boardSearch("+js(text.getText().toString().trim())+")",null)).create());
         text.setOnEditorActionListener((v,i,e)->{dialog.getButton(-1).performClick();return true;});
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         dialog.show();text.requestFocus();
@@ -452,7 +457,7 @@ public class MainActivity extends Activity {
                         p.edit().putBoolean("enabled",true).apply();watchSettings();
                     });
                 if(enabled)d.setNeutralButton("Access settings",(v,i)->watchSettings());
-                d.show();
+                Popup.inputs(d.show());
             });
         }
         String lastSession(SharedPreferences p){
@@ -631,9 +636,9 @@ public class MainActivity extends Activity {
                 if(cap==4096)text.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
                 text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(cap)});
                 text.setText(value);text.setSelectAllOnFocus(true);
-                android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(MainActivity.this)
+                android.app.AlertDialog dialog=Popup.inputs(new android.app.AlertDialog.Builder(MainActivity.this)
                     .setTitle(label).setView(text).setNegativeButton("Cancel",null)
-                    .setPositiveButton(cap==100?"Search":"Save",(d,i)->web.evaluateJavascript("myList.input("+js(text.getText().toString().trim())+")",null)).create();
+                    .setPositiveButton(cap==100?"Search":"Save",(d,i)->web.evaluateJavascript("myList.input("+js(text.getText().toString().trim())+")",null)).create());
                 text.setOnEditorActionListener((v,i,e)->{dialog.getButton(-1).performClick();return true;});
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
                 dialog.show();text.requestFocus();
@@ -803,7 +808,14 @@ public class MainActivity extends Activity {
                 stopStick();web.evaluateJavascript("inputDevice('mouse')",null);
             }
             long now=android.os.SystemClock.uptimeMillis();
-            if(gallery!=null){if(event.getActionMasked()==MotionEvent.ACTION_SCROLL)dismissSaver();return true;}
+            if(gallery!=null){
+                if(action==MotionEvent.ACTION_SCROLL){
+                    float turn=event.getAxisValue(MotionEvent.AXIS_VSCROLL);
+                    if(turn==0)turn=-event.getAxisValue(MotionEvent.AXIS_HSCROLL);
+                    if(turn!=0)gallery.control(turn<0?22:21);
+                }
+                return true;
+            }
             if(now-lastMouse>500){lastMouse=now;arm();}
         }
         return super.dispatchGenericMotionEvent(event);
@@ -825,7 +837,8 @@ public class MainActivity extends Activity {
             if(k==24||k==25||k==164||k==26||k==3)return super.dispatchKeyEvent(e);
             if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0){
                 consumed.add(by,k);
-                if(k==21||k==22||k==85)gallery.control(k);else dismissSaver();
+                int photo=Gallery.key(k);
+                if(photo!=0)gallery.control(photo);else dismissSaver();
             }
             return true;
         }

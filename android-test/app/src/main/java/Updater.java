@@ -1,5 +1,6 @@
 package tv.cove.home;
 
+import tv.cove.input.Popup;
 import android.app.*;
 import android.content.*;
 import android.content.pm.*;
@@ -67,15 +68,15 @@ final class Updater {
         String[] labels=new String[apps.size()+1];
         for(int i=0;i<apps.size();i++)labels[i]=apps.get(i).label;
         labels[apps.size()]="Edit repository address";
-        box("Versions • "+repo()).setItems(labels,(d,i)->{
+        Popup.inputs(box("Versions • "+repo()).setItems(labels,(d,i)->{
             if(i==apps.size())edit();else loadVersions(apps.get(i));
-        }).setNegativeButton("Close",null).show();
+        }).setNegativeButton("Close",null).show());
     }
     private void loadVersions(Release.App app){
         String source=repo();
         Release.Transfer task=new Release.Transfer();transfer=task;
-        AlertDialog loading=box("Finding stable releases…").setNegativeButton("Cancel",null)
-            .setOnCancelListener(d->task.stop()).show();
+        AlertDialog loading=Popup.inputs(box("Finding stable releases…").setNegativeButton("Cancel",null)
+            .setOnCancelListener(d->task.stop()).show());
         loading.getButton(-2).setOnClickListener(v->loading.cancel());
         worker.execute(()->{
             try{
@@ -99,18 +100,18 @@ final class Updater {
                 deliver(()->{
                     transfer=null;if(!loading.isShowing())return;loading.dismiss();
                     if(choices.isEmpty()){say("No compatible stable releases found");return;}
-                    box(app.label).setItems(labels,(dlg,index)->{
+                    Popup.inputs(box(app.label).setItems(labels,(dlg,index)->{
                         Release r=choices.get(index);
                         try{
                             if(r.tag.equals(current)){say("Already installed");return;}
                             if(current!=null&&!Release.newer(r.tag,current)){
-                                box("Older version").setMessage("Android blocks installing this older build over your current app. Cove keeps your app and data in place.")
-                                    .setPositiveButton("OK",null).show();return;
+                                Popup.inputs(box("Older version").setMessage("Android blocks installing this older build over your current app. Cove keeps your app and data in place.")
+                                    .setPositiveButton("OK",null).show());return;
                             }
-                            box("Install "+r.tag+"?").setMessage(source+" • "+size(r))
-                                .setNegativeButton("Cancel",null).setPositiveButton("Download",(v,k)->start(r)).show();
+                            Popup.inputs(box("Install "+r.tag+"?").setMessage(source+" • "+size(r))
+                                .setNegativeButton("Cancel",null).setPositiveButton("Download",(v,k)->start(r)).show());
                         }catch(IOException ex){say("Invalid version");}
-                    }).setNegativeButton("Back",(d,i)->versions()).show();
+                    }).setNegativeButton("Back",(d,i)->versions()).show());
                 });
             }catch(Exception ex){deliver(()->{transfer=null;if(loading.isShowing()){loading.dismiss();say(error(ex));}});}
         });
@@ -119,8 +120,8 @@ final class Updater {
         if(transfer!=null||waiting||installing){say("Finish the current update first.");return;}
         EditText input=new EditText(a);
         input.setSingleLine();input.setText(repo());input.selectAll();
-        AlertDialog dialog=box("Public GitHub repository").setMessage("Enter owner/repository. Only published stable releases are checked.")
-            .setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).show();
+        AlertDialog dialog=Popup.inputs(box("Public GitHub repository").setMessage("Enter owner/repository. Only published stable releases are checked.")
+            .setView(input).setNegativeButton("Cancel",null).setPositiveButton("Save",null).show());
         dialog.getButton(-1).setOnClickListener(v->{
             String s=input.getText().toString().trim().replaceFirst("^https://github[.]com/","").replaceFirst("/$","");
             if(!Release.valid(s)){input.setError("Use owner/repository");return;}
@@ -159,8 +160,8 @@ final class Updater {
             }catch(Exception e){
                 deliver(()->{
                     transfer=null;checking=false;
-                    if(manual)box("Check failed").setMessage(error(e))
-                        .setPositiveButton("Retry",(d,i)->check(true,only)).setNegativeButton("Close",null).show();
+                    if(manual)Popup.inputs(box("Check failed").setMessage(error(e))
+                        .setPositiveButton("Retry",(d,i)->check(true,only)).setNegativeButton("Close",null).show());
                 });
             }
         });
@@ -206,7 +207,7 @@ final class Updater {
         if(game!=null&&game.installed==null&&game.next==null&&!game.incomplete)
             text=only.label+" is not available to download yet. Try again later.";
         String title=game!=null?only.label:"Software updates";
-        if(updates.isEmpty()&&fresh==null){box(title).setMessage(text).setPositiveButton("Close",null).show();return;}
+        if(updates.isEmpty()&&fresh==null){Popup.inputs(box(title).setMessage(text).setPositiveButton("Close",null).show());return;}
         List<Release> offers=new ArrayList<>(updates);
         if(fresh!=null)offers.add(0,fresh);
         if(fresh!=null&&fresh.app==Release.App.PLAYER&&legacy)text+="\n\nPlayer installs separately. The original blue browser and its data will stay on the TV.";
@@ -227,28 +228,28 @@ final class Updater {
             for(int i=0;i<offers.size();i++)labels[i]=offers.get(i).app.label+" "+offers.get(i).tag;
             labels[offers.size()]="Cancel";
             prompt.setPositiveButton(updates.size()==2?"Update both":"Update all",(d,i)->start(updates.toArray(new Release[0])))
-                .setNeutralButton("Choose one",(d,i)->box("Choose an app")
-                    .setItems(labels,(dlg,k)->{if(k<offers.size())start(offers.get(k));}).show());
+                .setNeutralButton("Choose one",(d,i)->Popup.inputs(box("Choose an app")
+                    .setItems(labels,(dlg,k)->{if(k<offers.size())start(offers.get(k));}).show()));
         }
         if(!manual){
             CheckBox mute=new CheckBox(a);mute.setText("Hide future startup prompts");
             mute.setOnCheckedChangeListener((button,state)->hide(state));prompt.setView(mute);
         }
-        prompt.setMessage(text).show();
+        Popup.inputs(prompt.setMessage(text).show());
     }
     private void start(Release... queue){
         if(transfer!=null||waiting||installing)return;
         following.clear();following.addAll(Arrays.asList(queue));
         pending=following.poll();
         if(Build.VERSION.SDK_INT>=26&&!a.getPackageManager().canRequestPackageInstalls()){
-            box("Allow installs from Cove").setMessage("Select the current Cove launcher, allow installs, then press Back to continue.")
+            Popup.inputs(box("Allow installs from Cove").setMessage("Select the current Cove launcher, allow installs, then press Back to continue.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Open settings",(d,i)->{
                     try{
                         waiting=true;
                         a.startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                             Uri.parse("package:"+a.getPackageName())),SOURCES);
                     }catch(RuntimeException e){waiting=false;say("Allow installs for this launcher in Google TV settings, then check again.");}
-                }).show();
+                }).show());
             return;
         }
         download();
@@ -290,9 +291,9 @@ final class Updater {
         Release r=pending;
         final Uri uri=UpdateFile.uri(a,r.app);
         Release.Transfer task=new Release.Transfer();transfer=task;
-        progress=box(r.app.label+" "+r.tag)
+        progress=Popup.inputs(box(r.app.label+" "+r.tag)
             .setMessage("Checking local files…").setNegativeButton("Cancel",(d,i)->cancelDownload(task))
-            .setOnCancelListener(d->cancelDownload(task)).show();
+            .setOnCancelListener(d->cancelDownload(task)).show());
         worker.execute(()->{
             File file=UpdateFile.apk(a,r.app),part=new File(file.getPath()+".part.apk");
             try{
@@ -325,7 +326,7 @@ final class Updater {
                 if(!task.canceled)deliver(()->{
                     if(task!=transfer)return;
                     transfer=null;progress.dismiss();
-                    box(r.app.label+" was not installed").setMessage(error(e)).setPositiveButton("Close",null).show();
+                    Popup.inputs(box(r.app.label+" was not installed").setMessage(error(e)).setPositiveButton("Close",null).show());
                 });
             }finally{part.delete();}
         });

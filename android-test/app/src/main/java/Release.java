@@ -100,6 +100,12 @@ final class Release {
             for(Track t:tracks)if(t.app==app)return t;
             throw new IllegalArgumentException(app.label);
         }
+        /** GitHub lists the newest first, so older pages cannot change an answer. Only a version list needs them. */
+        boolean settled(){
+            if(history!=null)return false;
+            for(Track t:tracks)if(t.supported()&&(!t.seen||t.incomplete&&t.next==null))return false;
+            return true;
+        }
         void add(JSONArray page)throws IOException{
             for(int i=0;i<page.length();i++){
                 JSONObject r=page.optJSONObject(i);
@@ -145,8 +151,9 @@ final class Release {
         }
         void load(Catalog catalog,Cache cache)throws Exception{
             if(!valid(catalog.repo))throw new IOException("Check the GitHub repository name.");
+            int size=catalog.history==null?30:100;
             for(int page=1;page<=10;page++){
-                String api="https://api.github.com/repos/"+catalog.repo+"/releases?per_page=50&page="+page;
+                String api="https://api.github.com/repos/"+catalog.repo+"/releases?per_page="+size+"&page="+page;
                 HttpURLConnection c=connect(new URL(api),false);
                 try{
                     c.setRequestProperty("Accept","application/vnd.github+json");
@@ -163,10 +170,9 @@ final class Release {
                         if(page==1){cache.url=api;cache.etag=c.getHeaderField("ETag");cache.first=entries;}
                     }
                     catalog.add(entries);
-                    if(entries.length()<50)return;
+                    if(entries.length()<size||catalog.settled())return;
                 }finally{c.disconnect();}
             }
-            throw new IOException("Too many release pages.");
         }
         static boolean allowed(URL u){
             String h=u.getHost().toLowerCase(Locale.ROOT);

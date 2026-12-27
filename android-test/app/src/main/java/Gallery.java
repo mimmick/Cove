@@ -128,6 +128,30 @@ final class Gallery extends FrameLayout {
             postDelayed(this,30000);
         }
     };
+    static final int LEAVE=-1;
+    /** The gallery command for a key: 21 last photo, 22 next photo, 85 pause, or 0. */
+    static int key(int k){
+        switch(k){
+            case 21:case 88:case 89:case 92:case 102:return 21;
+            case 22:case 87:case 90:case 93:case 103:return 22;
+            case 62:case 79:case 85:case 86:case 99:case 126:case 127:return 85;
+            default:return 0;
+        }
+    }
+    private float downX,downY;
+    private boolean down,second;
+    /** A swipe changes the photo, a long press or right-click pauses, and a tap or click leaves. */
+    int touch(android.view.MotionEvent e){
+        if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN){
+            down=true;downX=e.getX();downY=e.getY();
+            second=(e.getButtonState()&android.view.MotionEvent.BUTTON_SECONDARY)!=0;
+        }else if(e.getActionMasked()==android.view.MotionEvent.ACTION_CANCEL)down=false;
+        if(e.getActionMasked()!=android.view.MotionEvent.ACTION_UP||!down)return 0;
+        down=false;
+        float x=e.getX()-downX,y=e.getY()-downY,far=48*getResources().getDisplayMetrics().density;
+        if(Math.abs(x)>=far&&Math.abs(x)>Math.abs(y))return x<0?22:21;
+        return second||e.getEventTime()-e.getDownTime()>=550?85:LEAVE;
+    }
     void control(int code){if(!closed)view.evaluateJavascript("control("+code+")",null);}
     void close(){closed=true;removeCallbacks(status);view.stopLoading();removeView(view);view.destroy();photos.clear();}
 }

@@ -1,5 +1,6 @@
 package tv.cove.browser;
 
+import tv.cove.input.Popup;
 import android.app.*;
 import android.graphics.*;
 import android.graphics.drawable.*;
@@ -320,10 +321,10 @@ public final class BrowserActivity extends Activity {
         home=icon(R.drawable.nav_home,shortcut==null?"Home":"Return to "+shortcutName,true,()->{if(sourceStart!=null)open(sourceStart);else open(shortcut==null?HOME:shortcut);});
         if(shortcut==null)home.setOnLongClickListener(v->{
             boolean blank=getPreferences(0).getBoolean("blank",false);
-            new AlertDialog.Builder(this).setTitle("Open on startup")
+            Popup.inputs(new AlertDialog.Builder(this).setTitle("Open on startup")
                 .setSingleChoiceItems(new String[]{"FMHY","Local start page"},blank?1:0,(d,i)->{
                     getPreferences(0).edit().putBoolean("blank",i==1).apply();d.dismiss();
-                }).show();return true;
+                }).show());return true;
         });
         icon(R.drawable.nav_reload,"Reload",true,()->{if(active){session.reload();browse();}});
         address=button(shortcut==null?"Search or enter a website":shortcutName,1,this::edit);
@@ -547,13 +548,13 @@ public final class BrowserActivity extends Activity {
         LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(22),dp(10),dp(22),0);
         TextView note=new TextView(this);note.setText("Choose a name for Home and Media. Hold OK on the saved tile to change its pattern.");
         panel.addView(note);panel.addView(name);
-        new AlertDialog.Builder(this).setTitle("Add website to Cove").setView(panel)
+        Popup.inputs(new AlertDialog.Builder(this).setTitle("Add website to Cove").setView(panel)
             .setNegativeButton("Cancel",null).setPositiveButton("Add tile",(dialog,which)->{
                 String label=name.getText().toString().trim();
                 if(label.isEmpty())label=android.net.Uri.parse(link).getHost();
                 android.content.Intent i=new android.content.Intent("tv.cove.PIN").setClassName("tv.cove.launcher","tv.cove.home.PinActivity").putExtra("url",link).putExtra("label",label);
                 try{startActivityForResult(i,6124);}catch(RuntimeException ex){message("Update Cove TV to 0.7.0 to save websites.");}
-            }).show();
+            }).show());
     }
     void startupReady(){
         if(!playerReady||!extensionReady||isFinishing()||isDestroyed()||active)return;
@@ -584,7 +585,7 @@ public final class BrowserActivity extends Activity {
     void options(){
         if(busy){message("Checking uBlock Origin…");return;}
         if(blocker!=null){
-            new AlertDialog.Builder(this).setTitle("uBlock Origin "+blocker.metaData.version)
+            Popup.inputs(new AlertDialog.Builder(this).setTitle("uBlock Origin "+blocker.metaData.version)
               .setItems(new String[]{"Open dashboard","Check for extension updates",blocker.metaData.enabled?"Disable blocking":"Enable blocking","Close"},(d,i)->{
                   if(i==0){
                       if(blocker.metaData.enabled && blocker.metaData.baseUrl.startsWith("moz-extension:"))open(blocker.metaData.baseUrl+"dashboard.html");
@@ -600,10 +601,10 @@ public final class BrowserActivity extends Activity {
                       busy=true;shield.setText("Updating…");
                       extensions.update(blocker).accept(e->{status(e==null?blocker:e);message(e==null?"Already up to date":"uBlock Origin updated");},err->{status(blocker);message("Update failed");});
                   }
-              }).show();return;
+              }).show());return;
         }
         getPreferences(0).edit().putBoolean("asked",true).apply();
-        new AlertDialog.Builder(this).setTitle("Install uBlock Origin?")
+        Popup.inputs(new AlertDialog.Builder(this).setTitle("Install uBlock Origin?")
           .setMessage("Download Raymond Hill’s signed extension from Mozilla (about 6 MB). It can read and change data on all sites, see tabs and navigation, block requests, change privacy settings and store filter lists. Lists update periodically. Applies only to Cove Browser.")
           .setNegativeButton("Not now",(d,i)->startHome()).setPositiveButton("Install",(d,i)->{
               busy=true;shield.setText("Installing…");
@@ -611,7 +612,7 @@ public final class BrowserActivity extends Activity {
                   if(e==null||!ID.equals(e.id)){failed();return;}
                   status(e);if(active)session.reload();else if(e.metaData.enabled)startHome();
               },err->{status(null);message("Install failed. Select uBlock to retry.");});
-          }).show();
+          }).show());
     }
     void edit(){
         if(shortcut!=null){controls();return;}
@@ -622,27 +623,14 @@ public final class BrowserActivity extends Activity {
         glass(entry);entry.setMinHeight(dp(50));entry.setHintTextColor(0xff66868d);
         entry.setHint("Search or enter a website");
         entry.setText(Address.editable(url));entry.selectAll();
-        AlertDialog dialog=new AlertDialog.Builder(this)
+        AlertDialog dialog=Popup.inputs(new AlertDialog.Builder(this)
             .setTitle(fastSearch?"DuckDuckGo Lite":"DuckDuckGo")
             .setView(entry).setPositiveButton("Go",null).setNegativeButton("Cancel",null)
-            .setNeutralButton(fastSearch?"Use standard":"Use Lite",null).create();
+            .setNeutralButton(fastSearch?"Use standard":"Use Lite",null).create());
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         dialog.show();entry.requestFocus();entry.selectAll();
         // A hardware keyboard can suppress automatic IME display. Allow an explicit reopen.
         entry.setOnClickListener(v->showKeyboard(entry));
-        dialog.setOnKeyListener((d,key,event)->{
-            if(key==KeyEvent.KEYCODE_BUTTON_B){
-                if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())dialog.cancel();
-                return true;
-            }
-            if(key!=KeyEvent.KEYCODE_BUTTON_A)return false;
-            if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled()){
-                View target=dialog.getCurrentFocus();
-                if(target==entry||target==null)showKeyboard(entry);
-                else target.performClick();
-            }
-            return true;
-        });
         Button mode=dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
         mode.setOnClickListener(v->{
             fastSearch=!fastSearch;
@@ -746,7 +734,23 @@ public final class BrowserActivity extends Activity {
     @Override public boolean dispatchTouchEvent(MotionEvent e){
         touched=!e.isFromSource(InputDevice.SOURCE_MOUSE);
         if(!touched)activity(true);
-        return super.dispatchTouchEvent(e);
+        if(bar.visible())armBar();
+        return touched&&pulled(e)||super.dispatchTouchEvent(e);
+    }
+    private float pull=-1;
+    private boolean pulling;
+    /** A finger cannot point at the top edge like a mouse, so pulling down from it opens the controls. */
+    private boolean pulled(MotionEvent e){
+        int action=e.getActionMasked();
+        if(action==MotionEvent.ACTION_DOWN){pulling=false;pull=!bar.visible()&&e.getY()<=dp(28)?e.getY():-1;}
+        if(pulling)return true;
+        if(action!=MotionEvent.ACTION_MOVE||pull<0||e.getPointerCount()>1||e.getY()-pull<dp(36))return false;
+        pull=-1;pulling=true;
+        // The page saw the finger land. Take that back, so it neither scrolls nor clicks.
+        MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);
+        super.dispatchTouchEvent(cancel);cancel.recycle();
+        if(full)strip.setEdge(true);else controls();
+        return true;
     }
     void showKeyboard(EditText entry){
         entry.requestFocus();
@@ -789,6 +793,31 @@ public final class BrowserActivity extends Activity {
             }
         }
         return super.dispatchGenericMotionEvent(e);
+    }
+    /** Play, pause and skip, for the media buttons of any remote, keyboard or headset. False when nothing here can answer. */
+    private boolean media(String op,int seconds){
+        if(videos.live())return videos.command(op,seconds);
+        MediaSession m=activeMedia;
+        if(m==null||!m.isActive())return false;
+        if(seconds>0)m.seekForward();else if(seconds<0)m.seekBackward();
+        else if(op.equals("toggle")?playing:op.equals("pause"))m.pause();else m.play();
+        return true;
+    }
+    private boolean mediaKey(int k,int repeats){
+        // Holding skip moves on in steps that can still be followed.
+        boolean first=repeats==0,step=repeats%5==0;
+        switch(k){
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:case KeyEvent.KEYCODE_HEADSETHOOK:return !first||media("toggle",0);
+            case KeyEvent.KEYCODE_MEDIA_PLAY:return !first||media("play",0);
+            case KeyEvent.KEYCODE_MEDIA_PAUSE:case KeyEvent.KEYCODE_MEDIA_STOP:return !first||media("pause",0);
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD:case KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD:return !step||media("seek",10);
+            case KeyEvent.KEYCODE_MEDIA_REWIND:case KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD:return !step||media("seek",-10);
+            case KeyEvent.KEYCODE_MEDIA_NEXT:case KeyEvent.KEYCODE_MEDIA_PREVIOUS:
+                if(activeMedia==null||!activeMedia.isActive())return false;
+                if(first){if(k==KeyEvent.KEYCODE_MEDIA_NEXT)activeMedia.nextTrack();else activeMedia.previousTrack();}
+                return true;
+            default:return false;
+        }
     }
     void stopMotion(){stopMotion(SystemClock.uptimeMillis());}
     void stopMotion(long at){arrows.clear();mover=NOBODY;pointer.stop(at);}
@@ -876,6 +905,7 @@ public final class BrowserActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent pressed){
         KeyEvent e=PadLayout.event(pressed);
         int k=e.getKeyCode(),by=e.getDeviceId();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
+        if(down&&mediaKey(k,e.getRepeatCount()))return true;
         if(!full&&typing(e)&&k!=KeyEvent.KEYCODE_MENU&&k!=KeyEvent.KEYCODE_F6&&k!=KeyEvent.KEYCODE_BUTTON_START){
             cancelHold();stopMotion();
             if(k==KeyEvent.KEYCODE_BUTTON_B||k==KeyEvent.KEYCODE_ESCAPE||k==KeyEvent.KEYCODE_BACK){
@@ -886,7 +916,8 @@ public final class BrowserActivity extends Activity {
                 }
                 return true;
             }
-            return super.dispatchKeyEvent(e);
+            // Without a PlayStation driver Android would turn ✕ into Back here.
+            return k==KeyEvent.KEYCODE_BUTTON_A&&e!=pressed||super.dispatchKeyEvent(e);
         }
         if(k==KeyEvent.KEYCODE_BUTTON_B)k=KeyEvent.KEYCODE_ESCAPE;
         if(k==KeyEvent.KEYCODE_NUMPAD_ENTER)k=KeyEvent.KEYCODE_ENTER;
@@ -895,7 +926,13 @@ public final class BrowserActivity extends Activity {
             return true;
         }
         if(k==KeyEvent.KEYCODE_BUTTON_START||k==KeyEvent.KEYCODE_F6)k=KeyEvent.KEYCODE_MENU;
-        if(k==KeyEvent.KEYCODE_BUTTON_Y)k=KeyEvent.KEYCODE_SEARCH;
+        if(k==KeyEvent.KEYCODE_BUTTON_Y&&!full)k=KeyEvent.KEYCODE_SEARCH;
+        if(full&&(k==KeyEvent.KEYCODE_BUTTON_X||k==KeyEvent.KEYCODE_BUTTON_L1||k==KeyEvent.KEYCODE_BUTTON_R1||k==KeyEvent.KEYCODE_BUTTON_Y)){
+            // Left alone, Android turns X into a click and Y into Back, which closed the video.
+            if(down&&k==KeyEvent.KEYCODE_BUTTON_X){if(e.getRepeatCount()==0&&!media("toggle",0)){activity(false);click();}}
+            else if(down&&k!=KeyEvent.KEYCODE_BUTTON_Y&&e.getRepeatCount()%5==0)media("seek",k==KeyEvent.KEYCODE_BUTTON_L1?-10:10);
+            return true;
+        }
         if(!full){
             boolean firstPress=down&&e.getRepeatCount()==0;
             if(k==KeyEvent.KEYCODE_BUTTON_L1||k==KeyEvent.KEYCODE_BUTTON_R1||k==KeyEvent.KEYCODE_FORWARD||
@@ -930,7 +967,9 @@ public final class BrowserActivity extends Activity {
         if(bar.visible()){
             if(down)armBar();
             if(k==KeyEvent.KEYCODE_DPAD_DOWN){if(first){captured.add(by,k);closeBar();}return true;}
-            return super.dispatchKeyEvent(e);
+            // After a finger, Android's fallback for A is what brings the focus back.
+            KeyEvent menu=e==pressed&&k==KeyEvent.KEYCODE_BUTTON_A&&toolbar.isInTouchMode()?e:PadLayout.menu(pressed);
+            return menu==null||super.dispatchKeyEvent(menu);
         }
         if(!active){
             if(first&&k==KeyEvent.KEYCODE_DPAD_UP){captured.add(by,k);controls();return true;}

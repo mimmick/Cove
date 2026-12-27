@@ -20,7 +20,21 @@ public final class PadLayout {
     /** The same event with that button, for views and system fallbacks further on. */
     public static KeyEvent event(KeyEvent e){
         int k=key(e);
-        return k==e.getKeyCode()?e:new KeyEvent(e.getDownTime(),e.getEventTime(),e.getAction(),k,e.getRepeatCount(),e.getMetaState(),
+        return k==e.getKeyCode()?e:as(e,k);
+    }
+    /** What a button does in a popup: the same event for other keys, null for buttons without a use there. */
+    public static KeyEvent menu(KeyEvent e){
+        if(!KeyEvent.isGamepadButton(e.getKeyCode()))return e;
+        switch(key(e)){
+            case KeyEvent.KEYCODE_BUTTON_A:return as(e,KeyEvent.KEYCODE_DPAD_CENTER);
+            case KeyEvent.KEYCODE_BUTTON_B:return as(e,KeyEvent.KEYCODE_BACK);
+            case KeyEvent.KEYCODE_BUTTON_L1:return as(e,KeyEvent.KEYCODE_PAGE_UP);
+            case KeyEvent.KEYCODE_BUTTON_R1:return as(e,KeyEvent.KEYCODE_PAGE_DOWN);
+            default:return null;
+        }
+    }
+    private static KeyEvent as(KeyEvent e,int k){
+        return new KeyEvent(e.getDownTime(),e.getEventTime(),e.getAction(),k,e.getRepeatCount(),e.getMetaState(),
             e.getDeviceId(),0,e.getFlags(),e.getSource());
     }
     // Without a driver, Android numbers PlayStation buttons in the order the controller sends them. Only then is there a C button.
