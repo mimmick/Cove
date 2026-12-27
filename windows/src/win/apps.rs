@@ -72,10 +72,25 @@ fn banner(data: &[u8]) -> Option<(String, String)> {
     let image = DynamicImage::ImageRgb8(image::load_from_memory(data).ok()?.resize_exact(480, 270, FilterType::Triangle).to_rgb8());
     Some((png(&image, ImageFormat::Jpeg)?, edge(&image)?))
 }
+/// Windows puts an icon that is too small for the size asked in the middle of a thin frame.
+fn framed(i: &RgbaImage) -> bool {
+    let (side, middle) = (i.width(), i.width() / 4..i.width() * 3 / 4);
+    let line = |y: u32| middle.clone().all(|x| i.get_pixel(x, y)[3] > 0);
+    let clear = |y: u32| middle.clone().all(|x| i.get_pixel(x, y)[3] == 0);
+    (0..4).any(line) && (side - 4..side).any(line) && clear(8) && clear(side - 9)
+}
 fn icon(item: &IShellItem) -> Option<String> {
+    let mut image = drawn(item, 128)?;
+    if framed(&image) {
+        if let Some(small) = drawn(item, 48) {
+            image = image::imageops::resize(&small, 96, 96, FilterType::CatmullRom);
+        }
+    }
+    png(&DynamicImage::ImageRgba8(image), ImageFormat::Png)
+}
+fn drawn(item: &IShellItem, side: i32) -> Option<RgbaImage> {
     unsafe {
         let maker: IShellItemImageFactory = item.cast().ok()?;
-        let side = 128;
         let map = maker.GetImage(SIZE { cx: side, cy: side }, SIIGBF_ICONONLY).ok()?;
         let screen = GetDC(None);
         let mut info = BITMAPINFO::default();
@@ -97,7 +112,7 @@ fn icon(item: &IShellItem) -> Option<String> {
                 a => for c in &mut p[..3] { *c = (u32::from(*c) * 255 / u32::from(a)).min(255) as u8 },
             }
         }
-        png(&DynamicImage::ImageRgba8(RgbaImage::from_raw(side as u32, side as u32, pixels)?), ImageFormat::Png)
+        RgbaImage::from_raw(side as u32, side as u32, pixels)
     }
 }
 fn steam_folder() -> Option<PathBuf> {
@@ -216,7 +231,19 @@ pub fn files(folder: &windows::core::GUID, kinds: &[&str], most: usize) -> Vec<P
 
 #[cfg(test)]
 mod tests {
-    use super::skipped;
+    use super::{framed, skipped};
+    #[test]
+    fn sees_the_frame_around_small_icons() {
+        let mut i = image::RgbaImage::new(128, 128);
+        for n in 0..128 {
+            for (x, y) in [(n, 0), (n, 127), (0, n), (127, n)] {
+                i.put_pixel(x, y, image::Rgba([200, 200, 200, 90]));
+            }
+        }
+        assert!(framed(&i));
+        assert!(!framed(&image::RgbaImage::new(128, 128)));
+        assert!(!framed(&image::RgbaImage::from_pixel(128, 128, image::Rgba([1, 2, 3, 255]))));
+    }
     #[test]
     fn leaves_out_what_is_not_an_app() {
         for (n, i) in [("Uninstall Foo", "foo.exe"), ("Foo Website", "x"), ("Help", "C:\\a\\help.chm"), ("Services", "{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\services.msc")] {

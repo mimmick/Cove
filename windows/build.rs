@@ -62,6 +62,9 @@ fn main() {
         ("<title>Cove TV</title>", "<title>Cove</title><script src=\"bridge.js\"></script>"),
         ("<style id=\"sharedStyles\">", "<link rel=\"stylesheet\" href=\"windows.css\"><style id=\"sharedStyles\">"),
         ("\nrefresh()\n</script>", "\n</script><script src=\"windows.js\"></script>"),
+        ("'No launchable apps found.'", "Cove.appsRevision()?'No launchable apps found.':'Looking for your apps…'"),
+        // Work tools are often called emulators too.
+        ("|ppsspp|emulator|", "|ppsspp|pcsx2|rpcs3|ryujinx|cemu|xemu|bluestacks|"),
         ("OK to check Cove TV and browser updates", "OK to check for updates"),
         font,
     ]);
