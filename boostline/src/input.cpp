@@ -172,10 +172,16 @@ void Input::releaseAll() {
 }
 // Many pads send a button along with an analogue trigger, and some have only the button. Either way it is one control.
 float Pad::trigger(Axis a) const { return analogTriggers ? axes[a] : keyDown(a == AX_LT ? key::BTN_L2 : key::BTN_R2) ? 1.f : 0.f; }
+// Right shift boosts next to the button of a remote that shares its column, unless it has been given something else to do
+static bool spare(uint16_t c) {
+    for (auto& a : cfg.bind) for (uint16_t b : a) if (b == c) return false;
+    return true;
+}
 float Pad::read(uint16_t c) const {
     if (!c) return 0;
     if (c == key::BTN_L2 || c == key::BTN_R2) c = axisCode(c == key::BTN_L2 ? AX_LT : AX_RT, 1);
-    if (!(c & AXIS_FLAG)) return keyDown(c) || (c == key::DPAD_CENTER && (keyDown(key::ENTER) || keyDown(key::NUM_ENTER))) ? 1.f : 0.f;  // some remotes send Enter for OK
+    if (!(c & AXIS_FLAG)) return keyDown(c) || (c == key::DPAD_CENTER && (keyDown(key::ENTER) || keyDown(key::NUM_ENTER))) ||  // some remotes send Enter for OK
+        (c == key::MEDIA_PLAY_PAUSE && keyDown(key::SHIFT_R) && spare(key::SHIFT_R)) ? 1.f : 0.f;
     int a = c >> 1 & 7;
     if (a >= AX_COUNT) return 0;
     float v = a >= AX_LT ? trigger(Axis(a)) : axes[a];
@@ -210,10 +216,10 @@ void bindName(uint16_t c, char* out, int n) {
     if (c >= 7 && c <= 16) { snprintf(out, n, "%c", '0' + c - 7); return; }
     static const struct { uint16_t c; const char* s; } t[] = {
         {DPAD_UP, "D-pad up"}, {DPAD_DOWN, "D-pad down"}, {DPAD_LEFT, "D-pad left"}, {DPAD_RIGHT, "D-pad right"},
-        {DPAD_CENTER, "OK"}, {SHIFT_L, "Shift"}, {60, "R-Shift"}, {TAB, "Tab"}, {SPACE, "Space"}, {ENTER, "Enter"},
+        {DPAD_CENTER, "OK"}, {SHIFT_L, "Shift"}, {SHIFT_R, "R-Shift"}, {TAB, "Tab"}, {SPACE, "Space"}, {ENTER, "Enter"},
         {MENU, "Menu"}, {MEDIA_PLAY_PAUSE, "Play/Pause"}, {BTN_A, "A / Cross"}, {BTN_B, "B / Circle"},
         {BTN_X, "X / Square"}, {BTN_Y, "Y / Triangle"}, {BTN_L1, "L1 / LB"}, {BTN_R1, "R1 / RB"}, {BTN_L2, "L2 button"},
-        {BTN_R2, "R2 button"}, {BTN_L3, "L3"}, {BTN_R3, "R3"}, {BTN_SELECT, "Select"}, {CTRL_L, "Ctrl"}, {114, "R-Ctrl"},
+        {BTN_R2, "R2 button"}, {BTN_L3, "L3"}, {BTN_R3, "R3"}, {BTN_SELECT, "Select"}, {CTRL_L, "Ctrl"}, {CTRL_R, "R-Ctrl"},
         {57, "Alt"}, {87, "Next"}, {88, "Previous"}, {89, "Rewind"}, {90, "Fast fwd"}, {166, "Channel up"},
         {167, "Channel down"}, {183, "Red"}, {184, "Green"}, {185, "Yellow"}, {186, "Blue"}};
     for (auto& e : t) if (e.c == c) { snprintf(out, n, "%s", e.s); return; }

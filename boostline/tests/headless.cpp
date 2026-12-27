@@ -56,7 +56,7 @@ int main() {
     press(key::BTN_B); press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("09-help"); press(key::BTN_B);
     press(key::DPAD_UP); press(key::DPAD_UP); press(key::DPAD_UP); press(key::DPAD_UP); press(key::BTN_A); press(key::BTN_A);
     run(1.3f, true); shot("10-countdown");
-    input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); input.push({now, key::BTN_B, true, 1});
+    input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); input.push({now, key::BTN_R1, true, 1});
     run(2.6f, true); shot("11-kickoff"); run(.8f, true); shot("12-drive");
     input.push({now, uint16_t(AXIS_FLAG | AX_LX), true, .7f}); run(1, true); shot("13-turn");
     press(key::BTN_Y); run(.8f, true); shot("14-carcam");
@@ -323,9 +323,9 @@ int main() {
 
         fresh(M_FREE);
         tap(XB, key::BTN_X); axis(XB, AX_RT, 1); axis(XB, AX_LX, .8f);
-        axis(PS, AX_LX, .02f); axis(PS, AX_RT, 1); key(PS, key::BTN_B, true);
+        axis(PS, AX_LX, .02f); axis(PS, AX_RT, 1); key(PS, key::BTN_R1, true);
         check(input.action(A_STEER_R) > .7f && !input.held(A_BOOST), "one car: a second gamepad neither disturbs nor drives");
-        axis(XB, AX_LX, 0); axis(XB, AX_RT, 0); key(PS, key::BTN_B, false); axis(PS, AX_RT, 0); run(.7f); tap(PS, key::BTN_X); axis(PS, AX_LX, -.9f);
+        axis(XB, AX_LX, 0); axis(XB, AX_RT, 0); key(PS, key::BTN_R1, false); axis(PS, AX_RT, 0); run(.7f); tap(PS, key::BTN_X); axis(PS, AX_LX, -.9f);
         check(input.action(A_STEER_L) > .8f, "it takes over once the first is at rest");
         axis(PS, AX_LX, 0); key(KB, key::W, true); key(KB, key::DPAD_LEFT, true);
         check(input.held(A_THROTTLE) && input.held(A_STEER_L) && input.kind == KEYBOARD, "the keyboard takes over, and its arrows are not a remote's");
@@ -379,6 +379,26 @@ int main() {
         }
         check(unshift(97) == key::BTN_A && unshift(105) == key::BTN_START && unshift(103) == key::BTN_R2, "a PlayStation pad without its driver");
         deviceInfo = nullptr; deviceList = nullptr; input = Input(); cfg.defaults(); g.numPlayers = 1;
+    }
+    {  // The default buttons of 1.23, and what becomes of those in a file from 1.22
+        auto older = [](void (*change)()) {
+            cfg.defaults(); const uint16_t was[] = {key::BTN_A, key::BTN_B, key::BTN_X, key::BTN_X, key::BTN_L1, key::BTN_R1};
+            for (int k = 0; k < 6; k++) cfg.bind[A_JUMP + k][0] = was[k];
+            cfg.bind[A_SLIDE][2] = cfg.bind[A_AIRROLL][2] = 0; change(); cfg.save();
+            FILE* f = fopen("/tmp/settings.bin", "r+b"); uint32_t m = 0; if (fread(&m, 4, 1, f) == 1) { m--; rewind(f); fwrite(&m, 4, 1, f); } fclose(f);
+            Settings t; t.load("/tmp"); return t;
+        };
+        Settings fresh; fresh.defaults();
+        const Settings plain = older([] {}), own = older([] { cfg.bind[A_BOOST][0] = key::BTN_Y; });
+        const bool moved = !memcmp(plain.bind, fresh.bind, sizeof fresh.bind), kept = own.bind[A_BOOST][0] == key::BTN_Y && own.bind[A_SLIDE][0] == key::BTN_X && own.bind[A_ROLL_L][0] == key::BTN_L1;
+        cfg.defaults(); cfg.bind[A_BOOST][0] = key::BTN_B; cfg.bind[A_SLIDE][0] = cfg.bind[A_AIRROLL][0] = key::BTN_X; cfg.bind[A_ROLL_L][0] = key::BTN_L1; cfg.bind[A_ROLL_R][0] = key::BTN_R1; cfg.save();
+        Settings back; back.load("/tmp"); const bool chosen = back.bind[A_BOOST][0] == key::BTN_B;
+        cfg.defaults(); cfg.save(); Pad p{};
+        auto does = [&](uint16_t c, Action a) { p.keys[c >> 5] |= 1u << (c & 31); const bool on = p.action(a) > 0; p.keys[c >> 5] = 0; return on; };
+        const bool keys = does(key::ENTER, A_JUMP) && does(key::DPAD_CENTER, A_JUMP) && does(key::SHIFT_R, A_BOOST) && does(key::MEDIA_PLAY_PAUSE, A_BOOST) && does(key::CTRL_R, A_SLIDE) && does(key::CTRL_R, A_AIRROLL) &&
+            does(key::BTN_R1, A_BOOST) && does(key::BTN_L1, A_SLIDE) && does(key::BTN_L1, A_AIRROLL) && does(key::BTN_X, A_ROLL_L) && does(key::BTN_B, A_ROLL_R) && !does(key::BTN_B, A_BOOST);
+        cfg.bind[A_REAR][2] = key::SHIFT_R; const bool given = !does(key::SHIFT_R, A_BOOST) && does(key::SHIFT_R, A_REAR); cfg.defaults();
+        printf("%s the new default buttons, and buttons of one's own stay %d%d%d%d%d\n", moved && kept && chosen && keys && given ? "ok  " : "FAIL", moved, kept, chosen, keys, given);
     }
     {  // Bots that keep up with the player: opponents get a little better after goals of theirs, and worse after goals against them
         cfg.defaults(); input.releaseAll(); g.numPlayers = 1; g.autopilot = false; g.screen = SC_NONE; g.start(M_MATCH);

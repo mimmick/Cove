@@ -6,7 +6,7 @@
 Settings cfg;
 static char path[512];
 constexpr uint32_t magic(int version, int count) { return 0x424c0000 + version + (count << 8) + (A_COUNT << 16); }
-constexpr uint32_t MAGIC = magic(2, S_COUNT);
+constexpr uint32_t MAGIC = magic(3, S_COUNT);  // 3: the default buttons of 1.23
 constexpr int FIRST_COUNT = 26;  // settings in 1.3, the first version of this format
 // Files from 1.0 to 1.2: no look deadzone, and other defaults for the camera and sticks
 constexpr int OLD_COUNT = 25;
@@ -34,18 +34,18 @@ void Settings::defaults() {
 
 void Settings::defaultBinds() {
     using namespace key;
-    // Columns: gamepad, keyboard, TV remote
+    // Columns: gamepad, keyboard, TV remote. Enter does what OK does, and right shift what Play/Pause does, see Pad::read
     const uint16_t d[A_COUNT][BIND_SLOTS] = {
         {axisCode(AX_RT, +1), W, DPAD_UP},      // Throttle
         {axisCode(AX_LT, +1), S, DPAD_DOWN},    // Reverse
         {axisCode(AX_LX, -1), A, DPAD_LEFT},    // Steer left
         {axisCode(AX_LX, +1), D, DPAD_RIGHT},   // Steer right
         {BTN_A, SPACE, DPAD_CENTER},            // Jump
-        {BTN_B, SHIFT_L, MEDIA_PLAY_PAUSE},     // Boost
-        {BTN_X, CTRL_L, 0},                     // Powerslide
-        {BTN_X, CTRL_L, 0},                     // Air roll (hold)
-        {BTN_L1, Q, 0},                         // Air roll left
-        {BTN_R1, E, 0},                         // Air roll right
+        {BTN_R1, SHIFT_L, MEDIA_PLAY_PAUSE},    // Boost
+        {BTN_L1, CTRL_L, CTRL_R},               // Powerslide
+        {BTN_L1, CTRL_L, CTRL_R},               // Air roll (hold)
+        {BTN_X, Q, 0},                          // Air roll left
+        {BTN_B, E, 0},                          // Air roll right
         {axisCode(AX_LY, +1), S, DPAD_DOWN},    // Nose up
         {axisCode(AX_LY, -1), W, DPAD_UP},      // Nose down
         {axisCode(AX_LX, -1), A, DPAD_LEFT},    // Yaw left
@@ -59,6 +59,18 @@ void Settings::defaultBinds() {
         {BTN_SELECT, R, 0},                     // Reset ball (free play)
     };
     memcpy(bind, d, sizeof bind);
+}
+
+// Up to 1.22 boost was on B, sliding on X and the air rolls on the shoulder buttons. Whoever still has all of that gets the new buttons
+static void newButtons(Settings& t, const Settings& now) {
+    using namespace key;
+    static const uint16_t old[] = {BTN_A, BTN_B, BTN_X, BTN_X, BTN_L1, BTN_R1};
+    bool same = true;
+    for (int k = 0; k < 6; k++) same &= t.bind[A_JUMP + k][0] == old[k];
+    for (int k = 0; k < 6 && same; k++) t.bind[A_JUMP + k][0] = now.bind[A_JUMP + k][0];
+    bool taken = false;
+    for (auto& a : t.bind) for (uint16_t b : a) taken |= b == CTRL_R;
+    for (int a = A_SLIDE; a <= A_AIRROLL; a++) if (!taken && !t.bind[a][2]) t.bind[a][2] = CTRL_R;
 }
 
 void Settings::load(const char* dir) {
@@ -77,7 +89,7 @@ void Settings::load(const char* dir) {
         for (int k = OLD_COUNT; k < S_COUNT; k++) t.v[k] = v[k];
     } else {
         const int n = m >> 8 & 0xff;  // a file from an earlier version has fewer: the rest keep their defaults
-        got = got && n >= FIRST_COUNT && n <= S_COUNT && m == magic(2, n);
+        got = got && n >= FIRST_COUNT && n <= S_COUNT && (m == magic(2, n) || m == magic(3, n));
         memcpy(t.v, v, sizeof v);
         got = got && fread(t.v, 4, n, f) == size_t(n) && fread(t.bind, sizeof t.bind, 1, f) == 1;
     }
@@ -88,6 +100,7 @@ void Settings::load(const char* dir) {
               t.i(S_MSAA) >= 0 && t.i(S_MSAA) < 3 && t.i(S_TEAM_SIZE) >= 0 && t.i(S_TEAM_SIZE) < MAX_CARS / 2 &&
               t.i(S_BODY) >= 0 && t.i(S_BODY) < NUM_BODIES && t.i(S_BOT_SKILL) >= 0 && t.i(S_BOT_SKILL) < BOT_SKILLS && t.i(S_SPLIT) >= 0 && t.i(S_SPLIT) < 2 && fabsf(t.v[S_FORM]) <= 1 &&
               t.i(S_HDR) >= 0 && t.i(S_HDR) < 3 && t.i(S_SMOOTH) >= 0 && t.i(S_SMOOTH) < 2 && t.i(S_STEP) >= 0 && t.i(S_STEP) < 4 && t.i(S_REPLAYS) >= 0 && t.i(S_REPLAYS) < 2 && t.i(S_ARENA) >= 0 && t.i(S_ARENA) < ARENAS;
+        if (ok && m != magic(3, m >> 8 & 0xff)) newButtons(t, *this);
         if (ok) *this = t;
     }
     fclose(f);
