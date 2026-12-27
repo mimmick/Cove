@@ -23,6 +23,17 @@ void addWheel(MeshBuilder& b, int N, V3 at, float r, float wide, float to, bool 
         }
     }
 }
+// The same from far away, a few pixels high: a tyre with a ring of light on the side that shows
+void addFarWheel(MeshBuilder& b, V3 at, float r, float wide, float to, bool both) {
+    constexpr int N = 5;
+    auto P = [&](int i, float rad, float y) { const float t = 2 * float(M_PI) * i / N; return at + V3(cosf(t) * rad * r, y * wide, sinf(t) * rad * r); };
+    for (int i = 0; i < N; i++) b.quad(P(i, 1.04f, -5.4f), P(i + 1, 1.04f, -5.4f), P(i + 1, 1.04f, 5.4f), P(i, 1.04f, 5.4f), P(i, 1, 0) + P(i + 1, 1, 0) - at * 2, TYRE);
+    for (float q : {to, -to}) {
+        if (q != to && !both) break;  // that one is under the car
+        for (int i = 0; i < N; i++) b.quad(P(i, 1.04f, 5.4f * q), P(i + 1, 1.04f, 5.4f * q), P(i + 1, .7f, 6.6f * q), P(i, .7f, 6.6f * q), {0, q, 0}, STRIP);
+        for (int i = 2; i < N; i++) b.tri(P(0, .7f, 6.5f * q), P(i - 1, .7f, 6.5f * q), P(i, .7f, 6.5f * q), {0, q, 0}, SIDE);
+    }
+}
 void buildWheel(MeshBuilder& b, Garage& g) {
     auto wheel = [&](int N, bool both) { b.begin(1 / CAR_SCALE); addWheel(b, N, {}, 15, 1, 1, both); return b.end(); };
     g.wheel = wheel(10, false);
@@ -71,16 +82,16 @@ void buildGarage(MeshBuilder& b, Garage& g) {
             Mesh m = buildVehicle(b, i, level);
             if (level == VEHICLE_LEVELS - 1) {  // from far away its wheels are part of it
                 if (i >= FIRST_ODD) {
-                    for (const OddWheel& o : ODD[i - FIRST_ODD]) if (o.rad) addWheel(b, 6, {o.x, o.y, o.rad - 17}, o.rad, o.wide, 1, true);
+                    for (const OddWheel& o : ODD[i - FIRST_ODD]) if (o.rad) addFarWheel(b, {o.x, o.y, o.rad - 17}, o.rad, o.wide, 1, true);
                 } else if (i >= FIRST_CYCLE) {
                     const CycleWheels& c = CYCLES[i - FIRST_CYCLE];
-                    addWheel(b, 6, {c.frontX, 0, c.frontRad - 17}, c.frontRad, c.frontWide, 1, true);
-                    addWheel(b, 6, {c.backX, 0, c.backRad - 17}, c.backRad, c.backWide, 1, true);
+                    addFarWheel(b, {c.frontX, 0, c.frontRad - 17}, c.frontRad, c.frontWide, 1, true);
+                    addFarWheel(b, {c.backX, 0, c.backRad - 17}, c.backRad, c.backWide, 1, true);
                 } else {
                     const CarShape s = physics::shape(i);
                     for (float q : {-1.f, 1.f}) {
-                        addWheel(b, 6, {s.frontWheel.x, q * (s.size.y / 2 - 5.5f), s.frontRad - 17}, s.frontRad, s.frontRad / 15, q, false);
-                        addWheel(b, 6, {s.backWheel.x, q * (s.size.y / 2 - 5.5f), s.backRad - 17}, s.backRad, s.backRad / 15, q, false);
+                        addFarWheel(b, {s.frontWheel.x, q * (s.size.y / 2 - 5.5f), s.frontRad - 17}, s.frontRad, s.frontRad / 15, q, false);
+                        addFarWheel(b, {s.backWheel.x, q * (s.size.y / 2 - 5.5f), s.backRad - 17}, s.backRad, s.backRad / 15, q, false);
                     }
                 }
                 for (size_t k = m.first + m.count; k < b.out.size(); k++) b.out[k].nx = b.out[k].ny = b.out[k].nz = 0;

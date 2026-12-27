@@ -62,9 +62,10 @@ inline float driftBite(float t) { return .5f + .37f * smooth(clampf(t / 1.8f, 0,
 // A drift of at least this many seconds, on the clock of whoever plays, gives a burst of speed as it ends. It grows until
 // a drift is DRIFT_FULL long, and the sparks change colour at these times
 constexpr float DRIFT_PAYS = 1.5f, DRIFT_MORE = 2.3f, DRIFT_FULL = 3.2f;
+constexpr float EARNED = .5f;  // how much drifts, tricks and waiting give, against what they once did. Pads and slipstreams are worth the more for it
 inline float driftKick(float t) {  // speed at once. t as above
     const float s = t / tempo;
-    return s < DRIFT_PAYS ? 0 : lerpf(90, 260, clampf((s - DRIFT_PAYS) / (DRIFT_FULL - DRIFT_PAYS), 0, 1));
+    return s < DRIFT_PAYS ? 0 : EARNED * lerpf(90, 260, clampf((s - DRIFT_PAYS) / (DRIFT_FULL - DRIFT_PAYS), 0, 1));
 }
 inline float driftStick(float arc) { return clampf(arc < DRIFT_MID ? (arc - DRIFT_MID) / (DRIFT_MID - DRIFT_WIDE) : (arc - DRIFT_MID) / (DRIFT_TIGHT - DRIFT_MID), -1, 1); }
 constexpr int MAX_CASTS = 3;       // tricks in one jump

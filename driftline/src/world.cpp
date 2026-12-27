@@ -569,6 +569,140 @@ struct Builder {
         }
     }
     // What belongs to one sample of it
+    // Round a road that turns over there is a cage: by turns of wire mesh and of glass. It hides nothing that is far away,
+    // and shows which way is up and how fast you are going, where no ground does
+    enum { NONE, WIRE, GLASS };
+    static constexpr int BAYS = 10;  // from one side to the other
+    std::vector<uint8_t> caged;      // for every third sample
+    bool inside(const Sample& k) const {  // whether no other piece of the track runs through it. The road itself may well: it curls up in front, and over
+        const float R = k.half + 260;
+        auto hits = [&](const Sample& q) {
+            for (float e : {-1.f, 0.f, 1.f}) {
+                const V3 d = q.pos + q.r * (e * q.half) - k.pos;
+                const float x = dot(d, k.r) / R, z = dot(d, k.u) / (R * .82f);
+                if (fabsf(dot(d, k.f)) < 300 && z > .12f && x * x + z * z < 1) return true;
+            }
+            return false;
+        };
+        for (const Sample& q : t.sample) if (hits(q)) return false;
+        for (const Cut& c : t.cuts) for (const Sample& q : c.sample) if (hits(q)) return false;
+        return true;
+    }
+    int cageAt(int i) {
+        if (caged.empty()) {
+            caged.assign(n / 3, NONE);
+            for (int j = 0; j < n / 3; j++) {
+                bool all = true;
+                for (int e = 0; e <= 3; e++) { const Sample& k = t.sample[t.wrap(j * 3 + e)]; all &= k.flags & TF_MAG && walled(k, -1) && walled(k, 1); }
+                if (all && inside(t.sample[j * 3])) caged[j] = j / 12 & 1 ? GLASS : WIRE;
+            }
+        }
+        return i / 3 < n / 3 ? caged[i / 3] : NONE;
+    }
+    V3 onCage(int i, int bay, float in = 0) const {
+        const Sample& k = t.sample[t.wrap(i)];
+        const float R = k.half + 166 - in, a = float(M_PI) * bay / BAYS;
+        return P(k, -cosf(a) * R, sinf(a) * R * .82f - 60);
+    }
+    void cage(int i) {
+        const int kind = cageAt(i);
+        if (!kind) return;
+        const V3 mid = (P(t.sample[i], 0, 300) + P(t.sample[t.wrap(i + 3)], 0, 300)) * .5f;
+        // A strip between two places on it, as wide as w, that shows from inside and outside
+        auto wire = [&](V3 a, V3 c, float w, uint32_t col) {
+            const V3 in = norm(mid - (a + c) * .5f), side = norm(cross(c - a, in)) * w;
+            for (float e : {-1.f, 1.f}) b.quad(a - side, a + side, c + side, c - side, in * e, col);
+        };
+        for (int j = 1; j < BAYS; j++) {  // rails from hoop to hoop, a few of them alight
+            const bool bright = j == 2 || j == BAYS / 2 || j == BAYS - 2;
+            if (!bright && (rough || kind == GLASS && j & 1)) continue;
+            wire(onCage(i, j), onCage(i + 3, j), bright ? 13 : 8, bright ? lit(j == 2 ? left : j == BAYS / 2 ? th.accent : right) : rgba(mix(0x4a4488, th.cold, .3f)));
+        }
+        if (i % 9 == 6 && !rough) for (int j = 0; j < BAYS; j++) wire(onCage(i, j), onCage(i, j + 1), 12, lit(mix(left, right, (j + .5f) / BAYS)));  // a thin hoop between the thick ones
+        if (kind == WIRE)
+            for (int j = 0; j < BAYS; j++) {
+                const uint32_t col = lit(mix(mix(left, right, (j + .5f) / BAYS), CONCRETE, .5f));
+                const V3 p = onCage(i, j, 4), q = onCage(i, j + 1, 4), r = onCage(i + 3, j + 1, 4), o = onCage(i + 3, j, 4);
+                const V3 pq = (p + q) * .5f, qr = (q + r) * .5f, ro = (r + o) * .5f, op = (o + p) * .5f;
+                if (rough) { wire(p, r, 8, col); continue; }
+                wire(p, r, 4, col); wire(q, o, 4, col);
+                wire(pq, qr, 4, col); wire(qr, ro, 4, col); wire(ro, op, 4, col); wire(op, pq, 4, col);
+            }
+        if (i % 27 == 9)  // a box of machinery on the crown, with a lamp under it
+            for (float s : {-1.f, 1.f}) {
+                const Sample& k = t.sample[i];
+                const Frame g{P(k, s * k.half * .42f, (k.half + 166) * .82f * .907f - 60), k.f, norm(k.r * .9f - k.u * (s * .43f)), norm(k.u * .9f + k.r * (s * .43f))};
+                obox(b, g, {-190, -130, 6}, {190, 130, 120}, rgba(0x241e54), rgba(mix(CONCRETE, th.cold, .22f)));
+                b.layer = 1;
+                b.quad(g.at(-150, -90, 3), g.at(150, -90, 3), g.at(150, 90, 3), g.at(-150, 90, 3), -g.u, lit(mix(s < 0 ? left : right, 0xffffff, .5f)));
+                b.layer = 0;
+            }
+    }
+    // Its panes are light over what is behind them, with a streak across some
+    void glass(int i) {
+        if (cageAt(i) != GLASS) return;
+        const V3 mid = P(t.sample[i], 0, 300);
+        for (int j = 0; j < BAYS; j++) {
+            const V3 p[4] = {onCage(i, j, -2), onCage(i, j + 1, -2), onCage(i + 3, j + 1, -2), onCage(i + 3, j, -2)};
+            const uint32_t col = mix(mix(left, right, (j + .5f) / BAYS), 0xffffff, .25f);
+            b.light(p, mid - p[0], col, {26, 46, 26, 46});
+            if ((i / 3 + j * 2) % 5 == 0) {
+                auto Q = [&](float a, float c) { return lerp(lerp(p[0], p[1], a), lerp(p[3], p[2], a), c); };
+                b.light({Q(0, .1f), Q(0, .3f), Q(1, .75f), Q(1, .55f)}, mid - p[0], 0xe9f6ff, {44, 44, 10, 10});
+            }
+        }
+    }
+    // A glow round a rectangle on the road: strongest along its edge, so that it stands out from the ground, and gone `out` further on
+    void halo(int on, float s0, float s1, float l0, float l1, float out, uint32_t col, int edge, int middle) {
+        const int N = std::max(1, int((s1 - s0) / 190));
+        auto at = [&](int r, int c, int& a) {
+            const float s = r == 0 ? s0 - out : r == N + 2 ? s1 + out : lerpf(s0, s1, float(r - 1) / N), l = c == 0 ? l0 - out : c == 4 ? l1 + out : lerpf(l0, l1, (c - 1) / 2.f);
+            const Sample k = t.on(on, s);
+            a = r == 0 || r == N + 2 || c == 0 || c == 4 ? 0 : c == 2 && r > 1 && r < N + 1 ? middle : edge;
+            return S(k, clampf(l, 6 - k.half, k.half - 6), 9);
+        };
+        b.layer = 3;
+        for (int r = 0; r < N + 2; r++) for (int c = 0; c < 4; c++) {
+            int a[4];
+            const V3 p[4] = {at(r, c, a[0]), at(r, c + 1, a[1]), at(r + 1, c + 1, a[2]), at(r + 1, c, a[3])};
+            b.light(p, t.on(on, (s0 + s1) / 2).u, col, a);
+        }
+        b.layer = 0;
+    }
+    // Everything flat that shines, on a stretch of a way
+    void shine(int on, float s0, float s1) {
+        auto here = [&](int way, float s) { return way == on && s >= s0 && s < s1; };
+        for (const Feature& f : t.features) {
+            if (!here(f.way, f.s) || loose(f)) continue;
+            const uint32_t c = glowOf(f.kind);
+            if (c) halo(f.way, f.s, f.s + f.len, f.lat - f.w, f.lat + f.w, f.kind == FT_BELT ? 60 : 110, c, f.kind == FT_BELT || f.kind == FT_SLUDGE || f.kind == FT_CHAMBER ? 64 : 105, f.kind == FT_DASH || f.kind == FT_KICK || f.kind == FT_CHARGE ? 60 : 0);
+        }
+        for (const Hazard& z : t.hazards) {
+            if (!here(z.way, z.s)) continue;
+            if (z.kind == HZ_ROTOR) {
+                const Sample k = t.on(z.way, z.s);
+                const int N = 20;
+                b.layer = 3;
+                for (int j = 0; j < N; j++) for (int c = 0; c < 2; c++) {
+                    auto Q = [&](int e, float r) { const float a = 2 * float(M_PI) * e / N; const Sample q = t.on(z.way, z.s + cosf(a) * r); return S(q, clampf(z.lat + sinf(a) * r, 6 - q.half, q.half - 6), 9); };
+                    const float r0 = z.w + (c ? 35 : -70), r1 = z.w + (c ? 140 : 35);
+                    b.light({Q(j, r0), Q(j + 1, r0), Q(j + 1, r1), Q(j, r1)}, k.u, 0xff6a2a, {c ? 90 : 0, c ? 90 : 0, c ? 0 : 90, c ? 0 : 90});
+                }
+                b.layer = 0;
+            } else if (z.kind == HZ_LIFT || z.kind == HZ_FLAP || z.kind == HZ_TILT) {
+                const auto& d = DECKS[z.deck()];
+                halo(z.way, z.s + d.x[0] - 40, z.s + d.x[3] + 40, z.lat - d.w - 40, z.lat + d.w + 40, 90, z.kind == HZ_FLAP ? 0x55e6ff : z.kind == HZ_TILT ? 0xff4fa8 : 0xffd21f, 80, 0);
+            }
+        }
+        if (on < 0)
+            for (const Bend& q : bends)  // the arrows that lead round a bend
+                for (int j = 0; j < 3; j++) {
+                    const Sample& k = t.sample[t.wrap(q.from - 13 + j * 4)];
+                    if (!here(-1, k.s) || k.flags & TF_GAP) continue;
+                    const float y = q.side * (j * 90.f - 90);
+                    halo(-1, k.s - 200, k.s + 200, y - 170, y + 170, 130, q.angle > 1.9f ? 0xff4fa8 : th.accent, 40, 62);
+                }
+    }
     void onStretch(int i, const Sample& k) {
         constexpr float DEEP = 70;
         const uint32_t a = i / 6 & 1 ? th.road2 : th.road;
@@ -596,6 +730,7 @@ struct Builder {
                 obox(b, {P(k, 0, 0), k.f, k.r, k.u}, {-4, fminf(e, f), -66}, {30, fmaxf(e, f), -40}, rgba(CONCRETE));
             }
         }
+        if (i % 3 == 0) cage(i);
         // Pillars down into the dark
         if (i % 22 == 4 && k.u.z > .8f) {
             const V3 o = P(k, 0, -DEEP);
@@ -946,7 +1081,7 @@ struct Builder {
     // tow: what an engine or a tractor pulls. All of them look along x
     Mesh machine(Look look, bool tow) {
         const float L = BUILDS[look].len / BIG, W = BUILDS[look].w / BIG, H = BUILDS[look].h / BIG, apart = BUILDS[look].apart / BIG;
-        auto deck = [](float x) { return DECKS[0].top(x * BIG) / BIG; };
+        auto deck = [](float x) { return DECKS[3].top(x * BIG) / BIG; };
         const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         // Their paint takes on some of the light of the place
         auto tint = [&](uint32_t c) { return rgba(mix(c, th.cold, .16f)); };
@@ -1017,7 +1152,7 @@ struct Builder {
             b.layer = 0;
             b.quad({L, -12, 48}, {apart - L, -12, 48}, {apart - L, 12, 48}, {L, 12, 48}, {0, 0, 1}, steel);
         } else if (look == LK_RAMP) {
-            const float X[4] = {DECKS[0].x[0] / BIG, DECKS[0].x[1] / BIG, DECKS[0].x[2] / BIG, DECKS[0].x[3] / BIG};
+            const float X[4] = {DECKS[3].x[0] / BIG, DECKS[3].x[1] / BIG, DECKS[3].x[2] / BIG, DECKS[3].x[3] / BIG};
             // Its underside, with two rails of light along it
             b.quad({X[0], -W * .86f, 1}, {X[1], -W * .86f, 16}, {X[1], W * .86f, 16}, {X[0], W * .86f, 1}, {0, 0, -1}, dark);
             b.quad({X[1], -W * .86f, 16}, {L, -W * .86f, 16}, {L, W * .86f, 16}, {X[1], W * .86f, 16}, {0, 0, -1}, hull);
@@ -1025,7 +1160,7 @@ struct Builder {
             for (float e : {-1.f, 1.f}) b.quad({X[1], e * W * .5f - 9, 15}, {L - 40, e * W * .5f - 9, 15}, {L - 40, e * W * .5f + 9, 15}, {X[1], e * W * .5f + 9, 15}, {0, 0, -1}, blue);
             b.layer = 0;
             for (int j = 0; j < 3; j++) {
-                const float x0 = X[j], x1 = X[j + 1], z0 = j ? deck(x0) : 2, z1 = DECKS[0].z[j + 1] / BIG;
+                const float x0 = X[j], x1 = X[j + 1], z0 = j ? deck(x0) : 2, z1 = DECKS[3].z[j + 1] / BIG;
                 b.quad({x0, -W, z0}, {x1, -W, z1}, {x1, W, z1}, {x0, W, z0}, {0, 0, 1}, j == 1 ? pale : hull);
                 for (float e : {-1.f, 1.f}) b.quad({x0, e * W * .86f, j ? 16.f : 1.f}, {x1, e * W * .86f, 16}, {x1, e * W, z1}, {x0, e * W, z0}, {0, e, -.2f}, dark);
                 b.layer = 1;
@@ -1039,7 +1174,7 @@ struct Builder {
                 for (float e : {-1.f, 1.f}) b.quad(on(x + 46, 0), on(x + 78, 0), on(x + 26, e * 105), on(x - 6, e * 105), {0, 0, 1}, j & 1 ? white : amber);
             }
             b.layer = 0;
-            const float top = DECKS[0].z[2] / BIG, nose = DECKS[0].z[3] / BIG;
+            const float top = DECKS[3].z[2] / BIG, nose = DECKS[3].z[3] / BIG;
             const Rib s0{X[1], 16, W * .86f, top * .55f, W * .94f, top, W}, s1{X[2], 16, W * .86f, top * .55f, W * .94f, top, W};
             stripe(s0, s1, 0, 1, 0, .3f, blue);
             for (int j = 0; j < 4; j++) stripe(s0, s1, .04f + .25f * j, .18f + .25f * j, .75f, 1.4f, j & 1 ? amber : lit(0xff7a1a));
@@ -1484,6 +1619,156 @@ struct Builder {
             b.layer = 0;
         }
         if (from % 96 == 48) for (int i = from; i < to; i += 4) if (arch(i)) break;
+        overhead(from, to);
+    }
+    // A girder from one place to another. `y`: roughly which way its side faces
+    void girder(V3 a, V3 c, V3 y, float r, uint32_t col, uint32_t top) {
+        const V3 d = norm(c - a), side = norm(cross(d, y));
+        const V3 up = cross(d, side), p[4] = {side * -r - up * r, side * r - up * r, side * r + up * r, side * -r + up * r}, out[4] = {-up, side, up, -side};
+        for (int i = 0; i < 4; i++) b.quad(a + p[i], a + p[(i + 1) & 3], c + p[(i + 1) & 3], c + p[i], out[i], i == 2 ? top : col);  // its ends are inside of something, or too small to be missed
+    }
+    // Whether something can stand over the road here
+    bool open(int i, float high) const {
+        const Sample& k = t.sample[i];
+        if (k.flags & (TF_GAP | TF_MAG | TF_TUNNEL) || k.u.z < .85f) return false;
+        for (int e = -5; e <= 5; e++) if (!walled(t.sample[t.wrap(i + e)], -1) || !walled(t.sample[t.wrap(i + e)], 1)) return false;
+        for (const Bend& q : bends) if (fabsf(remainderf(float(i - (q.from - 17)), float(n))) < 4) return false;
+        for (const Hazard& z : t.hazards) if (z.kind != HZ_TANKER && z.way < 0 && fabsf(apart(z.s, k.s)) < 800) return false;
+        return roof(k, high);
+    }
+    // What a city hangs over its roads between those: lamps, banners, little arches, pipes and bridges. None of it can be hit
+    void overhead(int from, int to) {
+        const int slot = from / 12, turn = slot / 8 + t.id;
+        if (slot % 8 == 4) return;  // the big arch
+        if (slot & 1) {
+            for (int i = from + 2; i < to; i += 6) if (open(i, 1000)) lamps(i);
+            return;
+        }
+        for (int i = from + 2; i < to; i += 3) {
+            if (!open(i, 1500)) continue;
+            switch (slot % 8) {
+            case 0: archlet(i, turn); break;
+            case 2: banner(i, turn); break;
+            default: bridge(i, turn);
+            }
+            return;
+        }
+    }
+    // A street lamp on both sides, that leans in over the road
+    void lamps(int i) {
+        const Sample& k = t.sample[i];
+        const Frame f = frame(k);
+        const uint32_t steel = rgba(mix(CONCRETE, th.cold, .22f)), dark = rgba(0x241e54);
+        for (float s : {-1.f, 1.f}) {
+            bool boards = false;  // round the outside of a bend
+            for (const Bend& q : bends) boards |= s != q.side && t.wrap(i - q.from + 8) <= q.to - q.from + 10;
+            if (boards) continue;
+            const float e = s * (k.half + (s < 0 ? k.outL : k.outR)), Y = e + s * 60, z0 = Track::height(k, s * k.half), H = 760 + z0;
+            const uint32_t light = mix(s < 0 ? left : right, 0xffffff, .55f);
+            if (!rough) obox(b, f, {-14, fminf(e, Y), -66}, {14, fmaxf(e, Y), -40}, rgba(CONCRETE));
+            girder(f.at(0, Y, -66), f.at(0, Y + s * 30, H), f.f, 13, steel, steel);
+            const V3 tip = f.at(0, Y - s * 330, H + 90);
+            girder(f.at(0, Y + s * 30, H), tip, f.f, 10, steel, steel);
+            const Frame g{tip, f.f, f.r, f.u};
+            obox(b, g, {-38, -120, -20}, {38, 120, 8}, dark);
+            b.layer = 1;
+            b.quad(g.at(-32, -112, -21), g.at(32, -112, -21), g.at(32, 112, -21), g.at(-32, 112, -21), -f.u, lit(light));
+            if (!rough) for (float x : {-1.f, 1.f}) b.quad(g.at(x * 39, -112, -16), g.at(x * 39, 112, -16), g.at(x * 39, 112, 0), g.at(x * 39, -112, 0), f.f * x, lit(light));
+            b.layer = 0;
+        }
+    }
+    // A thin arch of light. Its shape goes with the map
+    void archlet(int i, int turn) {
+        static constexpr float SHAPES[4][7][2] = {  // across and up, of half the arch
+            {{1, -.12f}, {1, .42f}, {.82f, .78f}, {.46f, .96f}, {0, 1}},
+            {{1, -.12f}, {1.06f, .5f}, {.62f, .84f}, {0, 1.16f}},
+            {{1, -.12f}, {1, .82f}, {.84f, 1}, {0, 1}},
+            {{1, -.12f}, {1.18f, .46f}, {.58f, 1}, {0, 1}}};
+        static constexpr int COUNT[4] = {5, 4, 4, 4};
+        const Sample& k = t.sample[i];
+        const Frame f = frame(k);
+        const int shape = t.id & 3, N = COUNT[shape];
+        const float Y = k.half + fmaxf(k.outL, k.outR) + 90, H = 900 + Track::height(k, k.half);
+        const uint32_t steel = rgba(mix(CONCRETE, th.cold, .22f)), dark = rgba(0x241e54);
+        for (int g = 0; g < 1 + (turn & 1); g++)
+            for (float s : {-1.f, 1.f}) for (int j = 0; j + 1 < N; j++) {
+                auto Q = [&](int c, float r, float x) { return f.at(x + g * 260, s * SHAPES[shape][c][0] * (Y + r), SHAPES[shape][c][1] * (H + r)); };
+                const V3 out = Q(j, 50, 0) + Q(j + 1, 50, 0) - f.at(g * 260, 0, H * .3f) * 2;
+                b.quad(Q(j, 0, -26), Q(j + 1, 0, -26), Q(j + 1, 0, 26), Q(j, 0, 26), -out, lit(mix(s < 0 ? left : right, th.accent, float(j) / N)));
+                b.quad(Q(j, 46, -26), Q(j + 1, 46, -26), Q(j + 1, 46, 26), Q(j, 46, 26), out, steel);
+                for (float x : {-1.f, 1.f}) b.quad(Q(j, 0, x * 26), Q(j + 1, 0, x * 26), Q(j + 1, 46, x * 26), Q(j, 46, x * 26), f.f * x, dark);
+            }
+    }
+    // Two posts, and between them a banner, a row of flags, or a banner down each post
+    void banner(int i, int turn) {
+        const Sample& k = t.sample[i];
+        const Frame f = frame(k);
+        const float Y = k.half + fmaxf(k.outL, k.outR) + 90, H = 960 + Track::height(k, k.half);
+        const uint32_t steel = rgba(mix(CONCRETE, th.cold, .22f));
+        for (float s : {-1.f, 1.f}) girder(f.at(0, s * Y, -90), f.at(0, s * (Y + 40), H + 120), f.f, 18, steel, steel);
+        const int kind = turn % 3;
+        if (kind == 2) {
+            for (float s : {-1.f, 1.f}) {
+                const uint32_t c = s < 0 ? left : right;
+                girder(f.at(0, s * (Y + 34), H + 100), f.at(0, s * (Y - 330), H + 100), f.f, 10, steel, steel);
+                for (float x : {-1.f, 1.f}) {  // it ends in two points
+                    auto Q = [&](float y, float z, float d = 0) { return f.at(x * (3 + d), s * (Y - 20 - y), H + 84 - z); };
+                    b.quad(Q(0, 0), Q(290, 0), Q(290, 520), Q(0, 520), f.f * x, rgba(mix(0x241e54, c, .45f)));
+                    b.tri(Q(0, 520), Q(145, 520), Q(0, 620), f.f * x, rgba(mix(0x241e54, c, .45f)));
+                    b.tri(Q(145, 520), Q(290, 520), Q(290, 620), f.f * x, rgba(mix(0x241e54, c, .45f)));
+                    b.layer = 1;
+                    for (int j = 0; j < 3; j++) { b.quad(Q(30, 90 + j * 130, 1), Q(145, 180 + j * 130, 1), Q(145, 230 + j * 130, 1), Q(30, 140 + j * 130, 1), f.f * x, lit(c)); b.quad(Q(260, 90 + j * 130, 1), Q(145, 180 + j * 130, 1), Q(145, 230 + j * 130, 1), Q(260, 140 + j * 130, 1), f.f * x, lit(c)); }
+                    b.layer = 0;
+                }
+            }
+            return;
+        }
+        const int N = kind ? 6 : 12;
+        auto L = [&](float q, float z, float x = 0) { return f.at(x, lerpf(-Y - 30, Y + 30, q), H + 90 - (kind ? 240 : 620) * q * (1 - q) - z); };
+        for (int j = 0; j < N; j++) {
+            const float q0 = float(j) / N, q1 = float(j + 1) / N, m = (q0 + q1) / 2;
+            const uint32_t c = mix(left, right, m);
+            for (float x : {-1.f, 1.f}) {
+                if (kind) {  // cloth in one piece, with a bright hem and arrows on it
+                    b.quad(L(q0, 0, x * 3), L(q1, 0, x * 3), L(q1, 230, x * 3), L(q0, 230, x * 3), f.f * x, rgba(mix(0x241e54, c, .4f)));
+                    b.layer = 1;
+                    b.quad(L(q0, 0, x * 4), L(q1, 0, x * 4), L(q1, 16, x * 4), L(q0, 16, x * 4), f.f * x, lit(c));
+                    b.quad(L(q0, 214, x * 4), L(q1, 214, x * 4), L(q1, 230, x * 4), L(q0, 230, x * 4), f.f * x, lit(c));
+                    b.quad(L(m - .02f, 60, x * 4), L(m + .02f, 60, x * 4), L(m + .05f, 115, x * 4), L(m + .01f, 115, x * 4), f.f * x, lit(th.accent));
+                    b.quad(L(m + .01f, 115, x * 4), L(m + .05f, 115, x * 4), L(m + .02f, 170, x * 4), L(m - .02f, 170, x * 4), f.f * x, lit(th.accent));
+                    b.layer = 0;
+                } else {  // little flags on a line
+                    b.quad(L(q0, -7, x), L(q1, -7, x), L(q1, 7, x), L(q0, 7, x), f.f * x, steel);
+                    b.tri(L(q0 + .012f, 6, x), L(q1 - .012f, 6, x), L(m, 170, x), f.f * x, j % 3 ? lit(mix(c, CONCRETE, .15f)) : rgba(0xe8e4ff));
+                }
+            }
+        }
+    }
+    // What the city needs: a bundle of pipes on a frame, or a way across for those who walk
+    void bridge(int i, int turn) {
+        const Sample& k = t.sample[i];
+        const Frame f = frame(k);
+        const float Y = k.half + fmaxf(k.outL, k.outR) + 150, H = 1080 + Track::height(k, k.half);
+        const uint32_t steel = rgba(mix(CONCRETE, th.cold, .22f)), dark = rgba(0x241e54);
+        if (turn & 1) {
+            for (float s : {-1.f, 1.f}) for (float x : {-110.f, 110.f}) obox(b, f, {x - 20, s * Y - 20, -120}, {x + 20, s * Y + 20, H + 30}, steel, 0, false);
+            for (float x : {-110.f, 110.f}) obox(b, f, {x - 14, -Y - 20, H}, {x + 14, Y + 20, H + 30}, dark);
+            for (int p = 0; p < 3; p++) obox(b, f, {p * 90.f - 120, -Y - 260, H + 30}, {p * 90.f - 60, Y + 260, H + 90}, rgba(mix(0x3a3278, p == 1 ? th.warm : th.cold, .3f)), p == 1 ? lit(th.accent) : 0);
+            b.layer = 1;
+            for (int p = 0; p < 5; p++) for (float x : {-1.f, 1.f}) { const float y = (p - 2) * Y * .4f; b.quad(f.at(x * 126, y - 70, H + 4), f.at(x * 126, y + 70, H + 4), f.at(x * 126, y + 70, H + 24), f.at(x * 126, y - 70, H + 24), f.f * x, lit(p & 1 ? th.accent : p < 2 ? left : right)); }
+            b.layer = 0;
+            return;
+        }
+        for (float s : {-1.f, 1.f}) obox(b, f, {-90, s * (Y + 90) - 60, -160}, {90, s * (Y + 90) + 60, H}, steel, 0, false);
+        obox(b, f, {-120, -Y - 420, H}, {120, Y + 420, H + 40}, dark);
+        obox(b, f, {-130, -Y - 420, H + 210}, {130, Y + 420, H + 236}, steel);
+        const int N = 8;
+        for (int j = 0; j <= N; j++) { const float y = lerpf(-Y - 400, Y + 400, float(j) / N); for (float x : {-1.f, 1.f}) b.quad(f.at(x * 118, y - 12, H + 40), f.at(x * 118, y + 12, H + 40), f.at(x * 118, y + 12, H + 210), f.at(x * 118, y - 12, H + 210), f.f * x, steel); }
+        b.quad(f.at(0, -Y - 400, H + 40), f.at(0, Y + 400, H + 40), f.at(0, Y + 400, H + 210), f.at(0, -Y - 400, H + 210), -f.f, rgba(mix(0x241e54, th.warm, .35f)));  // the light inside
+        b.quad(f.at(0, -Y - 400, H + 40), f.at(0, Y + 400, H + 40), f.at(0, Y + 400, H + 210), f.at(0, -Y - 400, H + 210), f.f, rgba(mix(0x241e54, th.warm, .35f)));
+        b.layer = 1;
+        for (float x : {-1.f, 1.f}) b.quad(f.at(x * 121, -Y - 420, H + 10), f.at(x * 121, Y + 420, H + 10), f.at(x * 121, Y + 420, H + 28), f.at(x * 121, -Y - 420, H + 28), f.f * x, lit(x < 0 ? th.accent : left));
+        b.layer = 0;
     }
     // What stands over the road belongs to the place: every map has its own
     bool arch(int i) {
@@ -2249,7 +2534,7 @@ void buildWorld(const Track& t, World& w) {
     Builder k(t, w);
     MeshBuilder& b = k.b;
     // Builds something for close by, and once more for far away
-    auto chunk = [&](auto fill) {
+    auto chunk = [&](auto fill, auto light) {
         Chunk c;
         for (k.rough = 0; k.rough < 2; k.rough++) {
             b.out.clear(); b.begin(1);
@@ -2264,6 +2549,10 @@ void buildWorld(const Track& t, World& w) {
             }
             grade(w, b, m, c.version[k.rough]);
         }
+        b.out.clear(); b.begin(1);
+        light();
+        const Mesh m = b.end();
+        if (m.count) c.light = w.pack.add(b, m, true);
         w.road.push_back(c);
     };
     auto stands = [&](int way, int from, int to) {  // what belongs to a stretch of a way
@@ -2282,13 +2571,18 @@ void buildWorld(const Track& t, World& w) {
             stands(-1, from, to);
             k.signs(from, to);
             if (from == 0) k.startLine();
+        }, [&] {
+            const int to = std::min(from + LONG, t.n());
+            const float step = t.length / t.n();
+            for (int i = from; i < to; i += 3) k.glass(i);
+            k.shine(-1, from * step, to * step);
         });
     for (size_t c = 0; c < t.cuts.size(); c++) {
         const Cut& q = t.cuts[c];
-        chunk([&] { k.mouths(q); });
+        chunk([&] { k.mouths(q); }, [] {});
         for (int from = q.mouth[0].join, to; from < q.mouth[1].join; from = to) {
             to = std::min((from / LONG2 + 1) * LONG2, q.mouth[1].join);
-            chunk([&] { k.lane(q, from, to); stands(int(c), from, to); });
+            chunk([&] { k.lane(q, from, to); stands(int(c), from, to); }, [&] { k.shine(int(c), from * q.step(), to * q.step()); });
         }
     }
     k.rough = 0;

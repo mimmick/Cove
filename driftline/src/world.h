@@ -14,15 +14,16 @@ struct Pack {  // triangles over a list of distinct points, so that a shared cor
 };
 struct Chunk {
     static constexpr int FINE = 4;
-    static constexpr float FROM[FINE] = {5000, 10000, 19000, 29000};  // beyond these, what is thinner than THIN is left out: about half a pixel
+    static constexpr float FROM[FINE] = {4500, 9000, 17000, 26000};  // beyond these, what is thinner than THIN is left out: about half a pixel. All for a picture 1280 wide, see `sharp` in render.cpp
     static constexpr float THIN[FINE] = {4, 8, 15, 23};
-    static constexpr float ROUGH = 5500;                              // and beyond this the second version is drawn, if there is one
+    static constexpr float BLEND = 500;                                // over how much further one gives way to the other
+    static constexpr float ROUGH = 4000;                              // and beyond this the second version is drawn, if there is one
     V3 centre; float radius = 0;
     struct Version {
         Mesh mesh{0, 0, 0};
         int upTo[FINE] = {};  // the thinnest come last, so that drawing can stop before them
     } version[2];
-    const Version& at(float distance) const { return version[distance > ROUGH && version[1].mesh.count]; }
+    Mesh light{0, 0, 0};      // what is only light: the glow round what lies on the road, and panes of glass
 };
 // What moves in the background. It is only there to be looked at
 enum PropKind : uint8_t { PR_DRONE, PR_HAULER, PR_RAY, PR_SHARD, PR_ROBOT, PR_ARMS, PR_GEAR, PR_CRANE, PR_BLOCKS, PR_CRITTER, PR_TOP, NUM_PROPS };
@@ -50,5 +51,7 @@ struct World {
     static constexpr float WIDE = 64 * float(M_PI) / 180;  // how far each reaches to either side
     Mesh skyWay[WAYS];
 };
+// What light a thing that lies on the road throws round itself, or 0
+inline uint32_t glowOf(FeatureKind k) { return k == FT_DASH ? 0xff4fa8 : k == FT_KICK ? 0x5cffe0 : k == FT_CHARGE ? 0x7dffb2 : k == FT_BELT ? 0x7a7aff : k == FT_CHAMBER ? 0x8f9bff : k == FT_SLUDGE ? 0xff9a3a : 0; }
 void buildWorld(const Track& t, World& w);
 void buildSky(MeshBuilder& b, const Theme& t);

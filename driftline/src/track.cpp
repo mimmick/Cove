@@ -102,7 +102,7 @@ struct Plan {
     Risk& popup(float at, float period, float phase) { return risk(HZ_POPUP, at, 0, 2.3f, .5f, 2.6f, period, phase); }
     Risk& trojan(float at, float lat) { return risk(HZ_TROJAN, at, lat, .5f, .5f, .8f, 4, 0); }
     Risk& rotor(float at, float r, float period, float lat = 0) { return risk(HZ_ROTOR, at, lat, r, 1.25f, 1.2f, period, 0); }  // period below 0: the other way round
-    Risk& slider(float at, float swing, float period, float phase) { return risk(HZ_SLIDER, at, 0, swing, 5.2f * BIG, 1.15f * BIG, period, phase); }
+    Risk& slider(float at, float swing, float period, float phase) { return risk(HZ_SLIDER, at, 0, swing, 5.2f * PLATE, 1.15f * PLATE, period, phase); }
     Risk& lift(float at, float lat, float period, float phase) { return risk(HZ_LIFT, at, lat, DECKS[0].w / M, DECKS[0].x[3] / M, 2.44f, period, phase); }
     void lifts(float at, float apart, float period) { for (int j = 0; j < 3; j++) lift(at, (j - 1) * apart, period, period * j / 3); }  // three beside each other, one after another
     Risk& flap(float at, float period, float phase) { return risk(HZ_FLAP, at, 0, 6.4f, 8, 2.32f, period, phase); }
@@ -643,6 +643,8 @@ void Track::build(int which, bool flip) {
                 if (float& f = flat[&k - sample.data()]; !side || bends[&k - sample.data()] * side < 0) f = fminf(f, smooth(clampf((e - 200) / 1300, 0, 1)));
             }
         };
+        for (int way : {1, -1})  // the grip begins and ends where the road is nearly level, never halfway up a wall
+            for (int j = 0, i = 0; j < 2 * count; j++, i = wrap(i + way)) if (sample[i].flags & TF_MAG && sample[wrap(i + way)].u.z < .95f && !(sample[wrap(i + way)].flags & TF_GAP)) sample[wrap(i + way)].flags |= TF_MAG;
         for (const Sample& k : sample) {
             if (k.flags & (TF_MAG | TF_GAP | TF_TUNNEL) || k.u.z < .8f) level(k.s - 300, k.s + 300, 0);
             if (k.flags & TF_OPEN_L || k.outL > 1) level(k.s, k.s, -1);

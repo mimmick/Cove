@@ -92,7 +92,8 @@ enum Look : uint8_t {
     NUM_LOOKS
 };
 struct Build { int parts; float len, w, h, apart; };  // half the length and width of one part, its height, and from one part to the next
-constexpr float BIG = 1.48f;  // the machines are modelled at a car's scale and stand on the road this much larger
+constexpr float PLATE = 1.48f;  // the ramps that slide and rise are this much larger than their models
+constexpr float BIG = 1.776f;   // the machines are modelled at a car's scale and stand on the road this much larger
 constexpr Build BUILDS[NUM_LOOKS] = {{3, 150 * BIG, 105 * BIG, 190 * BIG, 345 * BIG}, {2, 170 * BIG, 115 * BIG, 215 * BIG, 385 * BIG}, {1, 520 * BIG, 190 * BIG, 115 * BIG, 0}, {1, 215 * BIG, 135 * BIG, 300 * BIG, 0}, {1, 105 * BIG, 85 * BIG, 125 * BIG, 0},
     {1, 150 * BIG, 80 * BIG, 300 * BIG, 0}, {1, 200 * BIG, 240 * BIG, 330 * BIG, 0}, {4, 62 * BIG, 58 * BIG, 72 * BIG, 215 * BIG}};
 constexpr float LEGROOM = 150 * BIG;  // half the room between a strider's legs
@@ -106,9 +107,10 @@ struct Deck {
         return z[j] + (z[j + 1] - z[j]) * (at - x[j]) / (x[j + 1] - x[j]);
     }
 };
-constexpr Deck DECKS[3] = {{190 * BIG, {-520 * BIG, -70 * BIG, 330 * BIG, 520 * BIG}, {0, 115 * BIG, 115 * BIG, 165 * BIG}},  // a car carrier, a slider and a lift
+constexpr Deck DECKS[4] = {{190 * PLATE, {-520 * PLATE, -70 * PLATE, 330 * PLATE, 520 * PLATE}, {0, 115 * PLATE, 115 * PLATE, 165 * PLATE}},  // a slider and a lift
                            {640, {-800, -300, 200, 640}, {0, 72, 150, 232}},                                                  // a flap
-                           {430, {-980, -280, 420, 760}, {-110, 95, 95, 128}}};                                               // what rocks. Its foot stays under the road however it leans
+                           {430, {-980, -280, 420, 760}, {-110, 95, 95, 128}},                                                // what rocks. Its foot stays under the road however it leans
+                           {190 * BIG, {-520 * BIG, -70 * BIG, 330 * BIG, 520 * BIG}, {0, 115 * BIG, 115 * BIG, 165 * BIG}}};  // a car carrier
 struct Hazard {
     HazardKind kind;
     float s, lat, w, len, h;
@@ -124,7 +126,7 @@ struct Hazard {
     static constexpr float PIVOT = 1320, SWING = 1150, SLIDE = 620, LEAN = .5f, SINK = 262;  // how high a hammer hangs, how long its arm is, how far it runs along its beam and how far it leans, and how far down a lift goes
     bool rides() const { return kind == HZ_TANKER || platform(kind); }                                   // it is somewhere else all the time
     bool carries() const { return platform(kind) || (kind == HZ_TANKER && look == LK_RAMP); }            // and cars can drive up it
-    int deck() const { return kind == HZ_FLAP ? 1 : kind == HZ_TILT ? 2 : 0; }        // which of the DECKS it is
+    int deck() const { return kind == HZ_FLAP ? 1 : kind == HZ_TILT ? 2 : kind == HZ_TANKER ? 3 : 0; }  // which of the DECKS it is
     float apart() const { return BUILDS[look].apart; }
     static constexpr float ARM = 34;              // half the width of a rotor's arm
     static float arm(float along, float across) { // how far a place is from the nearest arm of a rotor, measured from its hub

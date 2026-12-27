@@ -17,7 +17,7 @@ const ItemInfo ITEMS[IT_COUNT] = {
 namespace {
 constexpr float CAR = 95;
 const float& DT = TICK_DT;
-constexpr float EVEN[3] = {.905f, .97f, 1.f};  // how fast bots are, by difficulty
+constexpr float EVEN[3] = {.888f, 1.01f, 1.085f};  // how fast bots are, by difficulty
 struct Odds { ItemKind kind; uint8_t count, at[5]; };  // for the first, then the next quarter, the middle, the back and the very last. Most of all it is speed
 constexpr Odds ODDS[] = {{IT_DISC, 1, {72, 60, 39, 15, 0}},
                          {IT_DISC, 3, {9, 36, 42, 24, 6}},
@@ -95,6 +95,8 @@ void Race::field() {
         Bot& b = bots[who[i]];
         b.grade = i < ends ? G_BEGINNER : i < 2 * ends ? G_ACE : i < 2 * ends + (rest + 1) / 2 ? G_RIVAL : G_FAIR;
     }
+    // On Normal nobody is a beginner, and on Hard everybody is a rival at least and about half of them are aces
+    if (skill > 0) for (int i = 0; i < n; i++) { Grade& g = bots[who[i]].grade; if (g == G_BEGINNER) g = G_FAIR; else if (skill > 1) g = g == G_FAIR ? G_RIVAL : i & 1 ? G_ACE : g; if (skill > 1 && g == G_FAIR) g = G_RIVAL; }
     // One or two of them are better, or worse, for a player who is
     const auto change = [&](Grade a, Grade b) { for (int i = 0; i < n; i++) if (bots[who[i]].grade == a) { bots[who[i]].grade = b; return; } };
     if (n > 4 && fit() > .4f) change(G_FAIR, G_RIVAL);
@@ -445,7 +447,7 @@ void Race::moveWalls(RaceEvents& ev) {
                 if (into > 60 && racer[i].clash <= 0) {  // where the car meets it, sparks fly
                     const V3 ahead = f * (dot(k.vel, f) < 0 ? -30.f : 30.f);
                     ev.add(FX_CLASH, i, a.p + f * along + side * (s * row) + a.up * clampf(high, 12, 40) + ahead, square ? IT_WALL : IT_NONE, j);
-                    if (!square) k.boost = fminf(MAX_BOOST, k.boost + 4);
+                    if (!square) k.boost = fminf(MAX_BOOST, k.boost + 4 * EARNED);
                     racer[i].clash = .22f;
                 }
                 if (k.charge > 0) continue;  // nothing stops that one
@@ -683,14 +685,14 @@ void Race::dangers(RaceEvents& ev) {
                     if (flies || !toss[n].solid) continue;
                     if (mighty) {
                         if (up < -60 || (z.look == LK_STRIDER && fabsf(across) < LEGROOM - 42 && up < z.h * .6f)) continue;  // between its legs
-                        if (z.carries() && along < DECKS[0].x[3] - 60 && (fabsf(across) < DECKS[0].w - 60 || up > DECKS[0].top(along) - 40 || along < DECKS[0].x[1])) continue;  // it may still drive up its ramp
+                        if (z.carries() && along < DECKS[z.deck()].x[3] - 60 && (fabsf(across) < DECKS[z.deck()].w - 60 || up > DECKS[z.deck()].top(along) - 40 || along < DECKS[z.deck()].x[1])) continue;  // it may still drive up its ramp
                         Toss& q = toss[n];
                         const float lag = q.late(clock);
                         q = {clock, lag, int8_t(part), int8_t(across < 0 ? 1 : -1), !z.carries()};
                         if (z.carries()) for (int j = 0; j < cars; j++) {  // whoever stands on it goes up with it
                             const V3 p = physics::kart(j).pos - d.pos;
                             const float x = dot(p, d.rot.f), h = dot(p, d.rot.u);
-                            if (j != i && fabsf(x) < z.len && fabsf(dot(p, d.rot.r)) < z.w + 20 && h > DECKS[0].top(x) - 20 && h < DECKS[0].top(x) + 90) physics::push(j, d.rot.u * 620);
+                            if (j != i && fabsf(x) < z.len && fabsf(dot(p, d.rot.r)) < z.w + 20 && h > DECKS[3].top(x) - 20 && h < DECKS[3].top(x) + 90) physics::push(j, d.rot.u * 620);
                         }
                         ev.add(FX_TOSS, i, k.pos, IT_NONE, by);
                         break;
@@ -840,7 +842,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             if (bots[i].tries > 3) { bots[i].tries = 0; physics::lose(i, ev); }  // nothing helps: back to the middle of the road
             // They hang on to a player who gets away, the better ones harder, and ease off a little far ahead of one. Never
             // by enough to give the race away: least of all the aces, on Hard, or in the last lap
-            static constexpr float EASE[3] = {1.5f, 1.2f, .7f};  // it is meant to be fun first: a player who falls back soon has company again
+            static constexpr float EASE[3] = {1.5f, .8f, .15f};  // it is meant to be fun first: a player who falls back soon has company again
             const Bot& b = bots[i];
             float off = slack(i);
             const float held = rein(i, off);
@@ -928,7 +930,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
                 behind = ahead > 150 && ahead < 1700 && fabsf(dot(d, k.rot.r)) < 190 + ahead * .06f && fabsf(dot(d, k.rot.u)) < 280 && dot(o.vel, o.rot.f) > 750;  // it widens the further back you are
             }
         r.draft = behind || r.draft < 0 ? r.draft + DT : fmaxf(0, r.draft - DT * .6f);  // a moment beside it costs little
-        if (r.draft > .85f) { r.draft = -4; k.free = fmaxf(k.free, 1); ev.add(FX_DRAFT, i, k.pos); }
+        if (r.draft > .7f) { r.draft = -2.6f; k.free = fmaxf(k.free, 1.35f); ev.add(FX_DRAFT, i, k.pos); }
         // Laps
         const int lap = clampf(floorf(k.progress / track.length) + 1, 0, LAPS + 1);
         if (!r.done && lap > r.lap) {

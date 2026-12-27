@@ -104,7 +104,7 @@ public:
     // The rivals adapt to the player, by a little: from -1 for somebody who has trouble keeping up to 1 for somebody who
     // is always far in front. What earlier races told, and what this one does
     float level = 0, mood = 0;
-    float fit() const { return fudge && !trial ? clampf(level + mood, -1, 1) : 0; }
+    float fit() const { static constexpr float LEAST[3] = {-1, -.7f, -.25f}; return fudge && !trial ? clampf(level + mood, LEAST[skill], 1) : 0; }
     float learn() const;          // the level for the next race, from how this one ended
     float calm[MAX_CARS] = {};    // seconds until the bots aim at this player again
 

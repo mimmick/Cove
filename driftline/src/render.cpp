@@ -24,9 +24,13 @@ UV uv[MAX_UQ * 4];
 int ndv = 0, ndi = 0, nuv = 0;
 
 // What draws the world: the plain programs, and the ones with the lines of an old screen
-struct Solid { GLuint id = 0; GLint mvp, L, k, tint, over, bias, rows; } solids[2];
+struct Solid { GLuint id = 0; GLint mvp, L, k, tint, over, bias, rows, part; } solids[2], sieve;
 struct Boxes { GLuint id = 0; GLint mvp, L, hue, ph, rows; } boxes[2];
 int lines = 0;  // which of the two is in use
+// How large things are drawn, against a picture 1280 wide. Every distance at which something may be left out or drawn with less
+// goes by this: twice the pixels show twice as far, and a smaller picture gets by with less close by
+float sharp = 1;
+float eye(float far) { return far / sharp; }
 GLuint p2, pFlat, vbDyn, ibDyn, vbUi, ibQuad, font;
 GLint uMvp, uL, uK, uTint, uOver, uScale, uFlatScale;
 // Cars and items, and the track that is loaded. Where a point is comes first for all of them, and what it looks like after that
@@ -45,7 +49,7 @@ std::thread builder;
 GLint uBias;
 float hair = 0;
 float sx = 1, sy = 1;
-int viewW = 1, viewH = 1, areaH = 1;
+int viewW = 1, viewH = 1, areaW = 1, areaH = 1;
 float uiW = 1280, uiH = 720;
 
 // p.w is the layer of paint that lies on a surface: it moves a hair towards the eye, so that it never flickers through what
@@ -101,6 +105,20 @@ precision mediump float;
 #endif
 uniform vec2 rows;varying lowp vec4 v;
 void main(){lowp float s=fract(gl_FragCoord.y*rows.x)<.34?rows.y:1.;gl_FragColor=vec4(v.rgb*s,v.a);})";
+// For what gives way to a version with less of it: one keeps some of the pixels, in a fine pattern, and the other has the rest. So
+// neither is ever seen to come or go. Only what is right at the change is drawn this way. part: how many pixels are left out, or
+// kept if it is below 0
+const char* FSD = R"(
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 rows;uniform float part;varying lowp vec4 v;
+float two(vec2 a){return fract(a.x*.5+a.y*a.y*.75);}
+void main(){vec2 p=floor(mod(gl_FragCoord.xy,4.));float b=two(floor(p*.5))*.25+two(mod(p,2.))+.03;
+if(part>0.?b<part:b>=-part)discard;
+lowp float s=fract(gl_FragCoord.y*rows.x)<.34?rows.y:1.;gl_FragColor=vec4(v.rgb*s,v.a);})";
 const char* VS2 = R"(attribute vec2 p;attribute vec2 t;attribute float s;attribute vec4 c;uniform vec2 scale;
 varying mediump vec3 u;varying lowp vec4 v;
 void main(){gl_Position=vec4(p.x*scale.x-1.,1.-p.y*scale.y,0.,1.);u=vec3(t,s);v=vec4(show(c.rgb,0.),c.a);})";
@@ -318,6 +336,7 @@ uint32_t boxHue(float time, int c) {  // drifts from one neon colour to the next
 }
 M4 viewProj;
 int boundBase = -1;
+void use(const Solid& p);
 Buffers bound;
 
 void bind(const Buffers& s) {
@@ -394,6 +413,26 @@ void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, flo
     glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
 }
 
+// Draws something in one of its versions, or in two of them while one gives way to the next. from: beyond which distances the
+// second one comes, and the third. draw: what draws a version
+template <class F> void levels(float far, std::initializer_list<float> from, F draw) {
+    constexpr float WAY = .12f;  // how much further on the change is over
+    int level = 0;
+    for (float at : from) {
+        if (far <= at) break;
+        const float t = (far - at) / (at * WAY);
+        if (t < 1) {
+            use(sieve);
+            glUniform1f(sieve.part, t); draw(level);
+            glUniform1f(sieve.part, -t); draw(level + 1);
+            use(solids[lines]);
+            return;
+        }
+        level++;
+    }
+    draw(level);
+}
+
 uint32_t rainbow(float t) {
     auto w = [&](float o) { return uint32_t(clampf(.55f + .45f * sinf(t + o), 0, 1) * 255); };
     return w(0) << 16 | w(2.1f) << 8 | w(4.2f);
@@ -401,7 +440,7 @@ uint32_t rainbow(float t) {
 
 void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float time) {
     if (!seen(k.pos, 190)) return;
-    const bool far = dist > 1500, cycle = slim(k.body);
+    const bool cycle = slim(k.body);
     uint32_t tint = COLOURS[colour].paint;
     if (k.charge > 0) tint = rainbow(time * 14);
     else if (k.slow > 0) tint = int(time * 18) % 3 ? 0x4a3a78 : 0xb79bff;
@@ -424,7 +463,8 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
     body.u = cross(body.f, body.r);
     // A cycle leans about the line where its wheels touch the road
     const V3 seat = k.pos + k.rot.u * (sway.lift + (cycle ? 17 * (cosf(sway.lean) - 1) : 0)) - (cycle ? k.rot.r * (17 * sinf(sway.lean)) : V3());
-    const int level = dist < 1500 ? 0 : dist < 3500 ? 1 : 2;
+    levels(eye(dist), {1250, 3000}, [&](int level) {
+    const bool far = level > 0;
     draw(garage.body[level][k.body], seat, body, CAR_SCALE, tint, dist > 3200 ? 0 : clampf(dist * .0022f, .9f, 9), .74f, .44f);
     const float h = smooth(sway.hover);
     auto wheel = [&](V3 lp, float rad, float wide, bool hoop, bool front, float side) {
@@ -466,6 +506,7 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
             wheel({front ? sh.frontWheel.x : sh.backWheel.x, q * (sh.size.y / 2 - 5.5f), rad - 17 + k.wheel[w]}, rad, rad / 15, false, front, q);
         }
     }
+    });
     if (k.boosting) {
         const V3 n = VEHICLES[k.body].nozzle;
         Basis b = body;
@@ -527,6 +568,9 @@ void glow(V3 c, V3 ax, V3 ay, int n, uint32_t col, int alpha) {
     if (alpha < 8 || !room(n + 1, 3 * n)) return;
     const uint32_t in = rgba(col, alpha), out = rgba(col, 0);
     ax = ax * .82f; ay = ay * .82f;
+    const float across = fmaxf(len(ax), len(ay)) * 640 * sharp / (view.tx * fmaxf(20, len(c - view.pos)));  // in pixels
+    if (across < 1.5f) return;
+    n = across < 9 ? 4 : across < 24 ? std::min(n, 6) : n;
     const float cs = cosf(2 * float(M_PI) / n), sn = sinf(2 * float(M_PI) / n);
     float x = 1, y = 0;
     const int mid = point(c, in), rim = mid + 1;
@@ -877,14 +921,16 @@ Towed towed(const Kart& k, const Racer& r, const Sway& w, float time, int i) {
     o.at = k.pos - k.rot.f * (112 + 30 * (1 - o.size)) + k.rot.r * w.trail + k.rot.u * (14 + 5 * sinf(time * 3.1f + i));
     return o;
 }
-void state() {
-    const Solid& p = solids[lines];
+void use(const Solid& p) {
     glUseProgram(p.id);
     uMvp = p.mvp; uL = p.L; uK = p.k; uTint = p.tint; uOver = p.over; uBias = p.bias;
-    if (lines) glUniform2f(p.rows, 1.f / std::max(3, viewH / 240), .88f);
+    if (lines || &p == &sieve) glUniform2f(p.rows, 1.f / std::max(3, viewH / 240), lines ? .88f : 1);
     glUniform1f(uBias, hair);
     rgb3(uOver, 0, 0);
     told = Told();
+}
+void state() {
+    use(solids[lines]);
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glEnable(GL_DEPTH_TEST);
@@ -921,6 +967,12 @@ bool gfx::init(int hdr) {
         auto at = [](GLuint p, const char* name) { return glGetUniformLocation(p, name); };
         solids[i] = {a, at(a, "mvp"), at(a, "L"), at(a, "k"), at(a, "tint"), at(a, "over"), at(a, "bias"), at(a, "rows")};
         boxes[i] = {b, at(b, "mvp"), at(b, "L"), at(b, "hue"), at(b, "ph"), at(b, "rows")};
+    }
+    {
+        const GLuint a = program(VS3, FSD, a3, 4);
+        if (!a) return false;
+        auto at = [&](const char* name) { return glGetUniformLocation(a, name); };
+        sieve = {a, at("mvp"), at("L"), at("k"), at("tint"), at("over"), at("bias"), at("rows"), at("part")};
     }
     GLint bits = 24;
     glGetIntegerv(GL_DEPTH_BITS, &bits);
@@ -970,7 +1022,7 @@ void gfx::useTrack() {
 bool gfx::hasTrack() { return ready; }
 
 void gfx::begin(int w, int h, uint32_t background) {
-    viewW = w;
+    viewW = areaW = w;
     viewH = areaH = h;
     glViewport(0, 0, w, h);
     nuv = ndv = ndi = 0;
@@ -989,6 +1041,7 @@ void gfx::area(float x, float y, float w, float h, float W, float H) {
     end();
     const int x0 = int(x / 1280 * viewW + .5f), x1 = int((x + w) / 1280 * viewW + .5f), y0 = int(y / 720 * viewH + .5f), y1 = int((y + h) / 720 * viewH + .5f);
     glViewport(x0, viewH - y1, x1 - x0, y1 - y0);
+    areaW = std::max(1, x1 - x0);
     areaH = std::max(1, y1 - y0);
     sx = 2.f / (uiW = W);
     sy = 2.f / (uiH = H);
@@ -1022,7 +1075,8 @@ void gfx::scene(const Scene& sc) {
     lines = sc.crt;
     state();
     const Basis I;
-    const float reach = sc.views == 1 ? 60000 : sc.views == 2 ? 26000 : 18000;
+    sharp = areaW / 1280.f;
+    const float reach = sc.views == 1 ? 60000 : sc.views == 2 ? 26000 : 18000, glows = sc.views > 1 ? 5000 : 9500;
 
     // Boxes and modules that ride on the traffic: where each machine is gets worked out once
     static std::vector<Race::Danger> under;
@@ -1046,14 +1100,15 @@ void gfx::scene(const Scene& sc) {
         const float far = len(at - cam.pos), back = (1 - clampf(race.dataWait[c] / .3f, 0, 1)) * arrive(far, sc.views > 1 ? 11000 : 22000);
         if (back <= 0 || !seen(at, 100)) continue;
         const Sample& k = t.sample[int(q.s / t.length * t.n()) % t.n()];
-        draw(far < 1000 ? mModule : far < 3600 ? mModuleMid : mModuleFar, at, facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up), CAR_SCALE * back, 0, 0, 1, 0);
+        const Basis b = facing(turn(k.f, q.up, sc.time * 2.8f + c * .35f), q.up);
+        levels(eye(far), {900, 3300}, [&](int l) { draw(l == 0 ? mModule : l == 1 ? mModuleMid : mModuleFar, at, b, CAR_SCALE * back, 0, 0, 1, 0); });
     }
     for (const Race::Drop& d : race.drops) {
         if (d.age >= Race::DROP_LIFE || (d.age > Race::DROP_LIFE - 2.5f && fmodf(d.age * 6, 1) < .4f) || !seen(d.to, 330)) continue;
         const float far = len(d.to - cam.pos), back = arrive(far, sc.views > 1 ? 7000 : 14000), q = clampf(d.age / Race::DROP_HOP, 0, 1);
         if (back <= 0) continue;
         const V3 f = norm(cross(d.n, fabsf(d.n.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
-        draw(far < 1000 ? mModule : far < 2600 ? mModuleMid : mModuleFar, lerp(d.from, d.to, q) + d.n * (q * (1 - q) * 620), facing(turn(f, d.n, d.age * 5), d.n), CAR_SCALE * .92f * back, 0, 0, 1, 0);
+        draw(eye(far) < 1000 ? mModule : eye(far) < 2600 ? mModuleMid : mModuleFar, lerp(d.from, d.to, q) + d.n * (q * (1 - q) * 620), facing(turn(f, d.n, d.age * 5), d.n), CAR_SCALE * .92f * back, 0, 0, 1, 0);
     }
     if (!race.trial) {
         const Boxes& p = boxes[lines];
@@ -1068,7 +1123,7 @@ void gfx::scene(const Scene& sc) {
             const V3 f = norm(cross(q.up, fabsf(q.up.x) < .9f ? V3(1, 0, 0) : V3(0, 1, 0)));
             Basis b = facing(turn(f, q.up, sc.time * 1.1f + c * .7f), q.up);
             b.u = norm(b.u + b.f * .35f); b.f = cross(b.r, b.u);
-            const Mesh& m = far < 1200 ? mBox : far < 5500 ? mBoxFar : mBoxDot;
+            const Mesh& m = eye(far) < 1200 ? mBox : eye(far) < 5500 ? mBoxFar : mBoxDot;
             from(m.base);
             const M4 mvp = mul(viewProj, model(at + q.up * (9 * sinf(sc.time * 2.6f + c)), b, CAR_SCALE * (1 + (1 - back) * .8f) * back));
             glUniformMatrix4fv(p.mvp, 1, GL_FALSE, mvp.m);
@@ -1130,7 +1185,7 @@ void gfx::scene(const Scene& sc) {
                 Basis b = d.rot; b.u = b.u * up;
                 V3 at = d.pos;
                 if (look == LK_ROLLER) { at += d.rot.u * (z.len * up); b.f = turn(d.rot.f, d.rot.r, fmodf((s.clock - race.late(z, s.clock)) * tempo * fabsf(z.period) / z.len, 2 * float(M_PI))); b.u = cross(b.f, d.rot.r); }
-                draw(world.traffic[look][j > 0 && z.look != LK_SWARM], at, b, BIG, 0, 0, .8f, .3f);
+                draw(world.traffic[look][j > 0 && z.look != LK_SWARM], at, b, z.kind == HZ_SLIDER ? PLATE : BIG, 0, 0, .8f, .3f);
             }
         }
     };
@@ -1208,25 +1263,68 @@ void gfx::scene(const Scene& sc) {
             draw(world.hazards[i], at, b, size, 0, 0, .8f, .3f);
         }
     }
-    struct Order { float d; const Chunk* c; } list[220];
+    struct Order { float d; const Chunk* c; } list[220], shining[60];
+    struct Fade { Mesh m; float part, ambient, sun; } fades[24];
+    int fading = 0, lights = 0;
     auto stretch = [&](const Order& o, float ambient, float sun) {  // without what is too thin to be seen from there
-        const Chunk::Version& v = o.c->at(o.d);
-        Mesh m = v.mesh;
-        for (int k = Chunk::FINE; k-- > 0;) if (v.upTo[k] && o.d > Chunk::FROM[k]) { m.count = v.upTo[k]; break; }
-        if (m.count) draw(m, world.origin, I, 1, 0, 0, ambient, sun);
+        const float d = eye(o.d);
+        const float turn = o.c->version[1].mesh.count ? clampf((d - Chunk::ROUGH) / Chunk::BLEND, 0, 1) : 0;
+        for (int i = 0; i < 2; i++) {
+            if (i ? turn <= 0 : turn >= 1) continue;
+            const Chunk::Version& v = o.c->version[i];
+            Mesh m = v.mesh;
+            float left = 0;  // of the thinnest that is still there, on its way out
+            int rest = 0;
+            for (int k = Chunk::FINE; k-- > 0;)
+                if (v.upTo[k] && d > Chunk::FROM[k]) {
+                    const int all = k && v.upTo[k - 1] ? v.upTo[k - 1] : m.count;
+                    left = 1 - (d - Chunk::FROM[k]) / (Chunk::FROM[k] * .1f);
+                    m.count = v.upTo[k];
+                    if (left > 0) rest = all - m.count;
+                    break;
+                }
+            const bool part = turn > 0 && turn < 1;
+            if (m.count && !part) draw(m, world.origin, I, 1, 0, 0, ambient, sun);
+            if (m.count && part && fading < 24) fades[fading++] = {m, i ? -turn : turn, ambient, sun};
+            if (rest > 0 && fading < 24) { m.first += m.count; m.count = rest; fades[fading++] = {m, part ? (i ? -turn : turn) : 1 - left, ambient, sun}; }
+        }
+    };
+    auto faded = [&] {  // what is on its way in or out, after all that is there for good
+        if (!fading) return;
+        use(sieve);
+        for (int i = 0; i < fading; i++) { glUniform1f(sieve.part, fades[i].part); draw(fades[i].m, world.origin, I, 1, 0, 0, fades[i].ambient, fades[i].sun); }
+        use(solids[lines]);
+        fading = 0;
     };
     int count = 0;
     for (const Chunk& c : world.road) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach) list[count++] = {d, &c}; }
     std::sort(list, list + count, [](const Order& a, const Order& b) { return a.d < b.d; });
     for (int i = 0; i < count; i++) stretch(list[i], .82f, .26f);
+    for (int i = 0; i < count && lights < 60; i++) if (list[i].c->light.count && list[i].d < glows) shining[lights++] = list[i];
     count = 0;
     for (const Chunk& c : world.city) if (count < 220 && seen(c.centre, c.radius)) { const float d = len(c.centre - cam.pos) - c.radius; if (d < reach * (sc.views > 1 ? .8f : 1)) list[count++] = {d, &c}; }
     std::sort(list, list + count, [](const Order& a, const Order& b) { return a.d < b.d; });
     for (int i = 0; i < count; i++) stretch(list[i], .8f, .3f);
+    faded();
     draw(world.ground, world.origin, I, 1, 0, 0, 1, 0);
     backdrop(cam);
-
     state();
+    if (lights) {  // the glow round what lies on the road, and the glass: it stays where it is, and nothing is worked out or sent for it
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glDepthMask(GL_FALSE);
+        glDisable(GL_CULL_FACE);
+        for (int i = 0; i < lights; i++) {
+            const Mesh& m = shining[i].c->light;
+            from(m.base);
+            if (!i) { const M4 mvp = mul(viewProj, model(world.origin, I, 1)); glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp.m); }
+            tellK(arrive(shining[i].d, glows), 0, 0, 1);
+            told.any = true;
+            glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
+        }
+        glDisable(GL_BLEND);
+        state();
+    }
     auto hidden = [&](size_t i, float far) { const V3 at = world.featureAt[i]; const V3 d = at - cam.pos; return dot(d, d) > far * far || !seen(at, t.features[i].w + t.features[i].len); };
     // Then everything made of light, over it. First the little bloom there is: round what is to be picked up, driven over or kept away from.
     // Edges, walls and signs are bright enough on their own
@@ -1244,14 +1342,14 @@ void gfx::scene(const Scene& sc) {
             if (d.age < Race::DROP_LIFE && seen(d.to, 330) && len(d.to - cam.pos) < 5000) glow(lerp(d.from, d.to, clampf(d.age / Race::DROP_HOP, 0, 1)), cam.rot.r * 95, cam.rot.u * 95, 8, 0xc4ecae, 70);
         for (size_t i = 0; i < t.features.size(); i++) {  // and everything on the road that shines
             const Feature& f = t.features[i];
-            if ((f.kind != FT_DASH && f.kind != FT_KICK) || hidden(i, 8500)) continue;
+            const uint32_t c = glowOf(f.kind);
+            if (!c || !world.features[i].count || hidden(i, 8500)) continue;  // the rest have theirs built in
             const Sample k = t.on(f.way, f.s + f.len / 2);
             const float d = len(k.pos - cam.pos), reach = sc.views > 1 ? 4500 : 8500;
             if (d > reach || !seen(k.pos, f.w + f.len)) continue;
             const float up = f.there(s.phase) * arrive(d, reach);
-            const uint32_t c = f.kind == FT_DASH ? 0xff4fa8 : 0x5cffe0;
             const V3 at = t.surface(k, f.here(s.clock, s.phase)) + k.u * 14;
-            glow(at, k.f * (f.len * .62f + 70), k.r * (f.w * 1.15f + 80), 10, c, int(70 * up));
+            glow(at, k.f * (f.len * .62f + 70), k.r * (f.w * 1.15f + 80), 10, c, int(95 * up));
         }
         if (sc.showCars)
             for (int i = 0; i < race.cars; i++) {

@@ -45,6 +45,17 @@ struct MeshBuilder {
             out.push_back({int16_t(lrintf(p.x * scale)), int16_t(lrintf(p.y * scale)), int16_t(lrintf(p.z * scale)), layer,
                            int8_t(n.x), int8_t(n.y), int8_t(n.z), int8_t(col >> 24 == GLOW || col >> 24 == TUBE ? 127 : 0), col, 0, 0, 0, 0});
     }
+    // For what is made of light: every corner with a colour and a strength of its own
+    void light(const V3 (&p)[4], V3 outward, uint32_t col, const int (&strength)[4]) {
+        for (int half = 0; half < 2; half++) {
+            const int i[3] = {0, half + 1, half + 2};
+            const size_t at = out.size();
+            tri(p[i[0]], p[i[1]], p[i[2]], outward, rgba(col));
+            if (out.size() < at + 3) continue;
+            const bool turned = dot(cross(p[i[1]] - p[i[0]], p[i[2]] - p[i[0]]), outward) < 0;
+            for (int j = 0; j < 3; j++) { SV& q = out[at + j]; q.c = rgba(col, strength[i[j && turned ? 3 - j : j]]); q.nx = q.ny = 0; q.nz = 127; }  // one normal for all, so that corners which meet are kept once
+        }
+    }
     // Lit as one face even where it is twisted, so that no shadow runs along its diagonal and both halves share their corners
     void quad(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t col) {
         const size_t at = out.size();

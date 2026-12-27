@@ -612,7 +612,7 @@ int main(int argc, char** argv) {
                     from(z.len + 500 + (z.period < 0 ? 900 : 0), d.lat);
                     bool spun = false;
                     for (int f = 0; f < 80; f++) { follow(d.lat, true); step(16666667, false); if (shoot && f == (z.period < 0 ? 5 : 8)) { step(16666667, true); shot("98-traffic-" + std::to_string(int(z.look)) + (z.period < 0 ? "-oncoming" : ""), 0); } spun |= k.spin > 0; }
-                    tried++; crashed += spun;
+                    if (z.look != LK_STRIDER) { tried++; crashed += spun; }  // those are made to be driven under
                 }
             }
         }
@@ -845,12 +845,12 @@ int main(int argc, char** argv) {
         alone(); key1(RT, 1); run(2); fill(30); key1(BTN_A, 1);  // alone, so that nobody's slipstream or light wall fills it
         int late = 0; for (int i = 0; i < 180; i++) { step(16666667, false); late += i > 80 && k.boosting && k.free <= 0 && k.charge <= 0 && k.coil <= 0; }
         check(!late && k.boost < 20, "an empty meter gives no boost while the button is held (%d frames, %.1f in it)", late, k.boost);
-        {   // The meter fills by itself, 1.6 a second. And a real second takes a car further than a second of the physics, by the tempo of its speed class
+        {   // The meter fills by itself, .8 a second. And a real second takes a car further than a second of the physics, by the tempo of its speed class
             alone(); key1(RT, 1); run(1); fill(20);
             const float t0 = g.race.clock; const V3 from = k.pos; float sum = 0; int n = 0;
             for (int i = 0; i < 60; i++) { step(16666667, false); sum += speed(); n++; }
             const float dt = g.race.clock - t0, went = len(k.pos - from) / dt / (sum / n), got = (k.boost - 20) / dt;
-            check(fabsf(got - 1.6f) < .1f && fabsf(went - tempo) < .1f, "boost comes back at %.2f a second, and time runs %.2f times as fast", got, went);
+            check(fabsf(got - 1.6f * EARNED) < .05f && fabsf(went - tempo) < .1f, "boost comes back at %.2f a second, and time runs %.2f times as fast", got, went);
         }
         for (int look = 0; look < 8; look++) {  // how far a drift has got shows on the car, whichever kind it is
             constexpr float HELD[4] = {.8f, 1.9f, 2.7f, 3.6f};
@@ -884,12 +884,12 @@ int main(int argc, char** argv) {
                 input.releaseAll();
             }
             check(early > 0 && early < late * .7f, "a drift starts at %.0f%% of the bend it ends with", 100 * early / late);
-            check(gain[0] < 30 && gain[1] > 60 && gain[2] > gain[1] + 30 && gain[3] > gain[2] + 30, "after 1.3, 1.6, 2.4 and 3.4 s of drift the car leaves it %.0f, %.0f, %.0f and %.0f faster", gain[0], gain[1], gain[2], gain[3]);
+            check(gain[0] < 30 && gain[1] > 60 && gain[2] > gain[1] + 30 && gain[3] > gain[2] + 20, "after 1.3, 1.6, 2.4 and 3.4 s of drift the car leaves it %.0f, %.0f, %.0f and %.0f faster", gain[0], gain[1], gain[2], gain[3]);
         }
-        for (int players : {1, 4}) {  // a full grid: two beginners, two aces, and the rest in two halves
+        for (int players : {1, 4}) {  // a full grid, on Normal: no beginners, two aces, and the rest in two halves, of which the slower one gets those who would have been beginners
             race(0, 0); g.numPlayers = players; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.1f);
             int n[4] = {}, people = 0; for (int i = 0; i < g.race.cars; i++) if (g.race.racer[i].human) people++; else n[g.race.bots[i].grade]++;
-            check(g.race.cars == 16 && people == players && n[G_BEGINNER] == 2 && n[G_ACE] == 2 && n[G_FAIR] + n[G_RIVAL] == 12 - players && abs(n[G_RIVAL] - n[G_FAIR]) < 2, "%d at the screen and 16 on the grid: %d beginners, %d fair, %d rivals, %d aces", people, n[0], n[1], n[2], n[3]);
+            check(g.race.cars == 16 && people == players && n[G_BEGINNER] == 0 && n[G_ACE] == 2 && n[G_FAIR] + n[G_RIVAL] == 14 - players && abs(n[G_RIVAL] + 2 - n[G_FAIR]) < 2, "%d at the screen and 16 on the grid: %d beginners, %d fair, %d rivals, %d aces", people, n[0], n[1], n[2], n[3]);
         }
         g.numPlayers = 1; race(0, 0);
         for (int behind : {0, 1}) {

@@ -38,7 +38,7 @@ const int STEPS = getenv("STEPS") ? atoi(getenv("STEPS")) : 2;
 #else
 constexpr int STEPS = 2;  // springs and collisions go twice a tick: in one step a nose would dive into the foot of a ramp
 #endif
-constexpr float G = 650, HOP = 130, STUN = 1.5f, THROWN = 1.9f, BACK = 1.5f, MAX_RISE = 650, DRY = 5;
+constexpr float G = 650, MAGNET = 1080, HOP = 130, STUN = 1.5f, THROWN = 1.9f, BACK = 1.5f, MAX_RISE = 650, DRY = 5;
 
 // The road as Bullet wants it. One track is in memory at a time.
 struct World {
@@ -59,8 +59,8 @@ std::unique_ptr<World> world;
 // The car carriers. For Bullet they stand still: a car on one is moved into its frame for the length of a step and
 // back out again, so that wheels and springs feel a ramp that does not move
 struct Carriers {
-    btConvexHullShape part[3][3];
-    btCompoundShape shape[3]{btCompoundShape(false), btCompoundShape(false), btCompoundShape(false)};  // three parts need no tree
+    btConvexHullShape part[4][3];
+    btCompoundShape shape[4]{btCompoundShape(false), btCompoundShape(false), btCompoundShape(false), btCompoundShape(false)};  // three parts need no tree
     std::unique_ptr<btRigidBody> body[Track::CARRIERS];
     V3 pos[Track::CARRIERS], vel[Track::CARRIERS], spin[Track::CARRIERS];
     uint8_t deck[Track::CARRIERS];
@@ -244,7 +244,9 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const bool ground = k.onGround && !climbing && m.flung <= 1.2f;
 
     // Which way is down. On magnetic road it is into the road, so loops and ceilings feel level.
-    k.mag = road.flags & TF_MAG && above && k.at.up < 900;
+    // It holds on far out, so that a jump on a wall or a ceiling comes back to it: once in its grip a car stays there until it is well clear
+    k.mag = road.flags & TF_MAG && (above || (k.mag && k.at.up > -200 && fabsf(k.at.lat) < road.half + 1200)) && k.at.up < (k.mag ? 2600 : 1500);
+    const float pulls = k.mag && !ground ? MAGNET : G;
     const V3 fall = k.mag ? -road.u : V3(0, 0, -1);
     k.down = norm(k.down + (fall - k.down) * fminf(1, DT * (k.mag ? 14 : 7)));
 
@@ -293,7 +295,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     if (ground) {
         if (!m.wasGround && k.air > .1f) {
             ev.landed |= 1 << i;
-            if (k.trick > 0) { k.free = fmaxf(k.free, .55f + .15f * k.stunt + .1f * (k.casts - 1)); k.boost += (MAX_BOOST - k.boost) * .5f; ev.tricked |= 1 << i; k.trick = 0; }
+            if (k.trick > 0) { k.free = fmaxf(k.free, EARNED * (.55f + .15f * k.stunt + .1f * (k.casts - 1))); k.boost += (MAX_BOOST - k.boost) * .5f * EARNED; ev.tricked |= 1 << i; k.trick = 0; }
         }
         k.air = 0;
     } else {
@@ -326,7 +328,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         Track::Place at = k.at;
         for (V3 p = k.pos, v = vel; fall < 2.2f;) {
             fall += STEP;
-            p += v * STEP + k.down * (G * STEP * STEP / 2); v += k.down * (G * STEP);
+            p += v * STEP + k.down * (pulls * STEP * STEP / 2); v += k.down * (pulls * STEP);
             at = at.cut >= 0 ? track->locate(p, at) : track->locate(p, at.i);
             if (at.up < was && at.up < WHEELS && at.up > -120) return fall - STEP * clampf((WHEELS - at.up) / fmaxf(was - at.up, 1), 0, 1);
             was = at.up;
@@ -403,7 +405,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     k.hover = !ground && k.air > .16f && wants && (fuel || charged);
     k.boosting = !stunned && ((ground && (meter || charged)) || k.hover || (!ground && (k.free > 0 || k.coil > 0)));
     if (k.virus > 0) k.boost = fmaxf(0, k.boost - 26 * DT);
-    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + 1.6f * realDt);  // it recharges by itself, slowly
+    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + 1.6f * EARNED * realDt);  // it recharges by itself, slowly
     if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
     car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
 
@@ -434,7 +436,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             c.throttle = .01f;
             k.driftTime += DT;
             // Slow at first, then quicker and quicker. Easing off the corner fills it more slowly
-            k.boost = fminf(MAX_BOOST, k.boost + (7 + 15 * fminf(k.driftTime, 3.2f)) * lerpf(.5f, 1.05f, in01) * st.drift * DT);
+            k.boost = fminf(MAX_BOOST, k.boost + EARNED * (7 + 15 * fminf(k.driftTime, 3.2f)) * lerpf(.5f, 1.05f, in01) * st.drift * DT);
             const float held = k.driftTime / tempo;
             const int tier = held >= DRIFT_FULL ? 3 : held >= DRIFT_MORE ? 2 : held >= DRIFT_PAYS ? 1 : 0;
             if (tier > k.tier) ev.tierUp |= 1 << i;
@@ -482,10 +484,10 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         }
     } else if (!held) {
         // In the air the car stays level by itself. With boost in hand it hovers: it falls slowly and can be steered.
-        const float weight = k.hover ? .3f : 1;
+        const float weight = k.hover ? (k.mag ? .6f : .3f) : 1;
         if (climbing) vel += k.down * (2200 * DT) + road.r * ((k.at.lat > 0 ? -900.f : 900.f) * DT);
         if (lift > MAX_RISE) vel += k.down * ((lift - MAX_RISE) * fminf(1, 12 * DT));  // no wall or half-pipe throws it out of the track
-        vel += k.down * ((weight - 1) * G * DT);
+        vel += k.down * ((weight - 1) * pulls * DT);
         V3 level = -k.down;
         if (above && k.at.up < 500 && dot(road.u, level) > .3f) level = norm(level + track->normal(road, clampf(k.at.lat, -road.half, road.half)) * 1.5f);
         V3 head = norm(along);
@@ -660,7 +662,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         }
 
     body.m_linearVelocity = b3(vel * UU_TO_BT);
-    body.setGravity(b3(k.down * (G * UU_TO_BT)));
+    body.setGravity(b3(k.down * (pulls * UU_TO_BT)));
     m.wasGround = ground;
     m.before = vel;
     c.ClampFix();
@@ -767,7 +769,7 @@ void physics::prepare() {
     }, nullptr);
     carriers = new Carriers;  // for good, like the arena
     Carriers& c = *carriers;
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < 4; k++)
         for (int j = 0; j < 3; j++) {
             const Deck& d = DECKS[k];
             btConvexHullShape& h = c.part[k][j];
