@@ -593,7 +593,7 @@ void Game::menuDraw() {
 #ifdef _WIN32
         static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "ARROW KEYS"}, {"Drive / reverse", "R2 / L2", "W / S", "Up / Down"},
             {"Steer, tilt in the air", "Left stick", "A D W S", "Arrows"}, {"Jump, again to dodge", "A", "Space", "Enter"},
-            {"Boost", "B", "Shift", "R-Shift"}, {"Powerslide, air roll", "X", "Ctrl", "R-Ctrl"}, {"Ball camera", "Y", "C", "M"}, {"Pause", "Start", "Esc", "Esc"},
+            {"Boost", "R1", "Shift", "R-Shift"}, {"Powerslide, air roll", "L1", "Ctrl", "R-Ctrl"}, {"Ball camera", "Y", "C", "M"}, {"Pause", "Start", "Esc", "Esc"},
             {"Free play drills", "D-pad", "1 2 3 4", "1 2 3 4"}};
 #else
         static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "TV REMOTE"}, {"Drive / reverse", "R2 / L2", "W / S", "Drives itself / Down"},

@@ -415,7 +415,18 @@ static struct Test {
             shot("5-pause");
             fullscreen();
         }
-        if (when(9, 27)) {
+#ifdef BOOSTLINE
+        if (when(9, 26)) {
+            using namespace key;
+            static const uint16_t want[][BIND_SLOTS] = {{BTN_A, SPACE, ENTER}, {BTN_R1, SHIFT_L, SHIFT_R}, {BTN_L1, CTRL_L, CTRL_R}, {BTN_L1, CTRL_L, CTRL_R}, {BTN_X, Q, 0}, {BTN_B, E, 0}};
+            check(!memcmp(cfg.bind[A_JUMP], want, sizeof want), "the default controls");
+            game.screen = SC_HELP;
+        }
+        if (when(10, 26.5f)) { shot("5-help"); game.screen = SC_BINDS; }
+#else
+        if (when(9, 26)) step++;
+#endif
+        if (when(11, 27)) {
             check(full == bool(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN), "full screen");
             shot("6-full");
             fullscreen();
@@ -429,7 +440,7 @@ static struct Test {
 #endif
             key(true);
         }
-        if (when(10, 40)) {
+        if (when(12, 40)) {
             shot("7-keyboard");
             fprintf(report, "speed with W held: %.0f\n", fastest);
             check(fastest > 700, "W on the keyboard drives");
