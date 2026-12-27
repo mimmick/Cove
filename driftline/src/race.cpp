@@ -77,6 +77,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
     for (float& w : cubeWait) w = 0;
     for (float& w : dataWait) w = 0;
     for (float& w : lure) w = 0;
+    toss.assign(track.hazards.size(), Toss());
     for (Drop& d : drops) d = Drop();
     physics::grid(track, n, bodies, slots, cls);
     physics::hold(true);
@@ -456,6 +457,15 @@ void Race::moveWalls(RaceEvents& ev) {
     }
 }
 
+float Race::Toss::late(float t) const {
+    const float x = t - at, most = lag + .45f * AIR + REST;
+    if (x < 0 || x > AIR + REST + BACK) return 0;
+    if (x < AIR) return lag + .45f * x;
+    if (x < AIR + REST) return lag + .45f * AIR + x - AIR;
+    const float y = (x - AIR - REST) / BACK;  // off again slowly, then faster than the others, and level with where it belongs in the end
+    return most * (y * y * (2 * y - 3) + 1) + BACK * y * (y - 1) * (y - 1);
+}
+
 Race::Danger Race::danger(const Hazard& z, float t, int part) const {
     Danger o{};
     o.s = z.s; o.lat = z.lat; o.h = 0;
@@ -465,12 +475,14 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
         const bool against = z.period < 0;
         const float way = against ? -1.f : 1.f;
         o.h = 1;
-        o.s = track.wrapS(z.s + t * tempo * z.period - part * z.apart() * way);
+        o.s = track.wrapS(z.s + (t - late(z, t)) * tempo * z.period - part * z.apart() * way);
         const float weave = z.look == LK_SWARM ? 210 * sinf(t * 2.6f + part * .9f + z.s) : 0;
         auto rail = [&](float s, Sample& k) { k = track.at(s); const Track::Rail r = track.lane(against, s); return track.surface(k, r.lat + weave) + k.u * r.up; };
         Sample k;
         o.pos = rail(o.s, k);
-        o.lat = track.lane(against, o.s).lat + weave;
+        const Track::Rail lane = track.lane(against, o.s);
+        o.lat = lane.lat + weave;
+        o.air = lane.up;
         o.rot.u = track.normal(k, o.lat);
         Sample a, b;
         if (z.look != LK_RAMP) {
@@ -482,6 +494,20 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
             o.rot.r = norm(cross(track.normal(a, o.lat) + track.normal(b, o.lat), o.rot.f));
             o.rot.u = cross(o.rot.f, o.rot.r);
             o.pos = back - o.rot.f * Hazard::UP;
+        }
+        if (const size_t n = &z - track.hazards.data(); n < toss.size()) {
+            const Toss& q = toss[n];
+            const float x = q.since(t, part);
+            if (x >= 0 && x < Toss::AIR + Toss::REST) {
+                const float a = x / Toss::AIR, y = x - Toss::AIR, still = y > 0 ? expf(-4.2f * y) * (1 - y / Toss::REST) : 0;
+                const float up = y < 0 ? 4 * Toss::HIGH * a * (1 - a) : 46 * still * fabsf(sinf(y * 11)), mid = z.h * .5f;
+                const float roll = (y < 0 ? 2 * float(M_PI) * a * a * (3 - 2 * a) : .17f * still * sinf(y * 34)) * q.turn;
+                o.pos += o.rot.u * (up + mid);
+                o.rot.r = turn(o.rot.r, o.rot.f, roll);
+                o.rot.u = cross(o.rot.f, o.rot.r);
+                o.pos = o.pos - o.rot.u * mid;
+                o.air += up;
+            }
         }
         return o;
     }
@@ -496,20 +522,17 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
         o.pos = foot - o.rot.f * at;
         return o;
     }
-    case HZ_TILT: case HZ_FLOAT: {
-        const bool adrift = z.kind == HZ_FLOAT;
+    case HZ_TILT: {
         const Sample k = track.on(z.way, z.s);
-        const float a = (adrift ? .06f : .21f) * sinf(turns);
         o.h = 1;
-        o.lat += adrift ? sinf(turns * .5f) * z.w : 0;
-        o.rot.f = k.f; o.rot.r = turn(k.r, k.f, a); o.rot.u = cross(k.f, o.rot.r);
-        o.pos = k.pos + k.r * o.lat - k.u * (adrift ? 30 + 70 * sinf(turns) : 0);
+        o.rot.f = k.f; o.rot.r = turn(k.r, k.f, .21f * sinf(turns)); o.rot.u = cross(k.f, o.rot.r);
+        o.pos = k.pos + k.r * o.lat;
         return o;
     }
     case HZ_HAMMER: {  // o.pos: the middle of the weight. Its arm goes up from there
         const Sample k = track.on(z.way, z.s);
-        const float a = .87f * sinf(turns);
-        o.lat += sinf(a) * Hazard::SWING;
+        const float a = Hazard::LEAN * sinf(turns);  // it hangs from a trolley, so that it stays low over most of the road
+        o.lat += sinf(a) * Hazard::SWING + sinf(turns) * Hazard::SLIDE;
         o.h = Hazard::PIVOT - cosf(a) * Hazard::SWING;
         o.rot.f = k.f; o.rot.u = k.u * cosf(a) - k.r * sinf(a); o.rot.r = cross(o.rot.u, k.f);
         o.pos = k.pos + k.r * o.lat + k.u * o.h;
@@ -555,6 +578,7 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
 
 void Race::haul() {
     int n = 0;
+    if (toss.size() != track.hazards.size()) toss.assign(track.hazards.size(), Toss());
     for (const Hazard& z : track.hazards) {
         if (!z.carries()) continue;
         const Danger d = traffic.empty() ? danger(z, clock - realDt) : traffic[first[&z - track.hazards.data()]];  // where the last tick left it
@@ -564,7 +588,15 @@ void Race::haul() {
             go = (e.pos - d.pos) * TICK_HZ;
             spin = (cross(d.rot.f, e.rot.f) + cross(d.rot.r, e.rot.r) + cross(d.rot.u, e.rot.u)) * (.5f * TICK_HZ);
         }
-        physics::carrier(n++, z.deck(), d.pos, d.rot, go, spin);
+        Toss& q = toss[&z - track.hazards.data()];
+        if (z.kind == HZ_TANKER && clock - q.at < Toss::AIR + Toss::REST + Toss::BACK) {
+            go = (danger(z, clock).pos - d.pos) * TICK_HZ;
+            if (!q.solid && !q.flies(clock, 0)) {  // it does not come down on anybody: it waits until they have left
+                q.solid = true;
+                for (int i = 0; i < cars; i++) { const V3 p = physics::kart(i).pos - d.pos; q.solid &= fabsf(dot(p, d.rot.f)) > z.len + 90 || fabsf(dot(p, d.rot.r)) > z.w + 90 || fabsf(dot(p, d.rot.u)) > z.h + 60; }
+            }
+        }
+        physics::carrier(n++, q.solid ? z.deck() : -1, d.pos, d.rot, go, spin);
     }
     const bool all = traffic.empty();
     if (all) first.resize(track.hazards.size());
@@ -617,9 +649,12 @@ void Race::dangers(RaceEvents& ev) {
             const Danger d = moving ? traffic[first[n] + part] : danger(z, clock, part);
             if (z.kind == HZ_PRESS && d.h <= 0 && danger(z, clock - realDt).h > 0) ev.add(FX_SLAM, -1, d.pos);
             if (z.kind == HZ_POPUP && d.h > 0 && danger(z, clock - realDt, part).h <= 0) ev.add(FX_POPUP, -1, d.pos);
+            const bool flies = moving && toss[n].flies(clock, part);
+            if (moving && part == toss[n].part && toss[n].flies(clock - realDt, part) && !flies) ev.add(FX_SLAM, -1, d.pos);
             for (int i = 0; i < cars; i++) {
                 Kart& k = physics::kart(i);
-                if (k.gone > 0 || k.ride > 0) continue;
+                const bool mighty = z.kind == HZ_TANKER && (k.charge > 0 || k.ride > 0);  // nothing stops this one: it is the traffic that flies
+                if (k.gone > 0 || (k.ride > 0 && !mighty)) continue;
                 if (z.kind == HZ_CORRUPT) {  // it lies along the road, bends and all
                     const float in = -track.ahead(k.at, z.way, z.s);
                     if (d.h < .9f || !k.onGround || in < 0 || in > z.len || fabsf(k.at.lat - z.lat) > z.w || k.safe > 0 || k.charge > 0 || racer[i].done) continue;
@@ -639,8 +674,23 @@ void Race::dangers(RaceEvents& ev) {
                 }
                 if (moving) {
                     // A car carrier is solid ground, see physics.cpp. Only its front hurts
-                    const float a = z.len + 60, b = (platform(z.kind) ? DECKS[z.deck()].w : z.w) + 42, ox = b - fabsf(across), oa = a - fabsf(along);
+                    const float wider = mighty ? 40 : 0, a = z.len + 60 + (mighty && z.carries() ? 90 : wider), b = (platform(z.kind) ? DECKS[z.deck()].w : z.w) + 42 + wider, ox = b - fabsf(across), oa = a - fabsf(along);
                     if (ox < 0 || oa < 0 || up > z.h + 20) continue;
+                    if (flies || !toss[n].solid) continue;
+                    if (mighty) {
+                        if (up < -60 || (z.look == LK_STRIDER && fabsf(across) < LEGROOM - 42 && up < z.h * .6f)) continue;  // between its legs
+                        if (z.carries() && along < DECKS[0].x[3] - 60 && (fabsf(across) < DECKS[0].w - 60 || up > DECKS[0].top(along) - 40 || along < DECKS[0].x[1])) continue;  // it may still drive up its ramp
+                        Toss& q = toss[n];
+                        const float lag = q.late(clock);
+                        q = {clock, lag, int8_t(part), int8_t(across < 0 ? 1 : -1), !z.carries()};
+                        if (z.carries()) for (int j = 0; j < cars; j++) {  // whoever stands on it goes up with it
+                            const V3 p = physics::kart(j).pos - d.pos;
+                            const float x = dot(p, d.rot.f), h = dot(p, d.rot.u);
+                            if (j != i && fabsf(x) < z.len && fabsf(dot(p, d.rot.r)) < z.w + 20 && h > DECKS[0].top(x) - 20 && h < DECKS[0].top(x) + 90) physics::push(j, d.rot.u * 620);
+                        }
+                        ev.add(FX_TOSS, i, k.pos, IT_NONE, by);
+                        break;
+                    }
                     // One that has flown over something comes down again, and whoever is under it then is out of luck
                     if (z.look == LK_RAMP && z.kind == HZ_TANKER && up < 5 && up > -70 && ox > 110 && oa > 130 && k.onGround) { physics::lose(i, ev); continue; }
                     if (up < -60) continue;

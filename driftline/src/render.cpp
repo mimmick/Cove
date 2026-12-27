@@ -1106,7 +1106,7 @@ void gfx::scene(const Scene& sc) {
                 if (look != LK_RAMP && look != LK_STRIDER && fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30) continue;
                 Basis b = d.rot; b.u = b.u * up;
                 V3 at = d.pos;
-                if (look == LK_ROLLER) { at += d.rot.u * (z.len * up); b.f = turn(d.rot.f, d.rot.r, fmodf(s.clock * tempo * fabsf(z.period) / z.len, 2 * float(M_PI))); b.u = cross(b.f, d.rot.r); }
+                if (look == LK_ROLLER) { at += d.rot.u * (z.len * up); b.f = turn(d.rot.f, d.rot.r, fmodf((s.clock - race.late(z, s.clock)) * tempo * fabsf(z.period) / z.len, 2 * float(M_PI))); b.u = cross(b.f, d.rot.r); }
                 draw(world.traffic[look][j > 0 && z.look != LK_SWARM], at, b, BIG, 0, 0, .8f, .3f);
             }
         }
@@ -1124,7 +1124,9 @@ void gfx::scene(const Scene& sc) {
         const V3 at = t.surface(k, lat);
         if (len(at - cam.pos) > reach * .4f || !seen(at, f.w + f.len)) continue;
         const V3 u = k.curls() ? t.normal(k, lat) : k.u;
-        draw(world.features[i], at + u * (3 * up), {k.f, cross(u, k.f), u * up}, 1, 0, 0, .82f, .26f);
+        float high = 3;  // flat as it is, it hangs above a road that curves up on both sides, or its corners would be in there
+        for (float e : {-1.f, 1.f}) for (float x : {0.f, f.len}) { const Sample q = t.on(f.way, f.s + x); high = fmaxf(high, 3 + dot(t.surface(q, lat + e * f.w) - at - k.f * x, u)); }
+        draw(world.features[i], at + u * (fminf(high, 45) * up), {k.f, cross(u, k.f), u * up}, 1, 0, 0, .82f, .26f);
     }
     // What moves in the background
     if (sc.views < 3)
@@ -1392,11 +1394,29 @@ void gfx::scene(const Scene& sc) {
     }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
-        if (z.kind == HZ_RING || z.kind == HZ_FLOAT || race.there(z) < .3f) continue;
+        if (z.kind == HZ_RING || race.there(z) < .3f) continue;
         if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) {  // its lamps on the road
             for (int j = 0; j < z.parts(); j++) {
                 const Race::Danger d = race.danger(z, s.clock, j);
                 const float away = len(d.pos - cam.pos);
+                if (d.air > 25 && away < (sc.views > 1 ? 6000 : 11000) && seen(d.pos, 900)) {  // off the ground: a field of force carries it, rings of light that run down from under it to the road
+                    const Sample k = t.at(d.s);
+                    const V3 u = t.normal(k, d.lat), floor = t.surface(k, d.lat) + u * fmaxf(0, d.air - 620), f = norm(d.rot.f - u * dot(d.rot.f, u)), r = cross(u, f);
+                    const float mid = z.h * .5f, high = dot(d.pos + d.rot.u * mid - floor, u) - lerpf(z.w, mid, fabsf(dot(d.rot.u, u))), on = smooth(clampf(d.air / 170, 0, 1)) * arrive(away, sc.views > 1 ? 6000 : 11000);
+                    const int N = away > 4500 || sc.views > 2 ? 8 : 12, rings = away > 4500 || sc.views > 2 ? 2 : 3;
+                    const float L = z.len * .92f, W = z.w * (z.look == LK_STRIDER ? .95f : .85f);
+                    const uint32_t c = j & 1 ? 0x9dff2e : 0x55e6ff;
+                    if (!(k.flags & TF_GAP)) glow(floor + u * 9, f * (L * 1.25f), r * (W * 1.5f), N, c, int(150 * on));
+                    for (int i = 0; i < rings; i++) {
+                        const float x = fmodf(sc.time * 1.1f + float(i) / rings + j * .17f, 1), size = 1 + .28f * x;
+                        band(floor + u * lerpf(fmaxf(high - 8, 12), 12, x), f * (L * size), r * (W * size), .9f, 1, N, rgba(mix(c, C_WHITE, .35f * (1 - x)), int(210 * on * sinf(float(M_PI) * fminf(x * 1.15f + .08f, 1)))));
+                    }
+                    if (rings > 2) for (int i = 0; i < 6; i++) {  // and thin walls of light at its corners and sides
+                        const float x = (i % 3 - 1) * .8f, e = i < 3 ? -1.f : 1.f, q = .11f * (.7f + .3f * sinf(sc.time * 9 + i * 2.1f));
+                        const V3 a = floor + u * high + f * (L * x) + r * (W * e * .8f), b = floor + u * 10 + f * (L * x * 1.15f) + r * (W * e * 1.1f), w = f * (L * q);
+                        dquad(a - w, a + w, b + w, b - w, rgba(c, int(105 * on)), rgba(c, int(105 * on)), rgba(c, 0), rgba(c, 0));
+                    }
+                }
                 if (away > (sc.views > 1 ? 4500 : 9000) || !seen(d.pos, 700)) continue;
                 const V3 low = d.pos + d.rot.u * 7;
                 const float lit = arrive(away, sc.views > 1 ? 4500 : 9000);

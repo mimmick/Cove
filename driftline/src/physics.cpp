@@ -215,6 +215,8 @@ void release(int i, KartEvents& ev) {
     mind[i].align = .42f;
 }
 
+constexpr float COAST = 210;  // how fast speed that nothing keeps up is lost, in uu/s2: momentum is worth something here
+
 void drive(int i, const KartInput& in, KartEvents& ev) {
     Kart& k = karts[i];
     Mind& m = mind[i];
@@ -232,7 +234,8 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     const bool above = fabsf(k.at.lat) < road.half + 300 && k.at.up > -120;
     // The wheels would happily climb a wall. That counts as being in the air, and it is brought down again
     const bool climbing = k.onGround && above && k.at.up > 55 && k.spin <= 0 && dot(k.rot.u, road.u) < .35f;
-    const bool ground = k.onGround && !climbing;
+    // Thrown up by a kicker it is off the ground at once, drifting or not. A drift would hold it down otherwise
+    const bool ground = k.onGround && !climbing && m.flung <= 1.2f;
 
     // Which way is down. On magnetic road it is into the road, so loops and ceilings feel level.
     k.mag = road.flags & TF_MAG && above && k.at.up < 900;
@@ -400,7 +403,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
 
     if (ground && !held) {
         if (stunned) {
-            const float slow = fmaxf(0, 1 - 1.9f * DT);
+            const float slow = fmaxf(0, 1 - 1.2f * DT);
             vel = up * rise + along * slow;
         } else if (k.drift) {
             // The locked drift. The car travels on an arc that the stick tightens or widens, with its nose
@@ -409,8 +412,10 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             // It leans into the arc over a moment, and carries its weight when the stick changes: a slide, not a rail
             const float bite = driftBite(k.driftTime);
             k.arc += (driftArc(into) * bite * st.grip - k.arc) * fminf(1, DT * 7 * bite);
-            const float curve = k.arc * k.drift, cap = k.boosting ? top : want * .985f;
-            speed += clampf(cap - speed, -500 * DT, (k.boosting ? 990.f : 620 * pull) * DT);
+            // Sliding tyres pass on only part of what the meter gives: about .6 of it, more in a wide drift and less in a sharp one
+            const float share = meter ? lerpf(.75f, .45f, in01) : 1, own = want * .985f;
+            const float curve = k.arc * k.drift, cap = k.boosting ? lerpf(own, top, share) : own;
+            speed += clampf(cap - speed, -240 * DT, (k.boosting ? lerpf(620 * pull, 990, share) : 620 * pull) * DT);
             const V3 way = turn(norm(along), up, curve * speed * DT);
             vel = way * speed + up * fminf(rise, 0);
             const V3 nose = turn(way, up, k.drift * lerpf(.14f, .50f, in01) * fminf(1, .3f + k.driftTime * 1.5f)), flatF = norm(k.rot.f - up * dot(k.rot.f, up));
@@ -449,7 +454,11 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
                 const float gain = k.boosting ? 990 : ahead > 1000 ? 420 * pull : 260 * pull;
                 if (ahead < reach && ahead > -200) vel += k.rot.f * fminf(gain * DT, reach - ahead);
             }
-            if (ahead > (k.boosting ? top : want)) vel += k.rot.f * fmaxf(-(k.rough ? 1500.f : 420.f) * DT, (k.boosting ? top : want) - ahead);
+            if (in.throttle == 0 && ahead > 320) {  // off the gas it rolls on: the engine's own brake would take twice as much
+                c.throttle = .01f;
+                if (ahead <= want) vel += k.rot.f * (-COAST * DT);
+            }
+            if (ahead > (k.boosting ? top : want)) vel += k.rot.f * fmaxf(-(k.rough ? 1000.f : COAST) * DT, (k.boosting ? top : want) - ahead);
             // Nose against a wall: it swings round to follow the road, so that nobody has to reverse
             const float out = k.at.lat > 0 ? 1.f : -1.f, facingOut = dot(k.rot.f, road.r) * out;
             if (in.throttle > 0 && speed < 700 && !door && fabsf(k.at.lat) > road.half + (out > 0 ? road.outR : road.outL) - 170 && facingOut > .12f) {
@@ -621,11 +630,12 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
                 if (!k.drift) vel += road.r * clampf((f.lat - k.at.lat) * 2.5f - dot(vel, road.r), -700 * DT, 700 * DT);  // and towards the middle
             }
         }
-    if (ground && !held && m.on < 0)
+    if (!held && m.on < 0 && (ground || (k.at.up < 150 && !climbing)))
         for (const Feature& f : track->features) {
-            if (f.kind != FT_DASH && f.kind != FT_RAMP && f.kind != FT_KICK) continue;
+            if (f.kind != FT_KICK && (!ground || (f.kind != FT_DASH && f.kind != FT_RAMP))) continue;
             const float d = -track->ahead(k.at, f.way, f.s);
             if (d < -20 || d > f.len || fabsf(k.at.lat - f.here(clock_, phase)) > f.w + 25 || f.there(phase) < .6f) continue;
+            if (!ground && k.at.up > 65 + 58 * clampf(d / f.len, 0, 1)) continue;  // a kicker also catches whoever skims over it
             if (f.kind == FT_DASH && m.dashWait <= 0 && !stunned) {
                 k.free = fmaxf(k.free, .95f);
                 m.dashWait = .4f;
@@ -888,7 +898,7 @@ void physics::deflect(int i, V3 to) {
     push(i, to - k.vel);
     mind[i].keep = .35f; mind[i].kept = len(to);
 }
-void physics::put(int i, V3 pos, const Basis& b, V3 vel) { place(i, pos, b, vel); read(i); }
+void physics::put(int i, V3 pos, const Basis& b, V3 vel) { mind[i].swing = mind[i].keep = mind[i].align = 0; place(i, pos, b, vel); read(i); }
 void physics::lose(int i, KartEvents& ev) {
     Kart& k = karts[i];
     if (k.gone > 0) return;

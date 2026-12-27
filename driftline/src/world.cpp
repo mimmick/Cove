@@ -291,6 +291,7 @@ void loft(MeshBuilder& b, std::initializer_list<Rib> ribs, const Paint& c, uint3
             b.quad({p.x, y + e * p.w0, p.z0}, {q.x, y + e * q.w0, q.z0}, {q.x, y + e * q.w1, q.z1}, {p.x, y + e * p.w1, p.z1}, {0, e, -.2f}, c.low);
             b.quad({p.x, y + e * p.w1, p.z1}, {q.x, y + e * q.w1, q.z1}, {q.x, y + e * q.w2, q.z2}, {p.x, y + e * p.w2, p.z2}, {(p.w1 - q.w1) / (q.x - p.x), e, .4f}, c.high);
         }
+        b.quad({p.x, y - p.w0, p.z0}, {q.x, y - q.w0, q.z0}, {q.x, y + q.w0, q.z0}, {p.x, y + p.w0, p.z0}, {0, 0, -1}, c.low);
         b.quad({p.x, y - p.w2, p.z2}, {q.x, y - q.w2, q.z2}, {q.x, y + q.w2, q.z2}, {p.x, y + p.w2, p.z2}, {(p.z2 - q.z2) / (q.x - p.x), 0, 1}, glass && j == n - 2 ? glass : c.roof);
     }
     for (int j : {0, n - 1}) {
@@ -430,7 +431,8 @@ struct Builder {
     // Paints a flat shape on the road, given as places along it and across it. It is cut along the road's own triangles,
     // so that it lies on every one of them exactly, however the road bends and twists
     int way = -1;  // what is painted on: the road, or one of the cuts
-    void paint(std::initializer_list<Spot> shape, uint32_t col, int layer = 1) {
+    struct Rise { float s0, h0, s1, h1; };  // how high a slope is where it begins and where it ends
+    void paint(std::initializer_list<Spot> shape, uint32_t col, int layer = 1, float high = -1, const Rise* rise = nullptr) {  // high: above the road, instead of a hair for every layer
         const Cut* c0 = way < 0 ? nullptr : &t.cuts[way];
         const float step = c0 ? c0->step() : t.length / n;
         float from = 1e9f, to = -1e9f;
@@ -480,7 +482,7 @@ struct Builder {
                 for (int v = 0; v < count; v++) {
                     const Spot p = poly[now][v];
                     const float w1 = turn(e[2], e[0], p) / area, w2 = turn(e[0], e[1], p) / area;
-                    out[v] = at[0] * (1 - w1 - w2) + at[1] * w1 + at[2] * w2 + k.u * float(layer);
+                    out[v] = at[0] * (1 - w1 - w2) + at[1] * w1 + at[2] * w2 + k.u * ((high < 0 ? float(layer) : high) + (rise ? lerpf(rise->h0, rise->h1, (p.s - rise->s0) / (rise->s1 - rise->s0)) : 0));
                 }
                 for (int v = 1; v + 1 < count; v++) b.tri(out[0], out[v], out[v + 1], k.u, col);
             }
@@ -622,8 +624,15 @@ struct Builder {
         way = f.way;
         auto at = [&](float x, float y, float z) { return level ? V3(x, y, z) : S(t.on(f.way, s + x), f.lat + y, z); };
         auto up = [&](float x) { return level ? V3(0, 0, 1) : t.on(f.way, s + x).u; };
-        // A flat piece of it at height z, cut fine enough to follow the road
+        // A flat piece of it at height z. On the road it is cut along the road's own triangles, and lies on them however it bends
+        auto lay = [&](V3 p, V3 q, V3 r, V3 o, float z, uint32_t c) {
+            const int layer = b.layer;
+            if (level) { b.quad({p.x, p.y, z}, {q.x, q.y, z}, {r.x, r.y, z}, {o.x, o.y, z}, {0, 0, 1}, c); return; }
+            paint({{s + p.x, f.lat + p.y}, {s + q.x, f.lat + q.y}, {s + r.x, f.lat + r.y}, {s + o.x, f.lat + o.y}}, c, layer, z);
+            b.layer = int16_t(layer);
+        };
         auto flat = [&](float x0, float x1, float y0, float y1, float z, uint32_t c) {
+            if (!level) { lay({x0, y0, 0}, {x0, y1, 0}, {x1, y1, 0}, {x1, y0, 0}, z, c); return; }
             const int X = std::max(1, int(ceilf((x1 - x0) / 170))), Y = std::max(1, int(ceilf((y1 - y0) / 230)));
             for (int i = 0; i < X; i++) for (int j = 0; j < Y; j++) {
                 const float a = lerpf(x0, x1, float(i) / X), e = lerpf(x0, x1, float(i + 1) / X), l = lerpf(y0, y1, float(j) / Y), r = lerpf(y0, y1, float(j + 1) / Y);
@@ -633,6 +642,12 @@ struct Builder {
         // Its body, z high, with a slope all round
         auto plate = [&](float z, uint32_t top, uint32_t rim) {
             const float in = 5 + z * 1.6f, W = f.w;
+            if (!level) {
+                b.layer = 1; flat(0, L, -W, W, z * .4f, rim);
+                b.layer = 2; flat(in, L - in, in - W, W - in, z, top);
+                b.layer = 0;
+                return;
+            }
             flat(in, L - in, in - W, W - in, z, top);
             const int X = std::max(1, int(ceilf(L / 170))), Y = std::max(1, int(ceilf(2 * W / 230)));
             for (float e : {-1.f, 1.f}) for (int i = 0; i < X; i++) {
@@ -648,35 +663,37 @@ struct Builder {
         };
         // An arrowhead that points along the road
         auto vee = [&](float x, float deep, float thick, float y, float z, uint32_t c) {
-            for (float e : {-1.f, 1.f}) for (int i = 0; i < 3; i++) {
-                const float a = i / 3.f, d = (i + 1) / 3.f;
-                b.quad(at(x + deep * a, e * y * (1 - a), z), at(x + deep * a + thick, e * y * (1 - a), z), at(x + deep * d + thick, e * y * (1 - d), z), at(x + deep * d, e * y * (1 - d), z), up(x), c);
-            }
+            for (float e : {-1.f, 1.f}) lay({x, e * y, 0}, {x + thick, e * y, 0}, {x + deep + thick, 0, 0}, {x + deep, 0, 0}, z, c);
         };
         if (f.kind == FT_DASH) {
-            plate(10, rgba(0x2a1048), lit(0xc03a86));
-            b.layer = 3;  // well clear of the plate, which only follows a twisted road in steps
-            for (int j = 0; j < 3; j++) vee(22 + (L - 60) * j / 3, L * .15f, L * .15f, f.w * .8f, 18, lit(j & 1 ? 0xff4fa8 : 0xffd21f));
+            plate(8, rgba(0x2a1048), lit(0xc03a86));
+            b.layer = 3;
+            for (int j = 0; j < 3; j++) vee(22 + (L - 60) * j / 3, L * .15f, L * .15f, f.w * .8f, 10.5f, lit(j & 1 ? 0xff4fa8 : 0xffd21f));
             b.layer = 0;
         } else if (f.kind == FT_KICK) {  // a springboard, that rises towards the end
             const float W = f.w, H = 58;
-            auto T = [&](float q, float y, float z = 0) { return at(L * q, y, 2 + H * q * q + z); };
+            auto T = [&](float q, float y, float z = 0) { return at(L * q, y, 3 + H * q * q + z); };
             for (int i = 0; i < 3; i++) {
-                const float a = i / 3.f, c = (i + 1) / 3.f;
-                for (float e : {-1.f, 1.f}) {  // each half on its own, as the road under it bends. What is painted lies on the half, not on the road
-                    const V3 in0 = T(a, 0), out0 = T(a, e * W), in1 = T(c, 0), out1 = T(c, e * W);
-                    const V3 n = norm(cross(in1 - in0, out0 - in0)) * e;
-                    auto on = [&](float q, float y) { return lerp(lerp(in0, out0, y), lerp(in1, out1, y), q) + n * 7; };
-                    b.quad(in0, out0, out1, in1, n, rgba(i & 1 ? 0x0f4a52 : 0x0b3a44));
-                    b.quad(at(L * a, e * W, 0), at(L * c, e * W, 0), out1, out0, norm(at(0, W, 0) - at(0, 0, 0)) * e, rgba(0x08242c));
-                    b.layer = 2;
-                    const float in = 1 - 16 / W;
-                    b.quad(on(0, 1), on(0, in), on(1, in), on(1, 1), n, lit(0x5cffe0));
-                    b.quad(on(.12f, .72f), on(.45f, .72f), on(.96f, 0), on(.63f, 0), n, lit(i == 2 ? 0xffffff : 0x5cffe0));
-                    b.layer = 0;
+                const float a = i / 3.f, c = (i + 1) / 3.f, z0 = 3 + H * a * a, z1 = 3 + H * c * c;
+                const Rise rise{s + L * a, z0, s + L * c, z1};
+                // On the road it is cut along the road's own triangles, like every other plate
+                auto lie = [&](int layer, float over, V3 p, V3 q, V3 r, V3 o, uint32_t col) {
+                    auto x = [&](float u) { return L * lerpf(a, c, u); };
+                    if (level) {
+                        auto V = [&](V3 v) { return V3(x(v.x), v.y, lerpf(z0, z1, v.x) + over); };
+                        b.layer = int16_t(layer);
+                        b.quad(V(p), V(q), V(r), V(o), {0, 0, 1}, col);
+                        b.layer = 0;
+                    } else paint({{s + x(p.x), f.lat + p.y}, {s + x(q.x), f.lat + q.y}, {s + x(r.x), f.lat + r.y}, {s + x(o.x), f.lat + o.y}}, col, layer, over, &rise);
+                };
+                lie(1, 0, {0, -W, 0}, {0, W, 0}, {1, W, 0}, {1, -W, 0}, rgba(i & 1 ? 0x0f4a52 : 0x0b3a44));
+                for (float e : {-1.f, 1.f}) {
+                    b.quad(at(L * a, e * W, -14), at(L * c, e * W, -14), T(c, e * W, 4), T(a, e * W, 4), norm(at(0, W, 0) - at(0, 0, 0)) * e, rgba(0x08242c));
+                    lie(2, 3, {0, e * W, 0}, {0, e * (W - 16), 0}, {1, e * (W - 16), 0}, {1, e * W, 0}, lit(0x5cffe0));
+                    lie(2, 3, {.12f, e * W * .72f, 0}, {.45f, e * W * .72f, 0}, {.96f, 0, 0}, {.63f, 0, 0}, lit(i == 2 ? 0xffffff : 0x5cffe0));
                 }
             }
-            b.quad(at(L, -W, 0), at(L, W, 0), T(1, W), T(1, -W), at(L, 0, 0) - at(0, 0, 0), lit(0x2a9a8a));
+            for (float e : {-1.f, 1.f}) b.quad(at(L, 0, -14), at(L, e * W, -14), T(1, e * W, -2), T(1, 0, -2), at(L, 0, 0) - at(0, 0, 0), lit(0x2a9a8a));
         } else if (f.kind == FT_BELT) {  // a moving floor. Its arrows run over it, see render.cpp
             plate(5, rgba(0x120f2a), rgba(0x2a2560));
             for (float x = 80; x < L - 60; x += 160) flat(x, x + 10, 16 - f.w, f.w - 16, 6, lit(0x2a2560));
@@ -907,7 +924,7 @@ struct Builder {
     // Where something goes across the road, or comes up out of it: a band of chevrons between two lines, painted on the road
     void crossing(const Hazard& z) {
         const bool deck = platform(z.kind);
-        const float wide = deck ? DECKS[z.deck()].w + 40 : z.kind == HZ_HAMMER ? 960 : z.kind == HZ_WIPER ? z.w + 30 : z.w + z.len + 30, x0 = deck ? DECKS[z.deck()].x[0] - 40 : -150, x1 = deck ? DECKS[z.deck()].x[3] + 40 : 150;
+        const float wide = deck ? DECKS[z.deck()].w + 40 : z.kind == HZ_HAMMER ? 1100 : z.kind == HZ_WIPER ? z.w + 30 : z.w + z.len + 30, x0 = deck ? DECKS[z.deck()].x[0] - 40 : -150, x1 = deck ? DECKS[z.deck()].x[3] + 40 : 150;
         const uint32_t c = lit(mix(z.kind == HZ_FLAP ? 0x55e6ff : z.kind == HZ_TILT ? 0xff4fa8 : z.kind == HZ_LIFT ? 0xffd21f : 0xff6a2a, th.road, .35f));
         auto box = [&](float a, float b, float l, float r) { paint({{z.s + a, z.lat + l}, {z.s + a, z.lat + r}, {z.s + b, z.lat + r}, {z.s + b, z.lat + l}}, c, 2); };
         box(x0 - 14, x0, -wide, wide); box(x1, x1 + 14, -wide, wide);
@@ -940,6 +957,8 @@ struct Builder {
         auto face = [&](float x, float y0, float z0, float y1, float z1, uint32_t c) { b.quad({x, y0, z0}, {x, y1, z0}, {x, y1, z1}, {x, y0, z1}, {x < 0 ? -1.f : 1.f, 0, 0}, c); };
         auto pair = [&](float x, float y0, float z0, float y1, float z1, uint32_t c) { b.layer = 1; for (float e : {-1.f, 1.f}) face(x, fminf(e * y0, e * y1), z0, fmaxf(e * y0, e * y1), z1, c); b.layer = 0; };
         auto stripe = [&](const Rib& p, const Rib& q, float u0, float u1, float v0, float v1, uint32_t c) { b.layer = 1; band(b, p, q, u0, u1, v0, v1, c); b.layer = 0; };
+        // Two rails of light under it, for whoever sees it fly over
+        auto belly = [&](float x0, float x1, float z, uint32_t c) { b.layer = 1; for (float e : {-1.f, 1.f}) b.quad({x0, e * W * .42f - 8, z - 1}, {x1, e * W * .42f - 8, z - 1}, {x1, e * W * .42f + 8, z - 1}, {x0, e * W * .42f + 8, z - 1}, {0, 0, -1}, c); b.layer = 0; };
         if (look == LK_TRAIN && !tow) {  // a bullet with a long nose
             const Rib r[4] = {{-L, 14, W * .8f, 70, W, H - 8, W * .66f}, {L * .15f, 14, W * .8f, 70, W, H, W * .66f}, {L * .62f, 14, W * .78f, 64, W * .92f, H * .74f, W * .5f}, {L, 22, W * .42f, 42, W * .5f, 58, W * .3f}};
             loft(b, {r[0], r[1], r[2], r[3]}, body);
@@ -949,6 +968,7 @@ struct Builder {
             stripe(r[0], r[1], 0, 1, .82f, 1, lime); stripe(r[1], r[2], 0, 1, .82f, 1, lime); stripe(r[2], r[3], 0, .9f, .8f, 1, lime);
             stripe(r[0], r[1], .06f, .98f, 1.35f, 1.7f, amber);
             stripe(r[0], r[1], 0, 1, 0, .16f, blue);
+            belly(-L * .9f, L * .55f, 14, blue);
             pair(L + 1.5f, W * .12f, 27, W * .44f, 42, white); pair(-L - 1.5f, W * .3f, 44, W * .84f, 62, red);
         } else if (look == LK_TRAIN) {  // a flat wagon with cells of data on it
             const Rib r[2] = {{-L, 14, W * .8f, 46, W, 58, W * .94f}, {L, 14, W * .8f, 46, W, 58, W * .94f}};
@@ -970,6 +990,7 @@ struct Builder {
             for (float e : {-1.f, 1.f}) obox(b, f, {-L * .32f, e * W * .6f - 10, 72}, {-L * .2f, e * W * .6f + 10, H + 40}, steel, lit(0xff7a1a), false);  // exhausts
             stripe(r[0], r[1], 0, 1, .8f, 1, amber); stripe(r[1], r[2], 0, 1, .8f, 1, amber); stripe(r[0], r[1], .2f, .9f, 1.45f, 1.8f, glass);
             stripe(f0, f1, 0, .9f, 0, .25f, blue);
+            belly(-L * .92f, -L * .15f, 14, amber);
             b.layer = 1;
             for (int j = 0; j < 3; j++) face(r[2].x + 1.5f, -W * .5f, 50 + j * 22.f, W * .5f, 61 + j * 22.f, j == 1 ? white : amber);
             b.layer = 0;
@@ -987,6 +1008,7 @@ struct Builder {
                 if (fabsf(o.z) < R) { b.layer = 1; const V3 u = norm(o) * 1.5f; auto at = [&](float x, int q) { return V3(x * L, Q(1, q).y, Q(1, q).z) + u; }; b.quad(at(-.52f, j), at(.52f, j), at(.52f, j + 1), at(-.52f, j + 1), o, lime); b.layer = 0; }  // a window
             }
             for (int i : {0, 3}) for (int j = 0; j < 3; j++) b.quad(Q(i, j), Q(i, j + 1), Q(i, 6 - j), Q(i, 7 - j), {i ? 1.f : -1.f, 0, 0}, pale);
+            belly(-L * .9f, L * .9f, 14, amber);
             stripe(f0, f1, 0, 1, .55f, .95f, amber); stripe(f0, f1, 0, 1, 0, .25f, blue);
             pair(-L - 1.5f, W * .3f, 28, W * .7f, 40, red);
             b.layer = 1;
@@ -995,6 +1017,12 @@ struct Builder {
             b.quad({L, -12, 48}, {apart - L, -12, 48}, {apart - L, 12, 48}, {L, 12, 48}, {0, 0, 1}, steel);
         } else if (look == LK_RAMP) {
             const float X[4] = {DECKS[0].x[0] / BIG, DECKS[0].x[1] / BIG, DECKS[0].x[2] / BIG, DECKS[0].x[3] / BIG};
+            // Its underside, with two rails of light along it
+            b.quad({X[0], -W * .86f, 1}, {X[1], -W * .86f, 16}, {X[1], W * .86f, 16}, {X[0], W * .86f, 1}, {0, 0, -1}, dark);
+            b.quad({X[1], -W * .86f, 16}, {L, -W * .86f, 16}, {L, W * .86f, 16}, {X[1], W * .86f, 16}, {0, 0, -1}, hull);
+            b.layer = 1;
+            for (float e : {-1.f, 1.f}) b.quad({X[1], e * W * .5f - 9, 15}, {L - 40, e * W * .5f - 9, 15}, {L - 40, e * W * .5f + 9, 15}, {X[1], e * W * .5f + 9, 15}, {0, 0, -1}, blue);
+            b.layer = 0;
             for (int j = 0; j < 3; j++) {
                 const float x0 = X[j], x1 = X[j + 1], z0 = j ? deck(x0) : 2, z1 = DECKS[0].z[j + 1] / BIG;
                 b.quad({x0, -W, z0}, {x1, -W, z1}, {x1, W, z1}, {x0, W, z0}, {0, 0, 1}, j == 1 ? pale : hull);
@@ -1029,6 +1057,7 @@ struct Builder {
                     const float u = .05f + .1f * float((j * 5 + i) % 3) + .3f * i, v = (j < 2 ? .22f + .4f * j : 1.12f + .42f * (j - 2));
                     stripe(r[0], r[1], u, u + (i + j) % 3 * .06f + .1f, v, v + .17f, (i + j) % 3 == 0 ? amber : (i + j) % 3 == 1 ? lime : blue);
                 }
+            belly(-L * .9f, L * .9f, 14, pink);
             stripe(f0, f1, 0, 1, .55f, 1, pink); stripe(f0, f1, 0, 1, 0, .25f, blue);
             b.layer = 1;
             for (int j = 0; j < 3; j++) face(-L * .94f - 1.5f, -W * .6f, 90 + j * 56.f, W * .6f, 110 + j * 56.f, j & 1 ? amber : red);
@@ -1050,9 +1079,8 @@ struct Builder {
         } else if (look == LK_STRIDER) {  // a cabin on two rows of stilts
             const Rib r[4] = {{-L, 206, W * .7f, 236, W * .9f, H - 14, W * .62f}, {-L * .8f, 188, W * .84f, 236, W, H, W * .72f}, {L * .55f, 188, W * .84f, 236, W, H, W * .72f}, {L, 206, W * .6f, 226, W * .7f, 250, W * .5f}};
             loft(b, {r[0], r[1], r[2], r[3]}, body, glass);
-            b.quad({-L * .8f, -W * .84f, 188}, {L * .55f, -W * .84f, 188}, {L * .55f, W * .84f, 188}, {-L * .8f, W * .84f, 188}, {0, 0, -1}, dark);
             for (float e : {-1.f, 1.f}) {
-                for (float x : {-L * .66f, L * .46f}) stack(b, x, e * (W - 40), {{3, 58, 38}, {42, 26, 20}, {210, 24, 30}}, amber, steel, false);
+                for (float x : {-L * .66f, L * .46f}) stack(b, x, e * (W - 40), {{3, 58, 38}, {42, 26, 20}, {210, 24, 30}}, amber, steel, false), b.quad({x - 58, e * (W - 40) - 38, 3}, {x + 58, e * (W - 40) - 38, 3}, {x + 58, e * (W - 40) + 38, 3}, {x - 58, e * (W - 40) + 38, 3}, {0, 0, -1}, dark);
                 b.layer = 1;
                 b.quad({-L * .78f, e * LEGROOM / BIG, 187}, {L * .5f, e * LEGROOM / BIG, 187}, {L * .5f, e * (LEGROOM / BIG - 18), 187}, {-L * .78f, e * (LEGROOM / BIG - 18), 187}, {0, 0, -1}, lime);  // how wide the way through is
                 b.quad({-L - 2, 0, 232}, {-L - 2, 0, 254}, {-L - 2, e * 60, 284}, {-L - 2, e * 60, 262}, {-1, 0, 0}, lime);  // an arrow: under here
@@ -1258,7 +1286,7 @@ struct Builder {
                 }
             }
             b.quad({d.x[3], -W, low}, {d.x[3], W, low}, {d.x[3], W, d.z[3]}, {d.x[3], -W, d.z[3]}, {1, 0, 0}, hull);
-            if (z.kind == HZ_FLOAT) b.quad({d.x[0], -W, low}, {d.x[3], -W, low}, {d.x[3], W, low}, {d.x[0], W, low}, {0, 0, -1}, dark);
+            b.quad({d.x[0], -W, low}, {d.x[3], -W, low}, {d.x[3], W, low}, {d.x[0], W, low}, {0, 0, -1}, dark);
             b.layer = 1;
             const float wide = fminf(W * .62f, 330), from = d.x[0] + (z.kind >= HZ_TILT ? 420 : 130), step = (d.x[3] - from - 260) / 3;
             for (int j = 0; j < 4; j++) {  // up here
@@ -1285,6 +1313,7 @@ struct Builder {
                 }
             }
             obox(b, f, {-26, -26, R * .8f}, {26, 26, Hazard::SWING}, rgba(0x4a4488), 0, false);
+            obox(b, f, {-110, -90, Hazard::SWING - 30}, {110, 90, Hazard::SWING + 96}, rgba(0x3a3278), lit(0xff6a2a));  // the trolley
             for (float e : {-1.f, 1.f}) b.quad({e * 28, -8, R * .8f}, {e * 28, 8, R * .8f}, {e * 28, 8, Hazard::SWING - 40}, {e * 28, -8, Hazard::SWING - 40}, {e, 0, 0}, lit(0xff7a1a));
         } else if (z.kind == HZ_WIPER) {
             for (int j = 0; j < 3; j++) {
@@ -2241,7 +2270,7 @@ void buildWorld(const Track& t, World& w) {
         auto here = [&](int on, float s) { const int i = int(s / step); return on == way && i >= from && i < to; };
         for (const Feature& f : t.features) if (here(f.way, f.s) && !k.loose(f)) k.furniture(f);
         k.way = way;
-        for (const Hazard& z : t.hazards) if (here(z.way, z.s)) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); if (z.kind == HZ_HAMMER) k.gantry(z, Hazard::PIVOT); else if (z.kind >= HZ_LIFT && z.kind != HZ_FLOAT) k.crossing(z); }
+        for (const Hazard& z : t.hazards) if (here(z.way, z.s)) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); if (z.kind == HZ_HAMMER) k.gantry(z, Hazard::PIVOT); else if (z.kind >= HZ_LIFT) k.crossing(z); }
         k.way = -1;
     };
     constexpr int LONG = Builder::LONG, LONG2 = Builder::LONG2;

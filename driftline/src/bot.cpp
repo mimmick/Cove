@@ -138,7 +138,7 @@ void Bot::think(const Race& r, int me) {
     auto dodge = [&] {
         if (!back) for (size_t n = 0; n < t.hazards.size(); n++) {
             const Hazard& z = t.hazards[n];
-            if ((!z.rides() && z.kind != HZ_ROTOR) || z.kind == HZ_FLAP || z.kind == HZ_FLOAT || z.way >= 0) continue;  // the last two are as good as road
+            if ((!z.rides() && z.kind != HZ_ROTOR) || z.kind == HZ_FLAP || z.way >= 0) continue;  // the last one is as good as road
             const float d = Race::distance(t, k.at.s, z.s);
             if (z.rides()) {  // the traffic: pass it on the side with more room, or up the ramp if that is straight ahead
                 if (r.first.size() <= n || fabsf(Race::distance(t, k.at.s, r.traffic[r.first[n]].s)) > 5000) continue;
@@ -188,7 +188,7 @@ void Bot::think(const Race& r, int me) {
         const Race::Danger o = r.danger(z, r.clock + eta);
         switch (z.kind) {
         case HZ_PRESS: if (o.h > .75f && r.danger(z, r.clock + eta + .25f).h > .75f) break;             avoid(o.s, o.lat, z.w + 170, 1700); break;
-        case HZ_HAMMER: if (o.h < 330) avoid(o.s, o.lat, 330, 1500); break;
+        case HZ_HAMMER: if (o.h < 330) avoid(o.s, o.lat, 350, 1500); break;
         case HZ_DIE: avoid(o.s, o.lat, z.len + 200, 1700); break;
         case HZ_BALL: if (o.h < z.len + 170) avoid(o.s, o.lat, z.len + 180, 1500); break;
         case HZ_WIPER: {  // where the arms will be up

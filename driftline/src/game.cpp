@@ -599,7 +599,7 @@ void Game::events(const RaceEvents& e) {
             shock(f.at, up, 300, f.item ? color : 0xff4f5e);
             lit(f.car, 0xff3a4a, .6f);
             if (mine && f.by <= -2) {  // a hazard: say which
-                static const char* const N[] = {"CITY TRAFFIC", "PROCESS KILLED", "LOGIC BOMB", "BLOCKED BY FIREWALL", "WORM INFECTION", "CORRUPTED", "FATAL ERROR", "IT WAS A TROJAN", "SWEPT ASIDE", "", "", "", "", "", "", "HAMMERED", "WIPED OUT", "BAD ROLL", "BOUNCED"};
+                static const char* const N[] = {"CITY TRAFFIC", "PROCESS KILLED", "LOGIC BOMB", "BLOCKED BY FIREWALL", "WORM INFECTION", "CORRUPTED", "FATAL ERROR", "IT WAS A TROJAN", "SWEPT ASIDE", "", "", "", "", "", "HAMMERED", "WIPED OUT", "BAD ROLL", "BOUNCED"};
                 static_assert(sizeof N / sizeof *N == NUM_HAZARDS);
                 tell(f.car, 0xff6a78, "%s", N[(-2 - f.by) % NUM_HAZARDS]);
             }
@@ -660,6 +660,12 @@ void Game::events(const RaceEvents& e) {
         case FX_TROJAN:
             audio::play(SFX_BOX, g);
             for (int k = 0; k < 26; k++) emit(f.at + V3(rnd(), rnd(), rnd()) * 50, V3(rnd(), rnd(), rnd()) * 700, 15, .7f, rgba(k % 4 ? 0xff2030 : 0x2a0a14));
+            break;
+        case FX_TOSS:  // a machine of the traffic goes up
+            audio::play(SFX_BLAST, g * .8f); audio::play(SFX_HOVER, g);
+            shock(f.at, up, 700, 0x55e6ff);
+            for (int k = 0; k < 24; k++) emit(f.at, c->vel * .5f + V3(rnd(), rnd(), rnd()) * 620 + up * 420, 17, .7f, rgba(k % 3 == 0 ? C_WHITE : k % 3 == 1 ? 0x55e6ff : 0xffa83d));
+            jolt(f.car, .45f);
             break;
         case FX_SHIFT:  // the track changes for everybody
             audio::play(SFX_CHARGE, .8f);

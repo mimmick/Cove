@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
                 for (int r = 0; r <= R; r++) way.push_back(row(r));
                 const float side = dot(row(R) - c.sample[o.join].pos, c.sample[o.join].r);
                 for (int b = 1; b < 6; b++) { const Sample& s = c.sample[o.join + (out ? -b : b)]; way.push_back(s.pos + s.r * side); }
-                for (float h : {14.f, 35.f, 60.f, 95.f, 150.f}) {
+                for (float h : {18.f, 35.f, 60.f, 95.f, 150.f}) {
                     lanes++;
                     for (int k = 0; k < 2; k++)
                         for (const Face& q : near[k]) for (size_t i = 0; i + 1 < way.size(); i++) if (len(way[i + 1] - way[i]) < 400 && meets(way[i] + u * h, way[i + 1] + u * h, q)) {

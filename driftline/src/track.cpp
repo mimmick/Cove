@@ -107,8 +107,7 @@ struct Plan {
     void lifts(float at, float apart, float period) { for (int j = 0; j < 3; j++) lift(at, (j - 1) * apart, period, period * j / 3); }  // three beside each other, one after another
     Risk& flap(float at, float period, float phase) { return risk(HZ_FLAP, at, 0, 6.4f, 8, 2.32f, period, phase); }
     Risk& tilt(float at, float period, float lat = 0) { return risk(HZ_TILT, at, lat, 4.3f, 9.8f, 1.28f, period, 0); }
-    Risk& afloat(float at, float swing, float period, float phase) { return risk(HZ_FLOAT, at, 0, swing, 9.8f, 1.28f, period, phase); }
-    Risk& hammer(float at, float period, float phase) { return risk(HZ_HAMMER, at, 0, 1.15f, 1.1f, 0, period, phase); }
+    Risk& hammer(float at, float period, float phase) { return risk(HZ_HAMMER, at, 0, 1.55f, 1.3f, 0, period, phase); }
     Risk& wiper(float at, float r, float period, float lat = 0) { return risk(HZ_WIPER, at, lat, r, .5f, 0, period, 0); }  // period below 0: the other way round
     Risk& die(float at, float swing, float period, float phase) { return risk(HZ_DIE, at, 0, swing, 1.25f, 2.5f, period, phase); }
     Risk& ball(float at, float swing, float period, float phase) { return risk(HZ_BALL, at, 0, swing, 1.2f, 2.4f, period, phase); }
@@ -292,7 +291,7 @@ Plan plan(int id) {
         p.backdoor(14.76f, 16.98f, 1, 1.4f, 5);
         p.road();
         // Jumps: a pad over the whole road before each of the two leaps, and a deck adrift in both
-        p.dash(3.66f, 0, 9); p.dash(10.62f, 0, 9); p.afloat(4.52f, 3, 7, 0); p.afloat(11.52f, 3, 7, 2); p.kicks(2.5f, true); p.kicks(13.92f, true); p.kicks(18.6f, true); p.ramp(17.55f, 0, 4.2f); p.ramp(1.4f, 0, 4.4f);
+        p.dash(3.66f, 0, 9); p.dash(10.62f, 0, 9); p.kicks(2.5f, true); p.kicks(13.92f, true); p.kicks(18.6f, true); p.ramp(17.55f, 0, 4.2f); p.ramp(1.4f, 0, 4.4f);
         // Rocks that rock
         p.tilt(20.4f, 7); p.lifts(16.55f, 4.4f, 5);
         // Pads
@@ -347,7 +346,7 @@ Plan plan(int id) {
         p.backdoor(9.36f, 11.43f, 1, 1.4f);
         p.road();
         // Jumps: a pad over the whole road before each leap, and a deck adrift in every one of them
-        p.dash(1.55f, 0, 9); p.dash(7.62f, 0, 9); p.dash(14.4f, 0, 9); p.afloat(2.52f, 3, 7, 0); p.afloat(8.52f, 3, 7, 2); p.afloat(15.52f, 3, 7, 4); p.kicks(4.5f, true); p.kicks(17.4f, true); p.kicks(21.4f, true); p.ramp(18.5f, 0, 4.2f);
+        p.dash(1.55f, 0, 9); p.dash(7.62f, 0, 9); p.dash(14.4f, 0, 9); p.kicks(4.5f, true); p.kicks(17.4f, true); p.kicks(21.4f, true); p.ramp(18.5f, 0, 4.2f);
         // The ground is not quite steady either
         p.tilt(22.42f, 8); p.flap(12.55f, 6, 0); p.lifts(20.35f, 4.4f, 5.4f);
         // Pads
@@ -403,7 +402,7 @@ Plan plan(int id) {
         p.backdoor(18.25f, 19.61f, 1, 1.05f, 6);
         p.road();
         // Jumps: the leap, with a deck adrift in it, and whatever moves
-        p.dash(12.62f, 0, 9); p.afloat(13.52f, 3, 7, 0); p.flap(6.42f, 5.5f, 0); p.lifts(20.3f, 4.6f, 5); p.lift(11.42f, 0, 4.6f, 0); p.kicks(7.1f, true); p.kicks(16.5f, true); p.kicks(17.3f, true); p.kicks(19.3f, true); p.ramp(18.45f, 0, 4.2f);
+        p.dash(12.62f, 0, 9); p.flap(6.42f, 5.5f, 0); p.lifts(20.3f, 4.6f, 5); p.lift(11.42f, 0, 4.6f, 0); p.kicks(7.1f, true); p.kicks(16.5f, true); p.kicks(17.3f, true); p.kicks(19.3f, true); p.ramp(18.45f, 0, 4.2f);
         // Pads
         p.dash(.55f, 0, 3); p.dash(1.6f, 0, 3); p.arc(2.5f, .5f, 4, 5); p.outer(3.7f, 6); p.dash(4.72f, 0, 3); p.dash(5.8f, 0, 3); p.outer(6.75f, 7); p.outer(7.72f, 6); p.dash(9.5f, -4, 3); p.dash(10.6f, 0, 3); p.outer(11.8f, 7); p.dash(14.4f, 0, 3); p.outer(15.6f, 7); p.dash(16.5f, 0, 3); p.outer(18.62f, 7); p.zigzag(20.55f, 20.85f, 3, 6);
         // Items
@@ -1084,7 +1083,7 @@ void Track::traffic() {
             case HZ_SWEEPER: past(z.s, 0, 0, 1e4f, 340); break;
             case HZ_WORM: past(z.s - z.len, 2 * z.len, 0, 1e4f, 320); break;
             case HZ_POPUP: past(z.s, 0, 0, 1e4f, 350); break;
-            case HZ_SLIDER: case HZ_FLAP: case HZ_FLOAT: past(z.s - z.len, 2 * z.len, 0, 1e4f, 330); break;
+            case HZ_SLIDER: case HZ_FLAP: past(z.s - z.len, 2 * z.len, 0, 1e4f, 330); break;
             case HZ_LIFT: case HZ_TILT: past(z.s - z.len, 2 * z.len, z.lat, z.w, 330); break;
             case HZ_HAMMER: past(z.s, 0, 0, 1e4f, 1420); break;
             case HZ_WIPER: past(z.s, 0, 0, 1e4f, z.w + 120); break;
@@ -1095,6 +1094,8 @@ void Track::traffic() {
             default: break;
             }
         }
+        // High over a gap, out of the way of whoever jumps it
+        for (int i = 0; i < n(); i++) if (sample[i].flags & TF_GAP) for (int j = -6; j <= 6; j++) { float& up = want[wrap(i + j)].up; up = fmaxf(up, 900); }
         for (int pass = 0; pass < 2; pass++) {
             to = want;
             for (int i = 0; i < n(); i++) { Rail sum{0, 0}; for (int j = -4; j <= 4; j++) { const Rail& q = to[wrap(i + j)]; sum.lat += q.lat / 9; sum.up += q.up / 9; } want[i] = sum; }

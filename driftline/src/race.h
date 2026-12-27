@@ -57,7 +57,7 @@ struct Racer {
     int points = 0;
 };
 enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM, FX_DATA,
-                        FX_POPUP, FX_VIRUS, FX_TROJAN, FX_CLASH, FX_STALL, FX_SCRAPE, FX_SHIFT };
+                        FX_POPUP, FX_VIRUS, FX_TROJAN, FX_CLASH, FX_STALL, FX_SCRAPE, FX_SHIFT, FX_TOSS };
 struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };  // by: a car, or -2 and below for a hazard, -2 - its kind
 struct RaceEvents : KartEvents {
     Fx fx[32];
@@ -117,10 +117,23 @@ public:
     void finish();                // gives everyone still driving the place they are in
     int order[MAX_CARS] = {};     // cars by place
     // Where hazards are at a moment. h: how high a press hangs, 0 to 1
-    struct Danger { V3 pos; Basis rot; float s, lat, h; };
+    struct Danger { V3 pos; Basis rot; float s, lat, h, air = 0; };  // air: how far above the road a machine of the traffic is
     Danger danger(const Hazard& z, float t, int part = 0) const;  // h: how high, or how much of it there is, 0 to 1
     std::vector<Danger> traffic;                                  // all parts of all the city's machines right now, and the first of each hazard's
     std::vector<int> first;
+    // A machine of the traffic that somebody invincible has run into goes up, rolls over once, comes down on its wheels,
+    // shakes itself, and then makes up for the time it has lost
+    struct Toss {
+        static constexpr float AIR = 1.25f, REST = .95f, BACK = 4.2f, NEXT = .12f, HIGH = 560;  // NEXT: how much later each part of it follows
+        float at = -99, lag = 0;  // when it was hit, and how many seconds it was behind by then
+        int8_t part = 0, turn = 1;
+        bool solid = true;        // cars can drive on it again
+        float since(float t, int j) const { return t - at - NEXT * fabsf(float(j - part)); }
+        bool flies(float t, int j) const { const float x = since(t, j); return x >= 0 && x < AIR; }
+        float late(float t) const;  // how many seconds behind it is
+    };
+    std::vector<Toss> toss;                                       // of each hazard
+    float late(const Hazard& z, float t) const { const size_t n = &z - track.hazards.data(); return n < toss.size() ? toss[n].late(t) : 0; }
     std::vector<uint8_t> away;                                    // which of them have nobody near: those move every eighth tick only
     uint32_t hauled = 0;                                          // ticks
     float gap(const Shot& q, const Kart& k) const;                // how far in front of a loose thing a car is

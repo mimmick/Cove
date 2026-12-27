@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds and runs the tests on Linux. Needs clang, EGL and GLES 2 (Mesa is fine).
 #   tests/run.sh          everything
-#   tests/run.sh drive    only one of: drive, doors, walls, enter, race, pack, game
+#   tests/run.sh drive    only one of: drive, doors, walls, enter, ramps, race, pack, game
 set -euo pipefail
 cd "$(dirname "$0")/.."
 O=build/test; mkdir -p $O /tmp/shots
@@ -24,6 +24,7 @@ case $what in all|drive) clang++ $SIM $O/tests_test_drive_cpp.o -o $O/drive; eac
 case $what in all|doors) clang++ $O/src_{track,world}_cpp.o $O/tests_test_doors_cpp.o -o $O/doors; each doors; ! grep -q FAIL $O/doors.*.log;; esac
 case $what in all|walls) clang++ $RS $O/src_track_cpp.o $O/tests_test_walls_cpp.o -o $O/walls; each walls; ! grep -q FAIL $O/walls.*.log;; esac
 case $what in all|enter) clang++ $RS $O/src_track_cpp.o $O/tests_test_enter_cpp.o -o $O/enter; each enter; ! grep -q FAIL $O/enter.*.log;; esac
+case $what in all|ramps) clang++ $SIM $O/src_race_cpp.o $O/src_bot_cpp.o $O/tests_test_ramps_cpp.o -o $O/ramps; each ramps; ! grep -q FAIL $O/ramps.*.log;; esac
 case $what in all|race) clang++ $SIM $O/src_race_cpp.o $O/src_bot_cpp.o $O/tests_test_race_cpp.o -o $O/race; each race "${2:-}"; ! grep -q FAIL $O/race.*.log;; esac
 case $what in pack) clang++ $SIM $O/src_race_cpp.o $O/src_bot_cpp.o $O/tests_test_pack_cpp.o -o $O/pack; each pack "${2:-}";; esac  # to compare, not to pass
 case $what in all|game) clang++ $RS $O/src_*.o $O/tests_headless_cpp.o -lEGL -lGLESv2 -lpthread -o $O/game; EGL_PLATFORM=surfaceless $O/game ${2:-} | tee $O/log; ! grep -q FAIL $O/log;; esac

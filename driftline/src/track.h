@@ -71,14 +71,13 @@ enum HazardKind : uint8_t {
     HZ_LIFT,     // a ramp on a piston: it shoots up out of the road, waits, and sinks back
     HZ_FLAP,     // a wide plate that swings up on a hinge, like half a drawbridge
     HZ_TILT,     // a long deck that rocks from side to side, with a lip at its end
-    HZ_FLOAT,    // the same deck, adrift in a gap: it goes up and down and from side to side
     HZ_HAMMER,   // a weight on a long arm that swings across the road
     HZ_WIPER,    // three arms that turn in a slot across the road, and come down on one side after the other
     HZ_DIE,      // a cube as high as a truck that tumbles from one side to the other
     HZ_BALL,     // it bounces its way across, and there is room under it when it is up
     NUM_HAZARDS
 };
-constexpr bool platform(HazardKind k) { return k == HZ_SLIDER || (k >= HZ_LIFT && k <= HZ_FLOAT); }  // what cars can stand on
+constexpr bool platform(HazardKind k) { return k == HZ_SLIDER || (k >= HZ_LIFT && k <= HZ_TILT); }  // what cars can stand on
 
 // What the traffic looks like
 enum Look : uint8_t {
@@ -109,7 +108,7 @@ struct Deck {
 };
 constexpr Deck DECKS[3] = {{190 * BIG, {-520 * BIG, -70 * BIG, 330 * BIG, 520 * BIG}, {0, 115 * BIG, 115 * BIG, 165 * BIG}},  // a car carrier, a slider and a lift
                            {640, {-800, -300, 200, 640}, {0, 72, 150, 232}},                                                  // a flap
-                           {430, {-980, -280, 420, 760}, {-110, 95, 95, 128}}};                                               // what rocks or floats. Its foot stays under the road however it leans
+                           {430, {-980, -280, 420, 760}, {-110, 95, 95, 128}}};                                               // what rocks. Its foot stays under the road however it leans
 struct Hazard {
     HazardKind kind;
     float s, lat, w, len, h;
@@ -122,10 +121,10 @@ struct Hazard {
     static constexpr float GATE = 300;            // half the width of the gap in a firewall
     int parts() const { return kind == HZ_WORM ? CELLS : kind == HZ_POPUP ? WINDOWS : kind == HZ_TANKER ? BUILDS[look].parts : 1; }
     static constexpr float DECK = 115 * BIG, UP = -520 * BIG, END = 520 * BIG;                           // of a car carrier
-    static constexpr float PIVOT = 1300, SWING = 1150, SINK = 262;  // where a hammer hangs, how long its arm is, and how far down a lift goes
+    static constexpr float PIVOT = 1320, SWING = 1150, SLIDE = 620, LEAN = .5f, SINK = 262;  // how high a hammer hangs, how long its arm is, how far it runs along its beam and how far it leans, and how far down a lift goes
     bool rides() const { return kind == HZ_TANKER || platform(kind); }                                   // it is somewhere else all the time
     bool carries() const { return platform(kind) || (kind == HZ_TANKER && look == LK_RAMP); }            // and cars can drive up it
-    int deck() const { return kind == HZ_FLAP ? 1 : kind == HZ_TILT || kind == HZ_FLOAT ? 2 : 0; }        // which of the DECKS it is
+    int deck() const { return kind == HZ_FLAP ? 1 : kind == HZ_TILT ? 2 : 0; }        // which of the DECKS it is
     float apart() const { return BUILDS[look].apart; }
     static constexpr float ARM = 34;              // half the width of a rotor's arm
     static float arm(float along, float across) { // how far a place is from the nearest arm of a rotor, measured from its hub
