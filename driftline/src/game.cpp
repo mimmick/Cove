@@ -823,12 +823,12 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
 // Three passes over the track. t goes from 0 to 1
 void Game::flight(Camera& cam, float t) const {
     const Track& tr = race.track;
-    static const float FROM[3] = {.02f, .37f, .70f}, SIDE[3] = {-.8f, 1.2f, -1.6f}, HIGH[3] = {260, 620, 430};
+    static const float FROM[3] = {.02f, .37f, .70f}, SIDE[3] = {-.7f, .75f, -.75f}, HIGH[3] = {260, 620, 430};
     const float x = clampf(t, 0, .9999f) * 3;
     const int leg = int(x);
     const float k = x - leg;
     const Sample a = tr.at(tr.length * (FROM[leg] + .045f * k)), b = tr.at(tr.length * (FROM[leg] + .045f * k) + 1900);
-    cam.pos = a.pos + a.u * lerpf(HIGH[leg], HIGH[leg] * .75f, k) + a.r * (a.half * SIDE[leg] * lerpf(.4f, 1, k));
+    cam.pos = tr.surface(a, a.half * SIDE[leg] * lerpf(.4f, 1, k)) + a.u * lerpf(HIGH[leg], HIGH[leg] * .75f, k);  // between the walls, so that nothing beside the road gets in the way
     const V3 up = norm(a.u + b.u + V3(0, 0, .6f));
     cam.rot = along(b.pos + b.u * 60 - cam.pos, up);
 }
