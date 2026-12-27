@@ -359,6 +359,8 @@ struct Music {
         to(lead[0], v, 1); to(lead[1], v * WITH[s.lead][0], 1); to(lead[2], v * WITH[s.lead][1], 1); to(lead[3], v * second, 1);
         wob = .05f + .02f * osc(slow * .5f) + .05f * heat + .12f * rise;
         cut = (1 - .86f * muff) * (where == P_INTRO ? .45f : roll ? clampf(1.15f - to_go, .35f, 1) : 1);
+        // What has died away goes to a clean zero: numbers too small for their format cost some processors many times more
+        for (float* e : {&bassEnv, &pop, &keyEnv, &swell, &kick, &snare, &hat, &ride, &crash, &perc, &duck, &r1, &leadEnv, &bite, &arpEnv, &hits, &h1, &k1, &l1, &l2, &lb, &b1, &b2, &a1, &a2, &hit1}) if (fabsf(*e) < 1e-6f) *e = 0;
         gap = int(3 * 15 / bpm / dt);
         if (gap > 11999) gap = 11999;
     }
@@ -406,7 +408,7 @@ struct Music {
         for (int i = 0; i < 4; i++) lead[i].p = p[i];
         leadEnv = env; bite = hit; l1 = f1; l2 = f2;
     }
-    static constexpr float LOUD_KEYS[5] = {.25f, .26f, .22f, .31f, .26f}, LOUD_LEAD[7] = {.32f, .34f, .27f, .28f, .28f, .25f, .43f};
+    static constexpr float LOUD_KEYS[5] = {.25f, .26f, .22f, .31f, .26f}, LOUD_LEAD[7] = {.28f, .3f, .27f, .28f, .25f, .2f, .43f};
     Noise air{7};
     void play(float* out, int count) {
         const Song& s = *song;
@@ -532,16 +534,16 @@ struct Music {
         if (leadEnv > .002f || leadOn > 0) {
             const float h = both, hot = .06f * heat;
             switch (s.lead) {
-            case 0: { const F4 m = {.8f, .7f, .5f, .75f * h}; melody(bus, count, .02f, .99985f, [=](U4 p, int, float hit, float& open) { open = .17f + hot + .45f * hit * hit; return sum(saws(p) * m); }); break; }  // a wall of synthesisers
+            case 0: { const F4 m = {.8f, .7f, .5f, .75f * h}; melody(bus, count, .02f, .99985f, [=](U4 p, int, float hit, float& open) { open = .1f + hot + .34f * hit * hit; return sum(saws(p) * m) * 1.15f; }); break; }  // a wall of synthesisers
             case 1: { const float m = .6f * h; float f = lb; melody(bus, count, .008f, .9998f, [=, &f](U4 p, int k, float hit, float& open) {  // a trumpet with its mute in
                 open = .3f + .2f * hit; const F4 w = saws(p); const float x = (w[0] > .5f ? 1.2f : -.4f) + w[1] * .5f + w[3] * m + hiss[k] * .15f; f += (x - f) * .1f; return (x - f) * 1.2f; }); lb = f; break; }
             case 2: { const F4 m = {1.15f, .32f, .12f, .7f * h}; melody(bus, count, .004f, .9998f, [=](U4 p, int k, float hit, float& open) { open = .8f; return sum(sines(p) * m) + soft[k] * (.1f + .5f * hit * hit); }); break; }  // something that whistles
             case 3: { const F4 m = {1, .9f, .8f, .8f * h}; melody(bus, count, .025f, .99982f, [=](U4 p, int, float hit, float& open) { open = .16f + hot + .4f * hit * hit; return grit(sum(saws(p) * m) * 2.6f) * 1.2f; }); break; }  // a guitar, or a synthesiser that thinks it is one
-            case 4: { const F4 m = {.9f, .8f, .7f, .8f * h}; melody(bus, count, .01f, .9997f, [=](U4 p, int, float hit, float& open) { open = .1f + hot + .34f * (1 - hit) * hit * 2 + .16f * hit; return sum(saws(p) * m) * 1.1f; }); break; }  // four horns
+            case 4: { const F4 m = {.9f, .8f, .7f, .8f * h}; melody(bus, count, .01f, .9997f, [=](U4 p, int, float hit, float& open) { open = .07f + hot + .4f * (1 - hit) * hit + .1f * hit; return sum(saws(p) * m) * 1.1f; }); break; }  // four horns
             case 6: { const F4 m = {.55f, .4f, .4f, .4f * h}, body = {.7f, 0, .45f, .4f * h}; melody(bus, count, .03f, .99975f, [=](U4 p, int, float hit, float& open) {  // a warm string: only the pick is bright
                 open = .06f + hot + .42f * hit * hit * hit; return grit(sum(saws(p) * m + sines(p) * body) * .8f) * 1.5f; }); break; }
             default: { const float m = .7f * h; melody(bus, count, .05f, .99987f, [=](U4 p, int, float hit, float& open) {  // bells
-                open = .8f; const F4 w = sines(p); const uint32_t b = bent(w[1] * .55f * hit * hit); return (sine(p[0] + b) * 1.3f + w[2] * .35f * hit + sine(p[3] + b) * m) * (.25f + hit); }); break; }
+                open = .4f; const F4 w = sines(p); const uint32_t b = bent(w[1] * .55f * hit * hit); return (sine(p[0] + b) * 1.3f + w[2] * .35f * hit + sine(p[3] + b) * m) * (.25f + hit); }); break; }
             }
         } else for (int k = 0; k < count; k++) leadEnv += (leadOn - leadEnv) * .0009f;
         // Echo, three sixteenths later
