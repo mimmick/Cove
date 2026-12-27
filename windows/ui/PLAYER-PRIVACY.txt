@@ -1,0 +1,8 @@
+PRIVACY
+Cove Player has no accounts, no adverts and no usage reports. The developer receives nothing from it.
+Websites you open receive what any browser sends them. Searches go to DuckDuckGo.
+Microsoft Edge WebView2, which is part of Windows, shows the pages. Its SmartScreen may check addresses for dangerous sites, under Microsoft's own privacy terms.
+Cookies, site data and settings stay on this PC, in your user folder under AppData\Local\Cove.
+What is playing, and which episode, is worked out on this PC and shared only with the Cove app on this PC, if it is installed.
+The ad blocker works on this PC. About every four days it downloads the lists you use from easylist.to and malware-filter.gitlab.io, and from ublockorigin.github.io if you added uBlock's filters. Those requests say nothing about the pages you visit.
+The version from GitHub asks GitHub for new releases when you choose Check for updates. The version from the Microsoft Store asks the Store.

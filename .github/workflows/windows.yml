@@ -1,0 +1,61 @@
+name: Cove for Windows
+on:
+  workflow_dispatch:
+  push:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            windows/target
+          key: windows-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ hashFiles('windows/Cargo.lock') }}-
+      - name: Get the gallery's pictures
+        shell: bash
+        run: ./get-art.sh
+      - name: Test the shared code
+        run: cargo test --release --locked
+      - name: Build the installers and Store packages
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --no-progress -y }
+          if (Test-Path target\release\packages) { Remove-Item -Recurse target\release\packages }
+          ./package/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cove-Windows
+          path: windows/target/release/packages/*
+          retention-days: 14
+      - name: Use both apps on a desktop
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size: $_" }
+          cd test; npm install --no-audit --no-fund; cd ..
+          node test/app.mjs target/release target/shots
+      - name: Install, update and remove them
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./test/packages.ps1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Cove-Windows-screenshots
+          path: windows/target/shots/*.png
+          retention-days: 7

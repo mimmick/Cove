@@ -1,0 +1,154 @@
+'use strict';
+const cove=(name,...args)=>{const s=chrome.webview.hostObjects.sync.cove.ask(name,JSON.stringify(args));return s?JSON.parse(s):null};
+const $=id=>document.getElementById(id),bar=$('bar'),sheet=$('sheet'),note=$('note'),field=$('address');
+// Icons are from Lucide (ISC License).
+const icons={back:'<path d="m15 18-6-6 6-6"/>',forward:'<path d="m9 18 6-6-6-6"/>',reload:'<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+ home:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+ shield:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+ full:'<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',menu:'<path d="M4 5h16M4 12h16M4 19h16"/>'};
+for(const [id,path] of Object.entries(icons)){const b=$(id);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+path+'</svg>';if(b.title)b.ariaLabel=b.title.replace(/ \(.+/,'')}
+$('shield').append(document.createElement('span'));
+let now={},about={},open=null,ticking=0,noteTimer=0,base=0,since=0;
+
+function say(text){note.textContent=text;note.hidden=false;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{note.hidden=true},4500)}
+const time=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')};
+function clock(){
+ const at=Math.min(now.duration||0,base+(performance.now()-since)/1000*(now.rate||0)),b=$('clock');
+ b.hidden=!now.tracked;
+ if(now.tracked)b.textContent='S'+now.season+' E'+now.episode+(now.duration>0?'  ·  '+time(at)+' / '+time(now.duration):'')
+}
+function paint(s){
+ now=s;base=s.position;since=performance.now();
+ if(document.activeElement!==field)field.value=s.edit;
+ $('back').disabled=!s.back;$('forward').disabled=!s.forward;
+ $('shield').lastChild.textContent=s.blocker;$('home').title=s.shortcut?'Back to '+s.shortcut:'Home (Alt+Home)';
+ clearInterval(ticking);ticking=s.tracked&&s.rate>0?setInterval(clock,1000):0;clock()
+}
+// The sheet takes the space it needs below the bar.
+function fit(){if(open){sheet.style.height='auto';const h=sheet.scrollHeight+2;sheet.style.height='';cove('panel',h)}}
+function show(title,parts,again){
+ sheet.replaceChildren();
+ const h=document.createElement('h2');h.textContent=title;sheet.append(h,...parts);
+ sheet.hidden=false;open=again||(()=>{});fit();sheet.scrollTop=0;
+ (sheet.querySelector('[data-first]')||sheet.querySelector('button,input,textarea'))?.focus()
+}
+function shut(){if(!open)return false;open=null;sheet.hidden=true;sheet.replaceChildren();cove('panel',0);cove('leave');return true}
+const words=t=>{const p=document.createElement('p');p.textContent=t;return p};
+function list(items){
+ const d=document.createElement('div');d.className='list';
+ for(const [name,note,act] of items){
+  const b=document.createElement('button');b.append(name);
+  if(note){const s=document.createElement('small');s.textContent=note;b.append(s)}
+  b.onclick=act;d.append(b)
+ }
+ return d
+}
+function row(...parts){
+ const d=document.createElement('div');d.className='row';
+ for(const p of parts){if(Array.isArray(p)){const b=document.createElement('button');b.textContent=p[0];b.onclick=p[1];d.append(b)}else d.append(p)}
+ return d
+}
+function menu(){
+ if(open){shut();return}
+ const site=cove('site')||{};
+ about=cove('ready');
+ show('Menu',[list([
+  ['Ad blocker',now.blocker,blocker],
+  ['Homepage',about.uses||'Start page',homepage],
+  ['Search results',about.lite?'Lite, text only':'Standard, with pictures',()=>{about.lite=cove('lite');again(menu)}],
+  site.host&&['Feed helpers on '+site.host,site.lite?'On. Pauses silent previews.':'Off',()=>{cove('siteLite',!site.lite);cove('reload');again(menu)}],
+  now.url&&['Use this page for My List','Cove opens it when you choose a title',()=>{shut();cove('source')}],
+  ['Add this page to Cove','Puts a tile on the home screen',pin],
+  ['Full screen','F11',()=>{shut();cove('full')}],
+  ['Clear cached files','Keeps you signed in',()=>{shut();cove('clear')}],
+  ['Check for updates','Version '+about.version+(about.store?', Microsoft Store':', experimental'),()=>{shut();cove('update')}],
+  ['Privacy and notices','',()=>{const p=document.createElement('pre');p.textContent=cove('about');p.tabIndex=0;show('Privacy and notices',[row(['Back',()=>again(menu)]),p])}]
+ ].filter(Boolean))])
+}
+function again(f){open=null;f()}
+function homepage(){
+ const i=document.createElement('input');i.value=about.uses;i.placeholder='A website';i.spellcheck=false;
+ const save=v=>{if(cove('homepage',v)){shut();say('Homepage saved')}else say('Enter a website')};
+ i.onkeydown=e=>{if(e.key==='Enter')save(i.value)};
+ show('Homepage',[row(i,['Save',()=>i.value.trim()?save(i.value):say('Enter a website')]),
+  list([['Start page','A search field from Cove',()=>save('')],about.homepage&&['Use '+new URL(about.homepage).host,'The one this version comes with',()=>save('default')]].filter(Boolean))])
+}
+function pin(){
+ const i=document.createElement('input');i.value=now.title||'';i.maxLength=256;i.placeholder='Name';
+ const add=()=>{shut();cove('pin',i.value)};
+ i.onkeydown=e=>{if(e.key==='Enter')add()};
+ show('Add this page to Cove',[row(i,['Add',add])])
+}
+function blocker(){
+ const s=cove('shield');
+ const change=(name,...args)=>{cove(name,...args);again(blocker)};
+ show('Ad blocker',[list([
+  [s.on?'Turn off':'Turn on',s.on?'On':'Off',()=>change('shieldOn',!s.on)],
+  now.url&&[s.open?'Block ads on this site':'Allow ads on this site',new URL(now.url).host,()=>change('shieldSite',!s.open)],
+  ['Filter lists',s.lists.filter(l=>l.on).length+' in use',lists],
+  ['Your own filters',s.own.trim()?'In use':'None',own],
+  ['Update lists','Done by itself every four days',()=>change('shieldUpdate')]
+ ].filter(Boolean)),words('Sites can change how they show adverts, so some may still appear.')],blocker)
+}
+function lists(){
+ const s=cove('shield'),on=new Set(s.lists.filter(l=>l.on).map(l=>l.id));
+ const draw=()=>show('Filter lists',[list(s.lists.map(l=>[l.name,on.has(l.id)?'On':'Off',e=>{on.has(l.id)?on.delete(l.id):on.add(l.id);e.currentTarget.lastChild.textContent=on.has(l.id)?'On':'Off'}])),
+  row(['Save',()=>{shut();cove('shieldLists',[...on])}],['Cancel',()=>again(blocker)])]);
+ draw()
+}
+function own(){
+ const t=document.createElement('textarea');t.value=cove('shield').own;t.spellcheck=false;
+ show('Your own filters',[words('One filter on each line, in the same style as EasyList and uBlock Origin.'),t,row(['Save',()=>{shut();cove('shieldOwn',t.value)}],['Cancel',()=>again(blocker)])])
+}
+function askLists(){
+ if(open)return;
+ const answer=ids=>{cove('asked');shut();if(ids)cove('shieldLists',ids)};
+ show('Add uBlock Origin’s filters?',[words('Cove Player already blocks ads and trackers. uBlock Origin’s lists cover more sites. They are made by its volunteers under the GPL and are downloaded from ublockorigin.github.io.'),
+  row(['Add them',()=>answer([...cove('shield').lists.filter(l=>l.on).map(l=>l.id),'ublock'])],['Not now',()=>answer(null)])])
+}
+function offer(o){
+ show('Cove Player '+o.version+' is ready',[words((o.beta?'This is a beta. ':'')+'The download is '+Math.max(1,Math.round(o.size/1048576))+' MB and is checked before it opens. Cove Player closes and opens again.'),
+  row(['Install',()=>{shut();cove('install')}],['Not now',shut])])
+}
+function episode(){
+ const known=now.counts&&typeof now.counts==='object'?now.counts:{},most=Math.max(0,...Object.keys(known).map(Number)),count=s=>Number(known[s])||0;
+ const set=(s,e)=>{
+  if(e<1){if(s<2)return;s--;e=count(s)||1}
+  else if(count(s)&&e>count(s)){if(!count(s+1))return;s++;e=1}
+  if(s<1||most&&s>most)return;
+  now.season=s;now.episode=e;cove('episode',s,e);a.textContent='Season '+s;b.textContent='Episode '+e;clock()
+ };
+ const a=document.createElement('b'),b=document.createElement('b');a.textContent='Season '+now.season;b.textContent='Episode '+now.episode;
+ show('What are you watching?',[row(['−',()=>set(now.season-1,1)],a,['+',()=>set(now.season+1,1)]),row(['−',()=>set(now.season,now.episode-1)],b,['+',()=>set(now.season,now.episode+1)]),row(['Done',shut]),
+  words('Cove marks this in My List when you close the page.')])
+}
+function address(){if(open){open=null;sheet.hidden=true;cove('panel',0)}field.focus();field.select()}
+/** A press on a controller: 19 up, 20 down, 21 left, 22 right, 23 select, 4 back. */
+function key(k){
+ if(k===4){shut();return}
+ const all=[...sheet.querySelectorAll('button,input,textarea')],at=document.activeElement;
+ if(k===23){if(at.matches('button'))at.click();return}
+ if(!all.includes(at)){all[0]?.focus();return}
+ const r=at.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+ let best=null,least=Infinity;
+ for(const el of all){
+  if(el===at)continue;
+  const q=el.getBoundingClientRect(),dx=q.left+q.width/2-x,dy=q.top+q.height/2-y,along=k===19?-dy:k===20?dy:k===21?-dx:dx,across=k<21?Math.abs(dx):Math.abs(dy);
+  if(along<8||k>20&&across>r.height)continue;
+  const far=along+across*(k<21?.35:2);
+  if(far<least){least=far;best=el}
+ }
+ best?.focus();best?.scrollIntoView({block:'nearest'})
+}
+$('back').onclick=()=>{shut();cove('back')};$('forward').onclick=()=>{shut();cove('forward')};$('reload').onclick=()=>{shut();cove('reload')};$('home').onclick=()=>{shut();cove('home')};
+$('full').onclick=()=>{shut();cove('full')};$('menu').onclick=menu;$('clock').onclick=()=>open?shut():episode();$('shield').onclick=()=>open?shut():blocker();
+$('form').onsubmit=e=>{e.preventDefault();const v=field.value;if(open)shut();cove('go',v)};
+field.onfocus=()=>field.select();field.onblur=()=>{field.value=now.edit||''};
+addEventListener('keydown',e=>{
+ const k={ArrowUp:19,ArrowDown:20,ArrowLeft:21,ArrowRight:22}[e.key];
+ if(e.key==='Escape'){e.preventDefault();if(!shut()){field.value=now.edit||'';cove('leave')}}
+ else if(k&&open&&!e.target.matches('input,textarea')){e.preventDefault();key(k)}
+});
+let width=innerWidth;
+addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;fit()}});
+about=cove('ready');

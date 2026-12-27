@@ -1,0 +1,8 @@
+PRIVACY
+Cove has no accounts, no adverts and no usage reports. The developer receives nothing from it.
+Your apps, files, My List, watch progress and settings stay on this PC, in your user folder under AppData\Local\Cove.
+Cove reads the Start menu and Steam's own files to show your apps and games, and the Videos, Music and Pictures folders when you open Media or choose My photos. It never uploads any of them.
+Banners, My List and the gallery ask these public services for what they show: ESPN, TheSportsDB, TVmaze, Rotten Tomatoes, Metacritic, YouTube, Stremio's Cinemeta, WatchHub and Metahub, Google's photo hosts, and Open-Meteo for the weather city you choose. They receive what any website receives, such as your internet address, and the title, team or city that is looked up.
+The version from GitHub also asks GitHub for new releases. The version from the Microsoft Store leaves updates to the Store.
+What Cove Player tells Cove about the show you watch stays on this PC. Turn it off in My List, View, Browser detection.
+The pages are drawn by Microsoft Edge WebView2, which is part of Windows and has Microsoft's own privacy terms.

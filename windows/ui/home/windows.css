@@ -1,0 +1,14 @@
+#winSheet{position:fixed;inset:0;display:flex;justify-content:center;align-items:center;background:#07000fb8;z-index:20}
+#winSheet:empty{display:none}
+#winSheet .panel{display:flex;flex-direction:column;width:46vw;max-height:48vw}
+#winSheet .panel.long{width:62vw}
+#winSheet p{margin:0 1vw 1.2vw;font-size:1.5vw;line-height:1.5;white-space:pre-wrap;color:#f3e6ff}
+#winSheet .rows{overflow:auto;scrollbar-width:none}
+#winSheet .rows.text{overflow:auto}
+#winSheet input{width:calc(100% - 2vw);margin:0 1vw 1.2vw;padding:.9vw 1.2vw;border:.16vw solid #ffffff55;border-radius:.4vw;background:#19002b;color:#fff;font:1.8vw inherit;font-family:inherit;outline:0;user-select:text;-webkit-user-select:text}
+#winSheet input:focus{border-color:#fff}
+#winFrame{position:fixed;inset:0;width:100%;height:100%;border:0;z-index:30;background:#050609}
+#winCover{position:fixed;inset:0;z-index:31}
+#winBar{position:fixed;left:50%;bottom:4vw;transform:translateX(-50%);z-index:21;padding:1vw 2vw;border-radius:.45vw;background:#150124;font-size:1.55vw}
+#winBar:empty{display:none}
+body.winIdle{cursor:none}

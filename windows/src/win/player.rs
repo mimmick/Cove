@@ -1,0 +1,775 @@
+//! Cove Player: a bar with Cove's controls above a web page.
+use super::shield::{Shield, GO};
+use super::view::{environment, taken, Answer, View};
+use super::{data, js, link, mime, now, open, pad, prefs::Prefs, release_notes, store, text, token, update, window};
+use crate::viewing::Viewing;
+use crate::{address, release, STORE, VERSION};
+use serde_json::{json, Value};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::*;
+use windows::core::{Interface, Result, BOOL, HSTRING};
+use windows::Win32::Foundation::{HWND, RECT};
+
+/// Cove's own start page and controls.
+const OWN: &str = "https://cove.invalid/";
+const START: &str = "https://cove.invalid/start.html";
+/// The version from GitHub opens FMHY at first, as on TVs. The Store version has no homepage of its own, like the one for Google Play.
+const HOMEPAGE: &str = if STORE { "" } else { "https://fmhy.net/" };
+/// Height of the bar.
+const BAR: f64 = 58.0;
+
+#[derive(Clone)]
+enum Place {
+    Page,
+    Frame(ICoreWebView2Frame),
+}
+struct Line {
+    name: String,
+    place: Place,
+}
+#[derive(Default)]
+struct Clock {
+    position: f64,
+    duration: f64,
+    rate: f64,
+    since: Option<Instant>,
+}
+impl Clock {
+    fn now(&self) -> f64 {
+        let p = self.position + self.since.map_or(0.0, |s| s.elapsed().as_secs_f64() * self.rate);
+        if self.duration > 0.0 { p.min(self.duration) } else { p }
+    }
+}
+#[derive(Default)]
+struct State {
+    url: String,
+    /// The page that requests belong to, known before the page itself reports it.
+    top: String,
+    title: String,
+    warned: String,
+    active: bool,
+    video_full: bool,
+    panel: f64,
+    lines: HashMap<String, Line>,
+    video: Option<String>,
+    playing: bool,
+    played: bool,
+    clock: Clock,
+    viewing: Viewing,
+    /// Set when Cove opened this page for a title in My List.
+    visit: Option<String>,
+    shortcut: Option<(String, String)>,
+    source: Option<(String, String)>,
+    season: i64,
+    episode: i64,
+    counts: Value,
+    manual: bool,
+    began: Option<Instant>,
+}
+struct Player {
+    window: HWND,
+    page: View,
+    bar: View,
+    shield: Arc<Shield>,
+    saved: Arc<Prefs>,
+    secret: String,
+    s: RefCell<State>,
+    ready: Cell<bool>,
+    waiting: RefCell<Option<Value>>,
+}
+thread_local! { static APP: RefCell<Option<Rc<Player>>> = const { RefCell::new(None) }; }
+fn app() -> Option<Rc<Player>> {
+    APP.with(|a| a.borrow().clone())
+}
+fn later(job: impl FnOnce(&Rc<Player>) + Send + 'static) {
+    window::post(move || if let Some(a) = app() { job(&a) });
+}
+
+impl Player {
+    fn layout(&self) {
+        let r = window::size(self.window);
+        let (hidden, panel) = { let s = self.s.borrow(); (s.video_full || window::is_full() && s.panel == 0.0, s.panel) };
+        let scale = window::scale(self.window);
+        let top = if hidden { 0 } else { (BAR * scale) as i32 };
+        let sheet = if hidden { 0 } else { (((BAR + panel) * scale) as i32).min(r.bottom) };
+        self.page.place(RECT { top: sheet.min(top.max(sheet)), ..r });
+        self.bar.place(RECT { bottom: sheet, ..r });
+        self.bar.visible(!hidden);
+    }
+    fn say(&self, words: &str) {
+        self.bar.run(&format!("say({})", js(words)));
+    }
+    /// Tells the bar what to show.
+    fn paint(&self) {
+        let s = self.s.borrow();
+        let web = &self.page.web;
+        let can = |f: &dyn Fn(*mut BOOL) -> Result<()>| { let mut b = BOOL(0); f(&mut b).is_ok() && b.as_bool() };
+        let own = s.url.starts_with(OWN);
+        let state = json!({
+            "url": if own { "" } else { &s.url }, "edit": if own { String::new() } else { address::editable(&s.url) },
+            "title": if own { "" } else { &s.title },
+            "back": can(&|b| unsafe { web.CanGoBack(b) }), "forward": can(&|b| unsafe { web.CanGoForward(b) }),
+            "shortcut": s.shortcut.as_ref().map(|x| &x.1), "source": s.source.is_some(),
+            "blocker": if !self.shield.usable() { "Check" } else if !self.shield.on() { "Off" } else if self.shield.open(&s.url) { "Off here" } else { "On" },
+            "playing": s.playing, "position": s.clock.now(), "rate": if s.clock.since.is_some() { s.clock.rate } else { 0.0 }, "duration": s.clock.duration,
+            "season": s.season, "episode": s.episode, "counts": s.counts, "tracked": s.visit.is_some() && s.season > 0,
+        });
+        drop(s);
+        self.bar.run(&format!("paint({state})"));
+    }
+    fn homepage(&self) -> String {
+        if self.saved.flag("blank", HOMEPAGE.is_empty()) { return String::new(); }
+        self.saved.text("homepage", HOMEPAGE)
+    }
+    fn go(&self, url: &str) {
+        self.s.borrow_mut().active = true;
+        self.page.go(url);
+        self.page.focus();
+    }
+    fn home(&self) {
+        let to = { let s = self.s.borrow(); s.source.as_ref().map(|x| x.1.clone()).filter(|x| !x.is_empty()).or(s.shortcut.as_ref().map(|x| x.0.clone())) };
+        let to = to.unwrap_or_else(|| self.homepage());
+        self.go(if to.is_empty() { START } else { &to });
+    }
+    /// Tells Cove what was watched. The titles stay on this PC.
+    fn report(&self, leaving: bool) {
+        let t = Instant::now();
+        let (playback, visit) = {
+            let mut s = self.s.borrow_mut();
+            let position = s.clock.now();
+            let duration = s.clock.duration;
+            if s.clock.duration > 0.0 { s.viewing.progress(position, duration); }
+            // A title whose place was set by hand needs no guess from what the page calls it.
+            let playback = if s.manual || s.source.is_some() { None } else { s.viewing.report(t) };
+            if s.playing && !leaving { s.viewing.play(t); }
+            let visit = if leaving { s.visit.take() } else { None };
+            let watched = s.viewing.watched(t).as_millis() as i64;
+            let known = s.played && duration > 0.0;
+            let elapsed = if known { ((position * 1000.0) as i64).max(1) } else if watched > 0 { watched } else { s.began.map_or(0, |b| b.elapsed().as_millis() as i64) };
+            let visit = visit.map(|v| json!({"op": "visit", "visit": v, "elapsed": elapsed, "timedPlayback": known || watched > 0,
+                "manualS": if s.manual { s.season } else { 0 }, "manualE": if s.manual { s.episode } else { 0 }}));
+            (playback, visit)
+        };
+        for m in [playback, visit].into_iter().flatten() {
+            link::send(link::HOME, &m);
+        }
+    }
+    /// A request from Cove, or from starting this app again.
+    fn asked(&self, m: Value) {
+        if !self.ready.get() {
+            *self.waiting.borrow_mut() = Some(m);
+            return;
+        }
+        window::show(self.window);
+        let url = m["url"].as_str().filter(|u| address::web(u)).map(str::to_owned);
+        match m["op"].as_str() {
+            Some("open") => {
+                let Some(url) = url else { return };
+                self.report(true);
+                let mut s = self.s.borrow_mut();
+                *s = State { url: s.url.clone(), top: s.top.clone(), panel: s.panel, began: Some(Instant::now()), ..State::default() };
+                let label = m["label"].as_str().unwrap_or("").trim();
+                s.shortcut = Some((url.clone(), if label.is_empty() { address::host(&url) } else { label.chars().take(256).collect() }));
+                s.visit = m["visit"].as_str().filter(|v| v.len() == 32 && v.bytes().all(|b| b.is_ascii_hexdigit())).map(str::to_owned);
+                s.season = m["season"].as_i64().unwrap_or(0).clamp(0, 999);
+                s.episode = m["episode"].as_i64().unwrap_or(0).clamp(0, 9999);
+                s.counts = m["counts"].clone();
+                drop(s);
+                self.go(&url);
+            }
+            Some("source") => {
+                let Some(id) = m["id"].as_str().filter(|i| crate::catalog::valid(i)) else { return };
+                self.report(true);
+                let mut s = self.s.borrow_mut();
+                *s = State { panel: s.panel, source: Some((id.into(), url.unwrap_or_default())), ..State::default() };
+                drop(s);
+                self.home();
+            }
+            Some("front") => {}
+            _ => {
+                let plain = { let s = self.s.borrow(); s.shortcut.is_none() && s.source.is_none() };
+                if !plain {
+                    self.report(true);
+                    let mut s = self.s.borrow_mut();
+                    *s = State { panel: s.panel, ..State::default() };
+                    drop(s);
+                    self.home();
+                }
+            }
+        }
+        self.paint();
+    }
+    fn send(&self, id: &str, m: Value) {
+        let place = self.s.borrow().lines.get(id).map(|l| l.place.clone());
+        let words = HSTRING::from(json!({"id": id, "m": m}).to_string());
+        unsafe {
+            let _ = match place {
+                Some(Place::Page) => self.page.web.PostWebMessageAsString(&words),
+                Some(Place::Frame(f)) => f.cast::<ICoreWebView2Frame2>().and_then(|f| f.PostWebMessageAsString(&words)),
+                None => Ok(()),
+            };
+        }
+    }
+    /// Play, pause and skip for controllers. False when nothing here can answer.
+    fn media(&self, op: &str, by: i32) -> bool {
+        let id = self.s.borrow().video.clone();
+        if let Some(id) = &id { self.send(id, json!({"op": op, "by": by})); }
+        id.is_some()
+    }
+    fn silent(&self) {
+        let mut s = self.s.borrow_mut();
+        let t = Instant::now();
+        s.clock.position = s.clock.now();
+        s.clock.since = None;
+        s.playing = false;
+        s.video = None;
+        let (p, d) = (s.clock.position, s.clock.duration);
+        if d > 0.0 { s.viewing.progress(p, d); }
+        s.viewing.pause(t);
+    }
+    /// A message from one of Cove's scripts in a page or frame.
+    fn heard(&self, words: &str, place: Place) {
+        let Some(m) = words.strip_prefix(self.secret.as_str()).and_then(|w| serde_json::from_str::<Value>(w).ok()) else { return };
+        let Some(id) = m["id"].as_str().map(str::to_owned) else { return };
+        if let Some(name) = m["name"].as_str() {
+            let main = matches!(place, Place::Page);
+            if !(name == "coveplayer" && main || name == "covemedia" || name == "covesession") || self.s.borrow().lines.contains_key(&id) {
+                return;
+            }
+            if name == "coveplayer" {
+                // Every page opens this line first, so whatever is still open belongs to the page before it.
+                self.s.borrow_mut().lines.clear();
+                self.silent();
+            }
+            self.s.borrow_mut().lines.insert(id.clone(), Line { name: name.into(), place });
+            if name == "coveplayer" {
+                let site = address::host(m["url"].as_str().unwrap_or(""));
+                let lite = self.saved.flag(&format!("lite.{site}"), true);
+                self.send(&id, json!({"op": if lite { "lite" } else { "off" }}));
+            }
+            return;
+        }
+        let Some(name) = self.s.borrow().lines.get(&id).map(|l| l.name.clone()) else { return };
+        if m["bye"] == true {
+            self.s.borrow_mut().lines.remove(&id);
+            if self.s.borrow().video.as_ref() == Some(&id) {
+                self.silent();
+                self.paint();
+            }
+            return;
+        }
+        let m = &m["m"];
+        match name.as_str() {
+            "covesession" => {
+                let mut s = self.s.borrow_mut();
+                let t = Instant::now();
+                s.viewing.named(m["title"].as_str().unwrap_or(""), m["album"].as_str().unwrap_or(""), t);
+            }
+            "covemedia" => {
+                if m["end"] == true {
+                    if self.s.borrow().video.as_ref() == Some(&id) { self.silent(); }
+                } else {
+                    let number = |k: &str| m[k].as_f64().unwrap_or(-1.0);
+                    let (p, d) = (number("p"), number("d"));
+                    let (play, run) = (m["play"] == true, m["run"] == true);
+                    if !(p >= 0.0 && (90.0..=172_800.0).contains(&d)) { return; }
+                    let mut s = self.s.borrow_mut();
+                    if s.video.as_ref() != Some(&id) {
+                        // A shorter clip never replaces the main video, and a paused one waits its turn.
+                        if s.video.is_some() && (!play || s.playing && s.clock.duration > d) || s.video.is_none() && !play && p <= 0.0 { return; }
+                        s.video = Some(id);
+                    }
+                    let t = Instant::now();
+                    s.clock = Clock { position: p, duration: d, rate: m["r"].as_f64().unwrap_or(1.0), since: run.then_some(t) };
+                    s.viewing.progress(p, d);
+                    s.playing = play;
+                    s.played |= play;
+                    if play { s.viewing.play(t) } else { s.viewing.pause(t) }
+                }
+                self.paint();
+            }
+            _ => {}
+        }
+    }
+    fn full(&self, on: bool) {
+        window::full(self.window, on);
+        self.layout();
+    }
+    fn control(self: &Rc<Self>, name: &str, args: &Value) -> Value {
+        let word = |i: usize| args[i].as_str().unwrap_or("").to_owned();
+        let here = self.s.borrow().url.clone();
+        let mut out = Value::Null;
+        match name {
+            "ready" => {
+                self.paint();
+                out = json!({"version": VERSION, "store": STORE, "homepage": HOMEPAGE, "uses": self.homepage(), "lite": self.saved.flag("search.lite", true)});
+            }
+            "panel" => {
+                self.s.borrow_mut().panel = args[0].as_f64().unwrap_or(0.0).clamp(0.0, 4000.0);
+                pad::POINTER.store(args[0].as_f64().unwrap_or(0.0) == 0.0, Ordering::Relaxed);
+                self.layout();
+            }
+            "leave" => self.page.focus(),
+            "go" => match address::resolve(&word(0), self.saved.flag("search.lite", true)) {
+                Some(url) => self.go(&url),
+                None => self.say("Enter a website or search term"),
+            },
+            "back" => unsafe { let _ = self.page.web.GoBack(); },
+            "forward" => unsafe { let _ = self.page.web.GoForward(); },
+            "reload" => unsafe { let _ = self.page.web.Reload(); },
+            "home" => self.home(),
+            "full" => self.full(!window::is_full()),
+            "lite" => {
+                let on = !self.saved.flag("search.lite", true);
+                self.saved.set("search.lite", on);
+                out = on.into();
+            }
+            "homepage" => {
+                // "" is the start page, "default" the one this version comes with.
+                let to = word(0);
+                if to.is_empty() {
+                    self.saved.set("blank", true);
+                } else if to == "default" {
+                    self.saved.set("blank", Value::Null);
+                    self.saved.set("homepage", Value::Null);
+                } else {
+                    match address::resolve(&to, true).filter(|u| !u.starts_with(address::LITE)) {
+                        Some(u) => {
+                            self.saved.set("blank", false);
+                            self.saved.set("homepage", u);
+                        }
+                        None => return false.into(),
+                    }
+                }
+                out = true.into();
+            }
+            "shield" => out = self.shield.state(&here),
+            "shieldOn" => {
+                self.saved.set("shield.on", args[0] == true);
+                self.applied(if args[0] == true { "Blocking is on" } else { "Blocking is off" });
+            }
+            "shieldSite" => {
+                self.shield.allow(&here, args[0] == true);
+                self.applied(if args[0] == true { "Allowing ads on this site" } else { "Blocking ads on this site" });
+            }
+            "shieldOwn" | "shieldLists" | "shieldUpdate" => {
+                if name == "shieldOwn" { self.saved.set("shield.own", word(0)); }
+                if name == "shieldLists" {
+                    let on: Vec<String> = args[0].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+                    self.shield.choose(&on);
+                }
+                self.say("Updating the ad blocker…");
+                self.shield.update(name != "shieldUpdate", |changed, failed| later(move |a| {
+                    a.applied(if failed > 0 { "Some lists could not be updated. Try again later." } else if changed > 0 { "Lists updated" } else { "Ad blocker is up to date" });
+                }));
+            }
+            "asked" => self.saved.set("shield.asked", true),
+            "site" => {
+                let site = address::host(&here);
+                out = json!({"host": if here.starts_with(OWN) { "" } else { &site }, "lite": self.saved.flag(&format!("lite.{site}"), true)});
+            }
+            "siteLite" => self.saved.set(&format!("lite.{}", address::host(&here)), args[0] == true),
+            "clear" => self.clear(),
+            "episode" => {
+                let mut s = self.s.borrow_mut();
+                s.season = args[0].as_i64().unwrap_or(1).clamp(1, 999);
+                s.episode = args[1].as_i64().unwrap_or(1).clamp(1, 9999);
+                s.manual = true;
+            }
+            "pin" => {
+                if !address::web(&here) || here.starts_with(OWN) {
+                    self.say("Open a website first.");
+                } else if !tell_cove(&json!({"op": "pin", "url": here, "label": word(0).trim().chars().take(256).collect::<String>()})) {
+                    self.say("Install Cove to add website tiles.");
+                }
+            }
+            "source" => {
+                let id = self.s.borrow().source.as_ref().map(|x| x.0.clone());
+                if !address::web(&here) || here.starts_with(OWN) {
+                    self.say("Open a web page first.");
+                } else if !tell_cove(&json!({"op": "source", "url": here, "id": id})) {
+                    self.say("Install Cove to save a source.");
+                }
+            }
+            "about" => out = release_notes("Cove Player").into(),
+            "update" => self.update(),
+            "install" => self.install(),
+            _ => {}
+        }
+        out
+    }
+    fn applied(&self, words: &str) {
+        self.say(words);
+        self.paint();
+        if !self.s.borrow().url.starts_with(OWN) {
+            unsafe { let _ = self.page.web.Reload(); }
+        }
+    }
+    fn clear(&self) {
+        unsafe {
+            let _ = (|| -> Result<()> {
+                self.page.web.cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile2>()?.ClearBrowsingData(
+                    COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE | COREWEBVIEW2_BROWSING_DATA_KINDS_CACHE_STORAGE,
+                    &ClearBrowsingDataCompletedHandler::create(Box::new(|_| { later(|a| a.say("Cleared cached files")); Ok(()) })),
+                )
+            })();
+        }
+    }
+    fn update(&self) {
+        if STORE {
+            store::update(false, |words| { let w = words.to_owned(); later(move |a| a.say(&w)) });
+            return;
+        }
+        self.say("Checking for updates…");
+        std::thread::spawn(|| {
+            let found = release::app(release::PLAYER).map(|a| update::find(a, true));
+            later(move |a| match found {
+                Some(Ok(Some(r))) if release::newer(&r.version, VERSION) => a.bar.run(&format!("offer({})", json!({"version": r.version, "beta": r.beta, "size": r.size}))),
+                Some(Err(e)) => a.say(&e),
+                _ => a.say("You have the newest version."),
+            });
+        });
+    }
+    fn install(&self) {
+        if STORE { return; }
+        std::thread::spawn(|| {
+            let Some(own) = release::app(release::PLAYER) else { return };
+            let done = update::find(own, true).and_then(|r| r.filter(|r| release::newer(&r.version, VERSION)).ok_or("You have the newest version.".to_owned())).and_then(|r| {
+                update::download(own, &r, |n| later(move |a| a.say(&format!("Downloading… {n}%"))))
+            });
+            later(move |a| match done {
+                Ok(f) if update::install(&f, false) => window::close(),
+                Ok(_) => a.say("Windows could not open the installer."),
+                Err(e) => a.say(&e),
+            });
+        });
+    }
+    fn pad(&self, press: pad::Press, sony: bool) {
+        use gilrs::Button::*;
+        use pad::Press::*;
+        let (panel, full) = { let s = self.s.borrow(); (s.panel > 0.0, s.video_full) };
+        if panel {
+            let k = match press { Arrow(k) => k, Down(South) => 23, Down(East) | Down(Start) => 4, _ => return };
+            self.bar.run(&format!("key({k},{sony})"));
+            return;
+        }
+        match press {
+            Down(South) => pad::click(true),
+            Up(South) => pad::click(false),
+            Gone => {}
+            Down(East) if full => self.page.run("document.exitFullscreen()"),
+            Down(East) => unsafe { let _ = self.page.web.GoBack(); },
+            Down(West) if full => { self.media("toggle", 0); }
+            Down(West) => unsafe { let _ = self.page.web.Reload(); },
+            Down(LeftTrigger) if full => { self.media("seek", -10); }
+            Down(RightTrigger) if full => { self.media("seek", 10); }
+            Down(LeftTrigger) => unsafe { let _ = self.page.web.GoBack(); },
+            Down(RightTrigger) => unsafe { let _ = self.page.web.GoForward(); },
+            Down(North) if !full => {
+                self.bar.focus();
+                self.bar.run("address()");
+                // A controller has no keys, so bring up Windows' own keyboard.
+                open("osk.exe");
+            }
+            Down(Start) if !full => {
+                self.bar.focus();
+                self.bar.run("menu()");
+            }
+            _ => {}
+        }
+    }
+}
+/// Hands something to Cove, starting it when it is closed.
+fn tell_cove(m: &Value) -> bool {
+    link::send(link::HOME, m) || super::home::start(m)
+}
+/// Starts Cove Player with a message.
+pub fn start(m: &Value) -> bool {
+    super::launch(release::PLAYER, m)
+}
+
+struct Events;
+impl window::Events for Events {
+    fn resized(&self) {
+        if let Some(a) = app() { a.layout(); }
+    }
+    fn active(&self, on: bool) {
+        let Some(a) = app() else { return };
+        if on {
+            if a.s.borrow().panel > 0.0 { a.bar.focus() } else { a.page.focus() }
+        } else {
+            a.report(false);
+        }
+    }
+    fn minimized(&self, on: bool) {
+        if let Some(a) = app() { if on { a.report(false) } }
+    }
+    fn closing(&self) {
+        let Some(a) = app() else { return };
+        a.report(true);
+        a.saved.flush();
+        a.page.close();
+        a.bar.close();
+        APP.with(|x| x.borrow_mut().take());
+    }
+}
+
+fn frame(f: &ICoreWebView2Frame, name: &str) {
+    let ask: Rc<dyn Fn(&str, &str) -> String> = Rc::new(page_asks);
+    let _ = View::share_frame(f, name, ask);
+    let mut token = 0;
+    unsafe {
+        if let Ok(f2) = f.cast::<ICoreWebView2Frame2>() {
+            let place = f.clone();
+            let _ = f2.add_WebMessageReceived(&FrameWebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                if let (Some(a), Some(args)) = (app(), args) {
+                    a.heard(&taken(|t| args.TryGetWebMessageAsString(t)), Place::Frame(place.clone()));
+                }
+                Ok(())
+            })), &mut token);
+        }
+        // Players often sit in a frame inside a frame.
+        if let Ok(f7) = f.cast::<ICoreWebView2Frame7>() {
+            let name = name.to_owned();
+            let _ = f7.add_FrameCreated(&FrameChildFrameCreatedEventHandler::create(Box::new(move |_, args| {
+                if let Some(f) = args.and_then(|a| a.Frame().ok()) { frame(&f, &name); }
+                Ok(())
+            })), &mut token);
+        }
+    }
+}
+/// What Cove's scripts in web pages may ask.
+fn page_asks(name: &str, given: &str) -> String {
+    let Some(a) = app() else { return String::new() };
+    match name {
+        "page" => {
+            let top = a.s.borrow().top.clone();
+            a.shield.page(given, if top.is_empty() { given } else { &top })
+        }
+        "named" => a.shield.named(given),
+        _ => String::new(),
+    }
+}
+fn scripts(host: &str, secret: &str) -> String {
+    let mut all = text("page/start.js").replace("{host}", host).replace("{secret}", secret);
+    for part in ["page/bridge.js", "page/shield.js", "page/session.js", "player/clues.js", "player/media.js"] {
+        all += text(part);
+        all.push('\n');
+    }
+    all + "if(window===top&&/^https?:/.test(location.protocol)){\n" + text("player/feed.js") + "\n" + text("player/player.js") + "\n}})();"
+}
+fn shortcut_keys(a: &Rc<Player>, key: u32, alt: bool) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
+    match VIRTUAL_KEY(key as u16) {
+        VK_F11 => a.full(!window::is_full()),
+        VK_ESCAPE if window::is_full() && !a.s.borrow().video_full && a.s.borrow().panel == 0.0 => a.full(false),
+        VK_L if ctrl => { a.bar.focus(); a.bar.run("address()") }
+        VK_D if alt => { a.bar.focus(); a.bar.run("address()") }
+        VK_F6 => { a.bar.focus(); a.bar.run("menu()") }
+        VK_HOME if alt => a.home(),
+        VK_T | VK_N if ctrl => {}
+        _ => return false,
+    }
+    true
+}
+fn keys(view: &View) -> Result<()> {
+    let mut token = 0;
+    unsafe {
+        view.area.add_AcceleratorKeyPressed(&AcceleratorKeyPressedEventHandler::create(Box::new(|_, args| {
+            let (Some(a), Some(args)) = (app(), args) else { return Ok(()) };
+            let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND::default(), 0);
+            args.KeyEventKind(&mut kind)?;
+            args.VirtualKey(&mut key)?;
+            let alt = kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
+            if (alt || kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN) && shortcut_keys(&a, key, alt) {
+                args.SetHandled(true)?;
+            }
+            Ok(())
+        })), &mut token)
+    }
+}
+fn listen(page: &View, name: &str) -> Result<()> {
+    let mut token = 0;
+    let web = &page.web;
+    unsafe {
+        web.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(|_, args| {
+            let (Some(a), Some(args)) = (app(), args) else { return Ok(()) };
+            let url = taken(|t| args.Uri(t));
+            if url == GO {
+                // Only the button on Cove's own warning can do this.
+                args.SetCancel(true)?;
+                let to = std::mem::take(&mut a.s.borrow_mut().warned);
+                if !to.is_empty() {
+                    a.shield.pass(&to);
+                    later(move |a| a.page.go(&to));
+                }
+                return Ok(());
+            }
+            if let Some(q) = url.strip_prefix("https://cove.invalid/go?q=") {
+                args.SetCancel(true)?;
+                // Only Cove's start page can search this way.
+                if a.s.borrow().url.starts_with(OWN) {
+                    let words = url::form_urlencoded::parse(format!("q={q}").as_bytes()).next().map(|x| x.1.into_owned()).unwrap_or_default();
+                    if let Some(to) = address::resolve(&words, a.saved.flag("search.lite", true)) { later(move |a| a.go(&to)); }
+                }
+                return Ok(());
+            }
+            if !["http:", "https:", "about:", "data:", "blob:"].iter().any(|s| url.starts_with(s)) {
+                args.SetCancel(true)?;
+                return Ok(());
+            }
+            a.s.borrow_mut().top = url;
+            Ok(())
+        })), &mut token)?;
+        web.add_SourceChanged(&SourceChangedEventHandler::create(Box::new(|_, _| {
+            let Some(a) = app() else { return Ok(()) };
+            let url = a.page.at();
+            {
+                let mut s = a.s.borrow_mut();
+                if url.starts_with("http") { s.top = url.clone(); }
+                s.viewing.located(&url);
+                s.url = url;
+            }
+            a.paint();
+            Ok(())
+        })), &mut token)?;
+        web.add_HistoryChanged(&HistoryChangedEventHandler::create(Box::new(|_, _| { if let Some(a) = app() { a.paint() } Ok(()) })), &mut token)?;
+        web.add_DocumentTitleChanged(&DocumentTitleChangedEventHandler::create(Box::new(|web, _| {
+            let (Some(a), Some(web)) = (app(), web) else { return Ok(()) };
+            let title = taken(|t| web.DocumentTitle(t));
+            {
+                let mut s = a.s.borrow_mut();
+                let url = s.url.clone();
+                // The warning page has this name and the address it stands in for.
+                s.warned = if title == "Page blocked" && address::web(&url) { url } else { String::new() };
+                s.viewing.titled(&title);
+                s.title = title.clone();
+            }
+            window::title(a.window, &if title.is_empty() { "Cove Player".into() } else { format!("{title} – Cove Player") });
+            a.paint();
+            Ok(())
+        })), &mut token)?;
+        web.add_ContainsFullScreenElementChanged(&ContainsFullScreenElementChangedEventHandler::create(Box::new(|web, _| {
+            let (Some(a), Some(web)) = (app(), web) else { return Ok(()) };
+            let mut on = BOOL(0);
+            web.ContainsFullScreenElement(&mut on)?;
+            thread_local! { static WAS: Cell<bool> = const { Cell::new(false) }; }
+            // A window that already covered the screen stays that way after the video.
+            if on.as_bool() { WAS.set(window::is_full()); }
+            a.s.borrow_mut().video_full = on.as_bool();
+            a.full(on.as_bool() || WAS.get());
+            Ok(())
+        })), &mut token)?;
+        web.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(|_, args| {
+            let (Some(a), Some(args)) = (app(), args) else { return Ok(()) };
+            // New windows open in this page after a press, and never without one.
+            args.SetHandled(true)?;
+            let mut pressed = BOOL(0);
+            args.IsUserInitiated(&mut pressed)?;
+            let url = taken(|t| args.Uri(t));
+            let from = a.s.borrow().url.clone();
+            if pressed.as_bool() && address::web(&url) && !a.shield.popup(&url, &from) {
+                later(move |a| a.page.go(&url));
+            }
+            Ok(())
+        })), &mut token)?;
+        web.add_ProcessFailed(&ProcessFailedEventHandler::create(Box::new(|_, args| {
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            if let Some(args) = args { args.ProcessFailedKind(&mut kind)?; }
+            if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                later(|a| { a.silent(); a.say("The page stopped. Reload to try again."); a.paint() });
+            }
+            Ok(())
+        })), &mut token)?;
+        web.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(|_, args| {
+            if let (Some(a), Some(args)) = (app(), args) {
+                a.heard(&taken(|t| args.TryGetWebMessageAsString(t)), Place::Page);
+            }
+            Ok(())
+        })), &mut token)?;
+        let name = name.to_owned();
+        web.cast::<ICoreWebView2_4>()?.add_FrameCreated(&FrameCreatedEventHandler::create(Box::new(move |_, args| {
+            if let Some(f) = args.and_then(|a| a.Frame().ok()) { frame(&f, &name); }
+            Ok(())
+        })), &mut token)?;
+    }
+    Ok(())
+}
+fn own_file(url: &str) -> Answer {
+    let path = url.strip_prefix(OWN).unwrap_or("").split(['?', '#']).next().unwrap_or("");
+    match super::asset(&format!("player/{path}")) {
+        Some(d) => Answer::file(mime(path), d),
+        None => Answer::none(),
+    }
+}
+
+pub fn main() -> Result<()> {
+    let first = link::argument();
+    if link::send(link::PLAYER, &first.clone().unwrap_or_else(|| json!({"op": "show"}))) {
+        return Ok(());
+    }
+    let hwnd = window::create(&window::Look { class: window::PLAYER_CLASS, title: "Cove Player", back: 0x321e10 })?;
+    window::maximize(hwnd);
+    let folder = data("Player");
+    let saved = Arc::new(Prefs::open(folder.join("settings.json")));
+    let shield = Shield::new(saved.clone());
+    let env = environment(&folder.join("Browser"), 9332)?;
+    let page = View::new(&env, hwnd, 0x101e32)?;
+    let bar = View::new(&env, hwnd, 0x101e32)?;
+    bar.plain()?;
+    let (host, secret) = (format!("c{}", token()), token());
+    let a = Rc::new(Player { window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    APP.with(|x| *x.borrow_mut() = Some(a.clone()));
+    window::listen(Rc::new(Events));
+    link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });
+
+    a.page.share(&host, Rc::new(page_asks))?;
+    a.page.script(&scripts(&host, &secret))?;
+    listen(&a.page, &host)?;
+    keys(&a.page)?;
+    a.page.serve(|r| {
+        let Some(a) = app() else { return Answer::Pass };
+        if r.url.starts_with(OWN) { return own_file(&r.url); }
+        if !r.url.starts_with("http") && !r.url.starts_with("ws") { return Answer::Pass; }
+        let top = a.s.borrow().top.clone();
+        let main = r.kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && r.url.split('#').next() == top.split('#').next();
+        a.shield.answer(&r.url, main, &top, r.header("Referer").as_deref(), r.header("Origin").as_deref(), Shield::kind(r.kind))
+    })?;
+
+    a.bar.share("cove", Rc::new(|name, given| {
+        let Some(a) = app() else { return String::new() };
+        a.control(name, &serde_json::from_str(given).unwrap_or(Value::Null)).to_string()
+    }))?;
+    keys(&a.bar)?;
+    a.bar.serve(|r| if r.url.starts_with(OWN) { own_file(&r.url) } else { Answer::none() })?;
+    a.bar.go("https://cove.invalid/bar.html");
+    a.layout();
+    pad::POINTER.store(true, Ordering::Relaxed);
+    pad::start(|p, sony| later(move |a| a.pad(p, sony)));
+    a.shield.prepare(|| later(|a| {
+        a.ready.set(true);
+        a.paint();
+        match a.waiting.borrow_mut().take() {
+            Some(m) => later(move |a| a.asked(m)),
+            None => a.home(),
+        }
+        if !a.shield.state("")["asked"].as_bool().unwrap_or(true) { a.bar.run("askLists()") }
+        let shield = a.shield.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(20));
+            shield.refresh();
+        });
+    }));
+    if !STORE { std::thread::spawn(update::tidy); }
+    drop(a);
+    let _ = now();
+    window::run();
+    Ok(())
+}

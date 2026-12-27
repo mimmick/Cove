@@ -1,0 +1,3 @@
+OPEN SOURCE NOTICES
+Icons: Lucide, ISC License. Its text is below.
+Microsoft Edge WebView2 is part of Windows and is not included in this app.

@@ -1,0 +1,227 @@
+// What Cove does differently on a PC: its dialogs, settings, updates and screensaver.
+const Win=(()=>{
+ const ask=Cove.ask,info=Cove.about,box=document.createElement('div'),bar=document.createElement('div');
+ box.id='winSheet';bar.id='winBar';document.body.append(box,bar);
+ let sheet=null,saver=null,editor=null;
+
+ // Dialogs. A list of [label, action] or a line to type, with the same keys everywhere.
+ function show(s){
+  cancelOK();
+  sheet=s;s.at=s.at||0;box.textContent='';
+  const panel=el(box,'panel'+(s.long?' long':'')),title=document.createElement('strong');title.textContent=s.title;panel.append(title);
+  if(s.text){const p=document.createElement('p');p.textContent=s.text;if(s.long){const w=el(panel,'rows text');w.append(p);s.scroll=w}else panel.append(p)}
+  if(s.input){
+   const i=s.field=document.createElement('input');i.value=s.input.value||'';i.maxLength=s.input.cap;i.placeholder=s.input.hint||'';i.spellcheck=false;
+   i.onkeydown=e=>{
+    if(e.key==='Enter'){e.preventDefault();s.at=0;pick()}
+    else if(e.key==='Escape'){e.preventDefault();back()}
+    else if(e.key==='ArrowDown'){e.preventDefault();i.blur();s.at=0;mark()}
+    e.stopPropagation()
+   };
+   panel.append(i)
+  }
+  s.rows=el(panel,'rows');
+  s.items.forEach(([label],n)=>{const r=el(s.rows,'choice',label);r.onmouseenter=()=>{s.at=n;mark()};r.onclick=e=>{e.stopPropagation();s.at=n;pick()}});
+  mark();if(s.field){s.field.focus();s.field.select();s.rows.querySelector('.active')?.classList.remove('active')}
+ }
+ function mark(){
+  [...sheet.rows.children].forEach((r,n)=>r.classList.toggle('active',n===sheet.at));
+  sheet.rows.children[sheet.at]?.scrollIntoView({block:'nearest'})
+ }
+ function shut(){const s=sheet;sheet=null;box.textContent='';document.activeElement?.blur?.();return s}
+ function back(){const s=shut();s?.back?.()}
+ function pick(){
+  const s=sheet,item=s.items[s.at];if(!item)return;
+  const value=s.field?.value.trim();
+  if(s.field&&s.at===0&&!value&&s.input.need)return;
+  shut();item[1]?.(value)
+ }
+ function key(k){
+  if(k===4||k===97){back();return}
+  if([23,66,96].includes(k)){pick();return}
+  if(k!==19&&k!==20)return;
+  if(sheet.scroll&&(k===20?sheet.scroll.scrollTop+sheet.scroll.clientHeight<sheet.scroll.scrollHeight-2:sheet.scroll.scrollTop>0)){sheet.scroll.scrollBy({top:(k===20?1:-1)*innerHeight*.3});return}
+  if(sheet.field&&k===19&&sheet.at===0){sheet.field.focus();sheet.rows.querySelector('.active')?.classList.remove('active');return}
+  const n=sheet.items.length;if(document.activeElement===sheet.field){sheet.field.blur();sheet.at=0}else sheet.at=(sheet.at+(k===19?-1:1)+n)%n;
+  mark()
+ }
+ const menu=(title,items,o={})=>show({title,items,...o});
+ function input(title,value,cap,button,done,hint=''){show({title,input:{value,cap,hint},items:[[button,v=>done(v)],['Cancel']]})}
+ function choose(title,values,now,done,back){show({title,at:Math.max(0,now),items:values.map((v,n)=>[(n===now?'✓  ':'')+v,()=>done(n)]),back})}
+
+ // The page's own keys go to whatever covers it.
+ const pressPage=press,shortcutPage=shortcutInput,releasePage=releaseOK;
+ press=k=>{
+  used();
+  if(sheet)return key(k);
+  if(saver)return saverKey(k);
+  if(editor)return editor.contentWindow.key([66,96].includes(k)?23:k===97?4:k);
+  pressPage(k)
+ };
+ shortcutInput=k=>{used();if(saver)saverKey(k<0?21:22);else if(!sheet&&!editor)shortcutPage(k)};
+ releaseOK=()=>{if(!sheet&&!saver&&!editor)releasePage()};
+ box.addEventListener('contextmenu',e=>{if(e.target.matches('input'))return;e.preventDefault();e.stopPropagation();back()});
+ box.addEventListener('click',e=>{if(e.target===box)back()});
+ box.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});
+ addEventListener('keydown',e=>{if(e.key==='F11'){e.preventDefault();ask('full');setTimeout(render,60)}},true);
+
+ // The screensaver starts after a while without input, as on the TV.
+ const IDLE=[0,30,60,120,180,300,600,900],SPEED=[10,30,60,120,300,600],UNITS=['Off','°F','°C','°F and °C'],CLOCKS=['Same as Windows','12 hour','24 hour','Hidden'],
+  SOURCES=['Featured (occasional downloads)','Offline gallery','Landscapes','Space','Fine art','My photos','Classic Chromecast (online)'];
+ const g={mode:0,idle:3,speed:2,clock:0,date:true,units:1,city:'',lat:0,lon:0,credit:true,fit:false,album:'',names:false,...JSON.parse(localStorage.getItem('gallery')||'{}')};
+ const keep=()=>localStorage.setItem('gallery',JSON.stringify(g));
+ let last=Date.now(),told=0,pointer=0;
+ function used(){last=Date.now();if(last-told>500){told=last;ask('touched')}}
+ for(const type of ['keydown','pointerdown','wheel','pointermove'])addEventListener(type,e=>{
+  if(type==='pointermove'){if(!e.movementX&&!e.movementY)return;pointer=Date.now();document.body.classList.remove('winIdle')}
+  used()
+ },{capture:true,passive:true});
+ setInterval(()=>{
+  if(document.hidden||!document.hasFocus()&&!saver)return;
+  if(Date.now()-pointer>4000)document.body.classList.add('winIdle');
+  if(!saver&&!sheet&&!editor&&IDLE[g.idle]&&Date.now()-last>IDLE[g.idle]*1000)startSaver()
+ },1000);
+ const windowsClock=()=>/^h2/.test(new Intl.DateTimeFormat(undefined,{hour:'numeric'}).resolvedOptions().hourCycle);
+ function startSaver(){
+  if(saver)return;
+  returnHome();boardState(false);
+  ask('saver',true,g.mode===5?g.album:null,g.names);
+  saver=document.createElement('iframe');saver.id='winFrame';saver.src='saver.html';
+  const cover=document.createElement('div');cover.id='winCover';
+  saver.onload=()=>saver?.contentWindow.init({mode:g.mode,clock:g.clock,use24:g.clock===2||!g.clock&&windowsClock(),date:g.date,credit:g.credit,fit:g.fit,seconds:SPEED[g.speed],units:g.units,city:g.city,lat:g.lat,lon:g.lon});
+  cover.onclick=e=>{e.stopPropagation();endSaver()};
+  cover.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();saver.contentWindow.control(85)};
+  cover.addEventListener('wheel',e=>{e.preventDefault();e.stopPropagation();const now=Date.now();if(now-(cover.last||0)>350){cover.last=now;saver.contentWindow.control(e.deltaY>0?22:21)}},{passive:false});
+  document.body.append(saver,cover)
+ }
+ function endSaver(){
+  if(!saver)return;
+  saver.remove();saver=null;document.getElementById('winCover')?.remove();ask('saver',false);last=Date.now();boardState(true);focus()
+ }
+ function saverKey(k){if(k===21||k===22)saver.contentWindow.control(k);else if(k===99)saver.contentWindow.control(85);else endSaver()}
+ const minutes=t=>t===0?'Off':t<60?t+' seconds':t/60+' min';
+ function gallery(at=0){
+  const on=v=>v?'On':'Off',again=n=>()=>{keep();gallery(n)};
+  const flip=(k,n)=>()=>{g[k]=!g[k];again(n)()},list=(title,values,k,n)=>()=>choose(title,values,g[k],v=>{g[k]=v;again(n)()},again(n));
+  menu('Cove Gallery',[
+   ['Start now',startSaver],
+   ['Photos  ·  '+SOURCES[g.mode],()=>choose('Photo source',SOURCES,g.mode,v=>{if(v===5){ask('albums');return}g.mode=v;again(1)()},again(1))],
+   ['Idle time in Cove  ·  '+minutes(IDLE[g.idle]),list('Idle time in Cove',IDLE.map(minutes),'idle',2)],
+   ['Change picture every  ·  '+minutes(SPEED[g.speed]),list('Slideshow speed',SPEED.map(minutes),'speed',3)],
+   ['Clock  ·  '+CLOCKS[g.clock],list('Clock',CLOCKS,'clock',4)],
+   ['Show date  ·  '+on(g.date),flip('date',5)],
+   ['Weather  ·  '+UNITS[g.units],()=>choose('Temperature',UNITS,g.units,v=>{if(v&&!g.city)return city(v);g.units=v;again(6)()},again(6))],
+   ['Weather city  ·  '+(g.city||'Choose city'),()=>city(g.units||1)],
+   ['Photo credits  ·  '+on(g.credit),flip('credit',8)],
+   ['Fit entire image  ·  '+on(g.fit),flip('fit',9)],
+   ['My photos  ·  '+(g.album||'All folders'),()=>ask('albums')],
+   ['Show my filenames  ·  '+on(g.names),flip('names',11)],
+   ['Controls and sources',()=>menu('Cove Gallery',[['Back',again(12)]],{back:again(12),text:'Only landscape photos appear. Left, Right and the wheel change the photo. X, □ and a right-click pause. Any other key or a click returns to Cove.\n\nOnline modes show classic Chromecast images from Google-hosted links archived by Deirdre Connolly. Offline gallery includes Unsplash, NASA and The Met. Weather data by Open-Meteo (open-meteo.com), rounded and converted under CC BY 4.0. My photos stay on this PC.'})],
+   ['Done']],{at})
+ }
+ function albums(names){
+  choose('My photos',['All folders in Pictures',...names],g.mode===5?Math.max(0,names.indexOf(g.album)+1):0,n=>{g.mode=5;g.album=n?names[n-1]:'';keep();gallery(10)},()=>gallery(10))
+ }
+ function city(units){
+  show({title:'Weather location',text:'Open-Meteo receives the search and the coordinates of the city you choose.',input:{value:'',cap:80,hint:'City or postal code',need:true},back:()=>gallery(7),items:[['Search',async q=>{
+   toast('Searching…');
+   try{
+    const hits=(await (await fetch('https://geocoding-api.open-meteo.com/v1/search?count=8&name='+encodeURIComponent(q))).json()).results;
+    choose('Choose a city',hits.map(h=>[h.name,h.admin1,h.country_code].filter(Boolean).join(', ')),-1,n=>{const h=hits[n];Object.assign(g,{city:h.name,lat:+h.latitude.toFixed(2),lon:+h.longitude.toFixed(2),units});keep();gallery(7)},()=>gallery(7))
+   }catch(_){toast('No location found. Check the city or connection.')}
+  }],['Cancel',()=>gallery(7)]]})
+ }
+
+ // Things Cove Player hands over.
+ function pin(url,label,design){
+  shut();endSaver();editor?.remove();
+  const close=()=>{editor?.remove();editor=null;focus()};
+  window.PinHost={label:()=>label,design:()=>String(design),finishTile(n){close();if(n>=0){ask('savePin',url,label,n);toast(label+' is on Home')}else ask('toPlayer')}};
+  editor=document.createElement('iframe');editor.id='winFrame';editor.src='pin.html';
+  editor.onload=()=>{editor?.contentWindow.inputDevice(inputKind);editor?.contentWindow.focus()};
+  document.body.append(editor)
+ }
+ function source(url,id){
+  endSaver();
+  const all=JSON.parse(Cove.library()),none=()=>menu('My List',[['Close']],{text:'Add a title in My List first.'});
+  const confirm=(t,back)=>menu((t.url?'Replace source':'Set source')+' for '+t.name+'?',[['Cancel',back],[t.url?'Replace source':'Set source',()=>{if(ask('setSource',t.id,url))toast('Source saved');else none()}]],{back,text:url+'\n\nOnly save a link you trust. Avoid private sign-in links.'});
+  const list=()=>menu('My List  ·  Choose a title',[...all.map(t=>[t.name+'   ·   '+(t.type==='series'?'TV':'Movie')+'   '+(t.year||''),()=>confirm(t,list)]),['Cancel',()=>ask('toPlayer')]],{back:()=>ask('toPlayer')});
+  if(!all.length)return none();
+  const t=id&&all.find(x=>x.id===id);
+  if(t)confirm(t,()=>ask('toPlayer'));else list()
+ }
+
+ // Apps and updates.
+ const megabytes=n=>Math.max(1,Math.round(n/1048576))+' MB';
+ const names={'tv.cove.launcher':'Cove','tv.cove.player':'Cove Player','io.github.mimmick.boostline':'Boostline','io.github.mimmick.driftline':'Driftline'};
+ let wanted=null;
+ function get(id){
+  const label=names[id];
+  if(info.store){menu('Get '+label+'?',[['Open the Microsoft Store',()=>ask('storePage',id)],['Not now']],{text:label+' is not installed on this PC.'});return}
+  wanted=id;toast('Looking for '+label+'…');ask('check',true)
+ }
+ function offer(u){
+  menu(u.label+' '+u.version,[[u.installed?'Update':'Install',()=>ask('install',u.id)],['Not now']],{text:(u.beta?'This is an experimental version. ':'')+'The download is '+megabytes(u.size)+' and is checked before it opens. '+(u.id==='tv.cove.launcher'?'Cove closes and opens again.':'Windows may ask if you trust it, because it is not signed yet.')})
+ }
+ function updates(quiet,list,error){
+  if(wanted){
+   const id=wanted,u=list.find(x=>x.id===id);wanted=null;
+   if(u)offer(u);else menu(names[id],[['Close']],{text:error||names[id]+' has no Windows release yet. Check again later.'});
+   return
+  }
+  const fresh=list.filter(u=>u.newer);
+  if(quiet){
+   if(fresh.length&&!ask('option','mute')&&!sheet&&!saver&&!editor)toast((fresh.length>1?fresh.length+' updates are':fresh[0].label+' '+fresh[0].version+' is')+' ready. Open Settings to install.');
+   return
+  }
+  if(error){menu('Updates',[['Close']],{text:error});return}
+  if(!fresh.length){menu('Updates',[['Close']],{text:'Everything from Cove on this PC is up to date.'});return}
+  if(fresh.length===1){offer(fresh[0]);return}
+  menu('Updates',[...fresh.map(u=>[u.label+'  ·  '+u.installed+' → '+u.version,()=>offer(u)]),['Not now']])
+ }
+ const progress=(label,n)=>{bar.textContent=n<100&&label?'Downloading '+label+'  ·  '+n+'%':''};
+ const getPlayer=()=>get('tv.cove.player');
+ function service(name){
+  menu(name+' is not installed',[['Look in the Microsoft Store',()=>ask('searchStore',name)],['Not now']],{text:'Install it from the Microsoft Store, then choose it here again.'})
+ }
+ function streaming(){
+  menu('Streaming apps',[...['Netflix','Disney+','Prime Video','Hulu','Paramount+','Crunchyroll','Apple TV','Plex','Spotify'].map(n=>[n,()=>ask('searchStore',n)]),['Done']],{text:'Opens a search in the Microsoft Store. What is offered depends on your country.'})
+ }
+ function leave(){
+  menu('Close Cove?',[['Keep Cove open'],['Close Cove',()=>ask('exit')],[Cove.ask('isFull')?'Leave full screen':'Full screen',()=>ask('full')]])
+ }
+ let starts=null,choosing=false;
+ function startup(on,done){
+  starts=on;if(tab===6)render();
+  if(choosing){choosing=false;if(!done)menu('Open when Windows starts',[['Open Startup settings',()=>ask('settings','startupapps')],['Close']],{text:'Windows did not allow this change. You can change it in Windows’ own Startup settings.'});else toast(on?'Cove opens when Windows starts':'Cove no longer opens when Windows starts')}
+ }
+ const beta=player=>ask('option',player?'playerBeta':'beta')??true;
+ function channel(player){
+  const label=player?'Cove Player':'Cove';
+  menu(label+' releases',[[(beta(player)?'':'✓  ')+'Stable  ·  Finished versions',()=>set(false)],[(beta(player)?'✓  ':'')+'Beta  ·  Newest features first',()=>set(true)]],{at:+beta(player),text:'Every Windows version is experimental for now, so Stable has nothing to offer yet.'});
+  const set=v=>{ask('setOption',player?'playerBeta':'beta',v);render()}
+ }
+ settingsItems=()=>{
+  const own=info.store?[['@check','Check for updates','↓'],['@store','Streaming apps','⊞'],['@about','Privacy and notices','ⓘ']]:
+   [['@check','Check for updates','↓'],['@channel','Cove releases: '+(beta(false)?'Beta':'Stable'),'⚑'],['@browserChannel','Player releases: '+(beta(true)?'Beta':'Stable'),'⚑'],
+    ['@auto','Auto checks: '+(ask('option','auto')??true?'On':'Off'),'↻'],['@mute','Update messages: '+(ask('option','mute')?'Off':'On'),'◉'],['@store','Streaming apps','⊞'],['@about','Privacy and notices','ⓘ']];
+  const groups=[
+   ['Appearance',[['@look','Appearance','◐'],['@grid','Grid · '+layoutName(layout),'▦'],['@tileStyle','Visual styles','◈'],['@dash','Dashboard','▥']]],
+   ['Home',[['@banners','Banners','▤'],['@sports','Sports banner','★'],['@cinema','Movies & TV','✦'],['@watch','Continue watching','▷']]],
+   ['Media',[['@files','Scan local media','♫'],['@gallery','Gallery settings','▧'],['@ambient','Start screensaver','☾']]],
+   ['This PC',[['@full','Full screen: '+(ask('isFull')?'On':'Off'),'⛶'],['@startup','Open with Windows: '+(starts?'On':'Off'),'⏻'],['@settings','Windows settings','⚙'],['@quit','Close Cove','✕']]],
+   [info.store?'Microsoft Store':'Updates',own],
+   ['History',[['@clear','Clear recents','↺']]]];
+  if(starts===null){starts=false;ask('startup')}
+  return groups.flatMap(([section,rows])=>rows.map(([id,name,glyph])=>({id,name,glyph,section})))
+ };
+ const openPage=openItem;
+ const flip=k=>{ask('setOption',k,!(ask('option',k)??(k==='auto')));render()};
+ const own={'@full':()=>{ask('full');setTimeout(render,60)},'@startup':()=>{choosing=true;ask('startup',!starts)},'@settings':()=>Cove.launch('@settings'),'@quit':leave,
+  '@check':()=>{toast('Checking for updates…');ask('check',false)},'@channel':()=>channel(false),'@browserChannel':()=>channel(true),'@auto':()=>flip('auto'),'@mute':()=>flip('mute'),
+  '@store':streaming,'@about':()=>menu('Privacy and notices',[['Close']],{text:ask('about'),long:true})};
+ openItem=()=>{const f=own[items[pos]?.id];if(f)f();else openPage()};
+ return {input,gallery,saver:startSaver,leave,service,pin,source,get,getPlayer,updates,progress,startup,albums,used}
+})();
+inputDevice('keyboard');
+refresh();

@@ -1,0 +1,59 @@
+[package]
+name = "cove-windows"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Experimental Windows versions of Cove and Cove Player"
+
+[lib]
+name = "cove"
+
+[[bin]]
+name = "Cove"
+path = "src/bin/home.rs"
+
+[[bin]]
+name = "CovePlayer"
+path = "src/bin/player.rs"
+
+[features]
+# The package made for the Microsoft Store: updates and Cove's other apps come from the Store, never from GitHub.
+store = []
+
+[dependencies]
+# The parsers and the ad blocker are the ones the TV versions use.
+covedata = { path = "../android-test/app/src/main/rust" }
+coveblock = { path = "../android-test/web/src/play/rust" }
+adblock = { version = "=0.14.0", default-features = false }
+base64 = "0.22"
+serde_json = "1"
+sha2 = "0.10"
+url = "2"
+
+[target.'cfg(windows)'.dependencies]
+gilrs = "0.11"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
+webview2-com = "0.39"
+windows-core = "0.62"
+
+[target.'cfg(windows)'.dependencies.windows]
+version = "0.62"
+features = [
+    "ApplicationModel", "Foundation_Collections", "Services_Store",
+    "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking_NetworkListManager",
+    "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader",
+    "Win32_System_Ole", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT",
+    "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
+]
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

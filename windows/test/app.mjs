@@ -1,0 +1,119 @@
+// Runs both apps on a real Windows desktop and uses them through their own pages.
+// node test/app.mjs FOLDER_WITH_EXES SCREENSHOT_FOLDER
+import {chromium} from 'playwright-core';
+import {spawn,execFileSync} from 'node:child_process';
+import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const [bin,shots]=process.argv.slice(2).map(p=>path.resolve(p));
+const data=fs.mkdtempSync(path.join(os.tmpdir(),'cove-test-'));
+fs.mkdirSync(shots,{recursive:true});
+const env={...process.env,COVE_TEST:'1',COVE_DATA:data};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let failed=0;
+const check=(name,ok,more='')=>{console.log((ok?'ok    ':'FAILED')+' '+name+(more!==''?'  '+more:''));if(!ok)failed++};
+async function until(f,ms=15000){const end=Date.now()+ms;for(;;){let v;try{v=await f()}catch(e){v=null}if(v)return v;if(Date.now()>end)return null;await wait(150)}}
+function desktop(name){
+ execFileSync('powershell',['-NoProfile','-Command',`Add-Type -A System.Windows.Forms,System.Drawing;$s=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$b=New-Object Drawing.Bitmap $s.Width,$s.Height;[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save('${path.join(shots,name+'.png')}')`]);
+}
+// A few pages with adverts, frames and a long video.
+const page=(title,body)=>`<!doctype html><meta charset=utf-8><title>${title}</title><body style="font:20px sans-serif">${body}`;
+const wav=(()=>{const n=8000*1500,b=Buffer.alloc(44+n,128);b.write('RIFF',0);b.writeUInt32LE(36+n,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(8000,28);b.writeUInt16LE(1,32);b.writeUInt16LE(8,34);b.write('data',36);b.writeUInt32LE(n,40);return b})();
+const server=http.createServer((q,r)=>{
+ const u=new URL(q.url,'http://x');
+ const html={
+  '/':page('Test home',`<h1>Test home</h1><div class="adsbygoogle ad-banner" id="ad">advert</div><a href="/second" id="next">next</a> <a href="/third" target="_blank" id="popup">new window</a><iframe src="http://localhost:${server.address().port}/frame" width=400 height=120></iframe>`),
+  '/frame':page('Frame','<div class="adsbygoogle" id="ad">advert</div><p>frame</p>'),'/second':page('Second','<h1>Second</h1>'),'/third':page('Third','<h1>Third</h1>'),
+  '/watch':page('Test Show Season 2 Episode 3 - Site',`<h1>Test Show</h1><video id=v src="/long.wav" controls style="width:600px;height:300px;background:#246"></video><button id=play onclick="navigator.mediaSession.metadata=new MediaMetadata({title:'Test Show S2 E3'});v.play()">Play</button><button id=big onclick="v.requestFullscreen()">Full</button>`)}[u.pathname];
+ if(html){r.setHeader('content-type','text/html');r.end(html);return}
+ if(u.pathname==='/long.wav'){
+  const m=/bytes=(\d+)-(\d*)/.exec(q.headers.range||''),from=m?+m[1]:0,to=m&&m[2]?+m[2]:wav.length-1;
+  r.writeHead(m?206:200,{'content-type':'audio/wav','accept-ranges':'bytes','content-length':to-from+1,...(m?{'content-range':`bytes ${from}-${to}/${wav.length}`}:{})});r.end(wav.subarray(from,to+1));return
+ }
+ r.statusCode=404;r.end()
+});
+await new Promise(r=>server.listen(0,'0.0.0.0',r));
+const site='http://127.0.0.1:'+server.address().port;
+fs.mkdirSync(path.join(data,'Cove','Player'),{recursive:true});
+fs.writeFileSync(path.join(data,'Cove','Player','settings.json'),JSON.stringify({homepage:site+'/',blank:false,'shield.asked':true,'shield.own':'||127.0.0.1^*/blocked$document','shield.checked':Date.now()}));
+
+const attach=async port=>until(async()=>{const b=await chromium.connectOverCDP('http://127.0.0.1:'+port);return b.contexts()[0]?.pages().length?b:null},40000);
+const find=(b,test)=>until(()=>b.contexts()[0].pages().find(p=>test(p.url())));
+const errors=[];
+const listen=p=>p.on('pageerror',e=>errors.push(e.message));
+
+// Cove Player by itself.
+const player=spawn(path.join(bin,'CovePlayer.exe'),[],{env});
+let gone=false;player.on('exit',()=>{gone=true});
+let b=await attach(9332);check('Cove Player opens',!!b);
+let bar=await find(b,u=>u.endsWith('/bar.html')),web=await find(b,u=>u.startsWith(site));
+check('it opens its homepage',!!web);if(!web)desktop('player-stuck');
+listen(bar);await web.waitForLoadState();
+check('the address is shown',await until(async()=>(await bar.inputValue('#address'))===site+'/'),await bar.inputValue('#address'));
+check('the ad blocker is on',await until(async()=>(await bar.textContent('#shield')).includes('On')));
+const status=url=>web.evaluate(u=>fetch(u).then(r=>r.status,e=>'error '+e.message),url);
+check('advert requests are stopped',await status('https://ad.doubleclick.net/ddm/adj/test')===403);
+check('other requests pass',await status(site+'/second')===200);
+const hidden=f=>until(()=>f.evaluate(()=>getComputedStyle(document.getElementById('ad')).display==='none'),6000);
+check('advert boxes are hidden',!!await hidden(web));
+const inner=await until(()=>web.frames().find(f=>f.url().includes('/frame')));
+check('also in frames',!!inner&&!!await hidden(inner));
+check('pages cannot see Cove’s names',await web.evaluate(()=>!('cove-shield' in window)&&!('cove-line' in window)&&!('native' in window)));
+desktop('player');
+await bar.click('#menu');await wait(700);desktop('player-menu');
+check('the menu opens',await bar.isVisible('#sheet h2'));await bar.keyboard.press('Escape');
+await web.click('#popup');check('new windows open in the same page',await until(()=>web.url().endsWith('/third')));
+await bar.click('#back');check('Back works',await until(()=>web.url()===site+'/'));
+await bar.fill('#address',site+'/second');await bar.press('#address','Enter');check('typing an address works',await until(()=>web.url().endsWith('/second')));
+await web.goto(site+'/blocked').catch(()=>{});
+check('blocked pages show a warning',await until(async()=>(await web.title())==='Page blocked'));desktop('player-warning');
+await web.goto(site+'/watch');await web.click('#play');await wait(800);
+await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));desktop('player-full');
+await web.evaluate(()=>document.exitFullscreen());check('and brings them back',await until(()=>web.evaluate(()=>innerHeight<screen.height-20)));
+await b.close();execFileSync('taskkill',['/IM','CovePlayer.exe']);
+check('it closes when asked',await until(()=>gone,8000));
+
+// Cove, with a show in My List and a film file in no folder of its own.
+const show={id:'tt0903747',type:'series',name:'Test Show',year:'2008',url:site+'/watch',season:2,episode:3,seasons:{1:7,2:13,3:13},updated:1,activity:1};
+fs.mkdirSync(path.join(data,'Cove','Home'),{recursive:true});
+fs.writeFileSync(path.join(data,'Cove','Home','settings.json'),JSON.stringify({titles:JSON.stringify([show]),'update.auto':false}));
+const cove=spawn(path.join(bin,'Cove.exe'),[],{env});let closed=false;cove.on('exit',()=>{closed=true});
+b=await attach(9331);check('Cove opens',!!b);
+const home=await find(b,u=>u.endsWith('/index.html'));listen(home);
+const tiles=await until(()=>home.evaluate(()=>apps.length>5&&apps.map(a=>[a.id,a.name,!!a.icon])),40000);
+check('it finds the installed apps',!!tiles,tiles?tiles.length+' apps, '+tiles.filter(t=>!t[2]).length+' without a picture':'');
+console.log('      '+(tiles||[]).map(t=>t[1]).join(', '));
+check('Cove Player has a tile',!!tiles?.some(t=>t[0]==='tv.cove.player'));
+await wait(6000);desktop('cove');
+check('it covers the screen',await home.evaluate(()=>Math.abs(innerWidth-screen.width)<3));
+await home.evaluate(()=>{tab=6;side=false;pos=0;render()});await wait(500);desktop('cove-settings');
+await home.evaluate(()=>{tab=3;side=false;pos=0;render()});await wait(700);desktop('cove-games');
+await home.evaluate(()=>{tab=7;side=false;pos=0;render()});await wait(3500);desktop('cove-list');
+check('My List gets titles from the internet',await home.evaluate(()=>new Promise(r=>{const old=myList.result;const t=setTimeout(()=>r(false),15000);myList.result=(n,d)=>{if(n===-5){clearTimeout(t);myList.result=old;r(JSON.parse(d||'null')!==null)}else old(n,d)};Cove.listFetch(-5,'series','tt0903747','')})));
+await home.evaluate(()=>Win.saver());await wait(5000);desktop('cove-gallery');await home.keyboard.press('Escape');
+check('the gallery closes',await home.evaluate(()=>!document.getElementById('winFrame')));
+
+// From My List to the player and back.
+await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];Cove.openTitle(t.url,t.name,JSON.stringify({id:t.id,filter:'All',counts:t.seasons,estimate:true,season:2,episode:3}),'{}')});
+let p2=await attach(9332);check('Cove opens a show in Cove Player',!!p2);
+bar=await find(p2,u=>u.endsWith('/bar.html'));web=await find(p2,u=>u.startsWith(site+'/watch'));listen(bar);
+check('the player shows the episode',await until(async()=>(await bar.textContent('#clock')).startsWith('S2 E3')),await bar.textContent('#clock'));
+await web.click('#play');check('and the play time',await until(async()=>/0:0[1-9] \/ 25:00/.test(await bar.textContent('#clock'))),await bar.textContent('#clock'));
+await bar.click('#clock');await wait(400);await bar.click('#sheet .row:nth-of-type(2) button:last-child');await wait(300);desktop('player-episode');
+check('the episode can be changed',(await bar.textContent('#clock')).startsWith('S2 E4'));
+await bar.keyboard.press('Escape');
+await bar.click('#menu');await bar.click('text=Add this page to Cove');await wait(300);await bar.click('text="Add"');
+const pin=await until(()=>home.frames().find(f=>f.url().endsWith('/pin.html')));check('a page can become a tile',!!pin);
+await wait(900);desktop('cove-pin');
+await pin?.click('text=Save tile');check('the tile is saved',await until(()=>home.evaluate(()=>JSON.parse(Cove.sites()).length===1)));
+await p2.close();execFileSync('taskkill',['/IM','CovePlayer.exe']);
+check('Cove hears where you stopped',await until(()=>home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return t.season===2&&t.episode===4}),12000),await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return 'S'+t.season+' E'+t.episode}));
+await wait(700);desktop('cove-after');
+const again=spawn(path.join(bin,'Cove.exe'),[],{env});let second=false;again.on('exit',()=>{second=true});
+check('only one Cove runs at a time',await until(()=>second,8000));
+await b.close();execFileSync('taskkill',['/IM','Cove.exe']);check('Cove closes when asked',await until(()=>closed,8000));
+check('settings are saved',await until(()=>JSON.parse(fs.readFileSync(path.join(data,'Cove','Home','settings.json'))).sites?.includes('Test Show')));
+check('no errors in Cove’s pages',!errors.length,errors.join(' | '));
+server.close();server.closeAllConnections();
+console.log(failed?failed+' checks failed':'All checks passed');process.exit(failed?1:0);
