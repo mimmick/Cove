@@ -54,7 +54,7 @@ struct Land {
     std::vector<Piece> parts;
     Mesh sky, abyss, glass, goals[2], shell, decals, creature[2] = {};
 } land;
-Mesh mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mBars, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
+Mesh mBall, mTarget, mTargetFar, mHolo, mHoloFar, mBattery, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mBars, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
@@ -931,10 +931,23 @@ void buildModels(MeshBuilder& b) {
     }
     {
         b.begin(1 / CAR_SCALE);
-        const V3 a[6] = {{42, 0, 0}, {0, 42, 0}, {-42, 0, 0}, {0, -42, 0}, {0, 0, 58}, {0, 0, -58}};
-        for (int i = 0; i < 4; i++)
-            for (int k = 4; k < 6; k++) b.tri(a[i], a[(i + 1) & 3], a[k], a[i] + a[(i + 1) & 3] + a[k], i & 1 ? rgba(0xffb400) : rgba(C_YELLOW));
-        mOrb = b.withEdge(b.endOutlined());
+        // A battery with three full cells, standing up
+        constexpr float R = 33, TOP = 50, CAP = 13;
+        auto side = [&](float r, float z0, float z1, uint32_t c) {
+            const V3 a[4] = {{r, r, 0}, {-r, r, 0}, {-r, -r, 0}, {r, -r, 0}};
+            for (int i = 0; i < 4; i++) {
+                const V3 p = a[i], q = a[(i + 1) & 3];
+                b.quad(p + V3(0, 0, z0), q + V3(0, 0, z0), q + V3(0, 0, z1), p + V3(0, 0, z1), p + q, c);
+            }
+        };
+        auto lid = [&](float r, float z, float up) { b.quad({r, r, z}, {-r, r, z}, {-r, -r, z}, {r, -r, z}, {0, 0, up}, rgba(C_WHITE)); };
+        static constexpr float Z[8] = {-58, -49, -23, -17, 9, 15, 41, TOP};  // white, then cells with a gap between them, then white
+        for (int i = 0; i < 7; i++) side(R, Z[i], Z[i + 1], i == 0 || i == 6 ? rgba(C_WHITE) : i & 1 ? rgba(C_CHARGE) : rgba(C_INK));
+        lid(R, -58, -1);
+        lid(R, TOP, 1);
+        side(CAP, TOP, 62, rgba(C_WHITE));
+        lid(CAP, 62, 1);
+        mBattery = b.withEdge(b.endOutlined());
     }
     buildWheel(b);
     for (Mesh* m : {&mHoop, &mHoopFar}) {
@@ -1252,6 +1265,25 @@ void band(V3 o, V3 ax, V3 ay, float in, float out, int n, uint32_t c) {
         point(o + p * in, c);
         point(o + p * out, c);
     }
+}
+// Where a boost pad lies, which way it faces and what spans it: on the floor, a side wall or the ceiling
+struct PadPlace { V3 p, n, x, y; };
+PadPlace padPlace(int i) {
+    const V3 p = physics::padPos(i);
+    if (i >= CEILING_PADS) return {{p.x, p.y, field::H}, {0, 0, -1}, {1, 0, 0}, {0, -1, 0}};
+    if (i < WALL_PADS) return {{p.x, p.y, 0}, {0, 0, 1}, {1, 0, 0}, {0, 1, 0}};
+    const float s = p.x > 0 ? -1.f : 1.f;
+    return {{-s * field::X, p.y, p.z}, {s, 0, 0}, {0, s, 0}, {0, 0, 1}};
+}
+// The battery over a small pad, facing the camera. Far away its three cells are one
+void smallBattery(V3 p, const Camera& cam) {
+    const V3 r = norm(cross(V3(0, 0, 1), flat(p - cam.pos)));
+    auto box = [&](float w, float z0, float z1, uint32_t c) { dquad(p + r * -w + V3(0, 0, z0), p + r * -w + V3(0, 0, z1), p + r * w + V3(0, 0, z1), p + r * w + V3(0, 0, z0), c); };
+    const bool near = len(p - cam.pos) < 3500;
+    box(19, 16, 70, rgba(C_WHITE));
+    box(8, 70, 77, rgba(C_WHITE));
+    if (near) box(15, 20, 66, rgba(C_INK));
+    for (int k = 0; k < (near ? 3 : 1); k++) box(12, 23 + k * 14.f, near ? 35 + k * 14.f : 63, rgba(C_CHARGE));
 }
 // Waves that spread from the point of contact. On the ball they follow its surface.
 void pulse(const Pulse& p, V3 ball, const Camera& cam) {
@@ -1869,16 +1901,13 @@ void gfx::scene(const Scene& sc) {
     ndv = ndi = 0;
     // Flat things on the floor
     for (int i = 0; i < NUM_PADS; i++) {
-        bool on = s.pads >> i & 1, big = physics::padBig(i);
-        V3 p = physics::padPos(i);
-        const bool roof = i >= CEILING_PADS;
-        p.z = roof ? field::H : 0;
-        float r = roof ? 195 : big ? 150 : 74;
-        if (!seen(p, r * 1.3f)) continue;
-        const V3 y(0, roof ? -r : r, 0);  // the ones on the roof face down
-        if (roof) disc(p, {r * 1.22f, 0, 0}, y * 1.22f, 6, on ? rgba(C_WHITE, 235) : rgba(C_WHITE, 70));
-        disc(p, {r, 0, 0}, y, 6, rgba(C_INK, roof ? 200 : 110));
-        disc(p, {r * .74f, 0, 0}, y * .74f, 6, on ? rgba(C_YELLOW) : rgba(0x6a6890, 160));
+        const bool on = s.pads >> i & 1, big = physics::padBig(i);
+        const PadPlace at = padPlace(i);
+        const float r = i >= CEILING_PADS ? 195 : big ? 150 : 74;
+        if (!seen(at.p, r)) continue;
+        const int n = big ? 14 : 8;
+        disc(at.p, at.x * r, at.y * r, n, rgba(C_INK, big ? 200 : 150));
+        band(at.p, at.x * r, at.y * r, .84f, 1, n, on ? rgba(C_CHARGE) : rgba(0x6a6890, 160));
     }
     auto shadow = [&](V3 p, V3 ax, V3 ay) {
         float a = 120 * clampf(1 - p.z / 1900, .25f, 1);
@@ -1968,6 +1997,12 @@ void gfx::scene(const Scene& sc) {
         }
         glow(s.ballPos, cam.rot.r * (260 * sc.pinched + 100), cam.rot.u * (260 * sc.pinched + 100), 16, C_PINCH, int(170 * sc.pinched));
     }
+    // The batteries over the small pads are flat pictures that turn to the camera, all in this one batch
+    for (int i = 0; i < WALL_PADS; i++)
+        if (!physics::padBig(i) && s.pads >> i & 1) {
+            const V3 o = physics::padPos(i);
+            if (seen({o.x, o.y, 47}, 45)) smallBattery({o.x, o.y, 0}, cam);
+        }
     if (!sc.ballHidden) overLine(s.ballPos);
     pinballParts(sc);
     if (sc.waveT < 1.6f)  // gravity goes: a ring races out across the floor from the goal
@@ -2059,10 +2094,9 @@ void gfx::scene(const Scene& sc) {
     spin.r = {-spin.f.y, spin.f.x, 0};
     for (int i = 0; i < NUM_PADS; i++)
         if (physics::padBig(i) && (s.pads >> i & 1)) {
-            V3 p = physics::padPos(i);
-            const bool roof = i >= CEILING_PADS;
-            p.z = (roof ? field::H - 130 : 110) + 10 * sinf(sc.time * 3 + i);
-            if (seen(p, 130)) draw(mOrb, p, spin, CAR_SCALE * (roof ? 1.45f : 1), 0, 5);
+            const PadPlace at = padPlace(i);
+            const V3 p = at.p + at.n * (i >= CEILING_PADS ? 140 : 110) + V3(0, 0, 10 * sinf(sc.time * 3 + i));
+            if (seen(p, 130)) draw(mBattery, p, spin, CAR_SCALE * (i >= WALL_PADS ? 1.45f : 1.15f), 0, 5);
         }
     glDepthMask(GL_FALSE);
     drawDynamic(floorCorners, ndi - floorCorners);

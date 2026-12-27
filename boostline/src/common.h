@@ -8,12 +8,12 @@
 constexpr int   TICK_HZ = 120;
 constexpr float TICK_DT = 1.f / TICK_HZ;
 constexpr int   MAX_CARS = 6;
-constexpr int   NUM_PADS = 40;       // 6 big, 28 small, then 6 on the ceiling above the big ones
+constexpr int   NUM_PADS = 48;       // 8 big and 32 small on the floor, 2 on the side walls, then 6 on the ceiling
 constexpr int   NUM_BODIES = 16;     // the cars to choose from
 constexpr int   FIRST_CYCLE = 6, FIRST_ODD = 10;  // two wheels, and then whatever they came with
 constexpr float WHEEL = 1.2f;  // how much bigger every wheel is drawn than the one the physics roll on, from the ground up
 constexpr bool  slim(int body) { return body >= FIRST_CYCLE && body <= FIRST_ODD; }  // all its wheels stand in one line, so it leans. The first oddity has only one
-constexpr int   CEILING_PADS = 34;   // the first of those
+constexpr int   WALL_PADS = 40, CEILING_PADS = 42;  // the first of those
 constexpr float MAX_BOOST = 200;
 
 struct V3 {

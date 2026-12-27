@@ -621,7 +621,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         float best = cover > 1 || mates == 1 ? 2600 : 1900;  // further with another one on the way
         V3 to;
         bool steal = false;
-        for (int i = 0; i < CEILING_PADS && c.boost < 150; i++) {
+        for (int i = 0; i < WALL_PADS && c.boost < 150; i++) {
             const V3 p = flat(physics::padPos(i));
             const float d = len(p - flat(c.pos)) * (dot(norm(p - flat(c.pos)), c.rot.f) < 0 ? 1.5f : 1);
             if (s.pads >> i & 1 && physics::padBig(i) && physics::padPos(i).z < 200 && p.y * side > 500 && d < best) { best = d; to = p; steal = true; }
@@ -702,7 +702,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             const float direct = len(flat(target - c.pos));
             float best = (c.boost < 35 ? 1500 : c.boost < 80 ? 650 : 350) * .87f;
             V3 pick = target;
-            for (int i = 0; i < CEILING_PADS; i++) {
+            for (int i = 0; i < WALL_PADS; i++) {
                 if (!(s.pads >> i & 1)) continue;
                 const V3 p = physics::padPos(i);
                 const bool big = physics::padBig(i);

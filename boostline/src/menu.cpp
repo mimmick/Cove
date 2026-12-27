@@ -467,22 +467,39 @@ void Game::menuDraw() {
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = pageOf(screen);
         if (screen == SC_MAIN) {
-            text(66, 56, 124, W, "BOOST");
-            text(66, 156, 124, Y, "LINE");
-            rect(70, 284, 170, 7, rgba(NEON[0]), -2);
-            rect(243, 284, 170, 7, rgba(NEON[1]), -2);
-            text(70, 676, 20, DIM, "VERSION " TEXT(VERSION_NAME));
-        } else {
-            rect(-60, 0, 540, 720, rgba(C_INK, 235), 90);
-            text(66, 130, 96, W, p.title);
-            rect(70, 246, 120, 8, Y, -2);
+            text(48 + text(48, 34, 84, W, "BOOST"), 34, 84, Y, "LINE");
+            text(52, 676, 20, DIM, "VERSION " TEXT(VERSION_NAME));
+            // A big wheel: the choice stands still in the middle and the others roll past it, smaller the further off they are
+            static float at = 0;
+            const float n = float(p.n);
+            float off = remainderf(sel - at, n);
+            at = fabsf(from) == 1 || fabsf(off) < .004f ? float(sel) : at + off * (1 - expf(-frameDt * 26));
+            off = remainderf(sel - at, n);
+            const V3 panel[4] = {{800, 0, 0}, {1280, 0, 0}, {620, 720, 0}, {1280, 720, 0}}, edge[4] = {{792, 0, 0}, {800, 0, 0}, {612, 720, 0}, {620, 720, 0}};
+            const V3 band[4] = {{800 - 180 * 228 / 720.f, 228, 0}, {1280, 228, 0}, {800 - 180 * 408 / 720.f, 408, 0}, {1280, 408, 0}};
+            quad(panel, INK);
+            quad(edge, rgba(NEON[0]));
+            quad(band, Y);
+            for (int i = 0; i < p.n; i++) {
+                float d = remainderf(i - at, n);
+                if (d < .5f - n / 2) d += n;  // two above, three below
+                const float away = fabsf(d), side = d < 0 ? -1.f : 1.f, one = fminf(away, 1), end = clampf(4 * fminf(d + n / 2 - .5f, n / 2 + .5f - d), 0, 1);  // it changes ends unseen
+                const float size = fminf(lerpf(150, lerpf(70, 44, clampf(away - 1, 0, 1)), one), lerpf(480, 420, one) / textWidth(1, p.items[i].label));
+                const float mid = 318 + side * (one * 134 + clampf(away - 1, 0, 1) * 74 + clampf(away - 2, 0, 1) * 60);
+                const int a = int(255 * end * lerpf(1, .6f, clampf(away - 1, 0, 1)));
+                text(1232, mid - size * .56f, size, away < .5f ? INK : rgba(0xd6d0fa, a), p.items[i].label, 2);
+                if (p.items[i].id == AC_JOIN && input.pads > 1 && away < .5f) { snprintf(t, sizeof t, "%d CONTROLLERS READY", input.pads); text(1232, 372, 24, INK, t, 2); }
+            }
+            return;
         }
+        rect(-60, 0, 540, 720, rgba(C_INK, 235), 90);
+        text(66, 130, 96, W, p.title);
+        rect(70, 246, 120, 8, Y, -2);
         rect(46 - in * (1 + sel * .3f), glide(316 + sel * 58.f), 400, 56, Y, -14);
         for (int i = 0; i < p.n; i++) {
             const Item& it = p.items[i];
             text(72 - in * (1 + i * .3f), 316 + i * 58.f + 5, 42, i == sel ? INK : W, it.label);
             if (it.id == AC_CAM) text(424, 316 + i * 58.f + 5, 42, i == sel ? INK : Y, players[menuBy].ballCam ? "ON" : "OFF", 2);
-            if (it.id == AC_JOIN && input.pads > 1) { snprintf(t, sizeof t, "%d PADS", input.pads); text(424, 316 + i * 58.f + 5, 42, i == sel ? INK : rgba(NEON[0]), t, 2); }
         }
         if (screen == SC_PAUSE && (gone || input.anyLost())) {  // a controller switched off, ran flat or is being swapped
             rect(520, 250, 700, 150, rgba(C_INK, 235), -20);
@@ -565,7 +582,7 @@ void Game::menuDraw() {
             for (int k = 0; k < 4; k++)
                 text(k ? 420 + k * 180.f : 200, 158 + i * 42.f, i ? 30 : 22, !i ? DIM : k ? W : Y, rows[i][k], k ? 1 : 0);
         text(200, 536, 24, W, "Boosting while supersonic leaves a light wall. It wrecks opponents and stops team-mates.");
-        text(200, 664, 22, W, "Hit all three targets on the wall you attack and the other team burns its boost, then reboots.");
+        text(200, 664, 22, W, "Hit all three targets on the wall you attack and the other team burns its boost, then reboots for six seconds.");
         text(200, 690, 22, W, "Wall bumpers aim at a backboard, floor ones go high. BOOMER: bigger car, double hit. Last one back keeps goal.");
         text(200, 564, 22, DIM, "These are the default buttons. Change any of them in Settings > Controls.");
         rect(200, 596, 200, 56, Y, -14);

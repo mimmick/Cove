@@ -257,16 +257,29 @@ static void mechanics() {
     CHECK(fabsf(me.boost - 33.33f) < 1, "a kickoff starts with %.0f", me.boost);
     testLift(1200, 300); in[0] = CarInput(); in[0].boost = true; run(140);  // away from every pad
     const float empty = me.boost;
-    V3 roof; for (int i = 0; i < 40; i++) { roof = physics::padPos(i); if (roof.z > 2000 && roof.x < 0 && roof.y > 1000) break; }
+    V3 roof; for (int i = CEILING_PADS; i < NUM_PADS; i++) { roof = physics::padPos(i); if (roof.z > 2000 && roof.x < 0 && roof.y > 1000) break; }
     testDrive({roof.x, roof.y - 500, H - 17}, {0, 1200, 0}, PI / 2, 0, PI); in[0] = CarInput(); in[0].throttle = 1; run(80);
     CHECK(empty < 1 && me.boost == MAX_BOOST, "a ceiling pad fills an empty tank to %.0f", me.boost);
     int small = 0;
-    while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1 || arcade::inBox(0, physics::padPos(small))) small++;
+    while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 500 || physics::padPos(small).y < 0) small++;
     const V3 pad = physics::padPos(small);
     testDrive({pad.x, pad.y - 250, 17}, {0, 900, 0}, PI / 2, 0, 0); in[0] = CarInput();
     testLift(17, 0); testEmpty();
     run(1); const float had = me.boost; run(40);
     CHECK(fabsf(me.boost - had - 36) < 3, "a small pad gives %.0f", me.boost - had);
+    // The one halfway up a side wall, from below and from the side
+    for (int way = 0; way < 2; way++) {
+        const V3 on = physics::padPos(WALL_PADS + 1);
+        physics::kickoff();
+        testDrive(way ? V3(field::X - 17, on.y - 500, on.z + 120) : V3(field::X - 17, on.y, on.z - 400), way ? V3(0, 1100, 0) : V3(0, 0, 1100), way ? PI / 2 : 0, way ? 0 : PI / 2, way ? PI / 2 : 0);
+        in[0] = CarInput(); testEmpty(); run(1);
+        const float before = me.boost; run(60);
+        CHECK(before < 1 && me.boost > 99 && me.boost < 110, "a pad on the side wall gives %.0f %s", me.boost, way ? "to a car that drives along it" : "to a car on its way up");
+    }
+    // Nobody stands on one at a kickoff
+    float near = 9999;
+    for (int k = 0; k < 40; k++) { physics::kickoff(); run(1); for (int i = 0; i < s.numCars; i++) for (int j = 0; j < WALL_PADS; j++) near = fminf(near, len(s.cars[i].pos - physics::padPos(j)) - (physics::padBig(j) ? 208 : 144)); }
+    CHECK(near > 60, "no car starts on a boost pad (%.0f uu to spare)", near);
     // Demolition, and who did it
     uint8_t b[2] = {0, 0};
     physics::newMatch(1, 1, b, .5f);
@@ -374,7 +387,7 @@ static void extras() {
     CHECK(!waves, "neither is landing from a jump");
     // Powersliding fills the tank, slowly at first
     auto slide = [](bool held, bool boost, float steer) {
-        onFloor(1400, {0, 600, 17}); testEmpty();
+        onFloor(1400, {-900, 1100, 17}); testEmpty();
         in[0].slide = held; in[0].boost = boost; in[0].steer = steer; in[0].throttle = 1;
         run(60); const float half = me.boost; bool pad = false;
         for (int i = 0; i < 60; i++) { run(1); pad |= (ev.padSmall | ev.padBig) & 1; }
@@ -457,6 +470,7 @@ static void pinball() {
         sent++;
         physics::placeBall(from, d * v0);
         testSetCar(0, {0, 6000, 17}, {}, 0, 0, 0);
+        if (s.numCars > 1) testSetCar(1, {600, 6000, 17}, {}, 0, 0, 0);  // wherever the kickoff put it, it can be in the way
         bool on = false, walled = false; float peak = 0;
         for (int i = 0; i < 600; i++) {
             const V3 was = s.ballVel; run(1);
@@ -652,28 +666,30 @@ static void pinball() {
         CHECK(got >= 0 && used > 0 && used <= 12, "a bot flips %d ticks after a flip reset", used);
         in[0] = CarInput();
     }
-    // Targets: all three make the other team burn its boost, which then takes three seconds to come back
+    // Targets: all three make the other team burn its boost, which then takes six seconds to come back
     physics::newMatch(1, 1, body, .5f);
     int over = -1, got = 0;
+    float gift = -1;
     for (int k = 0; k < TARGETS; k++) {
         const V3 at = targetPos(0, k);
         testSetCar(0, at + V3(0, -900, 0), {0, 1500, 0}, PI / 2, 0, 0); in[0] = CarInput();
         testSetCar(1, {3000, 3000, 17}, {}, PI / 2, 0, 0);
         physics::placeBall(at + V3(0, -700, 60), {});
-        for (int i = 0; i < 90; i++) { run(1); got += ev.target >= 0; if (ev.overload >= 0) over = ev.overload; }
+        for (int i = 0; i < 90; i++) { const float had = s.cars[1].boost; run(1); got += ev.target >= 0; if (ev.overload >= 0) { over = ev.overload; CHECK(!(ev.padBig | ev.padSmall), "an overload does not sound like a boost pad"); run(1); gift = s.cars[1].boost - had; } }
     }
     CHECK(got == 3 && over == 1 && s.cars[1].overload && !me.overload, "three targets overload the other team (%d hit, team %d)", got, over);
+    CHECK(gift > 45 && gift < 51, "and it gives them %.0f boost to burn", gift);
     testSetCar(1, {0, -5000, 17}, {}, PI / 2, 0, 0); in[1].throttle = -1; in[1].slide = true;
     run(60); const bool forced = s.cars[1].boosting && s.cars[1].vel.y > 300;
     int ticks = 0; while (s.cars[1].reboot <= 0 && ticks < 1200) { run(1); ticks++; }
     CHECK(forced && s.cars[1].boost == 0, "it burns all it has and cannot brake");
-    int small = 0; while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1) small++;
+    int small = 0; while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 500 || physics::padPos(small).y < 0) small++;
     const V3 pad = physics::padPos(small);
     testSetCar(1, {pad.x, pad.y - 200, 17}, {0, 900, 0}, PI / 2, 0, 0); in[1] = CarInput(); in[1].boost = true;
     bool used = false; ticks = 0;
     const float b0 = 100; float most = 0;
-    while (s.cars[1].reboot > 0 && ticks < 600) { run(1); ticks++; used |= s.cars[1].boosting; most = fmaxf(most, s.cars[1].boost); }
-    CHECK(!used && most <= b0 && ticks > 230, "while it reboots (%.1f s so far) it neither uses boost nor picks any up", ticks / 120.f);
+    while (s.cars[1].reboot > 0 && ticks < 900) { run(1); ticks++; used |= s.cars[1].boosting; most = fmaxf(most, s.cars[1].boost); }
+    CHECK(!used && most < b0 + 1 && ticks > 590, "while it reboots (%.1f s so far) it neither uses boost nor picks any up", ticks / 120.f);
     run(5);
     CHECK(s.cars[1].boosting, "and then it works again");
     in[1] = CarInput(); physics::newMatch(1, 0, body, .5f);

@@ -79,6 +79,12 @@ void BoostPad::_CheckCollide(Car* car) {
 		float rad = (config.isBig ? CYL_RAD_BIG : CYL_RAD_SMALL) * UU_TO_BT;
 		if (carPosBT.DistSq2D(this->_posBT) < (rad * rad))
 			colliding = abs(carPosBT.z - this->_posBT.z) < (CYL_HEIGHT * UU_TO_BT);
+
+		// Boostline: a pad halfway up a side wall has its cylinder lying on its side
+		if (config.pos.z > 400 && config.pos.z < 2000) {
+			Vec d = Vec(carPosBT) - this->_posBT;
+			colliding = d.y * d.y + d.z * d.z < rad * rad && abs(d.x) < (CYL_HEIGHT * UU_TO_BT);
+		}
 	}
 
 	if (colliding)

@@ -34,6 +34,20 @@ inline float bumperRise(int i) { return i < WALL_BUMPERS ? BUMPER_RISE : LIFT_RI
 // round, with less than its own height between the two
 constexpr float REACH = 1.125f, CLOSE = 3 * BALL_R;
 
+// Boost pads. On the floor, two curves from goal to goal are cut into short pieces with a big pad in each, and a run by either side
+// wall joins them at the halfway line, where two more big ones lie. The middle of the field has only small ones. One big pad is halfway
+// up each side wall, and those on the ceiling fill the whole tank. Each place here stands for the four that mirror it
+constexpr float WALL_PAD_Z = field::H / 2, PAD_IN = 73;  // how far a pad's own place is from its surface
+inline V3 padSpot(int i) {
+    constexpr float L[10][2] = {{3000, 450}, {2250, 2800},
+                                {476, 380}, {930, 760}, {1892, 1780}, {2155, 2280}, {2155, 3320}, {1891, 3820}, {2940, 1000}, {2650, 1450}};
+    const float x = i & 1 ? 1 : -1, y = i & 2 ? 1 : -1;
+    if (i < WALL_PADS) return {x * L[i / 4][0], y * L[i / 4][1], i < 8 ? PAD_IN : 70};
+    if (i < CEILING_PADS) return {x * (field::halfWidth(0) - PAD_IN), 0, WALL_PAD_Z};
+    if (i < CEILING_PADS + 2) return {x * L[0][0], 0, field::H - PAD_IN};
+    return {x * L[1][0], (i < CEILING_PADS + 4 ? -1 : 1) * L[1][1], field::H - PAD_IN};
+}
+
 // BOOMER: one hangs from the ceiling above each goal
 constexpr float BOOMER_TIME = 10, BOOMER_REST = 3 /* before that time starts to run */, BOOMER_WARN = 3, BOOMER_BACK = 15, BOOMER_POWER = 2, BOOMER_REACH = 230;
 inline V3 boomerPos(int i) { return {0, (i ? 1 : -1) * (field::Y - 640), field::H - 120}; }
@@ -41,7 +55,7 @@ inline V3 boomerPos(int i) { return {0, (i ? 1 : -1) * (field::Y - 640), field::
 // Three targets on each back wall: one above the crossbar, just below where the bumpers aim, and one on either side of the goal, by the corner. A team
 // that sends the ball into all three on the wall it attacks overloads the other one. The one in the middle is a third
 // bigger and lies flat on the wall. The others span the rounded edge where the wall meets the corner, and face halfway between the two.
-constexpr float TARGET_R = BALL_R * 2.875f * 1.5f, TARGET_MID = 4 / 3.f, TARGET_X = 2004, TARGET_Y = 6786, TARGET_S = .4462f, TARGET_C = .8949f, REBOOT = 3, REBOOT_THROTTLE = .5f;
+constexpr float TARGET_R = BALL_R * 2.875f * 1.5f, TARGET_MID = 4 / 3.f, TARGET_X = 2004, TARGET_Y = 6786, TARGET_S = .4462f, TARGET_C = .8949f, REBOOT = 6, FUEL = 50 /* boost that an overload adds, so that nobody has an empty tank to burn */, REBOOT_THROTTLE = .5f;
 inline V3 targetPos(int team, int i) {
     const float x = (i - 1) * TARGET_X, y = i == 1 ? field::Y : TARGET_Y;
     return {x, team ? -y : y, i == 1 ? field::GOAL_Z + 75 + TARGET_R * TARGET_MID : 700};

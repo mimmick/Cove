@@ -182,7 +182,7 @@ int main() {
     }
     {   // Everything that is placed on the field stands inside its slanting walls
         int out = 0;
-        for (int i = 0; i < 34; i++) { const V3 p = physics::padPos(i); out += len(flat(keepInside(p, field::RAMP * .4f) - p)) > 1; }
+        for (int i = 0; i < WALL_PADS; i++) { const V3 p = physics::padPos(i); out += len(flat(keepInside(p, field::RAMP * .4f) - p)) > 1; }
         printf("%s %d boost pads stand on the ramps or outside\n", out ? "FAIL" : "ok  ", out);
     }
     // Frame rate must not change the simulation: the same timed input at 24, 60 and 500 fps. Input that is known

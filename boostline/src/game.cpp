@@ -940,25 +940,48 @@ void Game::hud(const Snapshot& s, const Player& p) {
             gfx::quad(q, rgba(NEON[me.team], int(150 * k * (1 - k) * 4 * .8f)));
         }
     }
-    // Boost gauge
-    const float cx = W - 132, cy = H - 128, a0 = 2.2f, a1 = a0 + 5.0f;
+    // Boost: ten arrows from the left, each a tenth of the tank, the first two red. The number is above them
+    const float ax = 52, ay = H - 92, step = fminf(56, (W - 430) / 10.4f), aw = step - 8, notch = step * .4f, tall = 48;
     float b = me.boost / MAX_BOOST;
-    gfx::arc(cx, cy, 0, 58, a0, a0 + 2 * float(M_PI), rgba(C_INK, 120));  // so that the number stands out from light walls
-    gfx::arc(cx, cy, 58, 84, a0, a1, rgba(C_INK, 215));
     const bool blink = fmodf(time * 6, 1) < .5f, off = me.reboot > 0, fills = !off && charging(me);
-    if (off) b = 1 - me.reboot / arcade::REBOOT;  // the gauge shows how far the reboot has come
-    gfx::arc(cx, cy, 86, 89, a0, a1, rgba(me.overload || off ? C_FAULT : fills ? C_CHARGE : NEON[me.team]));
-    if (b > .005f) gfx::arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), off ? rgba(0x8f8ab8) : me.overload ? rgba(blink ? C_FAULT : C_YELLOW) : fills ? rgba(C_CHARGE) : me.boost > 33 ? rgba(C_YELLOW) : rgba(0xff5a3c));
-    if (fills) {  // a light that runs from what is there to the end, over and over
-        const float from = lerpf(a0, a1, b), t0 = fmodf(time * .9f, 1), at = lerpf(from, a1, t0);
-        gfx::arc(cx, cy, 62, 80, at, fminf(at + .22f, a1), rgba(C_CHARGE, int(190 * (1 - t0))));
+    if (off) b = 1 - me.reboot / arcade::REBOOT;  // they show how far the reboot has come
+    auto arrow = [&](int i, float from, float to, uint32_t c) {
+        const float x0 = ax + i * step + aw * from, x1 = ax + i * step + aw * to, y1 = ay + tall / 2;
+        const V3 up[4] = {{x0, ay, 0}, {x1, ay, 0}, {x0 + notch, y1, 0}, {x1 + notch, y1, 0}}, down[4] = {{x0 + notch, y1, 0}, {x1 + notch, y1, 0}, {x0, ay + tall, 0}, {x1, ay + tall, 0}};
+        gfx::quad(up, c);
+        gfx::quad(down, c);
+    };
+    const int next = int(b * 10 + .999f), runs = next + int(fmodf(time * .9f, 1) * (10.99f - next));
+    for (int i = 0; i < 10; i++) {
+        const float full = clampf(b * 10 - i, 0, 1);
+        const uint32_t c = off ? rgba(0x8f8ab8) : me.overload ? rgba(blink ? C_FAULT : C_YELLOW) : fills ? rgba(C_CHARGE) : i < 2 ? rgba(0xff3b5c) : rgba(C_YELLOW);
+        if (full < 1) arrow(i, full, 1, fills && i == runs ? rgba(C_CHARGE, 120) : rgba(C_INK, 215));  // a light that runs through the empty ones, over and over
+        if (full > .02f) arrow(i, 0, full, c);
     }
+    const uint32_t ink = rgba(C_INK, 200);
     if (off) snprintf(t, sizeof t, "%.1f", me.reboot); else snprintf(t, sizeof t, "%d", int(me.boost + .5f));
-    gfx::text(cx - 2, cy - 30, 54, rgba(off ? 0xc9c4ec : C_WHITE), t, 1);
-    gfx::text(cx - 2, cy + 26, 20, me.overload || off ? rgba(C_FAULT, blink ? 255 : 150) : rgba(me.keeper ? C_KEEP : fills ? C_CHARGE : C_YELLOW), off ? "REBOOT" : me.overload ? "OVERLOAD" : me.keeper ? "KEEPER" : fills ? "CHARGING" : "BOOST", 1);
-    if (me.supersonic) gfx::text(cx - 2, cy + 58, 22, rgba(C_WHITE), "SUPERSONIC", 1);
-    gfx::rect(52, H - 80, 134, 32, rgba(C_INK, 215), -8);
-    gfx::text(116, H - 77, 24, p.ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), p.ballCam ? "BALL CAM" : "CAR CAM", 1);
+    const char* const word = off ? "REBOOT" : me.overload ? "OVERLOAD" : me.keeper ? "KEEPER" : fills ? "CHARGING" : "BOOST";
+    const uint32_t tone = me.overload || off ? rgba(C_FAULT, blink ? 255 : 150) : rgba(me.keeper ? C_KEEP : fills ? C_CHARGE : C_YELLOW);
+    gfx::text(ax + 3, ay - 77, 76, ink, t);
+    float nx = ax + gfx::text(ax, ay - 80, 76, rgba(off ? 0xc9c4ec : C_WHITE), t) + 14;
+    gfx::text(nx + 2, ay - 38, 30, ink, word);
+    nx += gfx::text(nx, ay - 40, 30, tone, word) + 16;
+    if (me.supersonic) { gfx::text(nx + 2, ay - 38, 30, ink, "SUPERSONIC"); gfx::text(nx, ay - 40, 30, rgba(C_WHITE), "SUPERSONIC"); }
+    // In the other corner: the camera, the flip, the points and a Boomer. The score of a match lies under them, unless the screen is shared
+    const float rx = W - 338, ry = H - (mode == M_MATCH && numPlayers == 1 ? 142 : 76);
+    auto chip = [&](int col, int row, uint32_t c, const char* what) {
+        const float x = rx + col * 146, y = ry - row * 38;
+        gfx::rect(x, y, 134, 32, rgba(C_INK, 215), -8);
+        gfx::text(x + 63, y + 3, 24, c, what, 1);
+        return x;
+    };
+    chip(0, 0, p.ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), p.ballCam ? "BALL CAM" : "CAR CAM");
+    if (!me.demoed) {  // what the car can still do in the air
+        const bool gift = resets >> p.car & 1;
+        const uint32_t c = gift ? rgba(C_RESET) : rgba(NEON[me.team]);
+        const float x = chip(1, 0, me.canFlip ? c : rgba(0x7f7ba6), gift ? "FLIP RESET" : me.canFlip ? "FLIP READY" : "FLIP USED");
+        if (me.canFlip && !me.onGround) gfx::rect(x - 8, ry + 29, 134 * me.flipLeft, 4, c, -1);
+    }
 
     // Arrow towards the ball when it is out of view
     if (!p.ballCam && phase == P_LIVE) {
@@ -973,24 +996,16 @@ void Game::hud(const Snapshot& s, const Player& p) {
             }
         }
     }
-    // What the car can still do in the air
-    if (!me.onGround && !me.demoed && phase != P_COUNTDOWN) {
-        const uint32_t c = resets >> p.car & 1 ? rgba(C_RESET) : rgba(NEON[me.team]);
-        gfx::rect(midX - 84, H - 58, 168, 30, rgba(C_INK, 215), -8);
-        if (me.canFlip) gfx::rect(midX - 84, H - 32, 168 * me.flipLeft, 4, c, -1);
-        gfx::text(midX - 4, H - 57, 23, me.canFlip ? c : rgba(0x7f7ba6), resets >> p.car & 1 ? "FLIP RESET" : me.canFlip ? "FLIP READY" : "FLIP USED", 1);
-    }
     const float left = fminf(me.boomer, arcade::BOOMER_TIME);
     if (left > 0 && (left > arcade::BOOMER_WARN || fmodf(left * 5, 1) > .4f)) {
-        gfx::rect(midX - 84, H - 98, 168, 30, rgba(C_INK, 215), -8);
-        gfx::rect(midX - 84, H - 72, 168 * left / arcade::BOOMER_TIME, 4, rgba(C_BOOMER), -1);
         snprintf(t, sizeof t, "BOOMER  %.0f", ceilf(left));
-        gfx::text(midX - 4, H - 97, 23, rgba(C_BOOMER), t, 1);
+        const float x = chip(1, 1, rgba(C_BOOMER), t);
+        gfx::rect(x - 8, ry - 9, 134 * left / arcade::BOOMER_TIME, 4, rgba(C_BOOMER), -1);
     }
     if (s.holder == p.car) {  // the ball sticks to this car
-        gfx::rect(midX - 150, H - 140, 300, 32, rgba(C_INK, 215), -8);
-        gfx::rect(midX - 150, H - 110, 300 * s.hold / arcade::HOLD_TIME, 5, rgba(C_KEEP), -1);
-        gfx::text(midX - 4, H - 139, 24, rgba(0xd9a6ff), "FLIP TO THROW IT", 1);
+        gfx::rect(midX - 150, H - 236, 300, 32, rgba(C_INK, 215), -8);
+        gfx::rect(midX - 150, H - 206, 300 * s.hold / arcade::HOLD_TIME, 5, rgba(C_KEEP), -1);
+        gfx::text(midX - 4, H - 235, 24, rgba(0xd9a6ff), "FLIP TO THROW IT", 1);
     }
     if (p.cheerTime > 0 && p.cheer) {  // pops up, then drifts away
         const float in = clampf((1.3f - p.cheerTime) * 9, 0, 1), size = 46 + 16 * (1 - in), y = H * .27f - 26 * (1 - fminf(1, p.cheerTime * 2.5f));
@@ -999,14 +1014,13 @@ void Game::hud(const Snapshot& s, const Player& p) {
         gfx::text(midX, y, size, rgba(p.cheerColor, a), p.cheer, 1);
     }
     if (mode == M_MATCH) {  // what they have earned
-        gfx::rect(196, H - 80, 104, 32, rgba(C_INK, 215), -8);
         snprintf(t, sizeof t, "%d PTS", tally[p.car].points);
-        gfx::text(244, H - 77, 24, rgba(C_WHITE), t, 1);
+        chip(0, 1, rgba(C_WHITE), t);
         for (int i = 0; i < 3; i++) {
             const Player::Award& a = p.awards[i];
             if (a.t <= 0) continue;
             const int fade = int(255 * fminf(1, a.t * 3));
-            const float y = H - 262 - i * 36.f + 14 * clampf((a.t - 2.1f) * 5, 0, 1);
+            const float y = ry - 78 - i * 36.f + 14 * clampf((a.t - 2.1f) * 5, 0, 1);
             snprintf(t, sizeof t, "+%d  %s", a.points, a.what);
             const float w = gfx::textWidth(26, t);
             gfx::rect(W - 66 - w, y, w + 24, 32, rgba(C_INK, fade * 200 / 255), -8);
@@ -1016,31 +1030,29 @@ void Game::hud(const Snapshot& s, const Player& p) {
     if (me.demoed) gfx::text(midX, H * .58f, 40, rgba(C_WHITE), "DEMOLISHED", 1);
     if (numPlayers > 1) {  // whose view this is
         const int n = int(&p - players);
-        gfx::rect(52, H - 128, 58, 36, rgba(C_INK, 215), -8);
-        gfx::rect(44, H - 92, 58, 4, rgba(PLAYER_COLOR[n]), -1);
+        gfx::rect(52, H - 216, 58, 36, rgba(C_INK, 215), -8);
+        gfx::rect(44, H - 180, 58, 4, rgba(PLAYER_COLOR[n]), -1);
         snprintf(t, sizeof t, "P%d", n + 1);
-        gfx::text(77, H - 126, 30, rgba(PLAYER_COLOR[n]), t, 1);
+        gfx::text(77, H - 214, 30, rgba(PLAYER_COLOR[n]), t, 1);
     }
 }
 
 void Game::board() {
     char t[80];
     if (mode == M_MATCH) {
-        // Scoreboard
-        gfx::rect(470, 34, 110, 56, rgba(C_BLUE), -14);
-        gfx::rect(700, 34, 110, 56, rgba(C_ORANGE), -14);
-        gfx::rect(470 - 14, 90, 110, 4, rgba(NEON[0]), -1);
-        gfx::rect(700 - 14, 90, 110, 4, rgba(NEON[1]), -1);
-        for (int k = 0; k < 2; k++)  // the targets each team has hit
-            for (int i = 0; i < arcade::TARGETS; i++) gfx::rect((k ? 704 : 472) + i * 34.f, 99, 28, 9, cur.targets[k] >> i & 1 ? rgba(C_TARGET) : rgba(0x4a4580, 230), -2.3f);
-        gfx::rect(580, 28, 120, 68, rgba(C_INK), -17);
-        snprintf(t, sizeof t, "%d", score[0]);
-        gfx::text(518, 37, 48, rgba(C_WHITE), t, 1);
-        snprintf(t, sizeof t, "%d", score[1]);
-        gfx::text(748, 37, 48, rgba(C_WHITE), t, 1);
-        int sec = overtime ? int(clock) : int(ceilf(clock));
+        // The score and the time: in the corner, or at the top where the screen is shared
+        const float x = numPlayers > 1 ? 497 : 942, y = numPlayers > 1 ? 24 : 618;
+        gfx::rect(x, y, 286, 66, rgba(C_INK, 225));
+        for (int k = 0; k < 2; k++) {
+            const float at = x + k * 226;
+            gfx::rect(at, y, 60, 48, rgba(k ? C_ORANGE : C_BLUE));
+            snprintf(t, sizeof t, "%d", score[k]);
+            gfx::text(at + 29, y + 1, 46, rgba(C_WHITE), t, 1);
+            for (int i = 0; i < arcade::TARGETS; i++) gfx::rect(at + 6 + i * 17.f, y + 54, 13, 7, cur.targets[k] >> i & 1 ? rgba(C_TARGET) : rgba(0x4a4580));  // the targets each team has hit
+        }
+        const int sec = overtime ? int(clock) : int(ceilf(clock));
         snprintf(t, sizeof t, "%s%d:%02d", overtime ? "+" : "", sec / 60, sec % 60);
-        gfx::text(631, 41, 42, rgba(!overtime && clock <= 30 ? C_YELLOW : C_WHITE), t, 1);
+        gfx::text(x + 141, y + 8, 48, rgba(!overtime && clock <= 30 ? C_YELLOW : C_WHITE), t, 1);
     } else {
         gfx::rect(52, 36, 190, 40, rgba(C_INK), -10);
         gfx::text(66, 40, 30, rgba(C_YELLOW), "FREE PLAY");
@@ -1135,7 +1147,7 @@ void Game::render(int w, int h) {
     if (screen == SC_JOIN)
         for (int i = 0; i < MAX_PLAYERS; i++)
             if (players[i].in) gfx::preview(players[i].body, players[i].team, 2.5f + time * .7f, 52 + i * 300.f, 256, 276, 150, players[i].ready);
-    if (screen == SC_MAIN) gfx::preview(body, 0, 2.5f + time * .5f, 470, 130, 760, 460);
+    if (screen == SC_MAIN) gfx::preview(body, 0, 2.5f + time * .5f, 0, 170, 680, 440);
     if (screen == SC_PLAY || screen == SC_FREE)  // the chosen car turns, the others wait at an angle
         for (int k = 0, i = firstPlate(); k < PLATES; k++, i++) gfx::preview(i, 0, i == body ? 2.5f + time * .8f : 2.5f, 67 + k * 192.f, 484, 186, 128, i == body);
 }

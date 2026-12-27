@@ -615,7 +615,12 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
         ev.overload = 1 - team;
         targetRest = 2 * TICK_HZ;  // time for the ball to clear them
         for (int i = 0; i < numCars; i++)
-            if ((i >= blueCars) != team && !(freeBoost && i == 0)) { power[i].overload = true; power[i].reboot = 0; }
+            if ((i >= blueCars) != team && !(freeBoost && i == 0)) {
+                power[i].overload = true;
+                power[i].reboot = 0;
+                float& boost = cars[i]->_internalState.boost;
+                if (!cars[i]->_internalState.isDemoed) boost = fminf(MAX_BOOST, boost + arcade::FUEL);
+            }
         break;
     }
 }
@@ -652,14 +657,11 @@ void build() {
     cfg.maxObjects = 32;
     cfg.minPos = {-5600, -field::GOAL_Y - 200, 0};
     cfg.maxPos = {5600, field::GOAL_Y + 200, field::H + 200};
-    // The usual pads, moved to fit the longer, narrower field, and one above each big one that fills the tank
-    using namespace rs::RLConst::BoostPads;
-    constexpr float LONGER = field::Y / 5120;
     cfg.useCustomBoostPads = true;
-    auto pad = [&](rs::Vec p, bool big) { p.y *= LONGER; p.x *= field::halfWidth(p.y) / 4096; cfg.customBoostPads.push_back({p, big}); };
-    for (rs::Vec p : LOCS_BIG_SOCCAR) pad(p, true);
-    for (rs::Vec p : LOCS_SMALL_SOCCAR) pad(p, false);
-    for (rs::Vec p : LOCS_BIG_SOCCAR) cfg.customBoostPads.push_back({{p.x * field::halfWidth(p.y * LONGER) / 4096, p.y * LONGER, field::H - p.z}, true, MAX_BOOST});
+    for (int i = 0; i < NUM_PADS; i++) {
+        const V3 p = arcade::padSpot(i);
+        cfg.customBoostPads.push_back({{p.x, p.y, p.z}, i < 8 || i >= WALL_PADS, i >= CEILING_PADS ? MAX_BOOST : 0});
+    }
     arena = rs::Arena::Create(rs::GameMode::SOCCAR, cfg, TICK_HZ);
     rs::MutatorConfig rules = arena->GetMutatorConfig();
     rules.goalBaseThresholdY = field::Y + 4.25f;
