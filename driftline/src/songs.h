@@ -52,12 +52,12 @@ static constexpr Song SONGS[] = {
      {"a.c.e.g.f.e.c.e.c.b.a.b.c.......", "d.f.A.C.B.A.f.d.f.d.b.d.f.......", "e.g.A.C.B.A.g.e.c.e.g.f.e.......", "A.f.d.f.A.C.A.f.g.f.d.b.d......."}},
 
     // Bitstream Speedway: a stadium full of light, and one long drift after another. French house with a rubber bass
-    {"Drift Theory", 126, 56, 16, 0, 1, 0, 0, 1, 1, {DISCO, HOUSE},
-     {"0m0m57570m0m577x", "5m7m8Ma7", "8Ma77m0m8Ma77m0m", "5m5m0m0m8M8M7x7x"},
-     {"r..r..8.r.r8..7.r..r..8.5.7.8.n.", "r.8r.r8.r.8r.r8.r.8r.r8.r.8r.7n."}, {"...x..x....x..x....x..x...X-....", "x..x..x...x..x..x..x..x...x.x.x."},
-     {"..a.a.7.a...c.a.......5.7.a.....", "..d.d.c.d...e.d.......c.a.7-a...", nullptr, "..d.d.c.d...e.d...e-d.b.d.b.n..."},
+    {"Drift Theory", 124, 59, 16, 0, 1, 0, 6, 1, 3, {BREAK, DISCO},
+     {"0m0m57570m0m577x", "5m7m8Ma7", "8M7x0m578M7x0m7x", "5m5m0m0m8M8M7x7x"},
+     {"r..r..8.r.7.5.n.r..r..8.5.7.8.n.", "r.8r.r8.5.8r.r8.r.8r.r8.5.7.8.n."}, {"...x..x....x..x....x..x...X-....", "x..x..x...x..x..x..x..x...x.x.x."},
+     {"a..a..c.d.c.a.7.a......e.d.c.a..", "d..d..e.g.e.d.c.d......c.a.7.a..", nullptr, "d..d..e.g.A.g.e.d.N..N..B.N.e..."},
      {"a---..a.d-..f-..b---..b.e-..g-..", "c---..c.f-..A-..d.d.g.g.BBBB...."},
-     {"e..d..c.e-..A...g..e..d.b-......", "e..d..b.e-..g...e..d..c.a-......", nullptr, "B..A..g.e-..g...A..g..e.A-......"},
+     {"A..g..f.e-..c...N..e..N.B-......", "C..B..A.e-..g...A..g..e.d-c-a...", nullptr, "C..B..A.e-..g...N.B.N.e.d.b.n..."},
      {"A-----g-f-------A-----g-f---d---", "e-----------d---c-------a-------", "c-----d-e-------A-----g-e-------", "b-------e-------N-----------e---"},
      {"e.e.dcacd.c.a...cdXe.d.c.a.7-a..", "d.d.Xeged.c.a...c.d.e.g.A.g.e.d.", "A..g..e.g..e..d.e..d..c.d-c-a...", "AAgeAAgegedcedcaN.B.N.e.d.b.n..."}},
     // Prism Harbor: water. Bells over a rolling, bubbling bass
@@ -70,7 +70,7 @@ static constexpr Song SONGS[] = {
      {"c-------e---c---f-----------e---", "a-------c---e---f-----------e---", "d-------f---d---A-----------f---", "g-------B---g---D---------------"},
      {"c.f.A.f.c.f.A.C.B.g.e.g.B.g.e.b.", "a.c.e.A.g.f.e.f.A.C.A.f.e.c.e...", "A.f.c.f.A.C.E.C.B.g.b.e.g.A.B...", "D.C.A.f.d.f.A.D.C.B.g.d.g-B-D---"}},
     // Relay Canyon: a chase across the desert. Surf guitar over a breakbeat
-    {"Dust Protocol", 142, 55, 16, 2, 5, 3, 3, 2, 3, {ROCK, BREAK},
+    {"Dust Protocol", 142, 55, 16, 2, 5, 3, 6, 2, 3, {ROCK, BREAK},
      {"07071M1M07071Mam", "1M1Mamam", "5m5m07071Mam0707", "5m5m1M1Mamam0707"},
      {"r.rr..r.r.rr..5.r.rr..r.7.5.r.n.", "r.8.r.8.r.8.r.8.r.8.r.8.7.5.r.n."}, {"X---....x..x....X---....x..x.x..", "x..x..x.x..x..x.x..x..x.X-......"},
      {"a.a.b.c...c.b.a.b...c.b.a.......", "d.d.f...d.b...a.b.d...b.a.......", nullptr, "d.d.f...d.b...d.g.f.d...b-......"},

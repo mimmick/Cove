@@ -228,7 +228,7 @@ struct Music {
         // Up into it from half a step below after a rest, or over from the last one if that is close
         const float from = leadHz / leadTo;
         if (rested && size > 1) leadHz = leadTo * .944f;
-        else if (!(song->lead == 2 || song->lead == 3) || rested || from < .8f || from > 1.25f) leadHz = leadTo;
+        else if (!(song->lead == 2 || song->lead == 3 || song->lead == 6) || rested || from < .8f || from > 1.25f) leadHz = leadTo;
         if (t[i] == 'X' || t[i] == 'x') leadHz = leadTo * .944f;
         leadOn = i % 4 == 0 || size > 1 ? 1 : .84f;
         bite = leadOn; since = 0;
@@ -355,7 +355,7 @@ struct Music {
         leadHz += (leadTo - leadHz) * fminf(1, d * (s.lead == 2 ? 22.f : 38.f));
         const float v = leadHz * (1 + (s.lead == 2 ? .011f : s.lead == 5 ? 0 : .007f) * osc(vib) * clampf(since * 4 - .8f, 0, 1));
         // What the voices of the lead add to the note itself, and the second voice
-        static constexpr float WITH[6][2] = {{1.0075f, .5f}, {1.004f, .5f}, {2, 3}, {1.006f, .5f}, {1.005f, .9955f}, {3.5f, 2}};
+        static constexpr float WITH[7][2] = {{1.0075f, .5f}, {1.004f, .5f}, {2, 3}, {1.006f, .5f}, {1.005f, .9955f}, {3.5f, 2}, {1.004f, .5f}};
         to(lead[0], v, 1); to(lead[1], v * WITH[s.lead][0], 1); to(lead[2], v * WITH[s.lead][1], 1); to(lead[3], v * second, 1);
         wob = .05f + .02f * osc(slow * .5f) + .05f * heat + .12f * rise;
         cut = (1 - .86f * muff) * (where == P_INTRO ? .45f : roll ? clampf(1.15f - to_go, .35f, 1) : 1);
@@ -406,7 +406,7 @@ struct Music {
         for (int i = 0; i < 4; i++) lead[i].p = p[i];
         leadEnv = env; bite = hit; l1 = f1; l2 = f2;
     }
-    static constexpr float LOUD_KEYS[5] = {.25f, .26f, .22f, .31f, .26f}, LOUD_LEAD[6] = {.32f, .34f, .27f, .28f, .28f, .25f};
+    static constexpr float LOUD_KEYS[5] = {.25f, .26f, .22f, .31f, .26f}, LOUD_LEAD[7] = {.32f, .34f, .27f, .28f, .28f, .25f, .43f};
     Noise air{7};
     void play(float* out, int count) {
         const Song& s = *song;
@@ -538,6 +538,8 @@ struct Music {
             case 2: { const F4 m = {1.15f, .32f, .12f, .7f * h}; melody(bus, count, .004f, .9998f, [=](U4 p, int k, float hit, float& open) { open = .8f; return sum(sines(p) * m) + soft[k] * (.1f + .5f * hit * hit); }); break; }  // something that whistles
             case 3: { const F4 m = {1, .9f, .8f, .8f * h}; melody(bus, count, .025f, .99982f, [=](U4 p, int, float hit, float& open) { open = .16f + hot + .4f * hit * hit; return grit(sum(saws(p) * m) * 2.6f) * 1.2f; }); break; }  // a guitar, or a synthesiser that thinks it is one
             case 4: { const F4 m = {.9f, .8f, .7f, .8f * h}; melody(bus, count, .01f, .9997f, [=](U4 p, int, float hit, float& open) { open = .1f + hot + .34f * (1 - hit) * hit * 2 + .16f * hit; return sum(saws(p) * m) * 1.1f; }); break; }  // four horns
+            case 6: { const F4 m = {.55f, .4f, .4f, .4f * h}, body = {.7f, 0, .45f, .4f * h}; melody(bus, count, .03f, .99975f, [=](U4 p, int, float hit, float& open) {  // a warm string: only the pick is bright
+                open = .06f + hot + .42f * hit * hit * hit; return grit(sum(saws(p) * m + sines(p) * body) * .8f) * 1.5f; }); break; }
             default: { const float m = .7f * h; melody(bus, count, .05f, .99987f, [=](U4 p, int, float hit, float& open) {  // bells
                 open = .8f; const F4 w = sines(p); const uint32_t b = bent(w[1] * .55f * hit * hit); return (sine(p[0] + b) * 1.3f + w[2] * .35f * hit + sine(p[3] + b) * m) * (.25f + hit); }); break; }
             }
