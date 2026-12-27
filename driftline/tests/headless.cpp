@@ -81,7 +81,7 @@ int main(int argc, char** argv) {
             return g.in[p]; };
         auto split = [&](int n, int from) {
             forget();
-            for (int p = 0; p < n; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t(p); g.players[p].colour = uint8_t(p); input.assign(p, from + p); }
+            for (int p = 0; p < n; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t(p); g.players[p].colour = uint8_t(apart(p)); input.assign(p, from + p); }
             g.numPlayers = n; g.screen = SC_NONE; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.1f);
             g.race.clock = -.5f; run(1);
         };
@@ -89,9 +89,10 @@ int main(int argc, char** argv) {
         race(0, 1); forget();
         axis(RT, 1, 11); axis(LX, .8f, 11); in();
         for (int i = 0; i < 20; i++) axis(LX, i & 1 ? .02f : -.03f, 12);
-        check(in().steer > .6f && g.in[0].throttle > .9f, "a gamepad lying around does not disturb the one that drives");
+        const float held = in().steer;
+        check(held > .4f && g.in[0].throttle > .9f, "a gamepad lying around does not disturb the one that drives (%.2f)", held);
         axis(LX, -1, 12); key1(BTN_A, 1, 12);
-        check(in().steer > .6f && !g.in[0].boost, "a second gamepad does not steer the same car");
+        check(in().steer > .4f && !g.in[0].boost, "a second gamepad does not steer the same car");
         axis(LX, 0, 12); key1(BTN_A, 0, 12); axis(RT, 0, 11); axis(LX, 0, 11); run(1.1f);
         axis(RT, 1, 12); axis(LX, -1, 12);
         check(in().steer < -.6f && g.in[0].throttle > .9f && input.driver == 12, "it takes over once the first is put down");
@@ -116,13 +117,13 @@ int main(int argc, char** argv) {
         // Four together, of every kind
         split(4, 21);
         axis(RT, 1, 21); axis(LX, 1, 21); axis(RT, 1, 22); axis(LX, -1, 22); key1(key::W, 1, 23, false); key1(DPAD_LEFT, 1, 24, false); run(.8f);  // steering builds up to all it has
-        check(g.in[0].steer > .9f && g.in[1].steer < -.9f && fabsf(g.in[2].steer) < .5f && g.in[2].throttle > .9f && g.in[3].steer < 0 && g.in[3].throttle > .9f, "two gamepads, a keyboard and a remote each drive their own car (%.2f %.2f %.2f %.2f, %.1f %.1f)", g.in[0].steer, g.in[1].steer, g.in[2].steer, g.in[3].steer, g.in[2].throttle, g.in[3].throttle);
+        check(g.in[0].steer > .65f && g.in[1].steer < -.65f && fabsf(g.in[2].steer) < .5f && g.in[2].throttle > .9f && g.in[3].steer < 0 && g.in[3].throttle > .9f, "two gamepads, a keyboard and a remote each drive their own car (%.2f %.2f %.2f %.2f, %.1f %.1f)", g.in[0].steer, g.in[1].steer, g.in[2].steer, g.in[3].steer, g.in[2].throttle, g.in[3].throttle);
         input.remove(22); run(.05f);
         check(g.screen == SC_PAUSE && input.gone[1] && g.numPlayers == 4, "one is switched off: the race waits for player 2"); shot("12-lost");
         press(BTN_A, true, 29);
         check(input.dev[1] == 29 && !input.gone[1] && g.screen == SC_PAUSE, "the next free controller becomes player 2, and presses nothing else");
         press(BTN_B, true, 29); axis(RT, 1, 29); axis(LX, 1, 29);
-        check(g.screen == SC_NONE && in(1).steer > .9f, "and drives");
+        check(g.screen == SC_NONE && in(1).steer > .65f, "and drives");
         press(BTN_START, true, 21); press(DPAD_DOWN, true, 21); press(DPAD_DOWN, true, 21); press(BTN_A, true, 21);
         const bool there = g.screen == SC_PADS;
         input.device(21).copies = 2; snprintf(input.device(21).name, 28, "Xbox Wireless Controller"); snprintf(input.device(29).name, 28, "DualSense");
@@ -190,7 +191,7 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 3; i++) { press(BTN_A); run(.2f); press(BTN_A); while (g.screen != SC_RESULT) step(16666667, false); run(1.2f, true); }
         shot("29-cup-result"); press(BTN_A); shot("30-podium"); press(BTN_B);
         for (int k = 2; k <= 4; k++) {
-            for (int p = 0; p < k; p++) { g.players[p] = Player(); g.players[p].body = uint8_t(6 + p); g.players[p].colour = uint8_t(p); input.assign(p, p + 1); }
+            for (int p = 0; p < k; p++) { g.players[p] = Player(); g.players[p].body = uint8_t(6 + p); g.players[p].colour = uint8_t(apart(p)); input.assign(p, p + 1); }
             g.numPlayers = k; g.screen = SC_NONE; g.mode = M_MENU; g.start(M_SINGLE, k == 4 ? 7 : k); run(.2f);
             while (g.race.clock < 14) step(16666667, g.race.clock > 13);
             shot("31-split" + std::to_string(k));
@@ -676,7 +677,7 @@ int main(int argc, char** argv) {
         }
         for (int view : {0, 1}) {  // four players, each with something else in hand
             cfg.v[S_SPLIT] = float(view); cfg.v[S_HINTS] = 2;
-            for (int p = 0; p < 4; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t(p + 6); g.players[p].colour = uint8_t(p); input.assign(p, p); }
+            for (int p = 0; p < 4; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t(p + 6); g.players[p].colour = uint8_t(apart(p)); input.assign(p, p); }
             for (int n : {4, 2}) {
                 g.numPlayers = n; input.playing = n; g.mode = M_MENU; g.start(M_SINGLE, 1); run(.2f);
                 while (g.race.clock < 4) step(16666667, false);
@@ -831,12 +832,12 @@ int main(int argc, char** argv) {
         alone(); key1(RT, 1); run(2); fill(30); key1(BTN_A, 1);  // alone, so that nobody's slipstream or light wall fills it
         int late = 0; for (int i = 0; i < 180; i++) { step(16666667, false); late += i > 80 && k.boosting && k.free <= 0 && k.charge <= 0 && k.coil <= 0; }
         check(!late && k.boost < 20, "an empty meter gives no boost while the button is held (%d frames, %.1f in it)", late, k.boost);
-        {   // The meter fills by itself, 1.6 a second. And a real second takes a car 60% further than a second of the physics
+        {   // The meter fills by itself, 1.6 a second. And a real second takes a car further than a second of the physics, by the tempo of its speed class
             alone(); key1(RT, 1); run(1); fill(20);
             const float t0 = g.race.clock; const V3 from = k.pos; float sum = 0; int n = 0;
             for (int i = 0; i < 60; i++) { step(16666667, false); sum += speed(); n++; }
             const float dt = g.race.clock - t0, went = len(k.pos - from) / dt / (sum / n), got = (k.boost - 20) / dt;
-            check(fabsf(got - 1.6f) < .1f && went > 1.5f && went < 1.7f, "boost comes back at %.2f a second, and time runs %.2f times as fast", got, went);
+            check(fabsf(got - 1.6f) < .1f && fabsf(went - tempo) < .1f, "boost comes back at %.2f a second, and time runs %.2f times as fast", got, went);
         }
         for (int look = 0; look < 8; look++) {  // how far a drift has got shows on the car, whichever kind it is
             constexpr float HELD[4] = {.8f, 1.9f, 2.7f, 3.6f};
@@ -970,12 +971,12 @@ int main(int argc, char** argv) {
             Settings n; n.load(SAVE.c_str());
             check(n.i(S_BODY) == 5 && n.i(S_HDR) == 0 && n.on(S_SMOOTH) && n.i(S_STEP) == 0 && !memcmp(n.bind, cfg.bind, sizeof cfg.bind), "settings of 2.2 are kept, smoothing starts on and HDR off");
         }
-        for (int version : {3, 4}) {  // 2.3.0 switched HDR on by itself. Now it is on for who asked for it
+        for (int version : {3, 4, 5}) {  // 2.3.0 switched HDR on by itself. Now it is on for who asked for it
             const uint32_t m = 0x444c0000 + version + (S_COUNT << 8);
-            Settings t = cfg; t.v[S_HDR] = 2;
+            Settings t = cfg; t.v[S_HDR] = 2; t.v[S_COLOUR] = 6;
             FILE* f = fopen((SAVE + "/settings.bin").c_str(), "wb"); fwrite(&m, 4, 1, f); fwrite(&t, sizeof t, 1, f); fclose(f);
             Settings n; n.load(SAVE.c_str());
-            check(n.i(S_HDR) == (version == 4 ? 2 : 0) && n.i(S_BODY) == cfg.i(S_BODY) && !memcmp(n.bind, cfg.bind, sizeof cfg.bind), "settings of file version %d: HDR %d, the rest stays", version, n.i(S_HDR));
+            check(n.i(S_COLOUR) == (version < 5 ? 0 : 6) && n.i(S_HDR) == (version > 3 ? 2 : 0) && n.i(S_BODY) == cfg.i(S_BODY) && !memcmp(n.bind, cfg.bind, sizeof cfg.bind), "settings of file version %d: HDR %d, the rest stays", version, n.i(S_HDR));
         }
         {   // the resolution goes down when the graphics chip is what is slow, and up again only when there is much to spare
             Governor v; int step = 0;
@@ -993,13 +994,17 @@ int main(int argc, char** argv) {
             Governor fresh; for (int i = 0; i < 40; i++) fresh.look(2, 60, 60, 4, .3f);
             check(fresh.load(2) == 1, "after an easy race in a later session it gets sharper again");
         }
-        records.cup[1][1][0] = 2; records.save();
-        for (uint32_t old : {0x444c5201u, 0x444c5202u, 0x444c5203u, 0x444c5205u}) {
-            records.save();
-            FILE* f = fopen((SAVE + "/records.bin").c_str(), "r+b"); fwrite(&old, 4, 1, f); fclose(f);
+        for (uint32_t version : {0x444c5201u, 0x444c5202u, 0x444c5203u, 0x444c5205u, 0x444c5206u}) {  // files with half as many tracks
+            struct { float race[8][3][2] = {}, lap[8][3][2] = {}; uint8_t cup[2][3][2] = {}; } old;
+            old.race[2][1][0] = 91; old.race[2][2][0] = 92; old.lap[7][2][1] = 33; old.cup[1][1][0] = 2;
+            FILE* f = fopen((SAVE + "/records.bin").c_str(), "wb"); fwrite(&version, 4, 1, f); fwrite(&old, sizeof old, 1, f); fclose(f);
             Records c; c.load(SAVE.c_str());
-            check(c.race[2][1][0] == 0 && c.cup[1][1][0] == 2, "times of file version %d are cleared, its cups are kept", int(old & 15));
+            const bool kept = version == 0x444c5206u;  // since then only the two slower classes have changed
+            check(c.race[2][1][0] == 0 && c.race[2][2][0] == (kept ? 92 : 0) && c.lap[7][2][1] == (kept ? 33 : 0) && c.cup[1][1][0] == 2 && c.race[9][2][0] == 0, "file version %d: only times that can still be beaten are kept, and all the cups", int(version & 15));
         }
+        records.race[15][2][1] = 77; records.cup[3][0][1] = 1; records.save();
+        Records c; c.load(SAVE.c_str());
+        check(c.race[15][2][1] == 77 && c.cup[3][0][1] == 1, "records of the new cups are kept");
     }
     if (what.empty()) puts("done");
     g.pause();

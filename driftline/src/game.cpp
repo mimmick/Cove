@@ -577,7 +577,7 @@ void Game::events(const RaceEvents& e) {
         switch (f.kind) {
         case FX_BOX:
             audio::play(SFX_BOX, g);
-            for (int k = 0; k < 26; k++) emit(f.at + V3(rnd(), rnd(), rnd()) * 50, c->vel * .6f + V3(rnd(), rnd(), rnd()) * 620, 14, .6f, rgba(k % 4 ? COLOURS[k % 5].neon : C_WHITE));  // it bursts into its voxels
+            for (int k = 0; k < 26; k++) emit(f.at + V3(rnd(), rnd(), rnd()) * 50, c->vel * .6f + V3(rnd(), rnd(), rnd()) * 620, 14, .6f, rgba(k % 4 ? COLOURS[apart(k)].neon : C_WHITE));  // it bursts into its voxels
             break;
         case FX_GOT: if (mine) { audio::play(SFX_GOT); players[driver(f.car)].slot = 1; } break;
         case FX_USE: {

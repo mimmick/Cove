@@ -1389,6 +1389,9 @@ struct Builder {
             if (q.angle < .95f || g < from || g >= to) continue;
             const Sample& k = t.sample[g];
             if (k.flags & (TF_GAP | TF_MAG) || !walled(k, -1) || !walled(k, 1) || k.u.z < .85f || !roof(k, 1150)) continue;
+            bool shut = true;
+            for (int e = -8; e <= 8; e++) shut &= walled(t.sample[t.wrap(g + e)], -1) && walled(t.sample[t.wrap(g + e)], 1);  // its posts are not in the way into a route
+            if (!shut) continue;
             const Frame f = frame(k);
             const float Y = k.half + fmaxf(k.outL, k.outR) + 90, H = 1000 + fmaxf(0, Track::height(k, k.half));
             for (float e : {-1.f, 1.f}) {
@@ -1413,7 +1416,7 @@ struct Builder {
     bool arch(int i) {
         const Sample& k = t.sample[i];
         if (k.flags & (TF_GAP | TF_MAG | TF_TUNNEL) || !walled(k, -1) || !walled(k, 1) || k.u.z < .85f || !roof(k, 1400)) return false;
-        for (int e = -6; e <= 6; e++) if (!walled(t.sample[t.wrap(i + e)], -1) || !walled(t.sample[t.wrap(i + e)], 1)) return false;  // its feet stand well clear of the way into a route
+        for (int e = -11; e <= 11; e++) if (!walled(t.sample[t.wrap(i + e)], -1) || !walled(t.sample[t.wrap(i + e)], 1)) return false;  // its feet stand well clear of the way into a route
         for (const Bend& q : bends) if (fabsf(remainderf(float(i - (q.from - 17)), float(n))) < 9) return false;  // the big signs come first
         for (const Hazard& z : t.hazards) if (z.kind != HZ_TANKER && z.way < 0 && fabsf(apart(z.s, k.s)) < 1300) return false;
         const Frame f = frame(k);
@@ -2077,7 +2080,7 @@ struct Builder {
         std::vector<Lot> lots;
         for (const V3& p : stands) lots.push_back({p, 700, 0, -1});  // the moving ones have been given their places already
         const float WIDE = KIND[t.id] == 2 ? 2.2f : 1.4f;  // mesas spread out at the foot
-        const int want = 56 + th.city * 26;
+        const int want = (56 + th.city * 26) * (KIND[t.id] == 9 ? 3 : 4) / 4;  // a tower of cogs costs more than others
         for (int tries = 0; tries < want * 6 && int(lots.size()) < want; tries++) {
             V3 p(lerpf(t.lo.x - M, t.hi.x + M, rnd()), lerpf(t.lo.y - M, t.hi.y + M, rnd()), 0);
             const float size = 420 + 620 * rnd();

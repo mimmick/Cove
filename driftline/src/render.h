@@ -42,9 +42,12 @@ struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; bool clash
 constexpr int MAX_SHOCKS = 14;
 
 struct Colour { const char* name; uint32_t paint, neon; };
-constexpr int NUM_COLOURS = 10;
-constexpr Colour COLOURS[NUM_COLOURS] = {{"Cyan", 0x2f7bff, 0x55e6ff}, {"Orange", 0xff7a1a, 0xffa83d}, {"Pink", 0xf0338c, 0xff7ac4}, {"Green", 0x18b86a, 0x7dffb2}, {"Gold", 0xe0a800, 0xffe45c},
-                                         {"Violet", 0x7a48f0, 0xb79bff}, {"Red", 0xe0283a, 0xff6a6a}, {"White", 0xb8c4e0, 0xe9fbff}, {"Teal", 0x0f9a9a, 0x5cffe0}, {"Rose", 0xc06a8a, 0xffb8c8}};
+// Once round the colour wheel, a step of about 24 degrees at a time, then two pale ones: enough for sixteen cars that all differ
+constexpr Colour COLOURS[] = {{"Red", 0xe0283a, 0xff6a6a}, {"Orange", 0xff7a1a, 0xffa83d}, {"Gold", 0xe0a800, 0xffe45c}, {"Lemon", 0xd2d01e, 0xf8ff6e}, {"Lime", 0x86c81c, 0xc4ff5a}, {"Leaf", 0x2fb52f, 0x84ff78},
+                              {"Green", 0x18b86a, 0x7dffb2}, {"Teal", 0x0f9a9a, 0x5cffe0}, {"Sky", 0x1ea2dc, 0x7ad4ff}, {"Cyan", 0x2f7bff, 0x55e6ff}, {"Indigo", 0x4450ee, 0x8f9dff}, {"Violet", 0x7a48f0, 0xb79bff},
+                              {"Purple", 0xa436ec, 0xd68cff}, {"Magenta", 0xdc2cc8, 0xff84f2}, {"Pink", 0xf0338c, 0xff7ac4}, {"Rose", 0xc06a8a, 0xffb8c8}, {"White", 0xb8c4e0, 0xe9fbff}};
+constexpr int NUM_COLOURS = sizeof COLOURS / sizeof *COLOURS, CYAN = 9;
+constexpr int apart(int i) { return (CYAN + i * 7) % NUM_COLOURS; }  // the i-th of a set that is easy to tell apart, beginning with cyan
 
 struct Scene {
     const Race* race;

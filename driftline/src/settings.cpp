@@ -1,12 +1,13 @@
 #include "settings.h"
 #include "audio.h"
+#include "render.h"
 #include <cstdio>
 #include <initializer_list>
 
 Settings cfg;
 Records records;
 static char path[512], recordPath[512];
-constexpr uint32_t magic(int count, int version = 4) { return 0x444c0000 + version + (count << 8); }  // it goes up when the buttons change
+constexpr uint32_t magic(int count, int version = 5) { return 0x444c0000 + version + (count << 8); }  // it goes up when the meaning of a setting changes
 constexpr uint32_t RECORD_MAGIC = 0x444c5207, SMALL_RECORDS = 0x444c5206, OLD_RECORDS = 0x444c5201;  // 2.3 had half as many tracks, and before that they were others
 constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
@@ -16,7 +17,7 @@ void Settings::defaults() {
         84, 415, 168, 1,         // camera
         1, .12f, 1, 1,           // sticks. Automatic throttle and steering help for the TV remote only
         80, 55, 100, 65,
-        1, 1, 0, 0, 0, 6, 0,     // the second speed class, with the first light cycle
+        1, 1, 0, 0, 0, 6, CYAN,  // the second speed class, with the first light cycle
         0, 0, 1, 1,              // button tips when they are useful, and the look of an old screen
         0, 0, 0,                 // nothing known yet about how well anybody drives
         0, 1, 0,                 // HDR only for who asks for it: not every device can show it at full speed. As sharp as stays smooth
@@ -56,10 +57,15 @@ void Settings::load(const char* dir) {
     if (m >= magic(n, 3)) got = got && fread(t.bind, sizeof t.bind, 1, f) == 1;  // an earlier version had its buttons elsewhere: they start afresh
     fclose(f);
     if (!got) return;
-    if (m < magic(n)) t.v[S_HDR] = 0;  // 2.3.0 had it on by itself
+    if (m < magic(n, 4)) t.v[S_HDR] = 0;  // 2.3.0 had it on by itself
     for (float x : t.v) if (!(std::isfinite(x) && fabsf(x) < 1000)) return;
+    if (m < magic(n, 5)) {  // until 2.4 there were ten colours, in no order
+        static constexpr uint8_t NOW[10] = {CYAN, 1, 14, 6, 2, 11, 0, 16, 7, 15};
+        const int was = t.i(S_COLOUR);
+        t.v[S_COLOUR] = was >= 0 && was < 10 ? NOW[was] : CYAN;
+    }
     static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, 4}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
-        {S_MIRROR, 2}, {S_CUP, 4}, {S_TRACK, 16}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}};
+        {S_MIRROR, 2}, {S_CUP, 4}, {S_TRACK, 16}, {S_BODY, NUM_BODIES}, {S_COLOUR, NUM_COLOURS}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}};
     for (auto& l : LIMITS) if (t.i(l.s) < 0 || t.i(l.s) >= l.n) return;
     if (n < S_LEVEL) {  // the camera moved back in 2.0: whoever never touched it gets the new one
         static constexpr float WAS[3] = {88, 330, 140};

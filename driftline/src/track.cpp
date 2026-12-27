@@ -264,9 +264,9 @@ Plan plan(int id) {
         break;
     case 8:  // Toybox Boulevard. Playtime: dice, beach balls and a drawbridge, on wide roads that cross over the start
         k = {K(0, 0, 0, 0, 15).wave(9, 0, 1, .2f), K(150, 0, 0, 0, 14.5f), K(290, 15, 0, 58).bowl(4), K(250, 150, 3, 54).bowl(4), K(125, 112, 7, 50), K(62, -118, 13, 56), K(-82, -108, 11, 44), K(-130, -215, 9, 48), K(0, -272, 7, 62), K(125, -196, 5, 50),
-             K(242, -262, 4, 48).bowl(3), K(172, -348, 3, 44), K(-60, -345, 1, 0).wave(-12), K(-268, -318, 0, 60).bowl(4), K(-292, -140, 0, 90), K(-268, 0, 0, 56).bowl(4), K(-140, 0, 0, 0, 14.5f).wave(-10, 0, 1, 0, .85f)};
+             K(242, -262, 4, 48).bowl(3), K(172, -348, 3, 44), K(-60, -345, 1, 0).wave(-9), K(-268, -318, 0, 60).bowl(4), K(-292, -140, 0, 90), K(-268, 0, 0, 56).bowl(4), K(-140, 0, 0, 0, 14.5f).wave(-10, 0, 1, 0, .85f)};
         // Paths: a shelf beside the long straight, and a mouse hole
-        p.route(11.3f, 12.8f, -1, {{11.55f, -25, 0}, {11.8f, -27, 4}, {12.35f, -27, 4}, {12.6f, -25, 0}}); p.dash(.2f); p.cubes(.4f); p.ramp(.56f, 0, 3.6f); p.dash(.8f);
+        p.route(11.3f, 12.8f, -1, {{11.55f, -25, 0}, {11.8f, -27, 4}, {12.3f, -27, 5}, {12.55f, -25, 4.2f}}); p.dash(.2f); p.cubes(.4f); p.ramp(.56f, 0, 3.6f); p.dash(.8f);
         p.backdoor(6.5f, 7.55f, 1);
         p.road();
         // Jumps: the drawbridge, a row of pop-up ramps, and the rims
@@ -284,11 +284,11 @@ Plan plan(int id) {
         k = {K(0, 0, 0, 0, 15).wave(-9, 0, 1, .2f), K(120, 0, 0, 0), K(245, 25, 4, 58), K(258, 138, 8, 46).bowl(4), K(152, 170, 10, 0).is(TF_GAP), K(125, 178.5f, 5, 0, 15), K(8, 216, 5, 52), K(-70, 128, 7, 48), K(-184, 158, 10, 46), K(-206, 262, 13, 42),
              K(-305, 262, 14, 42), K(-309, 130, 13, 0).is(TF_GAP), K(-310, 101, 7.5f, 0, 15), K(-314, -70, 7, 62).wave(0, 4, 1, .1f, .9f), K(-215, -172, 5, 58).bowl(4), K(-85, -186, 4, 54), K(22, -108, 3, 48).rough(0, 6), K(-105, -78, 1, 0), K(-238, -76, 0, 37).bowl(4), K(-238, 0, 0, 37).bowl(4), K(-130, 0, 0, 0, 14)};
         // Paths: the crest of the wave outside the long bend, and a crack in the crust
-        p.route(14.2f, 16.7f, -1, {{14.55f, -25, 0}, {15, -29, 6, 60}, {15.85f, -29, 6, 60}, {16.35f, -25, 0}}); p.dash(.22f, 0, 3); p.chamber(.4f, 0, 3.4f); p.cubes(.62f); p.dash(.75f, 0, 3);
+        p.route(14.2f, 16.7f, -1, {{14.65f, -25, 0}, {15.05f, -29, 6, 60}, {15.85f, -29, 6, 60}, {16.35f, -25, 0}}); p.dash(.22f, 0, 3); p.chamber(.4f, 0, 3.4f); p.cubes(.62f); p.dash(.75f, 0, 3);
         p.backdoor(9.45f, 10.5f, 1, 5);
         p.road();
         // Jumps: a pad over the whole road before each of the two leaps, and a deck adrift in both
-        p.dash(3.66f, 0, 9); p.dash(10.62f, 0, 9); p.afloat(4.52f, 3, 7, 0); p.afloat(11.52f, 3, 7, 2); p.kicks(2.5f, true); p.kicks(14.45f, true); p.kicks(18.6f, true); p.ramp(17.55f, 0, 4.2f); p.ramp(1.4f, 0, 4.4f);
+        p.dash(3.66f, 0, 9); p.dash(10.62f, 0, 9); p.afloat(4.52f, 3, 7, 0); p.afloat(11.52f, 3, 7, 2); p.kicks(2.5f, true); p.kicks(13.92f, true); p.kicks(18.6f, true); p.ramp(17.55f, 0, 4.2f); p.ramp(1.4f, 0, 4.4f);
         // Rocks that rock
         p.tilt(20.4f, 7); p.lifts(16.55f, 4.4f, 5);
         // Pads
@@ -377,7 +377,7 @@ Plan plan(int id) {
     case 14:  // Wireframe Woods. A level that nobody has finished: bare edges, trees without leaves, a road that rides up the wall, and hills like a drawing
         k = {K(0, 0, 0, 0, 14).wave(8, 0, 1, .2f), K(98, 0, 1, 0), K(208, -28, 4, 50), K(217, -134, 9, 46), K(312, -192, 12, 46), K(254, -294, 14, 48), K(114, -232, 15, 60).is(TF_OPEN_L | TF_OPEN_R), K(9, -292, 16, 54).is(TF_OPEN_L), K(-84, -192, 18, 50), K(-189, -264, 18, 50), K(-295, -168, 16, 56).roll(56).is(TF_MAG), K(-245, -52, 14, 0).roll(0).wave(0, 4, 1, .1f, .9f), K(-172, 114, 9, 50), K(-56, 160, 8, 46), K(-101, 264, 6, 48), K(-245, 232, 4, 56).bowl(4), K(-301, 100, 2, 90), K(-290, 0, 0, 50).bowl(4), K(-159, 0, 0, 0, 14).wave(-14, 0, 1, 0, .82f)};
         // Paths: a treetop walk, and a way through the undergrowth
-        p.route(12.55f, 14.85f, -1, {{12.95f, -25, 1}, {13.4f, -28, 8}, {14.1f, -28, 8}, {14.5f, -25, 1}}, 5); p.dash(.2f, 0, 3); p.cubes(.36f); p.chamber(.46f, 0, 3.4f); p.dash(.75f, 0, 3);
+        p.route(12.55f, 14.85f, -1, {{12.95f, -25, 1}, {13.4f, -28, 8}, {14.05f, -28, 8}, {14.42f, -25, 5}}, 5); p.dash(.2f, 0, 3); p.cubes(.36f); p.chamber(.46f, 0, 3.4f); p.dash(.75f, 0, 3);
         p.backdoor(4.4f, 5.5f, -1);
         p.road();
         // Jumps: logs that rock, stumps that rise, and the rims
@@ -387,7 +387,7 @@ Plan plan(int id) {
         // Items
         p.cubes(.62f); p.cubes(3.35f); p.cubes(5.65f); p.cubes(8.3f); p.cubes(11.3f); p.cubes(13.5f); p.cubes(15.65f); p.cubes(17.5f); p.charge(12.45f, 5); p.chamber(18.75f, 0, 3.4f);
         // Hazards: things that swing from the trees, bugs, and ground that is not there yet
-        p.hammer(1.45f, 5.2f, 0); p.hammer(14.55f, 5.2f, 0); p.worm(5.62f, 6, 7.5f, 0).in(6); p.ball(9.5f, 6, 6.5f, 1); p.corrupt(3.3f, 5, 5, 7, 4.4f, 0); p.corrupt(8.62f, -5, 5, 7, 4.4f, 1).in(6); p.corrupt(15.6f, 4, 5, 7, 4.4f, 2); p.die(12.42f, 6.5f, 6, 0); p.popup(16.72f, 4, 0).in(5);
+        p.hammer(1.45f, 5.2f, 0); p.hammer(14.32f, 5.2f, 0); p.worm(5.62f, 6, 7.5f, 0).in(6); p.ball(9.5f, 6, 6.5f, 1); p.corrupt(3.3f, 5, 5, 7, 4.4f, 0); p.corrupt(8.62f, -5, 5, 7, 4.4f, 1).in(6); p.corrupt(15.6f, 4, 5, 7, 4.4f, 2); p.die(12.42f, 6.5f, 6, 0); p.popup(16.72f, 4, 0).in(5);
         // In between, so that there is always something to go for
         p.kicks(.45f); p.kicks(3.82f); p.kicks(13.6f, true); p.kicks(16.1f);
         break;

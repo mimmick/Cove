@@ -43,7 +43,7 @@ void itemIcon(ItemKind k, float x, float y, float s, int a, float time) {
         ring(0, -5, 0, 23, w); rect(x - 13 * u, y + 10 * u, 26 * u, 16 * u, w);
         ring(-9, -5, 0, 7, ink); ring(9, -5, 0, 7, ink); for (float e : {-5.f, 3.f}) rect(x + e * u, y + 17 * u, 3 * u, 9 * u, ink);
         break;
-    case IT_CLOCK: for (int i = 0; i < 6; i++) ring(0, 0, 27, 39, rgba(COLOURS[(i + int(time * 8)) % 6].neon, a), TAU * i / 6, TAU * (i + 1) / 6 + .02f); ring(0, 0, 0, 24, ink); bar(0, 2, 0, -18, 5, w); bar(0, 0, 13, 6, 5, w); break;
+    case IT_CLOCK: for (int i = 0; i < 6; i++) ring(0, 0, 27, 39, rgba(COLOURS[(i + int(time * 8)) % 6 * 5 / 2].neon, a), TAU * i / 6, TAU * (i + 1) / 6 + .02f); ring(0, 0, 0, 24, ink); bar(0, 2, 0, -18, 5, w); bar(0, 0, 13, 6, 5, w); break;
     case IT_UPLINK: for (int i = 0; i < 3; i++) { const float d = 24.f * i - 14; bar(-26, d + 6, 0, d - 18, 9, i ? c : w); bar(26, d + 6, 0, d - 18, 9, i ? c : w); } break;
     default: break;
     }

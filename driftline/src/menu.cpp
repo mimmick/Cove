@@ -35,7 +35,8 @@ static_assert(sizeof TRACK / sizeof *TRACK == NUM_TRACKS);
 const char* const VEHICLE[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla",
                                "Solo Queue", "Side Quest", "Lag Spike", "Steam Punk'd", "Beta Build", "Rage Quit"};
 static_assert(sizeof VEHICLE / sizeof *VEHICLE == NUM_BODIES);
-const char* const COLOUR[] = {"Cyan", "Orange", "Pink", "Green", "Gold", "Violet", "Red", "White", "Teal", "Rose"};
+const char* const COLOUR[] = {"Red", "Orange", "Gold", "Lemon", "Lime", "Leaf", "Green", "Teal", "Sky", "Cyan", "Indigo", "Violet", "Purple", "Magenta", "Pink", "Rose", "White"};
+static_assert(sizeof COLOUR / sizeof *COLOUR == NUM_COLOURS);
 const char* const SPLIT[] = {"Stacked", "Side by side"};
 const char* const RACES[] = {"Grand Prix", "Single race"};
 #define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
@@ -299,7 +300,8 @@ bool Game::joinKey(const InputEvent& e) {
             if (!players[i].in) {
                 players[i] = Player();
                 players[i].in = true;
-                for (int c = 0; c < NUM_COLOURS; c++) {  // the first colour nobody has
+                for (int n = 0; n < NUM_COLOURS; n++) {  // the first colour nobody has
+                    const int c = apart(n);
                     bool taken = false;
                     for (const Player& k : players) taken |= &k != &players[i] && k.in && k.colour == c;
                     if (!taken) { players[i].colour = uint8_t(c); break; }
@@ -797,7 +799,7 @@ void Game::podiumDraw() {
     }
     for (int i = 0; i < 46; i++) {  // light falling like confetti
         const float s = fmodf(sinf(i * 91.7f) * 437.5f, 1), y = fmodf(time * (90 + 60 * fabsf(s)) + i * 137.f, 760) - 20, x = 640 + 640 * sinf(i * 2.39f) + 14 * sinf(time * 2 + i);
-        rect(x, y, 6, 12, rgba(COLOURS[i % 6].neon, 170), -4);
+        rect(x, y, 6, 12, rgba(COLOURS[apart(i)].neon, 170), -4);
     }
 }
 

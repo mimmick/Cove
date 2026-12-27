@@ -18,16 +18,20 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 
 ![Twelve of the 52 tricks](docs/tricks.png)
 
-![The ten vehicles](docs/vehicles.png)
+![The sixteen vehicles](docs/vehicles.png)
 
 ![A drift as it builds up, on a car and on a light cycle](docs/drift.png)
 
+![The Arcade Cup](docs/arcade.png)
+
+![The Final Level Cup](docs/final.png)
+
 ![Four players on one screen](docs/split.png)
 
-- Two cups of four tracks: Bitstream Speedway, Prism Harbor, Relay Canyon and Skyline Exchange, then Voltage Foundry, Ghost Sector, Helix Tower and Eclipse Core. Each can also be driven mirrored
-- Sixteen racers, one to four of them people on a split screen. Three speed classes, single races and time trials with saved records
+- Four cups of four tracks: Bitstream Speedway, Prism Harbor, Relay Canyon and Skyline Exchange, then Voltage Foundry, Ghost Sector, Helix Tower and Eclipse Core. The Arcade Cup has Toybox Boulevard, Lava Cache, Tilt Table and Titan Yard, the Final Level Cup has Cloud Save, Gear Grinder, Wireframe Woods and Unbeatable. Each can also be driven mirrored
+- Sixteen racers, one to four of them people on a split screen. Three speed classes: in the slower two everything runs slower, traffic and hazards too, and every jump still lands where it should. Also single races and time trials with saved records
 - At the start, hold the accelerator from the second light on for a rocket start. Later gives a smaller one, and too early spins the wheels. With automatic throttle, hold boost or OK instead
-- Steering answers at once with half of what it has, and the rest follows within about half a second. Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for one and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted. The car shows how far it has got: its paint, the glow at its rear wheels and three lamps on its tail go from white to blue, orange and pink
+- Steering answers at once with half of what it has, and the rest follows within about half a second. On the ground it turns about 30% less at speed than in a drift. Once a drift has begun, the stick shapes it: into the bend to draw it tight, the other way to let it run wide. It starts loose and tightens over about two seconds. Hold it for one and a half seconds or more and you leave it with a burst of speed, bigger the longer it lasted. The car shows how far it has got: its paint, the glow at its rear wheels and three lamps on its tail go from white to blue, orange and pink
 - Drifting fills the boost meter, and it fills quicker the longer you hold the drift. Spend it when you like. In the air it lifts you into a hover, with a little steering
 - Go supersonic and your car leaves a low wall of light behind it: one from a light cycle, two from a car, one behind each row of wheels. Touch one and sparks fly. At an angle you bounce off, a little boost richer and hardly slower. Hit it head on and you spin out and lose modules
 - Boost trickles back by itself, but slowly, and an empty meter gives none: drift, use pads and do tricks to fill it. A trick off a ramp gives back half of what is missing. It shows on the car: a coat of light, wings and rings. There are 52 tricks, from a whip or a tabletop to a twisted double backflip: the faster you hit the ramp and the more modules you carry, the wilder they get. The stick asks for the kind, in six directions, and also swings the car a little in the middle of one. Press again in the air, or point another way with the button held, and one trick runs on into the next, up to three in a jump. There is a quarter of a second between them, and each plays the next note of a chord in tune with the music. Each one more is worth a longer burst of speed on landing
@@ -36,25 +40,28 @@ A kart racer on light cycles and neon cars, for Google TV and Android TV. It sha
 - Every track is two to two and a half kilometres long and has one idea that everything on it follows: a drift school, water, leaps, traffic, an assembly line, half-pipes, a climb, and a finale with a bit of all. Long bends are made to be one drift, and some follow straight on from each other the other way. The straights swing and roll, with pads, ramps and kickers along them, so that there is always something to go for
 - Every track has other routes, nearly roads of their own: beside the main road, on their side, or above it, with their own bends, pads, boxes and hazards. Most also have a backdoor, a green gate with a narrow way behind it. None of them is much faster or slower than the road. Some open or close with every lap, and the map shows which
 - Half-pipes have pads near their rims that throw a car up for a trick, many with a box in the air above
-- The outside of 66 bends rises into a wide bank, most with a kicker at the end that throws a car up for a trick. Boost pads are few: at most one in a bend, and well apart elsewhere. Some slide from side to side, and some lie elsewhere in the second lap. Moving floors carry a car along or slow it down
+- The outside of many bends rises into a wide bank, most with a kicker at the end that throws a car up for a trick. Boost pads are few: at most one in a bend, and well apart elsewhere. Some slide from side to side, and some lie elsewhere in the second lap. Moving floors carry a car along or slow it down
 - Boards as big as cars point round the outside of every sharp bend, signs hang over the road before it, and arrows are painted on it
 - A car that is hit whirls about and lands on its wheels, rolling, the way the race goes
 - Data sludge slows a car down, but boost carries it across. Some long bends are filled with it on the inside, for those with enough boost to cut the corner
 - Hazards: firewalls, worms, corrupted sectors, pop-ups, trojans that pass for Mystery Boxes, process killers, logic bombs, infected freight, and rotors whose arms sweep a whole stretch of road. A virus slows the car and drains its boost
-- City traffic keeps to its side of the dotted line: haulers, tank trains, server stacks and couriers go your way on the right and come towards you on the left. They go all the way round, lap after lap, and never vanish. Some have a ramp at the back, with a Mystery Box or modules on the roof for whoever drives up. Couriers tow a box behind them
+- Platforms that move: decks that rock or drift in a gap, ramps on pistons, sliders, and plates that swing up like a drawbridge. And things to stay clear of: hammers, wipers, tumbling dice and bouncing balls. Stripes on the road show where they go
+- City traffic keeps to its side of the dotted line: haulers, tank trains, server stacks and couriers go your way on the right and come towards you on the left. They go all the way round, lap after lap, and never vanish. Some have a ramp at the back, with a Mystery Box or modules on the roof for whoever drives up. Couriers tow a box behind them. Rollers are one enormous wheel, striders walk on stilts with room to drive through underneath, and swarms weave about
 - Only the road, its side walls and what stands on it are solid. The underside and edges of a road, the city and the decoration are not
 - Mystery Boxes, balls of voxels that will not quite hold together, contain ten items: Data Disc, Tracer, Malware, Light Wall, Cipher Shield, Packet Surge, DDoS, Zero Day, Overclock and Uplink. Discs, Tracers, Malware and Surges also come three at a time. Malware drops behind you, or goes over the cars ahead with the stick forward. You can hold two, and the one you have had for longer goes first. It floats behind the car, for everyone to see
 - Button tips show what to press, drawn as it looks on whatever each player holds: an Xbox or PlayStation controller, a keyboard or a TV remote. They follow the buttons you set
 - Each bot has its own strip of the road, so the pack and its light trails spread out. Two of the bots are beginners and two are aces. The rest are half and half: rivals who race you for every place, and drivers who are not quite as quick. Who is who changes with every race or cup, and each also has a temperament of its own: the line it takes, how it spends boost and items, and what it risks. They race around the players: a bot that falls behind is slightly quicker, now and then gets a short push and draws slightly better items, and one that gets ahead eases off and draws slightly worse ones
 - Bots plan a way past the cars ahead instead of only swerving, get out of the way of discs, drop something behind them when a tracer is on their tail, and remember for a while who hit them. A player who was just hit is not aimed at again for a few seconds
 - They adapt a little to the player, separately on Easy, Normal and Hard: how a race goes, and how the last ones ended, makes them up to 3% quicker or 5% slower and one or two of them better or worse drivers
+- Follow another car for about half a second and its slipstream throws you forward, out of a sonic boom made of cubes
 - Keys count when Android first hands them over, which is a frame earlier than usual. A frame starts as late as it can and still be on time, so the picture shows newer input. Show FPS also shows how long a press takes to reach the picture
-- Ten vehicles that drive themselves, shared with Boostline: Extra Life, Final Boss, Egg Hunter, Level Six, Gatecrasher and Disc Jockey on four wheels, and the light cycles Glowdillo, Third Key, Insert Coin and Glitchzilla on two
+- Sixteen vehicles that drive themselves, most of them shared with Boostline: Extra Life, Final Boss, Egg Hunter, Level Six, Gatecrasher and Disc Jockey on four wheels, and the light cycles Glowdillo, Third Key, Insert Coin and Glitchzilla on two. Six are one of a kind: Solo Queue is a single giant wheel, Side Quest has a sidecar, Lag Spike is a needle on huge rear tyres, Steam Punk'd is a road roller, Beta Build has no two sides alike, and Rage Quit is mostly tyres
+- Seventeen neon colours, set evenly round the colour wheel with two pale ones beside it. In a race all sixteen cars differ, unless players pick the same one
 - A little glow round what is to be picked up, driven over or kept away from, and faint lines like an old arcade screen. Those can be turned off under Settings, Video
 - HDR on a TV and box that can show it (Android 14 or later), tuned for OLED or for mini-LED under Settings, Video. Black stays black, plain things keep their usual brightness, and what glows gets far brighter than white. It starts switched off, and switches itself off again if races run slowly with it, as not every device can show it at full speed
 - *Keep it smooth* makes the picture a little coarser when a race runs slowly because of the graphics chip, and sharp again when there is time to spare. The speed of the game stays the same
-- Drones, haulers, rays, cranes, gears and robots move in the background
-- 1.9 MB download for 32-bit ARM. Android 8 or newer
+- Drones, haulers, rays, cranes, gears, robots, turning blocks, spinning tops and pixel creatures move in the background
+- 2.1 MB download for 32-bit ARM. Android 8 or newer
 
 Driftline is a free, unofficial fan project. It contains no files from any other game or film. RocketSim's author asks people not to sell games made with it, so please don't.
 
@@ -79,9 +86,9 @@ Every button can be changed in Settings. The remote also gets steering help, whi
 
 ## How it works
 
-- The game advances at a fixed 192 ticks a second, apart from drawing. Each tick is 1/120 s of the physics, which therefore runs 1.6 times as fast as real time: cars go 60% faster and still take every bend, ramp and gap on the path it was made for. The picture is a moment between the two newest ticks. The same timed input gives exactly the same drive at 24, 60 and 500 frames a second
+- The game advances at a fixed rate, apart from drawing: 192 ticks a second on Hyper, 174 on Rush and 150 on Cruise. Each tick is 1/120 s of the physics, which on Hyper therefore runs 1.6 times as fast as real time: cars go 60% faster and still take every bend, ramp and gap on the path it was made for. The picture is a moment between the two newest ticks. The same timed input gives exactly the same drive at 24, 60 and 500 frames a second
 - Cars are RocketSim cars on their suspension. `src/physics.cpp` turns gravity towards the road, so loops, wall rides and corkscrews drive like flat ground, and adds the drift, hover and off-road rules
-- Three or four players are drawn at 30 frames a second, so that slow TV boxes keep up. The ticks stay at 192
+- Three or four players are drawn at 30 frames a second, so that slow TV boxes keep up. The ticks stay as they are
 - What a TV's graphics chip has to read is kept small: positions apart from colours, so that it can place a triangle before it reads the rest, points shared between triangles, light worked out ahead for all that stands still, and only the part of the sky that is in view. Depth is thrown away after each frame instead of being written to memory
 - HDR is HLG with 10 bits a colour, written straight from the vertex shader, with no pass over the picture afterwards. It is offered only from Android 14 on, as older ones refuse it, and where the screen takes HLG: for one with nothing but HDR10, Android would convert every frame itself. See `src/render.cpp`
 - City traffic with nobody near moves every eighth tick. Android 13 and newer is told how long a frame may take, so that it picks the right clock speed
