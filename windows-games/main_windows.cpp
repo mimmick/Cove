@@ -9,6 +9,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <string>
 // After the games' own headers, since it claims a few of the names they use
@@ -169,17 +170,28 @@ static struct Video {
 
 // ---- Sound ----------------------------------------------------------------
 static SDL_AudioStream* sound = nullptr;
+#ifdef BOOSTLINE
+constexpr int CHANNELS = 2;  // it is heard where things happen
+#else
+constexpr int CHANNELS = 1;
+#endif
+static std::atomic<float> loudest{0};  // for the test
 static void SDLCALL feed(void*, SDL_AudioStream* s, int more, int) {
     float t[512];
     for (int n = more / int(sizeof *t); n > 0;) {
         const int k = std::min(n, 512);
+#ifdef BOOSTLINE
+        audio::render(t, k / CHANNELS, 48000, CHANNELS);
+#else
         audio::render(t, k, 48000);
+#endif
+        for (int i = 0; i < k; i++) if (fabsf(t[i]) > loudest) loudest = fabsf(t[i]);
         SDL_PutAudioStreamData(s, t, k * int(sizeof *t));
         n -= k;
     }
 }
 static void soundStart() {
-    const SDL_AudioSpec spec{SDL_AUDIO_F32, 1, 48000};
+    const SDL_AudioSpec spec{SDL_AUDIO_F32, CHANNELS, 48000};
     sound = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, feed, nullptr);
     if (sound) SDL_ResumeAudioStreamDevice(sound); else LOGI("no sound: %s", SDL_GetError());
 }
@@ -385,6 +397,7 @@ static struct Test {
             game.screen = SC_NONE;
             game.autopilot = true;
 #ifdef BOOSTLINE
+            cfg.v[S_TEAM_SIZE] = MAX_CARS / 2 - 1;  // as many cars as there can be
             game.start(M_MATCH);
 #else
             game.start(M_SINGLE, 0);
@@ -421,6 +434,8 @@ static struct Test {
             fprintf(report, "speed with W held: %.0f\n", fastest);
             check(fastest > 700, "W on the keyboard drives");
             key(false);
+            fprintf(report, "loudest sound: %.2f\n", loudest.load());
+            check(loudest > .02f && loudest <= 1.5f, "sound is made");
             check(!glGetError(), "no error from the graphics");
             fprintf(report, "%s\n", ok ? "PASSED" : "FAILED");
             fclose(report);
@@ -481,6 +496,12 @@ int main(int argc, char** argv) {
     cfg.v[S_STEP] = 0;  // as sharp as chosen until a match shows that it is too much
     if (!video.open()) return fail("The graphics could not start. A newer driver for the graphics card may help.");
     soundStart();
+    if (testing && !sound) {  // nothing to hear it with, but it can still be made
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
+        SDL_InitSubSystem(SDL_INIT_AUDIO);
+        soundStart();
+    }
     if (testing) test.begin();
 
     int64_t due = 0, mark = nowNs(), simTime = 0, worked = workedNs();

@@ -233,6 +233,24 @@ int main(int argc, char** argv) {
             after[n] = len(k.vel); kinds += (n == 1 || n == 2) && k.start >= 0 && k.perfect == (n == 2);
             key1(key::W, 0, 40, false);
         }
+        // Held since before the flight round the track, or pressed to skip it, and never let go. A remote drives by itself
+        const struct { int key; bool remote, skips; const char* name; } HOLD[] = {{key::W, false, false, "the accelerator held all along"}, {key::W, false, true, "the accelerator that skipped the flight"}, {key::DPAD_CENTER, true, false, "OK held on a remote"}, {key::DPAD_UP, true, true, "Up on a remote that skipped the flight"}};
+        for (const auto& h : HOLD) {
+            input.releaseAll(); cfg.v[S_AUTO_GAS] = h.remote ? 1 : 0;
+            g.mode = M_MENU; g.start(M_TRIAL, 0);
+            if (!h.skips) key1(h.key, 1, 0, false);
+            run(.2f);
+            while (g.phase == P_LOADING) step(16666667, false);
+            run(.5f);
+            if (h.skips) { key1(h.key, 1, 0, false); run(.1f); }
+            const bool skipped = g.race.clock > -4;
+            if (!skipped) g.race.clock = -3.6f;
+            while (g.race.clock < 1.5f) step(16666667, false);
+            const float v = len(g.cur.kart[0].vel);
+            check(skipped == h.skips && v > 700, "with %s the car leaves at GO (%.0f after 1.5 s)", h.name, v);
+            key1(h.key, 0, 0, false);
+        }
+        cfg.v[S_AUTO_GAS] = 0; input.releaseAll();
         g.autopilot = true; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.2f);
         while (g.phase == P_LOADING) step(16666667, false);
         for (g.race.clock = -.5f; g.race.clock < 12; step(16666667, false)) {
@@ -946,7 +964,7 @@ int main(int argc, char** argv) {
         cfg.v[S_BOT_SKILL] = 0;
         race(track, 0);
         int fell = 0, held = 0, drifts = 0; int best = 0; float was = 0;
-        for (int i = 0; i < 60 * 300 && !g.race.racer[0].done; i++) {
+        for (int i = 0; i < 60 * 360 && !g.race.racer[0].done; i++) {
             const Kart& k = g.now().kart[0];
             float bend = 0; for (float d : {300.f, 600.f, 900.f}) bend += g.race.track.at(k.at.s + d).bend / 3;
             int want = fabsf(bend) > 1 / 4200.f ? (bend > 0 ? DPAD_RIGHT : DPAD_LEFT) : k.boost > 40 && fabsf(bend) < 1 / 9000.f && k.onGround ? DPAD_UP : g.race.track.at(k.at.s + 500).flags & TF_GAP ? DPAD_UP : 0;
