@@ -7,7 +7,7 @@ Settings cfg;
 Records records;
 static char path[512], recordPath[512];
 constexpr uint32_t magic(int count, int version = 4) { return 0x444c0000 + version + (count << 8); }  // it goes up when the buttons change
-constexpr uint32_t RECORD_MAGIC = 0x444c5206, OLD_RECORDS = 0x444c5201;  // from 1.0 up to this one: their times were set on other tracks
+constexpr uint32_t RECORD_MAGIC = 0x444c5207, SMALL_RECORDS = 0x444c5206, OLD_RECORDS = 0x444c5201;  // 2.3 had half as many tracks, and before that they were others
 constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
 void Settings::defaults() {
@@ -59,7 +59,7 @@ void Settings::load(const char* dir) {
     if (m < magic(n)) t.v[S_HDR] = 0;  // 2.3.0 had it on by itself
     for (float x : t.v) if (!(std::isfinite(x) && fabsf(x) < 1000)) return;
     static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, 4}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
-        {S_MIRROR, 2}, {S_CUP, 2}, {S_TRACK, 8}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}};
+        {S_MIRROR, 2}, {S_CUP, 4}, {S_TRACK, 16}, {S_BODY, NUM_BODIES}, {S_COLOUR, 10}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}};
     for (auto& l : LIMITS) if (t.i(l.s) < 0 || t.i(l.s) >= l.n) return;
     if (n < S_LEVEL) {  // the camera moved back in 2.0: whoever never touched it gets the new one
         static constexpr float WAS[3] = {88, 330, 140};
@@ -93,10 +93,17 @@ void Records::load(const char* dir) {
     if (!f) return;
     uint32_t m = 0;
     Records t;
-    if (fread(&m, 4, 1, f) == 1 && m >= OLD_RECORDS && m <= RECORD_MAGIC && fread(&t, sizeof t, 1, f) == 1) {
+    struct { float race[8][3][2], lap[8][3][2]; uint8_t cup[2][3][2]; } old;
+    bool got = fread(&m, 4, 1, f) == 1 && m >= OLD_RECORDS && m <= RECORD_MAGIC;
+    if (got && m < RECORD_MAGIC) {
+        got = fread(&old, sizeof old, 1, f) == 1;
+        if (got) { memcpy(t.race, old.race, sizeof old.race); memcpy(t.lap, old.lap, sizeof old.lap); memcpy(t.cup, old.cup, sizeof old.cup); }
+    } else got = got && fread(&t, sizeof t, 1, f) == 1;
+    if (got) {
         bool ok = true;
         for (auto* a : {&t.race, &t.lap}) for (auto& b : *a) for (auto& c : b) for (float x : c) ok &= std::isfinite(x) && x >= 0 && x < 6000;
-        if (m != RECORD_MAGIC) for (auto* a : {&t.race, &t.lap}) for (auto& b : *a) for (auto& c : b) for (float& x : c) x = 0;  // the cups stay
+        if (m < SMALL_RECORDS) for (auto* a : {&t.race, &t.lap}) for (auto& b : *a) for (auto& c : b) for (float& x : c) x = 0;  // the cups stay
+        if (m < RECORD_MAGIC) for (auto* a : {&t.race, &t.lap}) for (auto& b : *a) for (int c = 0; c < 2; c++) for (float& x : b[c]) x = 0;  // the two slower classes used to be faster: nobody could beat those times
         if (ok) *this = t;
     }
     fclose(f);

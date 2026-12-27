@@ -28,9 +28,13 @@ const char* const SPEED[] = {"Cruise", "Rush", "Hyper"};
 const char* const SKILL[] = {"Easy", "Normal", "Hard"};
 const char* const WHO[] = {"Off", "TV remote only", "Always"};
 const char* const HINTS[] = {"Off", "When useful", "Always"};
-const char* const CUP[] = {"Circuit Cup", "Eclipse Cup"};
-const char* const TRACK[] = {"Bitstream Speedway", "Prism Harbor", "Relay Canyon", "Skyline Exchange", "Voltage Foundry", "Ghost Sector", "Helix Tower", "Eclipse Core"};
-const char* const VEHICLE[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla"};
+const char* const CUP[] = {"Circuit Cup", "Eclipse Cup", "Arcade Cup", "Final Level Cup"};
+const char* const TRACK[] = {"Bitstream Speedway", "Prism Harbor", "Relay Canyon", "Skyline Exchange", "Voltage Foundry", "Ghost Sector", "Helix Tower", "Eclipse Core",
+                             "Toybox Boulevard", "Lava Cache", "Tilt Table", "Titan Yard", "Cloud Save", "Gear Grinder", "Wireframe Woods", "Unbeatable"};
+static_assert(sizeof TRACK / sizeof *TRACK == NUM_TRACKS);
+const char* const VEHICLE[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla",
+                               "Solo Queue", "Side Quest", "Lag Spike", "Steam Punk'd", "Beta Build", "Rage Quit"};
+static_assert(sizeof VEHICLE / sizeof *VEHICLE == NUM_BODIES);
 const char* const COLOUR[] = {"Cyan", "Orange", "Pink", "Green", "Gold", "Violet", "Red", "White", "Teal", "Rose"};
 const char* const SPLIT[] = {"Stacked", "Side by side"};
 const char* const RACES[] = {"Grand Prix", "Single race"};
@@ -346,7 +350,7 @@ void Game::joinTick() {
             p.navX = x; p.navY = y;
             p.navTime = .3f;
             joinMove(p, x, y);
-        } else if (x && (p.navTime -= REAL_DT) <= 0) { p.navTime = .16f; joinMove(p, x, 0); }
+        } else if (x && (p.navTime -= realDt) <= 0) { p.navTime = .16f; joinMove(p, x, 0); }
     }
 }
 
@@ -462,7 +466,7 @@ void Game::menuTick() {
         input.nav(x, y);
     }
     if (waitBind > 0) {
-        waitBind -= REAL_DT;
+        waitBind -= realDt;
         static float rest[AX_COUNT];
         if (waitBind > 4.8f) for (int a = 0; a < AX_COUNT; a++) rest[a] = input.axis(Axis(a));
         else for (int a = 0; a < AX_COUNT; a++) {
@@ -483,7 +487,7 @@ void Game::menuTick() {
         navX = x; navY = y;
         navTime = .26f;
         if (x || y) menuMove(x, y, false);
-    } else if ((x || y) && (navTime -= REAL_DT) <= 0) {
+    } else if ((x || y) && (navTime -= realDt) <= 0) {
         navTime = x ? .03f : .07f;
         bool slider = false;
         if (screen != SC_BINDS) { const Page p = PAGE; slider = p.n && p.items[sel].kind == SLIDER; }
@@ -704,7 +708,7 @@ void Game::setupDraw() {
     const int b = cfg.i(S_BODY);
     rect(690, 390, 540, 290, rgba(mix(COLOURS[cfg.i(S_COLOUR)].paint, 0x14122b, .78f)));
     text(712, 398, 32, Y, VEHICLE[b]);
-    text(1212, 402, 24, DIM, b >= FIRST_CYCLE ? "Light cycle" : "Car", 2);
+    text(1212, 402, 24, DIM, b < FIRST_CYCLE ? "Car" : b < FIRST_ODD ? "Light cycle" : "One of a kind", 2);
     static const char* const NAMES[4] = {"Top speed", "Acceleration", "Grip", "Drift boost"};
     const Stats& st = STATS[b];
     const float val[4] = {(st.top - .95f) / .1f, (st.accel - .75f) / .45f, (st.grip - .82f) / .3f, (st.drift - .92f) / .18f};

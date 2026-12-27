@@ -23,7 +23,7 @@ struct Chunk {
     const Version& at(float distance) const { return version[distance > ROUGH && version[1].mesh.count]; }
 };
 // What moves in the background. It is only there to be looked at
-enum PropKind : uint8_t { PR_DRONE, PR_HAULER, PR_RAY, PR_SHARD, PR_ROBOT, PR_ARMS, PR_GEAR, PR_CRANE, NUM_PROPS };
+enum PropKind : uint8_t { PR_DRONE, PR_HAULER, PR_RAY, PR_SHARD, PR_ROBOT, PR_ARMS, PR_GEAR, PR_CRANE, PR_BLOCKS, PR_CRITTER, PR_TOP, NUM_PROPS };
 struct Mover {
     PropKind kind;
     bool flies;                     // along the road through the air, or on its own spot

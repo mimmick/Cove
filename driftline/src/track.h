@@ -1,10 +1,10 @@
-// The eight tracks. Each is a short list of corners, from which everything else is made:
+// The sixteen tracks. Each is a short list of corners, from which everything else is made:
 // the road, its walls, what you collide with, what you see and the line the bots drive.
 #pragma once
 #include "common.h"
 #include <vector>
 
-constexpr int NUM_TRACKS = 8, NUM_CUPS = 2, LAPS = 3;
+constexpr int NUM_TRACKS = 16, NUM_CUPS = 4, LAPS = 3;
 
 enum TrackFlag : uint8_t {
     TF_MAG = 1,      // gravity points into the road, whichever way up it is
@@ -68,7 +68,18 @@ enum HazardKind : uint8_t {
     HZ_ROTOR,    // a hub with three long arms that sweep round just above the road
     HZ_SLIDER,   // a wide ramp that rides from one side of the road to the other
     HZ_RING,     // a broken ring that turns round the whole road. It only looks dangerous
+    HZ_LIFT,     // a ramp on a piston: it shoots up out of the road, waits, and sinks back
+    HZ_FLAP,     // a wide plate that swings up on a hinge, like half a drawbridge
+    HZ_TILT,     // a long deck that rocks from side to side, with a lip at its end
+    HZ_FLOAT,    // the same deck, adrift in a gap: it goes up and down and from side to side
+    HZ_HAMMER,   // a weight on a long arm that swings across the road
+    HZ_WIPER,    // three arms that turn in a slot across the road, and come down on one side after the other
+    HZ_DIE,      // a cube as high as a truck that tumbles from one side to the other
+    HZ_BALL,     // it bounces its way across, and there is room under it when it is up
+    NUM_HAZARDS
 };
+constexpr bool platform(HazardKind k) { return k == HZ_SLIDER || (k >= HZ_LIFT && k <= HZ_FLOAT); }  // what cars can stand on
+
 // What the traffic looks like
 enum Look : uint8_t {
     LK_TRAIN,    // an engine and two wagons
@@ -76,11 +87,29 @@ enum Look : uint8_t {
     LK_RAMP,     // a car carrier with a ramp at the back: there is something on top for whoever drives up
     LK_SERVER,   // a server on the move
     LK_COURIER,  // a small one with something in tow
+    LK_ROLLER,   // one enormous wheel, and nothing else
+    LK_STRIDER,  // it walks on two rows of stilts, with room to drive through underneath
+    LK_SWARM,    // four little ones that weave about behind each other
     NUM_LOOKS
 };
 struct Build { int parts; float len, w, h, apart; };  // half the length and width of one part, its height, and from one part to the next
 constexpr float BIG = 1.48f;  // the machines are modelled at a car's scale and stand on the road this much larger
-constexpr Build BUILDS[NUM_LOOKS] = {{3, 150 * BIG, 105 * BIG, 190 * BIG, 345 * BIG}, {2, 170 * BIG, 115 * BIG, 215 * BIG, 385 * BIG}, {1, 520 * BIG, 190 * BIG, 115 * BIG, 0}, {1, 215 * BIG, 135 * BIG, 300 * BIG, 0}, {1, 105 * BIG, 85 * BIG, 125 * BIG, 0}};
+constexpr Build BUILDS[NUM_LOOKS] = {{3, 150 * BIG, 105 * BIG, 190 * BIG, 345 * BIG}, {2, 170 * BIG, 115 * BIG, 215 * BIG, 385 * BIG}, {1, 520 * BIG, 190 * BIG, 115 * BIG, 0}, {1, 215 * BIG, 135 * BIG, 300 * BIG, 0}, {1, 105 * BIG, 85 * BIG, 125 * BIG, 0},
+    {1, 150 * BIG, 80 * BIG, 300 * BIG, 0}, {1, 200 * BIG, 240 * BIG, 330 * BIG, 0}, {4, 62 * BIG, 58 * BIG, 72 * BIG, 215 * BIG}};
+constexpr float LEGROOM = 150 * BIG;  // half the room between a strider's legs
+// What cars can drive over that moves: a ramp, a deck, and a lip that throws them off over its front. How high it is at four
+// places along it, and half its width
+struct Deck {
+    float w, x[4], z[4];
+    float top(float at) const {
+        if (at < x[0] || at > x[3]) return 0;
+        const int j = at < x[1] ? 0 : at < x[2] ? 1 : 2;
+        return z[j] + (z[j + 1] - z[j]) * (at - x[j]) / (x[j + 1] - x[j]);
+    }
+};
+constexpr Deck DECKS[3] = {{190 * BIG, {-520 * BIG, -70 * BIG, 330 * BIG, 520 * BIG}, {0, 115 * BIG, 115 * BIG, 165 * BIG}},  // a car carrier, a slider and a lift
+                           {640, {-800, -300, 200, 640}, {0, 72, 150, 232}},                                                  // a flap
+                           {430, {-980, -280, 420, 760}, {-110, 95, 95, 128}}};                                               // what rocks or floats. Its foot stays under the road however it leans
 struct Hazard {
     HazardKind kind;
     float s, lat, w, len, h;
@@ -92,9 +121,11 @@ struct Hazard {
     static constexpr int CELLS = 8, WINDOWS = 3;  // of a worm, and of a set of pop-ups
     static constexpr float GATE = 300;            // half the width of the gap in a firewall
     int parts() const { return kind == HZ_WORM ? CELLS : kind == HZ_POPUP ? WINDOWS : kind == HZ_TANKER ? BUILDS[look].parts : 1; }
-    // The top of a car carrier: a ramp, a deck, and a lip that throws cars off over its front. How high it is x in front of its middle
-    static constexpr float DECK = 115 * BIG, LIP = 165 * BIG, UP = -520 * BIG, FLAT = -70 * BIG, KICK = 330 * BIG, END = 520 * BIG;
-    static float deck(float x) { return x < UP || x > END ? 0 : x < FLAT ? DECK * (x - UP) / (FLAT - UP) : x < KICK ? DECK : lerpf(DECK, LIP, (x - KICK) / (END - KICK)); }
+    static constexpr float DECK = 115 * BIG, UP = -520 * BIG, END = 520 * BIG;                           // of a car carrier
+    static constexpr float PIVOT = 1300, SWING = 1150, SINK = 262;  // where a hammer hangs, how long its arm is, and how far down a lift goes
+    bool rides() const { return kind == HZ_TANKER || platform(kind); }                                   // it is somewhere else all the time
+    bool carries() const { return platform(kind) || (kind == HZ_TANKER && look == LK_RAMP); }            // and cars can drive up it
+    int deck() const { return kind == HZ_FLAP ? 1 : kind == HZ_TILT || kind == HZ_FLOAT ? 2 : 0; }        // which of the DECKS it is
     float apart() const { return BUILDS[look].apart; }
     static constexpr float ARM = 34;              // half the width of a rotor's arm
     static float arm(float along, float across) { // how far a place is from the nearest arm of a rotor, measured from its hub
@@ -170,7 +201,7 @@ struct Track {
     std::vector<Hazard> hazards;
     std::vector<Cube> cubes;             // Mystery Boxes
     std::vector<Cube> data;              // Data Acceleration Modules
-    static constexpr int MAX_DATA = 96, CARRIERS = 10;
+    static constexpr int MAX_DATA = 96, CARRIERS = 14;
     std::vector<Cut> cuts;
     // The two rails that the traffic runs on, with the race and against it, all the way round. They lead past
     // whatever stands on the road, or over it

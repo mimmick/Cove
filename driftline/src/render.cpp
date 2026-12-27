@@ -380,7 +380,7 @@ uint32_t rainbow(float t) {
 
 void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float time) {
     if (!seen(k.pos, 190)) return;
-    const bool far = dist > 1500, cycle = k.body >= FIRST_CYCLE;
+    const bool far = dist > 1500, cycle = slim(k.body);
     uint32_t tint = COLOURS[colour].paint;
     if (k.charge > 0) tint = rainbow(time * 14);
     else if (k.slow > 0) tint = int(time * 18) % 3 ? 0x4a3a78 : 0xb79bff;
@@ -409,7 +409,7 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
     auto wheel = [&](V3 lp, float rad, float wide, bool hoop, bool front, float side) {
         Basis b = car;
         if (front) { b.f = car.f * cosf(k.steer) + car.r * sinf(k.steer); b.r = car.r * cosf(k.steer) - car.f * sinf(k.steer); }
-        const bool turned = !cycle && side < 0;  // a car's wheel has one good side, and is turned round to show it
+        const bool both = k.body >= FIRST_CYCLE, turned = !both && side < 0;  // a car's wheel has one good side, and is turned round to show it
         if (turned) { b.f = -b.f; b.r = -b.r; }
         const float a = k.roll * (turned ? -15 : 15) / rad, cs = cosf(a), sn = sinf(a);
         const V3 f = b.f * cs - b.u * sn, u = b.u * cs + b.f * sn;
@@ -422,9 +422,17 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
         }
         const float s = rad / 15;
         b.r = b.r * wide * (1 / s) * 1.f;
-        draw(hoop ? far ? garage.hoopFar : garage.hoop : cycle ? far ? garage.fullWheelFar : garage.fullWheel : far ? garage.wheelFar : garage.wheel, at, b, CAR_SCALE * s, tint, 0, .74f, .44f);
+        draw(hoop ? far ? garage.hoopFar : garage.hoop : both ? far ? garage.fullWheelFar : garage.fullWheel : far ? garage.wheelFar : garage.wheel, at, b, CAR_SCALE * s, tint, 0, .74f, .44f);
+        if (wide > 1.6f && !far && k.body >= FIRST_ODD) draw(garage.bars, at, b, CAR_SCALE * s, tint, 0, .74f, .44f);
     };
     if (level == 2) {  // its wheels are part of it
+    } else if (k.body >= FIRST_ODD) {
+        for (const OddWheel& o : ODD[k.body - FIRST_ODD]) {
+            if (!o.rad) break;
+            const int w = o.front ? 0 : 2;
+            const float up = o.y == 0 ? (k.wheel[w] + k.wheel[w + 1]) * .5f : k.wheel[w + (o.y > 0)];
+            wheel({o.x, o.y, o.rad - 17 + up}, o.rad, o.wide, o.hoop, o.front, o.y == 0 ? o.front ? 1.f : -1.f : o.y > 0 ? 1.f : -1.f);
+        }
     } else if (cycle) {
         const CycleWheels& c = CYCLES[k.body - FIRST_CYCLE];
         wheel({c.frontX, 0, c.frontRad - 17 + (k.wheel[0] + k.wheel[1]) * .5f}, c.frontRad, c.frontWide, c.hoop, true, 1);
@@ -444,6 +452,7 @@ void drawKart(const Kart& k, const Sway& sway, int colour, float dist, float tim
         b.f = b.f * (big * (1 + .22f * sinf(time * 71) + .12f * sinf(time * 113)));  // flicker
         b.r = b.r * (k.free > 0 ? 1.15f : 1); b.u = b.u * (k.free > 0 ? 1.15f : 1);
         draw(garage.flame, seat + body.f * n.x + body.r * n.y + body.u * n.z, b, CAR_SCALE, tint, 0, 1, 0);
+        if (k.body == FIRST_ODD) draw(garage.flame, seat + body.f * n.x - body.r * n.y + body.u * n.z, b, CAR_SCALE, tint, 0, 1, 0);  // one on each side
         if (k.body == 9 || k.body == 7)  // the exhausts beside it
             for (float s : {-1.f, 1.f}) draw(garage.flame, seat + body.f * (-54.f) + body.r * (s * (k.body == 9 ? 13.f : 22.5f)) + body.u * (k.body == 9 ? 31.f : -1.f), b, CAR_SCALE * .6f, tint, 0, 1, 0);
     }
@@ -585,11 +594,19 @@ void lightWall(const LightWall& w, const Kart& c, const Camera& cam, uint32_t rg
         if (row <= 0) break;
     }
 }
+// A little cube that is always seen from its corner: three of its sides, in three shades
+void cube(V3 o, float z, uint32_t color, const Camera& cam) {
+    const V3 x = cam.rot.r * (z * 1.05f), y = cam.rot.u * (z * .6f), h = cam.rot.u * (z * 1.2f);
+    const uint32_t al = color & 0xff000000u, lo = al | (color >> 1 & 0x7f7f7f), mid = al | ((color >> 1 & 0x7f7f7f) + (color >> 2 & 0x3f3f3f)), hi = al | ((color >> 1 & 0x7f7f7f) + 0x7f7f7f);
+    dquad(o, o + x + y, o + h, o - x + y, hi);
+    dquad(o, o - x + y, o - x - y, o - h, mid);
+    dquad(o, o - h, o + x - y, o + x + y, lo);
+}
 void trail(const Trail& t, const Kart& c, const Camera& cam, uint32_t neon) {
     constexpr int N = Trail::N + 1;
     V3 p[N];
     uint8_t on[N];
-    const V3 now = c.pos - c.rot.f * 34 - c.rot.u * 12, side = c.rot.r * (c.body >= FIRST_CYCLE ? 9 : 33);
+    const V3 now = c.pos - c.rot.f * 34 - c.rot.u * 12, side = c.rot.r * (slim(c.body) ? 9 : 33);
     on[0] = uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drift && c.onGround ? 4 : 0));
     uint8_t any = on[0];
     for (int i = 1; i < N; i++) any |= on[i] = t.on[(t.head - i + Trail::N) % Trail::N];
@@ -641,13 +658,13 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
         const V3 f = norm(k.rot.f - u * dot(k.rot.f, u)), s = cross(u, f);
         const uint32_t c = k.drift ? TIER[k.tier] : k.charge > 0 ? rainbow(time * 14) : neon;
         glow(at, f * 140, s * 118, n, c, int((k.drift ? 170 : 130) * near));
-        disc(at + u, f * 72, s * (k.body >= FIRST_CYCLE ? 30 : 50), n, rgba(C_INK, int(130 * near)));
+        disc(at + u, f * 72, s * (slim(k.body) ? 30 : 50), n, rgba(C_INK, int(130 * near)));
     }
     // A drift: its colour burns round both rear wheels and three lamps across the tail fill up one after another, so that
     // how far it has got is there to see from behind
     if (sway.built > .02f && k.gone <= 0) {
         const int full = int(sway.built);
-        const float part = sway.built - full, beat = .85f + .15f * sinf(time * 40), wide = k.body >= FIRST_CYCLE ? 0.f : 34.f;
+        const float part = sway.built - full, beat = .85f + .15f * sinf(time * 40), wide = slim(k.body) ? 0.f : 34.f;
         const uint32_t c = TIER[full];
         const Basis b = k.rot;
         for (float e : {-1.f, 1.f}) {
@@ -662,8 +679,8 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
                 dtri(at + n, at - n, at + d * l, rgba(j & 1 ? C_WHITE : c, 225));
             }
         }
-        const float w = k.body >= FIRST_CYCLE ? 13 : 19;
-        const bool cycle = k.body >= FIRST_CYCLE;
+        const float w = slim(k.body) ? 13 : 19;
+        const bool cycle = slim(k.body);
         const Basis l = sway.posed(k.rot, cycle ? sway.lean : sway.lean * .12f);  // the lamps are on the car, and lean with it
         const V3 tail = k.pos - l.f * 74 + l.u * 34 - (cycle ? k.rot.r * (17 * sinf(sway.lean)) : V3());
         for (int j = 0; j < 3; j++) {
@@ -719,7 +736,7 @@ void aura(const Kart& k, const Sway& sway, const Racer& r, const Track& t, const
             lightPane(p, k.rot.u, q, k.rot.u, 0, -95 - 14 * sinf(time * 17 + i * 2), neon, h, h, 170, 0);
         }
         for (float x : {50.f, -36.f}) for (float s : {-1.f, 1.f}) {
-            const V3 at = k.pos + k.rot.f * x + k.rot.r * (s * (k.body >= FIRST_CYCLE ? 0 : 46)) - k.rot.u * 16;
+            const V3 at = k.pos + k.rot.f * x + k.rot.r * (s * (slim(k.body) ? 0 : 46)) - k.rot.u * 16;
             glow(at, cam.rot.r * (46 * h), cam.rot.u * (46 * h), 8, neon, int(130 * h));
             glow(at, cam.rot.r * (16 * h), cam.rot.u * (16 * h), 6, C_WHITE, int(255 * h));
         }
@@ -853,7 +870,7 @@ void gfx::prepare() {
         buildItems(b);
         buildGarage(b, garage);
         modelPack = Pack();
-        for (Mesh* m : {&mBox, &mBoxFar, &mBoxDot, &mModule, &mModuleMid, &mModuleFar, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.fullWheel, &garage.fullWheelFar, &garage.hoop, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
+        for (Mesh* m : {&mBox, &mBoxFar, &mBoxDot, &mModule, &mModuleMid, &mModuleFar, &mDisc, &mSeeker, &mGlitch, &mPurge, &garage.wheel, &garage.wheelFar, &garage.fullWheel, &garage.fullWheelFar, &garage.hoop, &garage.bars, &garage.hoopFar, &garage.flame}) *m = modelPack.add(b, *m);
         for (auto& level : garage.body) for (Mesh& m : level) m = modelPack.add(b, m);
     });
 }
@@ -1070,16 +1087,18 @@ void gfx::scene(const Scene& sc) {
 
     auto traffic = [&] {
         for (const Hazard& z : t.hazards) {
-            if (z.kind != HZ_TANKER && z.kind != HZ_SLIDER) continue;
+            if (z.kind != HZ_TANKER && z.kind != HZ_SLIDER) continue;  // the other platforms have models of their own
             for (int j = 0; j < z.parts(); j++) {
                 const Race::Danger d = race.danger(z, s.clock, j);
                 const float up = race.there(z);
                 const Look look = z.kind == HZ_SLIDER ? LK_RAMP : z.look;
                 if (up <= .02f || !seen(d.pos, z.len + 380) || len(d.pos - cam.pos) > fminf(reach, 30000)) continue;
                 const V3 in = cam.pos - d.pos;  // never from the inside, which a crash can bring the camera to
-                if (look != LK_RAMP && fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30) continue;
+                if (look != LK_RAMP && look != LK_STRIDER && fabsf(dot(in, d.rot.f)) < z.len + 60 && fabsf(dot(in, d.rot.r)) < z.w + 40 && dot(in, d.rot.u) < z.h + 30) continue;
                 Basis b = d.rot; b.u = b.u * up;
-                draw(world.traffic[look][j > 0], d.pos, b, BIG, 0, 0, .8f, .3f);
+                V3 at = d.pos;
+                if (look == LK_ROLLER) { at += d.rot.u * (z.len * up); b.f = turn(d.rot.f, d.rot.r, fmodf(s.clock * tempo * fabsf(z.period) / z.len, 2 * float(M_PI))); b.u = cross(b.f, d.rot.r); }
+                draw(world.traffic[look][j > 0 && z.look != LK_SWARM], at, b, BIG, 0, 0, .8f, .3f);
             }
         }
     };
@@ -1113,6 +1132,9 @@ void gfx::scene(const Scene& sc) {
             if (size <= .02f || far > reach || !seen(at, 1900 * m.size)) continue;
             switch (m.kind) {
             case PR_RAY: b.u = b.u * (.35f + .75f * sinf(time * 2.3f + m.phase * 30)); if (fabsf(len(b.u)) < .05f) b.u = V3(0, 0, .05f); break;
+            case PR_BLOCKS: { const float q = floorf(time * .8f + m.phase * 9), a = (q + smooth(clampf((time * .8f + m.phase * 9 - q) * 3, 0, 1))) * float(M_PI) / 2; b.r = turn(b.r, b.f, a); b.u = cross(b.f, b.r); break; }  // a quarter turn at a time
+            case PR_CRITTER: { const float a = int(time * 2.2f + m.phase * 9) & 1 ? .16f : -.16f; b.r = turn(b.r, b.f, a); b.u = cross(b.f, b.r); break; }
+            case PR_TOP: { const V3 up = norm(b.u + b.f * (.16f * sinf(time * 1.3f + m.phase * 9)) + b.r * (.16f * cosf(time * 1.3f + m.phase * 9))); b.f = turn(norm(cross(b.r, up)), up, time * 5 * m.speed); b.u = up; b.r = cross(up, b.f); break; }
             case PR_SHARD: b.f = turn(b.f, norm(V3(.3f, .5f, 1)), time * .7f); b.r = turn(b.r, norm(V3(.3f, .5f, 1)), time * .7f); b.u = cross(b.f, b.r); break;
             case PR_GEAR: b.r = turn(b.r, b.f, time * .5f * m.speed); b.u = cross(b.f, b.r); break;
             case PR_CRANE: { const float a = 1.3f * sinf(time * .22f * m.speed + m.phase * 6); b.f = turn(b.f, b.u, a); b.r = cross(b.u, b.f); break; }
@@ -1134,7 +1156,7 @@ void gfx::scene(const Scene& sc) {
         if (up <= .02f) continue;
         for (int j = 0; j < z.parts(); j++) {
             const Race::Danger d = race.danger(z, s.clock, z.kind == HZ_FIREWALL ? 0 : j);
-            if (!seen(d.pos + d.rot.u * 300, z.kind == HZ_RING ? 2600 : z.kind == HZ_FIREWALL ? 1700 : z.kind == HZ_ROTOR ? 1100 : 900) || len(d.pos - cam.pos) > reach) continue;
+            if (!seen(d.pos + d.rot.u * 300, z.kind == HZ_RING ? 2600 : z.kind == HZ_FIREWALL ? 1700 : z.kind == HZ_ROTOR || z.kind >= HZ_LIFT ? 1250 : 900) || len(d.pos - cam.pos) > reach) continue;
             Basis b = d.rot;
             V3 at = d.pos;
             float size = 1;
@@ -1145,6 +1167,7 @@ void gfx::scene(const Scene& sc) {
             case HZ_WORM: b.f = turn(b.f, b.u, s.clock * 2.4f + j); b.r = cross(b.u, b.f); size = (j ? 1.f - .045f * j : 1.35f) * (1 + .07f * sinf(s.clock * 9 - j)); break;
             case HZ_POPUP: if (d.h <= 0) continue; b.u = b.u * d.h; break;  // it grows out of its slot, so that nothing hangs out under the road
             case HZ_TROJAN: if (race.lure[i % 64] > 0) continue; break;
+            case HZ_LIFT: case HZ_FLAP: if (d.h <= .02f) continue; break;  // down in the road
             default: break;
             }
             if (up < 1) { b.u = b.u * up; }  // it rises out of the road when its lap comes, and sinks back
@@ -1288,7 +1311,7 @@ void gfx::scene(const Scene& sc) {
             if (fabsf(run) < 40) continue;
             const uint32_t c = run > 0 ? 0x5cffe0 : 0xff5a3c;
             for (int j = 0; j < n; j++) {
-                const float at = fmodf(j / float(n) + s.clock * run * TEMPO / f.len + 64, 1), x = f.s + 60 + (f.len - 240) * at, d = run > 0 ? 1 : -1;
+                const float at = fmodf(j / float(n) + s.clock * run * tempo / f.len + 64, 1), x = f.s + 60 + (f.len - 240) * at, d = run > 0 ? 1 : -1;
                 const Sample a = t.on(f.way, x + (d > 0 ? 0 : 130)), b = t.on(f.way, x + (d > 0 ? 130 : 0));
                 const uint32_t col = rgba(c, int(235 * fminf(1, 6 * fminf(at, 1 - at))));
                 for (float e : {-1.f, 1.f}) {
@@ -1360,7 +1383,7 @@ void gfx::scene(const Scene& sc) {
     }
     for (size_t n = 0; n < t.hazards.size(); n++) {
         const Hazard& z = t.hazards[n];
-        if (z.kind == HZ_RING || race.there(z) < .3f) continue;
+        if (z.kind == HZ_RING || z.kind == HZ_FLOAT || race.there(z) < .3f) continue;
         if (z.kind == HZ_TANKER || z.kind == HZ_SLIDER) {  // its lamps on the road
             for (int j = 0; j < z.parts(); j++) {
                 const Race::Danger d = race.danger(z, s.clock, j);
@@ -1384,6 +1407,14 @@ void gfx::scene(const Scene& sc) {
             const V3 low = d.pos + d.rot.u * 7;
             switch (z.kind) {
             case HZ_PRESS: glow(low, d.rot.f * (z.len * 1.1f), d.rot.r * (z.w * 1.5f), 12, 0xff6a2a, int(200 * (1 - d.h * .8f))); break;
+            case HZ_HAMMER: case HZ_DIE: case HZ_BALL: {  // where it is above the road
+                const float r = z.kind == HZ_HAMMER ? z.w : z.len, near = 1 - clampf((d.h - r) / 700, 0, .8f);
+                glow(t.surface(k, d.lat) + k.u * 9, k.f * (r * 1.6f), k.r * (r * 1.6f), 12, z.kind == HZ_BALL ? 0xffa83d : 0xff3a4a, int(210 * near));
+                break;
+            }
+            case HZ_LIFT: case HZ_FLAP:  // it lights up a moment before it comes
+                if (const Race::Danger e = race.danger(z, s.clock + .7f); e.h > d.h || d.h > .6f) { const Sample q = t.on(z.way, z.s + DECKS[z.deck()].x[0]); glow(t.surface(q, z.lat) + q.u * 9, q.f * 160, q.r * DECKS[z.deck()].w, 10, z.kind == HZ_FLAP ? 0x55e6ff : 0xffd21f, d.h > .6f || beat & 1 ? 170 : 60); }
+                break;
             case HZ_SWEEPER: glow(low, d.rot.f * 330, d.rot.r * 330, 12, 0xff3a4a, 130); break;
             case HZ_ROTOR:
                 glow(low, d.rot.f * 330, d.rot.r * 330, 12, 0xff7a1a, 100);
@@ -1510,6 +1541,22 @@ void gfx::scene(const Scene& sc) {
             }
             continue;
         }
+        if (q.boom) {
+            // The cone of air round a car that breaks through, in cubes: three rings, each wider and further back than the last.
+            // Every cube keeps to a grid, so the cone grows in steps
+            const float k = q.t / Shock::LIFE, go = 1 - (1 - k) * (1 - k) * (1 - k), cell = q.size * .05f;
+            const V3 x = norm(cross(V3(0, 0, 1), q.n)), y = cross(q.n, x);
+            for (int ring = 0; ring < 3; ring++) {
+                const int n = 16 + ring * 6;
+                const float r = 40 + q.size * go * (.45f + .3f * ring), back = q.size * (ring * .32f * (.4f + go) - .1f), z = cell * (1.1f - .12f * ring) * fminf(1, (1 - k) * 1.8f);
+                const uint32_t c = rgba(ring == 0 ? C_WHITE : ring == 1 ? mix(q.color, 0xffffff, .45f) : q.color, int(255 * fminf(1, (1 - k) * 2.2f)));
+                for (int j = 0; j < n; j++) {
+                    const float w = (j + .5f * (ring & 1)) * 2 * float(M_PI) / n, loose = r * (1 + .10f * float((j * 7 + ring * 3) % 5 - 2) * k);
+                    cube(q.at - q.n * back + x * (floorf(cosf(w) * loose / cell + .5f) * cell) + y * (floorf(sinf(w) * loose / cell + .5f) * cell), z, c, cam);
+                }
+            }
+            continue;
+        }
         const float k = q.t / Shock::LIFE, go = 1 - (1 - k) * (1 - k), r = q.size * go + 30, a = 1 - k;
         const V3 x = norm(cross(q.n, fabsf(q.n.x) < .8f ? V3(1, 0, 0) : V3(0, 1, 0))), y = cross(q.n, x);
         glow(q.at, cam.rot.r * (r * .9f), cam.rot.u * (r * .9f), 14, q.color, int(95 * a));
@@ -1529,14 +1576,7 @@ void gfx::scene(const Scene& sc) {
             dquad(p.p + l, p.p + n, p.p - l, p.p - n, p.color);
             continue;
         }
-        if (z > 5) {  // near enough to be a little cube: three of its sides, in three shades
-            const V3 x = cam.rot.r * (z * 1.05f), y = cam.rot.u * (z * .6f), h = cam.rot.u * (z * 1.2f), o = p.p;
-            const uint32_t al = p.color & 0xff000000u, lo = al | (p.color >> 1 & 0x7f7f7f), mid = al | ((p.color >> 1 & 0x7f7f7f) + (p.color >> 2 & 0x3f3f3f)), hi = al | ((p.color >> 1 & 0x7f7f7f) + 0x7f7f7f);
-            dquad(o, o + x + y, o + h, o - x + y, hi);
-            dquad(o, o - x + y, o - x - y, o - h, mid);
-            dquad(o, o - h, o + x - y, o + x + y, lo);
-            continue;
-        }
+        if (z > 5) { cube(p.p, z, p.color, cam); continue; }
         const V3 a = (cam.rot.r + cam.rot.u) * z, b = (cam.rot.u - cam.rot.r) * z;
         dquad(p.p + a, p.p + b, p.p - a, p.p - b, p.color);
     }

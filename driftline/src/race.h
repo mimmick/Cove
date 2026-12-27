@@ -34,8 +34,8 @@ constexpr float UPLINK_TIME = 14;  // seconds that one carries a car, on the clo
 
 struct LightWall {
     static constexpr float LOW = -4, HIGH = 54, HIGH_CAR = 45;  // from the wheels up. A cycle leaves one, and a car two that are 15% lower
-    static constexpr float high(int body) { return body >= FIRST_CYCLE ? HIGH : HIGH_CAR; }
-    static constexpr float row(int body) { return body >= FIRST_CYCLE ? 0 : 31.f; }  // from the middle of a car to each of its rows of wheels
+    static constexpr float high(int body) { return slim(body) ? HIGH : HIGH_CAR; }
+    static constexpr float row(int body) { return slim(body) ? 0 : 31.f; }  // from the middle of a car to each of its rows of wheels
     static constexpr int N = 96, TICKS = 9;  // a post every nine ticks: more than the item needs
     struct Post { V3 p, up, r; float until = 0; uint8_t kind = 0; } post[N];  // kind: 0 none, 1 supersonic, 2 the item
     int head = 0;                            // the next post to write
@@ -50,7 +50,7 @@ struct Racer {
     float roll = 0;               // seconds until the box shows what is inside
     float shield = 0, walling = 0;  // seconds left
     float clash = 0;              // seconds until touching a light wall throws sparks again
-    float draft = 0;              // how long it has been in somebody's slipstream
+    float draft = 0;              // how long it has been in somebody's slipstream. Below 0: a rest after the last one
     float time = 0, lapStart = 0, best = 0, last = 0;  // seconds
     float back = 0;               // seconds spent going the wrong way
     float warn = 0;               // something is about to hit it: how close, 0 to 1

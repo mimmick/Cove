@@ -406,7 +406,7 @@ int main(int argc, char** argv) {
         }
         check(right == 96, "the stick and the speed pick the trick (%d of 96)", right);
         check(done >= 92 && runs == 96 && crooked < 40, "%d of %d are round before the car is down, at most %.0f degrees off, %.2f s sooner than expected", done, runs, crooked, late);
-        check(shortest > RECAST - .03f && shortest < RECAST + .15f, "the next one starts %.2f s after the last at the soonest", shortest / TEMPO);
+        check(shortest > RECAST - .03f && shortest < RECAST + .15f, "the next one starts %.2f s after the last at the soonest", shortest / tempo);
         check(most == 3 && MAX_CASTS == 3, "no jump holds more than %d tricks, however often it is pressed", most);
         check(chained >= chains * 3 / 4 && turned >= chained, "%d of %d jumps ran one trick on into another, %d followed the stick", chained, chains, turned);
         check(kinds >= 35 && jolt < 28 && fastest < .9f, "%d of %d tricks seen, at most %.0f degrees a frame and %.0f radians a second from one frame to the next", kinds, tricks::count(), fastest * 180 / float(M_PI), jolt);
@@ -842,7 +842,7 @@ int main(int argc, char** argv) {
             constexpr float HELD[4] = {.8f, 1.9f, 2.7f, 3.6f};
             alone(); physics::kart(0).body = look & 1 ? FIRST_CYCLE : 0;
             key1(RT, 1); run(1.4f); key1(LX, -1); run(.03f); key1(LT, 1); run(.25f);
-            physics::kart(0).driftTime = HELD[look / 2] * TEMPO; run(.2f, true);
+            physics::kart(0).driftTime = HELD[look / 2] * tempo; run(.2f, true);
             check(k.tier == look / 2 && int(g.sway[0].built) == look / 2, "%.1f s of drift: colour %d, %.1f of 3 on the car", HELD[look / 2] + .2f, k.tier, g.sway[0].built);
             shot("d" + std::to_string(look), 0);
             input.releaseAll();
@@ -854,7 +854,7 @@ int main(int argc, char** argv) {
                 key1(LX, i == 0 ? 1 : i == 1 ? 0 : -1); run(.3f);
                 const V3 a = norm(k.vel); const float t0 = g.race.clock, v = len(k.vel);
                 run(.1f);
-                arc[i] = k.drift < 0 ? asinf(clampf(-dot(cross(a, norm(k.vel)), k.rot.u), -1, 1)) / ((g.race.clock - t0) * TEMPO * v) : 0;
+                arc[i] = k.drift < 0 ? asinf(clampf(-dot(cross(a, norm(k.vel)), k.rot.u), -1, 1)) / ((g.race.clock - t0) * tempo * v) : 0;
                 input.releaseAll();
             }
             check(arc[0] > 0 && arc[1] > arc[0] * 2.5f && arc[2] > arc[1] * 1.7f, "a drift to the left bends with a radius of %.0f m against it, %.0f m let go, %.0f m into it", .01f / arc[0], .01f / arc[1], .01f / arc[2]);
@@ -864,7 +864,7 @@ int main(int argc, char** argv) {
             for (int i = 0; i < 4; i++) {
                 alone(); key1(RT, 1); run(1.4f); key1(LX, -1); run(.03f); key1(LT, 1); run(.25f);
                 if (!i) early = physics::kart(0).arc;
-                physics::kart(0).driftTime = LAST[i] * TEMPO - .05f; run(.03f + .05f / TEMPO);
+                physics::kart(0).driftTime = LAST[i] * tempo - .05f; run(.03f + .05f / tempo);
                 if (i == 3) { run(.2f); late = physics::kart(0).arc; }
                 const float was = len(physics::kart(0).vel); key1(LT, 0); run(.05f); gain[i] = len(physics::kart(0).vel) - was;
                 input.releaseAll();

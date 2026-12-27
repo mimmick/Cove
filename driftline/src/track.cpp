@@ -3,7 +3,7 @@
 // Samples lie so close together that what is between two of them is all but a unit long: one step towards it is exact enough
 static V3 unit(V3 v) { return v * (1.5f - .5f * dot(v, v)); }
 
-const char* const CUPS[NUM_CUPS] = {"CIRCUIT CUP", "ECLIPSE CUP"};
+const char* const CUPS[NUM_CUPS] = {"CIRCUIT CUP", "ECLIPSE CUP", "ARCADE CUP", "FINAL LEVEL CUP"};
 const TrackInfo TRACKS[NUM_TRACKS] = {
     {"Bitstream Speedway", "The drift school: three half-turns, each one long drift.", 1},
     {"Prism Harbor", "Water: a spiral, a slide with currents, and a pier with ferries.", 1},
@@ -12,7 +12,15 @@ const TrackInfo TRACKS[NUM_TRACKS] = {
     {"Voltage Foundry", "The assembly line: moving floors, presses and logic bombs.", 3},
     {"Ghost Sector", "Half-pipes in the dark, tricks off every rim, boxes that lie.", 3},
     {"Helix Tower", "One endless drift up, over the roof, and a leap off the top.", 4},
-    {"Eclipse Core", "A loop, bare bridges, a corkscrew, and pieces of the sun.", 5}};
+    {"Eclipse Core", "A loop, bare bridges, a corkscrew, and pieces of the sun.", 5},
+    {"Toybox Boulevard", "Playtime: tumbling dice, beach balls and a drawbridge.", 1},
+    {"Lava Cache", "Surf the molten light, and leap it on decks adrift.", 2},
+    {"Tilt Table", "A pinball machine from the inside. Mind the flippers.", 3},
+    {"Titan Yard", "Hammers and rising ramps, at the feet of the giants.", 3},
+    {"Cloud Save", "Islands in the air, three leaps, and hardly a wall.", 3},
+    {"Gear Grinder", "Round cog after cog, past every hand of the clock.", 4},
+    {"Wireframe Woods", "A level nobody finished: bare edges and a road up a wall.", 4},
+    {"Unbeatable", "The last level. A loop, a road on its back, and all the rest.", 5}};
 const Theme THEMES[NUM_TRACKS] = {
     {0x2a6288, 0x8a2f4a, 0x03040f, 0x14235e, 0x182a6e, 0x0d1233, 0x55e6ff, 0xffa83d, 0xffd21f, 0, 2, 0, 0},
     {0x1f7f8c, 0x3a3fa0, 0x020812, 0x10385a, 0x14446a, 0x0a1c30, 0x5cffd6, 0xb48cff, 0xff8ad8, 1, 1, 3, 1},
@@ -21,7 +29,15 @@ const Theme THEMES[NUM_TRACKS] = {
     {0x8c5a18, 0x7a2a18, 0x0a0604, 0x2a2430, 0x352d3a, 0x16121a, 0xffd21f, 0xff6a2a, 0x55e6ff, 0, 3, -4, 1},
     {0x1c5a40, 0x14384c, 0x010604, 0x102c2c, 0x153838, 0x081716, 0x7dffb2, 0x4fd0e0, 0xd9ff5c, 1, 1, -5, 2},
     {0x4a3cc0, 0xb04a9a, 0x080420, 0x261a5c, 0x30226e, 0x140d34, 0xb79bff, 0xff8ad8, 0x55e6ff, 2, 3, 2, 0},
-    {0x35206a, 0xb03a1c, 0x020104, 0x18102e, 0x20163c, 0x0c0818, 0xff7a1a, 0xe9fbff, 0xff4fa8, 3, 0, -7, 2}};
+    {0x35206a, 0xb03a1c, 0x020104, 0x18102e, 0x20163c, 0x0c0818, 0xff7a1a, 0xe9fbff, 0xff4fa8, 3, 0, -7, 2},
+    {0x3a56c8, 0xb8488a, 0x0a0628, 0x24266e, 0x2c2e80, 0x14153e, 0x3ee0ff, 0xffc22e, 0xff5fb0, 4, 2, 4, 1},
+    {0x9a3a14, 0xb8661c, 0x100406, 0x2c1a34, 0x382040, 0x3a1410, 0xff8a2a, 0xffd23f, 0x48e8ff, 5, 1, -3, 2},
+    {0x6a2ac0, 0xc03a7a, 0x0a0420, 0x221a58, 0x2c226c, 0x120e32, 0xff4fc0, 0x4ff0e0, 0xffe13f, 4, 2, 1, 0},
+    {0x2a7a86, 0xa8542a, 0x040a10, 0x1c2a44, 0x243452, 0x0f1626, 0x4fe8ff, 0xff7a2e, 0xb8ff3f, 5, 2, -6, 1},
+    {0x4a78d8, 0xd87aa0, 0x0c1040, 0x283a82, 0x324694, 0x161e4c, 0x9fe8ff, 0xffb0dc, 0xfff07a, 4, 0, 6, 0},
+    {0x8a6a1c, 0x5a2a7a, 0x0a0610, 0x2a2046, 0x362a56, 0x181228, 0xffb82e, 0xb07aff, 0x4ff0c0, 5, 2, -1, 1},
+    {0x1c7a4a, 0x1c4a8a, 0x010a08, 0x0c2430, 0x10303c, 0x081a1c, 0x6dff8a, 0x6ab8ff, 0xf2ff6a, 4, 0, -4, 2},
+    {0x7a1c5a, 0xd0481c, 0x0c0210, 0x1e1238, 0x281848, 0x120a22, 0xff3a6a, 0xffb02e, 0x5af0ff, 5, 1, 0, 2}};
 
 namespace {
 constexpr float M = 100;  // tracks are written in units of 100 uu
@@ -85,6 +101,15 @@ struct Plan {
     Risk& trojan(float at, float lat) { return risk(HZ_TROJAN, at, lat, .5f, .5f, .8f, 4, 0); }
     Risk& rotor(float at, float r, float period, float lat = 0) { return risk(HZ_ROTOR, at, lat, r, 1.25f, 1.2f, period, 0); }  // period below 0: the other way round
     Risk& slider(float at, float swing, float period, float phase) { return risk(HZ_SLIDER, at, 0, swing, 5.2f * BIG, 1.15f * BIG, period, phase); }
+    Risk& lift(float at, float lat, float period, float phase) { return risk(HZ_LIFT, at, lat, DECKS[0].w / M, DECKS[0].x[3] / M, 2.44f, period, phase); }
+    void lifts(float at, float apart, float period) { for (int j = 0; j < 3; j++) lift(at, (j - 1) * apart, period, period * j / 3); }  // three beside each other, one after another
+    Risk& flap(float at, float period, float phase) { return risk(HZ_FLAP, at, 0, 6.4f, 8, 2.32f, period, phase); }
+    Risk& tilt(float at, float period, float lat = 0) { return risk(HZ_TILT, at, lat, 4.3f, 9.8f, 1.28f, period, 0); }
+    Risk& afloat(float at, float swing, float period, float phase) { return risk(HZ_FLOAT, at, 0, swing, 9.8f, 1.28f, period, phase); }
+    Risk& hammer(float at, float period, float phase) { return risk(HZ_HAMMER, at, 0, 1.15f, 1.1f, 0, period, phase); }
+    Risk& wiper(float at, float r, float period, float lat = 0) { return risk(HZ_WIPER, at, lat, r, .5f, 0, period, 0); }  // period below 0: the other way round
+    Risk& die(float at, float swing, float period, float phase) { return risk(HZ_DIE, at, 0, swing, 1.25f, 2.5f, period, phase); }
+    Risk& ball(float at, float swing, float period, float phase) { return risk(HZ_BALL, at, 0, swing, 1.2f, 2.4f, period, phase); }
     void ring(float at, float period) { risk(HZ_RING, at, 0, 0, 1.2f, 0, period, 0); }
 };
 
@@ -219,7 +244,7 @@ Plan plan(int id) {
         // In between, so that there is always something to go for
         p.kicks(.35f); p.arc(9, .25f, 3, 5); p.dash(10.02f, 0, 3); p.dash(11.9f, -5, 3); p.arc(12, .25f, 4, 6); p.dash(12.35f, 5, 3); p.dash(19.72f, 0, 3); p.kicks(23.95f, true); p.ramp(24.42f, 0, 4);
         break;
-    default:  // Eclipse Core. The last one: a loop, waves of half-pipe, a bare bridge, a corkscrew over the void, and pieces of the sun on the road
+    case 7:  // Eclipse Core. The last one: a loop, waves of half-pipe, a bare bridge, a corkscrew over the void, and pieces of the sun on the road
         k = {K(0, 0, 0, 0, 14).wave(8, 0, 1, .15f, .75f), K(140, 0, 0, 0, 12).loop(29, 27), K(225, 27, 0, 46), K(290, 95, 4, 44).bowl(5), K(230, 180, 9, 42).bowl(5), K(270, 280, 13, 44), K(160, 310, 16, 44), K(110, 210, 18, 40), K(10, 210, 20, 40).is(TF_OPEN_L | TF_OPEN_R), K(-10, 310, 22, 42), K(-110, 300, 24, 42), K(-150, 210, 26, 44), K(-250, 200, 28, 46), K(-260, 90, 28, 46).roll(20).is(TF_MAG), K(-140, 85, 28, 0).roll(180).is(TF_MAG), K(-70, 85, 28, 0).roll(180).is(TF_MAG),
              K(60, 85, 18, 36).roll(372), K(60, 165, 14, 36), K(10, 165, 15, 0).is(TF_GAP), K(-17, 165, 11, 0, 15), K(-160, 115, 6, 36), K(-285, 60, 3, 40).bowl(5), K(-275, 0, 0, 30).bowl(4).wave(-13), K(-120, 0, 0, 0, 14).wave(0, 3, 1, 0, .7f)};
         // Paths: a wall outside the last wave, and a crown above the bridges
@@ -236,6 +261,153 @@ Plan plan(int id) {
         p.sweeper(6.55f, 8, 3.6f, 0); p.sweeper(12.2f, 8, 3.8f, 1); p.rotor(22.35f, 8, 6.5f); p.sweeper(23.25f, 8, 3.4f, 0); p.corrupt(19.5f, 0, 5, 7, 4.4f, 0);
         // In between, so that there is always something to go for
         p.kicks(.3f); p.ramp(1.3f, 0, 4); p.dash(4.24f, 0, 3); p.dash(8.98f, 0, 3); p.arc(13, .25f, 3, 5); p.dash(13.9f, 0, 3); p.dash(15.25f, 0, 3); p.dash(15.7f, 0, 3); p.kicks(19.72f, true); p.dash(20, 0, 3); p.kicks(22.7f);
+        break;
+    case 8:  // Toybox Boulevard. Playtime: dice, beach balls and a drawbridge, on wide roads that cross over the start
+        k = {K(0, 0, 0, 0, 15).wave(9, 0, 1, .2f), K(150, 0, 0, 0, 14.5f), K(290, 15, 0, 58).bowl(4), K(250, 150, 3, 54).bowl(4), K(125, 112, 7, 50), K(62, -118, 13, 56), K(-82, -108, 11, 44), K(-130, -215, 9, 48), K(0, -272, 7, 62), K(125, -196, 5, 50),
+             K(242, -262, 4, 48).bowl(3), K(172, -348, 3, 44), K(-60, -345, 1, 0).wave(-12), K(-268, -318, 0, 60).bowl(4), K(-292, -140, 0, 90), K(-268, 0, 0, 56).bowl(4), K(-140, 0, 0, 0, 14.5f).wave(-10, 0, 1, 0, .85f)};
+        // Paths: a shelf beside the long straight, and a mouse hole
+        p.route(11.3f, 12.8f, -1, {{11.55f, -25, 0}, {11.8f, -27, 4}, {12.35f, -27, 4}, {12.6f, -25, 0}}); p.dash(.2f); p.cubes(.4f); p.ramp(.56f, 0, 3.6f); p.dash(.8f);
+        p.backdoor(6.5f, 7.55f, 1);
+        p.road();
+        // Jumps: the drawbridge, a row of pop-up ramps, and the rims
+        p.flap(11.55f, 6, 0); p.lifts(14.55f, 4.5f, 5); p.ramp(4.78f, 0, 4.2f); p.ramp(9.45f, 0, 4.2f); p.kicks(2.5f, true); p.kicks(3.55f, true); p.kicks(13.4f, true); p.kicks(15.4f, true); p.ring(4.25f, 13);
+        // Pads
+        p.zigzag(.3f, .75f, 3, 6); p.outer(1.72f, 8); p.arc(2.6f, .5f, 4, 7); p.outer(3.72f, 7); p.dash(5.5f, 0, 3).slide(6, 4.5f); p.outer(6.6f); p.arc(8, .3f, 3, 6); p.outer(9.7f, 6); p.arc(10.5f, .5f, 4, 6); p.dash(12.72f, 0, 3); p.outer(14.86f, 7); p.zigzag(16.2f, 16.7f, 3, 6);
+        // Items
+        p.cubes(.62f); p.cubes(3.4f); p.cubes(5.4f); p.cubes(8.25f); p.cubes(10.6f); p.cubes(13.6f); p.cubes(15.7f); p.charge(7.5f, 5); p.chamber(13.85f, 0, 3.4f);
+        // In the way: whatever was left lying about
+        p.die(4.48f, 7, 6.4f, 0); p.ball(8.55f, 6, 7, 0); p.die(12.3f, 7, 6.4f, 2); p.ball(16.45f, 6.5f, 6.5f, 1); p.ball(1.35f, 6, 7, 2).in(6);
+        // In between, so that there is always something to go for
+        p.kicks(.42f); p.kicks(9.05f, true); p.kicks(5.72f); p.kicks(16.8f);
+        break;
+    case 9:  // Lava Cache. Two leaps over molten light with decks adrift in it, waves to ride, and hot ground that slows whoever cuts across
+        k = {K(0, 0, 0, 0, 15).wave(-9, 0, 1, .2f), K(120, 0, 0, 0), K(245, 25, 4, 58), K(258, 138, 8, 46).bowl(4), K(152, 170, 10, 0).is(TF_GAP), K(125, 178.5f, 5, 0, 15), K(8, 216, 5, 52), K(-70, 128, 7, 48), K(-184, 158, 10, 46), K(-206, 262, 13, 42),
+             K(-305, 262, 14, 42), K(-309, 130, 13, 0).is(TF_GAP), K(-310, 101, 7.5f, 0, 15), K(-314, -70, 7, 62).wave(0, 4, 1, .1f, .9f), K(-215, -172, 5, 58).bowl(4), K(-85, -186, 4, 54), K(22, -108, 3, 48).rough(0, 6), K(-105, -78, 1, 0), K(-238, -76, 0, 37).bowl(4), K(-238, 0, 0, 37).bowl(4), K(-130, 0, 0, 0, 14)};
+        // Paths: the crest of the wave outside the long bend, and a crack in the crust
+        p.route(14.2f, 16.7f, -1, {{14.55f, -25, 0}, {15, -29, 6, 60}, {15.85f, -29, 6, 60}, {16.35f, -25, 0}}); p.dash(.22f, 0, 3); p.chamber(.4f, 0, 3.4f); p.cubes(.62f); p.dash(.75f, 0, 3);
+        p.backdoor(9.45f, 10.5f, 1, 5);
+        p.road();
+        // Jumps: a pad over the whole road before each of the two leaps, and a deck adrift in both
+        p.dash(3.66f, 0, 9); p.dash(10.62f, 0, 9); p.afloat(4.52f, 3, 7, 0); p.afloat(11.52f, 3, 7, 2); p.kicks(2.5f, true); p.kicks(14.45f, true); p.kicks(18.6f, true); p.ramp(17.55f, 0, 4.2f); p.ramp(1.4f, 0, 4.4f);
+        // Rocks that rock
+        p.tilt(20.4f, 7); p.lifts(16.55f, 4.4f, 5);
+        // Pads
+        p.zigzag(.35f, .8f, 3, 6); p.outer(1.78f, 8); p.arc(2.6f, .45f, 4, 6); p.dash(5.45f, 0, 3); p.outer(6.6f, 7); p.dash(7.5f).slide(6, 4.5f); p.arc(9.5f, .5f, 4, 6); p.dash(12.3f, 0, 3); p.dash(12.82f, 0, 3); p.outer(13.7f, 7); p.arc(15, .4f, 4, 6); p.outer(17.72f, 7); p.dash(19.6f, 0, 3);
+        // Items
+        p.cubes(.62f); p.cubes(3.35f); p.cubes(6.2f); p.cubes(8.6f); p.cubes(12.55f); p.cubes(15.45f); p.cubes(18.4f); p.charge(8.4f, 5); p.chamber(20.82f, 0, 3.6f);
+        // Hazards: hot ground, sparks that jump out of it, and what lives in there
+        p.sludge(5.75f, 6, 4, 16); p.sludge(7.3f, -6, 4, 14); p.sludge(17.2f, 6, 4, 16); p.sludge(13.5f, -5, 4, 14); p.corrupt(6.65f, 0, 5, 7, 4.4f, 0); p.corrupt(14.62f, 4, 5, 7, 4.4f, 2).in(6); p.worm(17.35f, 6, 7.5f, 0); p.ball(8.52f, 6, 6, 0); p.ball(1.72f, 6, 6.4f, 1).in(6);
+        // In between, so that there is always something to go for
+        p.kicks(.45f); p.kicks(5.35f); p.kicks(7.68f, true); p.kicks(12.95f);
+        break;
+    case 10:  // Tilt Table. A pinball machine from the inside: flippers that throw you, bowls that swallow you, and balls everywhere
+        k = {K(0, 0, 0, 0, 15).wave(8, 0, 1, .2f), K(120, 0, 0, 0), K(252, 8, 0, 56).bowl(5), K(232, 134, 5, 54).bowl(5), K(108, 92, 9, 42), K(38, 192, 12, 48), K(162, 252, 14, 48).bowl(4), K(112, 348, 15, 46).bowl(4), K(-62, 312, 14, 90), K(-212, 346, 12, 50).bowl(2.5f), K(-272, 222, 9, 54).bowl(2.5f), K(-130, 172, 6, 48), K(-152, 78, 4, 40),
+             K(-290, 96, 2, 40).bowl(4), K(-306, 0, 0, 40).bowl(4), K(-170, 0, 0, 0, 14).wave(-11, 0, 1, 0, .82f)};
+        // Paths: the rail that the ball comes in on, and the drain
+        p.route(7.22f, 9.75f, -1, {{7.6f, -25, 1}, {8.05f, -28, 9}, {8.85f, -28, 9}, {9.35f, -25, 1}}); p.dash(.2f); p.ramp(.36f, 0, 3.6f); p.cubes(.52f); p.dash(.62f, 0, 3); p.dash(.8f);
+        p.backdoor(11.45f, 12.55f, -1);
+        p.road();
+        // Jumps: flippers over half the road and more, and the rims of the bowls
+        p.flap(.66f, 5, 0); p.flap(8.42f, 5, 2); p.flap(15.35f, 5, 1); p.kicks(1.9f); p.kicks(2.5f, true); p.kicks(3.2f, true); p.kicks(6.5f, true); p.kicks(8.92f, true); p.kicks(10.2f); p.kicks(13.5f, true); p.ramp(10.62f, 0, 4.2f); p.ring(7.42f, -12);
+        // Pads: low in the bowls, to climb from
+        p.dash(.35f, 0, 3); p.outer(1.62f, 8); p.dash(2.55f, 0, 3); p.outer(3.72f, 6); p.dash(4.5f, 0, 3).slide(6, 4); p.arc(5, .25f, 3, 6); p.dash(6.52f, 0, 3); p.dash(7.75f, 0, 3); p.outer(8.8f, 7); p.dash(9.7f, 0, 3); p.outer(11.6f, 6); p.dash(12.72f, 0, 3); p.zigzag(15.6f, 15.85f, 3, 6);
+        // Items
+        p.cubes(.48f); p.cubes(2.75f); p.cubes(5.35f); p.cubes(7.3f); p.cubes(9.25f); p.cubes(11.15f); p.cubes(13.75f); p.charge(4.72f, -5); p.chamber(8.08f, 0, 3.4f);
+        // Hazards: three balls in play, bumpers, and a spinner
+        p.ball(3.6f, 6, 6, 0); p.ball(5.6f, 6, 6, 1); p.ball(10.45f, 6.5f, 6, 2); p.ball(12.45f, 6, 5.6f, 0); p.rotor(7.6f, 7.4f, 7); p.wiper(15.62f, 8, 7.5f); p.sweeper(8.72f, 8, 3.6f, 0).in(6);
+        // In between, so that there is always something to go for
+        p.kicks(.28f); p.kicks(4.35f, true); p.kicks(12.88f, true); p.kicks(15.12f);
+        break;
+    case 11:  // Titan Yard. The arena of the giants: hammers, presses and ramps that shoot up out of the ground, between feet as large as houses
+        k = {K(0, 0, 0, 0, 15).wave(-9, 0, 1, .2f), K(150, 0, 0, 0), K(293, -12, 0, 60).bowl(4), K(280, -160, 4, 60).bowl(4), K(128, -148, 9, 50), K(86, 62, 14, 100), K(149, 178, 13, 50).rough(0, 6), K(49, 268, 10, 56).bowl(4), K(-58, 186, 8, 54), K(-165, 266, 6, 52), K(-282, 228, 4, 50), K(-226, 104, 3, 46), K(-310, 60, 1, 38), K(-299, 0, 0, 34), K(-169, 0, 0, 0, 14.5f).wave(12, 0, 1, 0, .82f)};
+        // Paths: the giants' balcony, and a way between somebody's feet
+        p.route(6.25f, 7.8f, -1, {{6.55f, -25, 1}, {6.85f, -29, 7}, {7.15f, -29, 7}, {7.5f, -25, 1}}); p.chamber(.24f, 0, 3.4f); p.cubes(.48f); p.ramp(.62f, 0, 3.6f); p.dash(.8f, 0, 3);
+        p.backdoor(9.5f, 10.55f, 1, 6);
+        p.road();
+        // Jumps: ramps on pistons, three beside each other, and one after another
+        p.lifts(3.55f, 4.6f, 5); p.lifts(14.3f, 4.6f, 5); p.ramp(5.62f, 0, 4.2f); p.ramp(8.42f, 0, 4.2f); p.kicks(2.3f, true); p.kicks(2.75f); p.kicks(7, true); p.kicks(12.5f, true); p.ring(4.12f, 13);
+        // Pads
+        p.zigzag(.28f, .5f, 3, 6); p.outer(1.68f, 8); p.arc(2.5f, .5f, 4, 7); p.outer(3.78f, 7); p.dash(4.85f, 0, 3); p.outer(5.72f, 7); p.arc(7, .3f, 3, 6); p.dash(8.62f, 0, 3).slide(6, 4); p.arc(10, .3f, 3, 6); p.dash(11.5f, 0, 3); p.outer(12.4f, 6); p.zigzag(14.55f, 14.85f, 3, 6);
+        // Items
+        p.cubes(.62f); p.cubes(3.32f); p.cubes(5.3f); p.cubes(7.4f); p.cubes(9.35f); p.cubes(11.35f); p.cubes(13.45f); p.charge(8.25f, 5); p.chamber(14.72f, 0, 3.4f);
+        // Hazards: they are not trying to hit anybody. They just never look down
+        p.hammer(1.4f, 5, 0); p.hammer(4.4f, 5, 0); p.hammer(4.62f, 5, 1.25f); p.hammer(9.22f, 5.2f, 0); p.press(6.55f, -5.2f, 4, 3, 0); p.press(6.63f, 5.2f, 4, 3, 1.5f); p.die(5.45f, 7, 6.2f, 1); p.press(11.6f, 0, 4, 3.2f, 0).in(6);
+        // In between, so that there is always something to go for
+        p.kicks(.42f); p.kicks(5.15f); p.kicks(8.75f, true); p.kicks(14.88f);
+        break;
+    case 12:  // Cloud Save. Islands in the air: three leaps between them, decks that drift in between, and hardly a wall anywhere
+        k = {K(0, 0, 0, 0, 15).wave(8, 0, 1, .15f), K(99, 0, 0, 0), K(142, 0, 4, 0).is(TF_GAP), K(168, 0, -1, 0, 15), K(280, 18, 2, 56), K(261, 144, 7, 52), K(153, 118, 11, 46), K(114, 222, 15, 46), K(45, 222, 17, 0).is(TF_GAP), K(19, 222, 12, 0, 15), K(-84, 222, 13, 50).is(TF_OPEN_L), K(-96, 118, 16, 46), K(50, 84, 19, 54), K(79, -112, 21, 52).is(TF_OPEN_L | TF_OPEN_R), K(-17, -126, 21, 0), K(-47, -130, 21, 0).is(TF_GAP), K(-74, -134, 15.5f, 0, 15),
+             K(-186, -152, 13, 50).bowl(4), K(-165, -264, 10, 46), K(-277, -278, 7, 52).is(TF_OPEN_L), K(-298, -130, 3, 120), K(-282, 0, 0, 54), K(-155, 0, 0, 0, 14).wave(-12, 0, 1, 0, .82f)};
+        // Paths: a rainbow round the outside of the first bend, and a gap in the clouds
+        p.route(4.2f, 5.8f, -1, {{4.55f, -25, 0}, {4.88f, -29, 6, 60}, {5.15f, -29, 6, 60}, {5.5f, -25, 0}}); p.chamber(.3f, 0, 3.4f); p.cubes(.55f); p.dash(.68f, 0, 3);
+        p.backdoor(10.35f, 11.55f, 1);
+        p.road();
+        // Jumps: a pad over the whole road before each leap, and a deck adrift in every one of them
+        p.dash(1.55f, 0, 9); p.dash(7.62f, 0, 9); p.dash(14.4f, 0, 9); p.afloat(2.52f, 3, 7, 0); p.afloat(8.52f, 3, 7, 2); p.afloat(15.52f, 3, 7, 4); p.kicks(4.5f, true); p.kicks(17.4f, true); p.kicks(21.4f, true); p.ramp(18.5f, 0, 4.2f);
+        // The ground is not quite steady either
+        p.tilt(22.42f, 8); p.flap(12.55f, 6, 0); p.lifts(20.35f, 4.4f, 5.4f);
+        // Pads
+        p.zigzag(.35f, .8f, 3, 6); p.dash(3.4f, 0, 3); p.arc(5, .3f, 3, 6); p.outer(6.6f, 7); p.dash(9.45f, 0, 3); p.arc(11, .25f, 3, 5); p.dash(12.3f, 0, 3); p.dash(12.82f, 0, 3); p.dash(16.5f, 0, 3); p.outer(17.75f, 6); p.dash(19.55f, -4, 3); p.outer(20.7f, 7); p.zigzag(22.65f, 22.9f, 3, 6);
+        // Items
+        p.cubes(.62f); p.cubes(3.6f); p.cubes(6.45f); p.cubes(9.65f, 0, 6); p.cubes(11.6f); p.cubes(13.5f, 0, 6); p.cubes(16.7f); p.cubes(19.4f, 0, 5); p.charge(6.62f, 5); p.chamber(21.8f, 0, 3.4f);
+        // Hazards: the wind, more or less
+        p.wiper(5.55f, 8, 7.5f); p.ball(11.75f, 6, 6.5f, 0); p.wiper(18.35f, 8, -7.5f).in(6); p.sweeper(13.85f, 7, 3.8f, 0).in(5);
+        // In between, so that there is always something to go for
+        p.kicks(.45f); p.kicks(3.78f); p.kicks(7.3f, true); p.kicks(16.35f, true);
+        break;
+    case 13:  // Gear Grinder. Clockwork: the road runs round one cog after another, and every hand of the clock is out to get you
+        k = {K(0, 0, 0, 0, 15).wave(-8, 0, 1, .2f), K(115, 0, 0, 0), K(267, 0, 1, 62).bowl(4), K(269, 134, 5, 62).bowl(4), K(152, 138, 9, 58), K(99, -132, 15, 54), K(-27, -88, 16, 50), K(-58, -204, 14, 46).bowl(4), K(73, -254, 11, 50), K(19, -348, 9, 42), K(-113, -292, 7, 60), K(-214, -344, 6, 44), K(-278, -232, 5, 46), K(-170, -178, 4, 42), K(-196, -92, 3, 36), K(-285, -88, 2, 38), K(-289, 0, 0, 42).bowl(4), K(-159, 0, 0, 0, 14).wave(13, 0, 1, 0, .82f)};
+        // Paths: the rim of the first cog, and a gap in the teeth
+        p.route(1.55f, 3.78f, -1, {{1.95f, -25, 1}, {2.4f, -29, 8}, {3, -29, 8}, {3.4f, -25, 1}}); p.dash(.2f, 0, 3); p.cubes(.33f); p.chamber(.46f, 0, 3.4f); p.ramp(.64f, 0, 3.6f); p.dash(.8f, 0, 3);
+        p.backdoor(8.42f, 9.55f, -1, 6);
+        p.road();
+        // Jumps
+        p.kicks(2.4f, true); p.kicks(3.2f, true); p.kicks(6.75f, true); p.kicks(16.4f, true); p.ramp(5.5f, 0, 4.2f); p.ramp(9.62f, 0, 4.2f); p.lifts(17.32f, 4.6f, 5); p.lift(13.5f, 0, 4.6f, 0); p.ring(4.2f, 11); p.ring(4.75f, -11);
+        // Moving floors
+        p.belt(10.62f, 0, 5, 26, 800); p.belt(10.62f, -9, 3.6f, 26, -500).swap(1); p.belt(10.62f, 9, 3.6f, 26, -500).swap(1);
+        // Pads
+        p.zigzag(.35f, .8f, 3, 6); p.outer(1.7f, 8); p.arc(2.5f, .5f, 4, 7); p.outer(3.78f, 7); p.dash(4.55f, 0, 3); p.outer(5.75f, 7); p.arc(7, .28f, 3, 6); p.dash(8.5f, 0, 3).slide(6, 4); p.arc(10, .3f, 3, 6); p.arc(12, .3f, 3, 6); p.outer(13.7f, 6); p.dash(15.5f, 0, 3); p.zigzag(17.6f, 17.88f, 3, 6);
+        // Items
+        p.cubes(.62f); p.cubes(3.55f); p.cubes(5.3f); p.cubes(7.45f); p.cubes(9.7f); p.cubes(11.5f); p.cubes(13.3f); p.cubes(15.68f); p.charge(6.5f, -5); p.chamber(17.72f, 0, 3.4f);
+        // Hazards: the hands, the pendulums and the escapement
+        p.wiper(1.38f, 8.4f, 7); p.hammer(4.4f, 5, 0); p.hammer(4.62f, 5, 1.25f); p.rotor(7.62f, 7.8f, 7.5f); p.wiper(9.25f, 8, -7); p.hammer(11.38f, 5, 0); p.rotor(12.55f, 7.6f, -7.5f).in(6); p.press(14.5f, 0, 4, 3, 0);
+        // In between, so that there is always something to go for
+        p.kicks(.45f); p.kicks(8.05f, true); p.kicks(12.72f, true); p.kicks(17.12f);
+        break;
+    case 14:  // Wireframe Woods. A level that nobody has finished: bare edges, trees without leaves, a road that rides up the wall, and hills like a drawing
+        k = {K(0, 0, 0, 0, 14).wave(8, 0, 1, .2f), K(98, 0, 1, 0), K(208, -28, 4, 50), K(217, -134, 9, 46), K(312, -192, 12, 46), K(254, -294, 14, 48), K(114, -232, 15, 60).is(TF_OPEN_L | TF_OPEN_R), K(9, -292, 16, 54).is(TF_OPEN_L), K(-84, -192, 18, 50), K(-189, -264, 18, 50), K(-295, -168, 16, 56).roll(56).is(TF_MAG), K(-245, -52, 14, 0).roll(0).wave(0, 4, 1, .1f, .9f), K(-172, 114, 9, 50), K(-56, 160, 8, 46), K(-101, 264, 6, 48), K(-245, 232, 4, 56).bowl(4), K(-301, 100, 2, 90), K(-290, 0, 0, 50).bowl(4), K(-159, 0, 0, 0, 14).wave(-14, 0, 1, 0, .82f)};
+        // Paths: a treetop walk, and a way through the undergrowth
+        p.route(12.55f, 14.85f, -1, {{12.95f, -25, 1}, {13.4f, -28, 8}, {14.1f, -28, 8}, {14.5f, -25, 1}}, 5); p.dash(.2f, 0, 3); p.cubes(.36f); p.chamber(.46f, 0, 3.4f); p.dash(.75f, 0, 3);
+        p.backdoor(4.4f, 5.5f, -1);
+        p.road();
+        // Jumps: logs that rock, stumps that rise, and the rims
+        p.tilt(18.4f, 7.5f); p.lifts(16.4f, 4.4f, 5); p.kicks(2.45f, true); p.kicks(5.15f, true); p.kicks(15, true); p.kicks(17.3f, true); p.ramp(3.55f, 0, 4.2f); p.ramp(8.5f, 0, 4.2f); p.flap(11.95f, 6, 0).in(7);
+        // Pads
+        p.zigzag(.35f, .8f, 3, 6); p.outer(1.75f, 7); p.arc(2.7f, .4f, 3, 6); p.dash(5.45f, 0, 3); p.dash(6.4f, 4, 3); p.dash(7.5f, 0, 3).slide(5, 5); p.outer(8.72f, 6); p.arc(10, .28f, 4, -5); p.dash(11.5f, 0, 3); p.outer(12.75f, 6); p.arc(14, .3f, 3, 6); p.dash(15.5f, 0, 3); p.outer(16.8f, 7); p.zigzag(18.65f, 18.9f, 3, 6);
+        // Items
+        p.cubes(.62f); p.cubes(3.35f); p.cubes(5.65f); p.cubes(8.3f); p.cubes(11.3f); p.cubes(13.5f); p.cubes(15.65f); p.cubes(17.5f); p.charge(12.45f, 5); p.chamber(18.75f, 0, 3.4f);
+        // Hazards: things that swing from the trees, bugs, and ground that is not there yet
+        p.hammer(1.45f, 5.2f, 0); p.hammer(14.55f, 5.2f, 0); p.worm(5.62f, 6, 7.5f, 0).in(6); p.ball(9.5f, 6, 6.5f, 1); p.corrupt(3.3f, 5, 5, 7, 4.4f, 0); p.corrupt(8.62f, -5, 5, 7, 4.4f, 1).in(6); p.corrupt(15.6f, 4, 5, 7, 4.4f, 2); p.die(12.42f, 6.5f, 6, 0); p.popup(16.72f, 4, 0).in(5);
+        // In between, so that there is always something to go for
+        p.kicks(.45f); p.kicks(3.82f); p.kicks(13.6f, true); p.kicks(16.1f);
+        break;
+    case 15:  // Unbeatable. The last level, which nobody is supposed to finish: walls, a loop, a road on its back, a leap, and all that the others had
+        k = {K(0, 0, 0, 0, 14).wave(-8, 0, 1, .2f), K(116, 0, 0, 0), K(237, -8, 2, 56).roll(-52).is(TF_MAG), K(286, -130, 6, 62).roll(-58).is(TF_MAG), K(205, -232, 9, 50).roll(-12), K(106, -234, 10, 0, 12).loop(29, 30), K(-39, -262, 11, 0), K(-166, -256, 13, 50).bowl(4), K(-158, -140, 18, 46).roll(20).is(TF_MAG), K(-8, -135, 22, 0).roll(180).is(TF_MAG), K(37, -134, 22, 0).roll(180).is(TF_MAG), K(147, -132, 17, 40).roll(372), K(137, 112, 19, 54), K(48, 114, 18, 0).is(TF_GAP), K(19, 115, 13.5f, 0, 15),
+             K(-95, 118, 12, 50), K(-124, 244, 8, 52).bowl(2.5f), K(-280, 236, 4, 54).bowl(2.5f), K(-318, 110, 1, 110), K(-295, 0, 0, 52).bowl(4), K(-154, 0, 0, 0, 14).wave(0, 3, 1, 0, .75f)};
+        // Paths: a wall outside the last great bend, and a way behind the loop
+        p.route(15.6f, 17.75f, -1, {{15.95f, -25, 0}, {16.25f, -29, 6, 60}, {16.9f, -29, 6, 60}, {17.35f, -25, 0}}); p.dash(.2f, 0, 3); p.dash(.38f, 0, 3); p.cubes(.52f); p.dash(.68f, 0, 3);
+        p.backdoor(6.55f, 7.5f, -1, 6);
+        p.road();
+        // Jumps: the leap, with a deck adrift in it, and whatever moves
+        p.dash(12.62f, 0, 9); p.afloat(13.52f, 3, 7, 0); p.flap(6.42f, 5.5f, 0); p.lifts(20.3f, 4.6f, 5); p.lift(11.42f, 0, 4.6f, 0); p.kicks(7.1f, true); p.kicks(16.5f, true); p.kicks(17.3f, true); p.kicks(19.3f, true); p.ramp(18.45f, 0, 4.2f);
+        // Pads
+        p.dash(.55f, 0, 3); p.dash(1.6f, 0, 3); p.arc(2.5f, .5f, 4, 5); p.outer(3.7f, 6); p.dash(4.72f, 0, 3); p.dash(5.8f, 0, 3); p.outer(6.75f, 7); p.outer(7.72f, 6); p.dash(9.5f, -4, 3); p.dash(10.6f, 0, 3); p.outer(11.8f, 7); p.dash(14.4f, 0, 3); p.outer(15.6f, 7); p.dash(16.5f, 0, 3); p.outer(18.62f, 7); p.zigzag(20.55f, 20.85f, 3, 6);
+        // Items
+        p.cubes(.42f); p.cubes(3.4f); p.cubes(6.15f); p.cubes(7.5f); p.cubes(9.2f, 0, 5); p.cubes(11.25f); p.cubes(14.55f); p.cubes(17.5f); p.cubes(19.5f); p.charge(15.4f, 5); p.chamber(20.68f, 0, 3.4f); p.ring(9.45f, 10); p.ring(10.4f, -10);
+        // Hazards: one of everything
+        p.die(.72f, 7, 6, 0); p.hammer(11.65f, 5, 0); p.ball(14.7f, 6, 6, 0); p.wiper(16.35f, 7.6f, 6.5f); p.rotor(18.2f, 7.8f, 7); p.firewall(7.02f, 6, 4.6f, 0).in(6); p.sweeper(18.75f, 8, 3.6f, 0);
+        // In between, so that there is always something to go for
+        p.kicks(.3f); p.kicks(5.95f); p.kicks(14.3f, true); p.kicks(20.12f);
         break;
     }
     return p;
@@ -473,7 +645,7 @@ void Track::build(int which, bool flip) {
         for (const Put& f : pl.f)
             if (f.way < 0 && (f.kind == FT_RAMP || f.kind == FT_CHAMBER || f.kind == FT_CHARGE || f.kind == FT_SLUDGE || f.kind == FT_BELT || f.kind == FT_KICK)) level(place(f.at), place(f.at) + f.len * M, 0);
         for (const Risk& z : pl.z)
-            if (z.way < 0 && z.kind != HZ_CORRUPT && z.kind != HZ_RING && z.kind != HZ_TROJAN) { const float r = z.kind == HZ_ROTOR ? z.w * M : 300; level(place(z.at) - r, place(z.at) + r, 0); }
+            if (z.way < 0 && z.kind != HZ_CORRUPT && z.kind != HZ_RING && z.kind != HZ_TROJAN) { const float r = z.kind == HZ_ROTOR ? z.w * M : platform(z.kind) ? z.len * M : 300; level(place(z.at) - r, place(z.at) + r, 0); }
         const float step = length / count;
         for (int i = 0; i < count; i++) {
             float turned = 0;  // how far the road turns within the 28 samples around this one
@@ -876,7 +1048,12 @@ void Track::traffic() {
             case HZ_SWEEPER: past(z.s, 0, 0, 1e4f, 340); break;
             case HZ_WORM: past(z.s - z.len, 2 * z.len, 0, 1e4f, 320); break;
             case HZ_POPUP: past(z.s, 0, 0, 1e4f, 350); break;
-            case HZ_SLIDER: past(z.s - z.len, 2 * z.len, 0, 1e4f, 330); break;
+            case HZ_SLIDER: case HZ_FLAP: case HZ_FLOAT: past(z.s - z.len, 2 * z.len, 0, 1e4f, 330); break;
+            case HZ_LIFT: case HZ_TILT: past(z.s - z.len, 2 * z.len, z.lat, z.w, 330); break;
+            case HZ_HAMMER: past(z.s, 0, 0, 1e4f, 1420); break;
+            case HZ_WIPER: past(z.s, 0, 0, 1e4f, z.w + 120); break;
+            case HZ_DIE: past(z.s, 0, 0, 1e4f, 420); break;
+            case HZ_BALL: past(z.s, 0, 0, 1e4f, 760); break;
             case HZ_TROJAN: past(z.s, 0, z.lat, 80, 290); break;
             case HZ_PRESS: past(z.s, 0, z.lat, z.w, 1330); break;
             default: break;
@@ -888,15 +1065,16 @@ void Track::traffic() {
         }
         to = want;
     }
-    static constexpr Look WITH[6] = {LK_RAMP, LK_COURIER, LK_TRAIN, LK_RAMP, LK_SERVER, LK_RIG}, AGAINST[5] = {LK_TRAIN, LK_COURIER, LK_RIG, LK_COURIER, LK_SERVER};
+    static constexpr Look WITH[9] = {LK_RAMP, LK_COURIER, LK_STRIDER, LK_TRAIN, LK_RAMP, LK_ROLLER, LK_SERVER, LK_SWARM, LK_RIG};
+    static constexpr Look AGAINST[8] = {LK_TRAIN, LK_COURIER, LK_ROLLER, LK_RIG, LK_STRIDER, LK_COURIER, LK_SWARM, LK_SERVER};
     int room = CARRIERS, load = id;
-    for (const Hazard& z : hazards) room -= z.kind == HZ_SLIDER;
+    for (const Hazard& z : hazards) room -= platform(z.kind);
     const float clear = 14000;  // nothing is near the grid when the race starts, nor drives through it in the ten seconds before that
     for (int against = 0; against < 2; against++) {
-        static constexpr int COUNT[8] = {6, 5, 4, 11, 6, 3, 4, 4}, MEET[8] = {5, 4, 3, 9, 5, 3, 3, 3};  // Skyline Exchange is all about it
+        static constexpr int COUNT[NUM_TRACKS] = {6, 5, 4, 11, 6, 3, 4, 4, 6, 4, 5, 6, 3, 6, 4, 4}, MEET[NUM_TRACKS] = {5, 4, 3, 9, 5, 3, 3, 3, 5, 3, 4, 5, 3, 5, 3, 3};  // Skyline Exchange is all about it
         const int count = (against ? MEET : COUNT)[id];
         for (int j = 0; j < count; j++) {
-            Look look = against ? AGAINST[(j + id) % 5] : WITH[(j + id) % 6];
+            Look look = against ? AGAINST[(j + id * 3) % 8] : WITH[(j + id * 2) % 9];
             if (look == LK_RAMP && room-- <= 0) look = LK_RIG;
             const Build& b = BUILDS[look];
             const float s = clear + (length - 2 * clear) * (j + (against ? .5f : 0)) / count;
@@ -957,13 +1135,13 @@ void Track::scatter() {
             strip(-1, sample[i].s + (e - i) * length / n() * .5f, 0, 110, 3);
         }
     for (size_t j = 0; j < hazards.size(); j++)
-        if (hazards[j].kind == HZ_SLIDER)
-            for (float y : {-130.f, 130.f}) if (data.size() < MAX_DATA) { Cube c{hazards[j].s, 0, {}, {0, 0, 1}}; c.on = int8_t(j); c.off = {190, y, Hazard::DECK + 55}; data.push_back(c); }
+        if (platform(hazards[j].kind) && hazards[j].kind != HZ_LIFT && hazards[j].kind != HZ_FLAP)
+            for (float y : {-130.f, 130.f}) if (data.size() < MAX_DATA) { Cube c{hazards[j].s, 0, {}, {0, 0, 1}}; c.on = int8_t(j); c.off = {190, y, DECKS[hazards[j].deck()].top(190) + 55}; data.push_back(c); }
     auto clear = [&](float from, float to) {
         for (float s = from; s < to; s += STEP) if (at(s).flags & TF_GAP) return false;
         auto hits = [&](float s, float l) { float d = s - from; d -= length * floorf(d / length + .5f); return d < to - from && d + l > 0; };
         for (const Feature& f : features) if (f.way < 0 && hits(f.s - 200, f.len + (f.kind == FT_RAMP ? 1100 : 400))) return false;
-        for (const Hazard& z : hazards) if (z.way < 0 && hits(z.s - 500 - (z.kind == HZ_ROTOR ? z.w : z.kind == HZ_SLIDER ? z.len : 0), 1000 + (z.kind == HZ_CORRUPT ? z.len : z.kind == HZ_ROTOR ? 2 * z.w : z.kind == HZ_SLIDER ? 2 * z.len : 0))) return false;
+        for (const Hazard& z : hazards) if (z.way < 0 && hits(z.s - 500 - (z.kind == HZ_ROTOR ? z.w : platform(z.kind) ? z.len : 0), 1000 + (z.kind == HZ_CORRUPT ? z.len : z.kind == HZ_ROTOR ? 2 * z.w : platform(z.kind) ? 2 * z.len : 0))) return false;
         for (const Cube& c : cubes) if (c.way < 0 && hits(c.s - 350, 700)) return false;
         return true;
     };

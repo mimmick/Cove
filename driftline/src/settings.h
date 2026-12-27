@@ -29,8 +29,8 @@ void applyVolumes();
 
 // What has been won. By track or cup, then speed class, then 1 for mirrored
 struct Records {
-    float race[8][3][2] = {}, lap[8][3][2] = {};  // time trials, in seconds. 0: none yet
-    uint8_t cup[2][3][2] = {};                    // best place in a Grand Prix, from 1. 0: none yet
+    float race[16][3][2] = {}, lap[16][3][2] = {};  // time trials, in seconds. 0: none yet
+    uint8_t cup[4][3][2] = {};                    // best place in a Grand Prix, from 1. 0: none yet
     void load(const char* dir);
     void save() const;
 };

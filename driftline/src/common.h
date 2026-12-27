@@ -6,17 +6,19 @@
 #include <cstring>
 
 constexpr float MAX_BOOST = 100;
-// The physics works in steps of 1/120 of its own second, and its second passes TEMPO times as fast as ours. That is
+// The physics works in steps of 1/120 of its own second, and its second passes `tempo` times as fast as ours. That is
 // what makes the game fast: every speed goes up by the same factor, and a car still takes every bend, ramp and gap on
-// the same path. What moves the cars counts in TICK_DT. What a person sees on a clock or reacts to counts in REAL_DT.
+// the same path. The slower speed classes have a slower tempo, so everything on the track slows down with the cars.
+// What moves the cars counts in TICK_DT. What a person sees on a clock or reacts to counts in realDt.
 constexpr int   TICK_HZ = 120;
 constexpr float TICK_DT = 1.f / TICK_HZ;
-constexpr float TEMPO = 1.6f;
-constexpr float TICK_RATE = TICK_HZ * TEMPO;  // ticks in a real second
-constexpr float REAL_DT = 1 / TICK_RATE;
+constexpr float TEMPOS[3] = {1.25f, 1.45f, 1.6f};
+inline float tempo = TEMPOS[2], realDt = TICK_DT / TEMPOS[2];
+inline void setTempo(int speedClass) { tempo = TEMPOS[speedClass]; realDt = TICK_DT / tempo; }
 constexpr int   MAX_CARS = 16;
-constexpr int   NUM_BODIES = 10;     // Boostline's six cars, then four light cycles
-constexpr int   FIRST_CYCLE = 6;
+constexpr int   NUM_BODIES = 16;     // Boostline's six cars, four light cycles, then six oddities
+constexpr int   FIRST_CYCLE = 6, FIRST_ODD = 10;
+constexpr bool slim(int body) { return body >= FIRST_CYCLE && body <= FIRST_ODD; }  // all its wheels stand in one line, so it leans. The first oddity has only one
 
 struct V3 {
     float x = 0, y = 0, z = 0;

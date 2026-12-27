@@ -7,7 +7,7 @@ struct Particle { V3 p, v; float size, life, span; uint32_t color; V3 dash; };  
 constexpr int MAX_PARTICLES = 320;
 // Where a car has just been, for the light trails behind it
 struct Trail {
-    static constexpr int N = 24, TICKS = 3;  // one sample every three ticks: 0.6 s
+    static constexpr int N = 18, TICKS = 3;  // one sample every three ticks
     V3 p[N], side[N], up[N];
     uint8_t on[N] = {};           // 1 supersonic, 2 boosting, 4 drifting
     uint8_t tier[N] = {};
@@ -38,7 +38,7 @@ struct Sway {
         return b;
     }
 };
-struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; bool clash = false; V3 v; static constexpr float LIFE = .7f, FLASH = .3f; };  // clash: a flash of light instead of rings
+struct Shock { V3 at, n; float t = 9, size = 500; uint32_t color = 0; bool clash = false, boom = false; V3 v; static constexpr float LIFE = .7f, FLASH = .3f; };  // clash: a flash of light instead of rings. boom: a cone of voxels that a car bursts through
 constexpr int MAX_SHOCKS = 14;
 
 struct Colour { const char* name; uint32_t paint, neon; };

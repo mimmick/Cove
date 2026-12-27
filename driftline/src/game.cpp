@@ -4,8 +4,8 @@
 #include <cstdio>
 
 static constexpr int64_t SEC = 1000000000;
-static constexpr int64_t TICK_NS = int64_t(double(SEC) / TICK_RATE);
-static constexpr int MAX_CATCH_UP = int(.2f * TICK_RATE);  // 200 ms: below 5 fps the game slows down instead of freezing
+static int64_t tickNs() { return int64_t(double(SEC) * TICK_DT / tempo); }
+static int maxCatchUp() { return int(.2f / realDt); }  // 200 ms: below 5 fps the game slows down instead of freezing
 static constexpr float PI = float(M_PI), D = PI / 180, INTRO = 6;  // seconds of flying round the track before the countdown
 
 void Game::init(const char* dir, int64_t now) {
@@ -193,7 +193,7 @@ void Game::layout() {
 
 // One tick, with everything that was pressed before it ends
 void Game::next() {
-    tickTime += TICK_NS;
+    tickTime += tickNs();
     InputEvent e;
     while (input.popBefore(tickTime, e)) {
         const bool fresh = !(e.code & AXIS_FLAG) && e.value > 0 && !input.down(e);
@@ -210,7 +210,7 @@ void Game::next() {
 
 int Game::ahead(int64_t now) {
     int n = 0;
-    if (!busy) for (; tickTime + TICK_NS <= now && n < MAX_CATCH_UP; n++) next();
+    if (!busy) for (; tickTime + tickNs() <= now && n < maxCatchUp(); n++) next();
     return n;
 }
 
@@ -221,15 +221,16 @@ int Game::update(int64_t now) {
     // then show the present moment inside the newest tick, instead of trailing it by a whole tick.
     while (tickTime < now) {
         next();
-        if (++n == MAX_CATCH_UP) { tickTime = now; break; }
+        if (++n == maxCatchUp()) { tickTime = now; break; }
     }
-    alpha = clampf(1 - float(tickTime - now) / TICK_NS, 0, 1);
+    alpha = clampf(1 - float(tickTime - now) / tickNs(), 0, 1);
     frameDt = clampf(float(now - lastFrame) / SEC, 0, .1f);
     lastFrame = now;
     return n;
 }
 
 constexpr float STEER_BUILDS = .55f;  // seconds until a direction that is held steers as sharply as it can
+constexpr float CALM = .7f;           // how much of the front wheels' turn a player gets while not drifting
 
 // Turns what is held down into driving. A TV remote has only keys, and many send one at a time, so
 // with one the car accelerates by itself, holds its lane when nothing is pressed, and starts a drift when
@@ -273,25 +274,27 @@ void Game::control(int p, KartInput& c) {
     const float slant = fabsf(stick);
     if (pad.held(A_REAR) || (c.pitch > .45f && c.pitch > slant * .6f)) { me.aim = -1; me.aimFor = pad.onRemote ? .4f : .18f; }
     else if (pad.onPad && c.pitch < -.6f && -c.pitch > slant) { me.aim = 1; me.aimFor = .12f; }
-    else me.aimFor -= REAL_DT;
+    else me.aimFor -= realDt;
     c.aim = me.aimFor > 0 ? me.aim : 0;
     // The wheel answers at once with half of what is asked for, and gives the rest the longer it is held. Let go or
     // turned the other way, it starts over. A drift builds up in its own way, and gets the stick as it is
     if (k.drift || c.hop) { me.steer = stick; me.build = .5f; }
     else {
         const bool same = stick * me.steer > 0 && fabsf(stick) > .1f;
-        me.build = clampf(me.build + (same ? REAL_DT / STEER_BUILDS : -REAL_DT / .1f), 0, 1);
+        me.build = clampf(me.build + (same ? realDt / STEER_BUILDS : -realDt / .1f), 0, 1);
         const float soft = stick * lerpf(.55f, 1, fabsf(stick));  // gentle around the middle, all of it at the end
         me.steer += clampf(soft * (.5f + .5f * smooth(me.build)) - me.steer, -TICK_DT * 28, TICK_DT * 28);
     }
     c.steer = me.steer;
+    // On the ground, and not drifting or starting to. All of it is there at walking pace, to turn round with
+    if (k.onGround && !k.drift && !c.hop) c.steer *= lerpf(1, CALM, clampf(len(k.vel) / 700, 0, 1));
 
     const int way = stick > .5f ? 1 : stick < -.5f ? -1 : 0;
-    me.heldFor = way && way == me.way ? me.heldFor + REAL_DT : 0;
+    me.heldFor = way && way == me.way ? me.heldFor + realDt : 0;
     me.way = way;
     if (!help) { me.auto_ = false; return; }
     if (c.boost) me.latch = .7f;
-    else if (me.latch > 0) { me.latch -= REAL_DT; c.boost = true; }
+    else if (me.latch > 0) { me.latch -= realDt; c.boost = true; }
     if (!race.running || k.gone > 0 || k.ride > 0 || k.spin > 0) { me.auto_ = false; return; }
 
     const Track& t = race.track;
@@ -315,7 +318,7 @@ void Game::control(int p, KartInput& c) {
     const bool gap = road.flags & TF_GAP || t.road(k.at, 500).flags & TF_GAP;
     if (!me.auto_ && !c.hop && way && me.heldFor > .16f && bend * way > 1 / 4600.f && speed > 850 && k.onGround && !k.rough && !gap) { me.auto_ = true; me.driftFor = 0; }
     if (me.auto_) {
-        me.driftFor = way == (k.drift ? k.drift : way) && way ? 0 : me.driftFor + REAL_DT;
+        me.driftFor = way == (k.drift ? k.drift : way) && way ? 0 : me.driftFor + realDt;
         if (me.driftFor > .22f || gap || (k.drift && bend * k.drift < 1 / 9000.f) || k.rough) me.auto_ = false;
         else {
             c.hop = true;
@@ -341,7 +344,7 @@ void Game::tick() {
     if (!racing || (screen != SC_NONE && screen != SC_RESULT)) return;
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
-        if (k.noteTime > 0) k.noteTime -= REAL_DT;
+        if (k.noteTime > 0) k.noteTime -= realDt;
         advise(k);
     }
     // Pressing a button skips the flight round the track
@@ -363,9 +366,9 @@ void Game::tick() {
     effects();
     springs();
     if (phase == P_RACE && race.humansDone()) {
-        overTime += REAL_DT;
+        overTime += realDt;
         if (overTime > 3.4f) over();
-    } else if (phase == P_OVER) overTime += REAL_DT;
+    } else if (phase == P_OVER) overTime += realDt;
 }
 
 // Everyone at the screen is done: places, points and records are settled
@@ -420,8 +423,8 @@ void Game::springs() {
         }
         auto spring = [](float& x, float& v, float to) {
             constexpr float K = 20;  // radians a second
-            v += ((to - x) * K * K - v * .9f * K) * REAL_DT;
-            x += v * REAL_DT;
+            v += ((to - x) * K * K - v * .9f * K) * realDt;
+            x += v * realDt;
         };
         spring(w.lift, w.vLift, lift);
         spring(w.pitch, w.vPitch, pitch);
@@ -434,11 +437,11 @@ void Game::springs() {
         const float pull = c.onGround ? dot(push, side) * TICK_HZ / 2600 : in[i].steer * .3f;
         w.lean += (-clampf(pull * .5f, -.7f, .7f) - c.drift * .12f - w.lean) * .05f;
         w.air.step(c, in[i].steer, in[i].pitch, trickRng);
-        w.flair = fmaxf(0, w.flair - REAL_DT / .8f);
+        w.flair = fmaxf(0, w.flair - realDt / .8f);
         // How far a drift has got: from 0 to 3, and what it was goes out quickly afterwards
-        w.charge = fmaxf(0, w.charge - REAL_DT / .35f);
-        const float held = c.driftTime / TEMPO;
-        w.built = !c.drift ? fmaxf(0, w.built - REAL_DT * 9) : held < DRIFT_PAYS ? held / DRIFT_PAYS : held < DRIFT_MORE ? 1 + (held - DRIFT_PAYS) / (DRIFT_MORE - DRIFT_PAYS) : 2 + clampf((held - DRIFT_MORE) / (DRIFT_FULL - DRIFT_MORE), 0, 1);
+        w.charge = fmaxf(0, w.charge - realDt / .35f);
+        const float held = c.driftTime / tempo;
+        w.built = !c.drift ? fmaxf(0, w.built - realDt * 9) : held < DRIFT_PAYS ? held / DRIFT_PAYS : held < DRIFT_MORE ? 1 + (held - DRIFT_PAYS) / (DRIFT_MORE - DRIFT_PAYS) : 2 + clampf((held - DRIFT_MORE) / (DRIFT_FULL - DRIFT_MORE), 0, 1);
         // What it holds is let out behind it, and swings out of a bend
         w.tow += ((race.racer[i].item ? 1.f : 0.f) - w.tow) * (race.racer[i].item ? .06f : 1);
         w.trail += (clampf(-pull * 46 - c.drift * 30, -60, 60) - w.trail) * .05f;
@@ -464,7 +467,7 @@ void Game::burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size
     }
 }
 void Game::shock(V3 at, V3 n, float size, uint32_t color) {
-    shocks[shockNext] = {at, n, 0, size, color, false, {}};
+    shocks[shockNext] = {at, n, 0, size, color, false, false, {}};
     shockNext = (shockNext + 1) % MAX_SHOCKS;
 }
 float Game::loud(V3 p) const {  // for whoever is nearest
@@ -490,7 +493,7 @@ void Game::effects() {
             const Kart& c = cur.kart[i];
             Trail& t = trails[i];
             t.p[t.head] = c.pos - c.rot.f * 34 - c.rot.u * 12;
-            t.side[t.head] = c.rot.r * (c.body >= FIRST_CYCLE ? 9.f : 33.f);
+            t.side[t.head] = c.rot.r * (slim(c.body) ? 9.f : 33.f);
             t.up[t.head] = c.rot.u;
             t.on[t.head] = c.gone > 0 ? 0 : uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0) | (c.drift && c.onGround ? 4 : 0));
             t.tier[t.head] = c.tier;
@@ -590,8 +593,9 @@ void Game::events(const RaceEvents& e) {
             shock(f.at, up, 300, f.item ? color : 0xff4f5e);
             lit(f.car, 0xff3a4a, .6f);
             if (mine && f.by <= -2) {  // a hazard: say which
-                static const char* const N[] = {"CITY TRAFFIC", "PROCESS KILLED", "LOGIC BOMB", "BLOCKED BY FIREWALL", "WORM INFECTION", "CORRUPTED", "FATAL ERROR", "IT WAS A TROJAN", "SWEPT ASIDE"};
-                tell(f.car, 0xff6a78, "%s", N[(-2 - f.by) % 9]);
+                static const char* const N[] = {"CITY TRAFFIC", "PROCESS KILLED", "LOGIC BOMB", "BLOCKED BY FIREWALL", "WORM INFECTION", "CORRUPTED", "FATAL ERROR", "IT WAS A TROJAN", "SWEPT ASIDE", "", "", "", "", "", "", "HAMMERED", "WIPED OUT", "BAD ROLL", "BOUNCED"};
+                static_assert(sizeof N / sizeof *N == NUM_HAZARDS);
+                tell(f.car, 0xff6a78, "%s", N[(-2 - f.by) % NUM_HAZARDS]);
             }
             if (mine && f.by >= 0 && f.by != f.car) tell(f.car, 0xff6a78, "%s HIT YOU", names[f.by]);
             if (his && f.by != f.car) { tell(f.by, C_YELLOW, "YOU HIT %s", names[f.car]); audio::play(SFX_TIER, .7f); }
@@ -661,7 +665,16 @@ void Game::events(const RaceEvents& e) {
         case FX_FINISH:
             if (mine) { audio::play(race.racer[f.car].place < 3 || race.trial ? SFX_WIN : SFX_LOSE); lit(f.car, C_WHITE, .5f); shock(f.at, up, 700, C_YELLOW); }
             break;
-        case FX_DRAFT: if (mine) { audio::play(SFX_DRAFT); tell(f.car, 0x9fe8ff, "SLIPSTREAM"); } break;
+        case FX_DRAFT: {  // out of the slipstream: a sonic boom of voxels, and no words
+            audio::play(SFX_DRAFT, g);
+            if (mine) audio::play(SFX_SONIC, .6f);
+            if (g <= 0) break;
+            shock(c->pos + c->rot.f * 40, c->rot.f, mine ? 260 : 340, COLOURS[colours[f.car]].neon);
+            Shock& boom = shocks[(shockNext + MAX_SHOCKS - 1) % MAX_SHOCKS];
+            boom.boom = true;
+            boom.v = c->vel * .82f;  // the car leaves it behind little by little
+            break;
+        }
         case FX_START: audio::play(SFX_START, g); if (mine) tell(f.car, f.item ? C_YELLOW : 0x9fe8ff, f.item ? "PERFECT START" : "GOOD START"); break;
         case FX_STALL:
             audio::play(SFX_SPIN, g);
@@ -675,7 +688,7 @@ void Game::events(const RaceEvents& e) {
         Player& k = players[p];
         const Racer& r = race.racer[k.car];
         if (r.roll > 0 && tickCount % 9 == 0) audio::play(SFX_TICK);
-        if (r.warn > 0 && (k.warned -= REAL_DT) <= 0) { audio::play(SFX_WARN); k.warned = .34f - .24f * r.warn; }
+        if (r.warn > 0 && (k.warned -= realDt) <= 0) { audio::play(SFX_WARN); k.warned = .34f - .24f * r.warn; }
     }
 }
 
@@ -748,7 +761,7 @@ void Game::camera(Player& p, const Snapshot& s, float dt) {
     if (c.spin > 0) dir = speed > 250 ? c.vel : p.dir;
     if (c.onGround) dir = dir - up * dot(dir, up) + road.f * (dot(road.f, up) * .5f) ; else dir = dir - up * (dot(norm(dir), up) * .65f);
     dir = norm(dir);
-    const auto ease = [&](float k) { return p.fresh ? 1.f : 1 - expf(-dt * TEMPO * k); };
+    const auto ease = [&](float k) { return p.fresh ? 1.f : 1 - expf(-dt * tempo * k); };
     p.up = norm(p.up + (up - p.up) * ease(c.mag ? 11 : 6));
     p.dir = norm(p.dir + (dir - p.dir) * ease(c.drift ? 6 : 9));
     p.far += (clampf(speed / 2300, 0, 1.1f) + (c.boosting ? .35f : 0) - p.far) * ease(4);
@@ -862,11 +875,11 @@ void Game::world() {
     sc.race = &race;
     sc.s = blend(prev, cur, frozen ? 1 : alpha, race.cars);
     if (!frozen) {
-        for (Shock& s : shocks) { s.t += frameDt; s.at += s.v * (frameDt * TEMPO); }
+        for (Shock& s : shocks) { s.t += frameDt; s.at += s.v * (frameDt * tempo); }
         for (Particle& p : parts)
             if (p.life > 0) {
                 p.life -= frameDt;
-                p.p += p.v * (frameDt * TEMPO);
+                p.p += p.v * (frameDt * tempo);
                 p.v = p.v * (1 - 1.5f * frameDt);
                 if (p.dash.x != 0) p.v.z -= 900 * frameDt;  // sparks fall
             }

@@ -28,7 +28,7 @@ int main(int argc, char** argv) {
             memset(took, 0, sizeof took); memset(times, 0, sizeof times); for (auto& a : began) for (float& x : a) x = -1;
             int before[N]; for (int& b : before) b = -1;
             int falls = 0, spun = 0, sonic = 0, box = 0, used[IT_COUNT] = {}, hits[IT_COUNT] = {}, kicks = 0, tricks = 0, block = 0, done = 0, drafts = 0, scraped = 0;
-            int from[9][2] = {}, doors = 0; bool inside[N] = {};
+            int from[NUM_HAZARDS][2] = {}, doors = 0; bool inside[N] = {};
             int chips = 0, pads = 0, coils = 0; float load = 0; float drift = 0, sup = 0, hover = 0, gapMax = 0; int n = 0;
             for (; n < 120 * 680 && done < N; n++) {
                 RaceEvents ev;
@@ -58,7 +58,7 @@ int main(int argc, char** argv) {
             printf("%-19s c%d done %d first %.1f last %.1f lap %.1f | lines %.0f uu apart | falls %d spun %d scrape %d sonic %.0f%% drift %.0f%% hover %.1f%% kicks %d tricks %d drafts %d box %d block %d\n   modules %d (%.1f on board) pads %d coils %d | used/hits", TRACKS[id].name, cls, done, r.racer[r.order[0]].time, r.racer[r.order[N - 1]].time, r.racer[r.order[0]].best, apart, falls, spun, scraped, sup / total, drift / total, hover / total, kicks, tricks, drafts, box, block, chips, load / total / 100, pads, coils);
             for (int k = 0; k < IT_COUNT; k++) printf(" %s %d/%d", k ? ITEMS[k].name : "hazard", used[k], hits[k]);
             printf("\n   hit by: traffic %d ahead %d oncoming", from[0][0], from[0][1]);
-            { static const char* const K[9] = {"", "press", "bomb", "firewall", "worm", "corrupt", "popup", "trojan", "rotor"}; for (int k = 1; k < 9; k++) if (from[k][0] + from[k][1]) printf(", %s %d", K[k], from[k][0] + from[k][1]); }
+            { static const char* const K[NUM_HAZARDS] = {"", "press", "bomb", "firewall", "worm", "corrupt", "popup", "trojan", "rotor", "", "", "", "", "", "", "hammer", "wiper", "die", "ball"}; for (int k = 1; k < NUM_HAZARDS; k++) if (from[k][0] + from[k][1]) printf(", %s %d", K[k], from[k][0] + from[k][1]); }
             printf(" | backdoors in %d%% of laps", doors * 100 / (N * LAPS));
             for (size_t c = 0; c < r.track.cuts.size() && c < 16; c++) printf(", %s %.2f s against %.2f (%d, %d)", r.track.cuts[c].route ? "route" : "backdoor", took[c][1] / times[c][1], took[c][0] / times[c][0], times[c][1], times[c][0]);
             printf("\n   places by grade:");

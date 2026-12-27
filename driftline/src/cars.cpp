@@ -1,4 +1,4 @@
-// The garage: wheels, the boost flame, and the ten vehicles of vehicles.h, which Boostline has too.
+// The garage: wheels, the boost flame, and the sixteen vehicles of vehicles.h, which Boostline has too.
 #include "cars.h"
 #include "physics.h"
 
@@ -29,6 +29,12 @@ void buildWheel(MeshBuilder& b, Garage& g) {
     g.wheelFar = wheel(6, false);  // for cars further off
     g.fullWheel = wheel(10, true);  // a cycle shows both sides
     g.fullWheelFar = wheel(6, true);
+    b.begin(1 / CAR_SCALE);  // what a very wide tyre has on its tread, or it would be all black from behind
+    for (int i = 0; i < 10; i++) {
+        auto P = [](float at, float y) { const float t = 2 * float(M_PI) * at / 10; return V3(cosf(t) * 15.1f, y, sinf(t) * 15.1f); };
+        b.quad(P(i + .3f, -4.6f), P(i + .7f, -4.6f), P(i + .7f, 4.6f), P(i + .3f, 4.6f), P(i + .5f, 0), i & 1 ? PAINT3 : STRIP);
+    }
+    g.bars = b.end();
 }
 // Boost flame: a white-hot core inside a cone of team colour and magenta, pointing back from the origin
 void buildFlame(MeshBuilder& b, Garage& g) {
@@ -64,7 +70,9 @@ void buildGarage(MeshBuilder& b, Garage& g) {
             b.begin(1 / CAR_SCALE);
             Mesh m = buildVehicle(b, i, level);
             if (level == VEHICLE_LEVELS - 1) {  // from far away its wheels are part of it
-                if (i >= FIRST_CYCLE) {
+                if (i >= FIRST_ODD) {
+                    for (const OddWheel& o : ODD[i - FIRST_ODD]) if (o.rad) addWheel(b, 6, {o.x, o.y, o.rad - 17}, o.rad, o.wide, 1, true);
+                } else if (i >= FIRST_CYCLE) {
                     const CycleWheels& c = CYCLES[i - FIRST_CYCLE];
                     addWheel(b, 6, {c.frontX, 0, c.frontRad - 17}, c.frontRad, c.frontWide, 1, true);
                     addWheel(b, 6, {c.backX, 0, c.backRad - 17}, c.backRad, c.backWide, 1, true);

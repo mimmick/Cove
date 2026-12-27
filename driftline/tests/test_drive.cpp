@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
                 Kart& k = physics::kart(i);
                 if (ev.fell >> i & 1) { falls++; if (verbose) printf("  t %.1f car %d fell at s %.0f lat %.0f up %.0f flags %d knotfrac %.2f\n", n / 120., i, k.at.s, k.at.lat, k.at.up, t.sample[k.at.i].flags, k.at.s / t.length); }
                 if (ev.scraped >> i & 1) scr++;
-                if (!lap[i] && k.progress > t.length) lap[i] = n * REAL_DT;
+                if (!lap[i] && k.progress > t.length) lap[i] = n * realDt;
             }
             if (verbose && n % 60 == 0) { Kart& k = physics::kart(0); printf("%.1f s %.0f lat %.0f up %.0f v %.0f gnd %d\n", n / 120., k.at.s, k.at.lat, k.at.up, len(k.vel), k.onGround); }
             if (n > 120 * 20) { bool all = true; for (float l : lap) all &= l > 0; if (all) break; }

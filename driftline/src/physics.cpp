@@ -23,7 +23,13 @@ const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Extra Life
                                  {1.02f, 1.02f, 0.92f, 1.06f},   // Glowdillo
                                  {0.98f, 1.14f, 1.08f, 0.98f},   // Third Key
                                  {1.00f, 1.05f, 0.98f, 1.08f},   // Insert Coin
-                                 {1.03f, 0.94f, 0.96f, 1.08f}};  // Glitchzilla
+                                 {1.03f, 0.94f, 0.96f, 1.08f},   // Glitchzilla
+                                 {1.02f, 1.08f, 0.88f, 1.08f},   // Solo Queue
+                                 {0.99f, 1.08f, 1.02f, 1.03f},   // Side Quest
+                                 {1.05f, 0.80f, 0.92f, 1.01f},   // Lag Spike
+                                 {0.98f, 0.98f, 1.10f, 1.02f},   // Steam Punk'd
+                                 {1.00f, 1.02f, 0.96f, 1.08f},   // Beta Build
+                                 {0.97f, 1.14f, 1.10f, 0.97f}};  // Rage Quit
 
 namespace {
 constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.5f, THROWN = 1.9f, BACK = 1.5f, MAX_RISE = 650, DRY = 5;
@@ -47,10 +53,11 @@ std::unique_ptr<World> world;
 // The car carriers. For Bullet they stand still: a car on one is moved into its frame for the length of a step and
 // back out again, so that wheels and springs feel a ramp that does not move
 struct Carriers {
-    btConvexHullShape ramp, deck, lip;
-    btCompoundShape shape{false};  // three parts need no tree
+    btConvexHullShape part[3][3];
+    btCompoundShape shape[3]{btCompoundShape(false), btCompoundShape(false), btCompoundShape(false)};  // three parts need no tree
     std::unique_ptr<btRigidBody> body[Track::CARRIERS];
-    V3 pos[Track::CARRIERS], vel[Track::CARRIERS];
+    V3 pos[Track::CARRIERS], vel[Track::CARRIERS], spin[Track::CARRIERS];
+    uint8_t deck[Track::CARRIERS];
     Basis rot[Track::CARRIERS];
     bool there[Track::CARRIERS] = {};
 };
@@ -144,7 +151,8 @@ V3 v(const btVector3& a) { return {a.x(), a.y(), a.z()}; }
 btVector3 b3(V3 a) { return {a.x, a.y, a.z}; }
 const rs::CarConfig& config(int body) {
     static const rs::CarConfig* const C[NUM_BODIES] = {&rs::CAR_CONFIG_OCTANE, &rs::CAR_CONFIG_DOMINUS, &rs::CAR_CONFIG_PLANK, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_MERC, &rs::CAR_CONFIG_BREAKOUT,
-                                                       &rs::CAR_CONFIG_BREAKOUT, &rs::CAR_CONFIG_OCTANE, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_DOMINUS};
+                                                       &rs::CAR_CONFIG_BREAKOUT, &rs::CAR_CONFIG_OCTANE, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_DOMINUS,
+                                                       &rs::CAR_CONFIG_BREAKOUT, &rs::CAR_CONFIG_HYBRID, &rs::CAR_CONFIG_DOMINUS, &rs::CAR_CONFIG_MERC, &rs::CAR_CONFIG_PLANK, &rs::CAR_CONFIG_OCTANE};
     return *C[body];
 }
 
@@ -218,7 +226,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
 
     if (k.coil > 0 && k.coil <= DT) k.free = fmaxf(k.free, .6f);  // thrown out of a chamber
     for (float* t : {&k.coil, &k.free, &k.charge, &k.slow, &k.virus, &k.spin, &m.keep, &m.align, &m.dashWait, &m.ramp, &m.chain, &m.flung}) *t = fmaxf(0, *t - DT);
-    for (float* t : {&k.safe, &m.launch}) *t = fmaxf(0, *t - REAL_DT);
+    for (float* t : {&k.safe, &m.launch}) *t = fmaxf(0, *t - realDt);
     const Sample road = track->road(k.at);
     const bool back = k.at.cut >= 0;  // in a backdoor: nothing on the road next to it applies
     const bool above = fabsf(k.at.lat) < road.half + 300 && k.at.up > -120;
@@ -299,7 +307,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
         }
         if (!back) for (float d = 0; d < speed * .45f; d += Track::STEP) edge |= (track->at(k.at.s + d).flags & TF_GAP) != 0;
     }
-    if (pressed) m.hop = edge ? .75f : .35f; else m.hop = fmaxf(0, m.hop - REAL_DT);
+    if (pressed) m.hop = edge ? .75f : .35f; else m.hop = fmaxf(0, m.hop - realDt);
     const float lift = dot(k.vel, -k.down);
     if (!ground && lift > 90 && !m.hopping && k.air < .1f) m.launch = .6f;
     // How long until it comes down, if nothing holds it up
@@ -386,7 +394,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     k.hover = !ground && k.air > .16f && wants && (fuel || charged);
     k.boosting = !stunned && ((ground && (meter || charged)) || k.hover || (!ground && (k.free > 0 || k.coil > 0)));
     if (k.virus > 0) k.boost = fmaxf(0, k.boost - 26 * DT);
-    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + 1.6f * REAL_DT);  // it recharges by itself, slowly
+    else if (!k.boosting && !held && !stunned) k.boost = fminf(MAX_BOOST, k.boost + 1.6f * realDt);  // it recharges by itself, slowly
     if (meter) k.boost = fmaxf(0, k.boost - (k.hover ? 22 : 33.3f) * DT);
     car._internalState.boost = 0;  // the engine's own tank is not used, so that every kind of boost works the same way
 
@@ -416,7 +424,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
             k.driftTime += DT;
             // Slow at first, then quicker and quicker. Easing off the corner fills it more slowly
             k.boost = fminf(MAX_BOOST, k.boost + (7 + 15 * fminf(k.driftTime, 3.2f)) * lerpf(.5f, 1.05f, in01) * st.drift * DT);
-            const float held = k.driftTime / TEMPO;
+            const float held = k.driftTime / tempo;
             const int tier = held >= DRIFT_FULL ? 3 : held >= DRIFT_MORE ? 2 : held >= DRIFT_PAYS ? 1 : 0;
             if (tier > k.tier) ev.tierUp |= 1 << i;
             k.tier = uint8_t(tier);
@@ -733,18 +741,18 @@ void physics::prepare() {
     }, nullptr);
     carriers = new Carriers;  // for good, like the arena
     Carriers& c = *carriers;
-    const float W = BUILDS[LK_RAMP].w;
-    auto hull = [&](btConvexHullShape& h, float x0, float z0, float x1, float z1) {
-        for (float y : {-W, W}) for (V3 p : {V3(x0, y, -20), V3(x1, y, -20), V3(x0, y, z0), V3(x1, y, z1)}) h.addPoint(b3(p * UU_TO_BT), false);
-        h.recalcLocalAabb();
-        h.setMargin(.02f);
-        c.shape.addChildShape(btTransform::getIdentity(), &h);
-    };
-    hull(c.ramp, Hazard::UP, -8, Hazard::FLAT, Hazard::DECK);
-    hull(c.deck, Hazard::FLAT, Hazard::DECK, Hazard::KICK, Hazard::DECK);
-    hull(c.lip, Hazard::KICK, Hazard::DECK, Hazard::END, Hazard::LIP);
+    for (int k = 0; k < 3; k++)
+        for (int j = 0; j < 3; j++) {
+            const Deck& d = DECKS[k];
+            btConvexHullShape& h = c.part[k][j];
+            for (float y : {-d.w, d.w})
+                for (int e = j; e < j + 2; e++) for (float z : {fminf(d.z[0], 0) - 20, d.z[e] - (e ? 0 : 8)}) h.addPoint(b3(V3(d.x[e], y, z) * UU_TO_BT), false);
+            h.recalcLocalAabb();
+            h.setMargin(.02f);
+            c.shape[k].addChildShape(btTransform::getIdentity(), &h);
+        }
     for (auto& b : c.body) {
-        b = std::make_unique<btRigidBody>(0.f, nullptr, &c.shape);
+        b = std::make_unique<btRigidBody>(0.f, nullptr, &c.shape[0]);
         b->setRestitution(rs::RLConst::ARENA_COLLISION_BASE_RESTITUTION);
         b->setFriction(rs::RLConst::ARENA_COLLISION_BASE_FRICTION);
         b->setRollingFriction(0);
@@ -752,10 +760,12 @@ void physics::prepare() {
     }
 }
 
-void physics::carrier(int n, V3 pos, const Basis& r, V3 vel, bool there) {
+void physics::carrier(int n, int deck, V3 pos, const Basis& r, V3 vel, V3 spin) {
     if (n >= Track::CARRIERS) return;
     Carriers& c = *carriers;
-    c.pos[n] = pos; c.rot[n] = r; c.vel[n] = vel;
+    const bool there = deck >= 0;
+    c.pos[n] = pos; c.rot[n] = r; c.vel[n] = vel; c.spin[n] = spin;
+    if (there) { c.deck[n] = uint8_t(deck); if (!c.there[n]) c.body[n]->setCollisionShape(&c.shape[deck]); }
     btRigidBody* b = c.body[n].get();
     if (there != c.there[n]) {
         if (there) arena->_bulletWorld.addRigidBody(b); else arena->_bulletWorld.removeCollisionObject(b);
@@ -772,7 +782,7 @@ void physics::carrier(int n, V3 pos, const Basis& r, V3 vel, bool there) {
 void physics::load(const Track& t) {
     prepare();
     while (numCars) arena->RemoveCar(cars[--numCars]->id);
-    for (int n = 0; n < Track::CARRIERS; n++) carrier(n, {}, {}, {}, false);
+    for (int n = 0; n < Track::CARRIERS; n++) carrier(n, -1, {}, {}, {}, {});
     if (world) { for (auto& p : world->part) if (p.body) arena->_bulletWorld.removeCollisionObject(p.body.get()); world.reset(); }
     world = std::make_unique<World>();
     World& w = *world;
@@ -819,6 +829,7 @@ void physics::grid(const Track& t, int n, const uint8_t* bodies, const uint8_t* 
     while (numCars) arena->RemoveCar(cars[--numCars]->id);
     track = &t;
     speedClass = cls;
+    setTempo(cls);
     for (numCars = 0; numCars < n; numCars++) {
         const int i = numCars;
         cars[i] = arena->AddCar(i & 1 ? rs::Team::ORANGE : rs::Team::BLUE, config(bodies[i]));
@@ -849,7 +860,7 @@ void physics::hurt(int i, bool tumble, KartEvents& ev) {
     if (k.spin > 0 || k.safe > 0 || k.charge > 0 || k.ride > 0 || k.gone > 0) return;
     k.spin = tumble ? THROWN : STUN;
     k.tumble = tumble;
-    k.safe = k.spin / TEMPO + 1.4f;
+    k.safe = k.spin / tempo + 1.4f;
     k.free = 0;
     k.trick = 0;
     k.drift = 0;
@@ -900,7 +911,7 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
             const Track::Place was = k.at;
             if (k.at.cut >= 0) { const float s = k.at.s; k.at = Track::Place(); k.at.s = s; k.at.i = int(s / track->length * track->n()) % track->n(); }  // both go on on the road itself
             if (k.gone > 0) {
-                k.gone -= REAL_DT;
+                k.gone -= realDt;
                 if (k.gone > 0) { k.vel = k.vel * .96f; continue; }
                 k.gone = 0;
                 const Sample s = track->at(returnPoint(k, mind[i]));
@@ -948,7 +959,8 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
         drive(i, in[i], ev);
     }
     auto carry = [&](int i, float way) {  // into its carrier's frame, and out of it a step later
-        const V3 go = carriers->vel[mind[i].on];
+        const int n = mind[i].on;
+        const V3 go = carriers->vel[n] + cross(carriers->spin[n], karts[i].pos - carriers->pos[n]);
         btRigidBody& b = cars[i]->_rigidBody;
         b.m_linearVelocity += b3(go * (way * UU_TO_BT));
         if (way > 0) { b.getWorldTransform().m_origin += b3(go * (DT * UU_TO_BT)); b.m_interpolationWorldTransform = b.getWorldTransform(); }
@@ -961,7 +973,8 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
             if (!carriers->there[n]) continue;
             const V3 d = karts[i].pos - carriers->pos[n];
             const float x = dot(d, carriers->rot[n].f), y = dot(d, carriers->rot[n].r), z = dot(d, carriers->rot[n].u);
-            if (x > Hazard::UP - 70 && x < Hazard::END + 60 && fabsf(y) < BUILDS[LK_RAMP].w + 60 && z > Hazard::deck(x) * .5f - 20 && z < Hazard::deck(x) + 120) { m.on = int8_t(n); carry(i, -1); break; }
+            const Deck& e = DECKS[carriers->deck[n]];
+            if (x > e.x[0] - 70 && x < e.x[3] + 60 && fabsf(y) < e.w + 60 && z > e.top(x) * .5f - 20 && z < e.top(x) + 120) { m.on = int8_t(n); carry(i, -1); break; }
         }
     }
     for (int i = 0; i < numCars; i++) {

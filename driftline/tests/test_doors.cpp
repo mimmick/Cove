@@ -63,6 +63,12 @@ int main(int argc, char** argv) {
                 }
             }
         }
+        float reach = 0;  // the model counts in 16 bits from the middle of the track
+        auto far = [&](const Sample& k) { for (float e : {-1.f, 1.f}) { const V3 p = k.pos + k.r * (e * (k.half + 600)); reach = fmaxf(reach, fmaxf(fabsf(p.x - (t.lo.x + t.hi.x) / 2), fabsf(p.y - (t.lo.y + t.hi.y) / 2))); } };
+        for (const Sample& k : t.sample) far(k);
+        for (const Cut& c : t.cuts) for (const Sample& k : c.sample) far(k);
+        if (reach > 32300) { printf("  it reaches %.0f from its middle, which is too far\n", reach); bad[0]++; }
+        for (const Cut& c : t.cuts) if (c.from == c.to) { printf("  a way that never leaves the road\n"); bad[0]++; }
         const bool good = !bad[0] && !bad[1] && lanes;
         ok &= good;
         printf("%s %-19s%s backdoor: %d lanes in and out, %d blocked by something solid, %d by something drawn\n", good ? "ok  " : "FAIL", TRACKS[id].name, mirror ? " mirrored" : "", lanes, bad[0], bad[1]);

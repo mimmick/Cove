@@ -6,8 +6,8 @@ int main(int argc, char** argv) {
     constexpr int VIEWS = 220, SIZE = 420;  // two pixels to a unit
     static float depth[SIZE * SIZE];
     static int who[SIZE * SIZE];
-    printf("// Made by tools/shows.sh from vehicles.h\n#pragma once\nstruct Shows { int triangles; uint32_t bits[34]; };\nconstexpr Shows SHOWS[3][10] = {\n");
-    for (int level = 0; level < VEHICLE_LEVELS; level++) for (int body = 0; body < 10; body++) {
+    printf("// Made by tools/shows.sh from vehicles.h\n#pragma once\nstruct Shows { int triangles; uint32_t bits[34]; };\nconstexpr Shows SHOWS[3][16] = {\n");
+    for (int level = 0; level < VEHICLE_LEVELS; level++) for (int body = 0; body < 16; body++) {
         MeshBuilder b;
         b.begin(1 / CAR_SCALE);
         vehicleLevel = level;
@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
             for (int k = 0; k < 32 && w * 32 + k < n; k++) if (most[w * 32 + k] >= least(w * 32 + k)) bits |= 1u << k, kept++;
             printf("%s0x%x", w ? ", " : "", bits);
         }
-        printf("}}%s  // %s: %d stay\n", body == 9 ? "}," : ",", VEHICLES[body].name, kept);
+        printf("}}%s  // %s: %d stay\n", body == 15 ? "}," : ",", VEHICLES[body].name, kept);
         if (n > 34 * 32) fprintf(stderr, "too many triangles\n");
     }
     printf("};\n");

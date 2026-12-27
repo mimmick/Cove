@@ -146,14 +146,14 @@ void prompts(const Prompt* p, int n, float x, float bottom, float h, float room,
 // Which tip would help right now
 void Game::advise(Player& p) {
     const Kart& k = cur.kart[p.car];
-    p.tipTime = fmaxf(0, p.tipTime - REAL_DT);
-    p.tipWait = fmaxf(0, p.tipWait - REAL_DT);
+    p.tipTime = fmaxf(0, p.tipTime - realDt);
+    p.tipWait = fmaxf(0, p.tipWait - realDt);
     if (cfg.i(S_HINTS) != 1 || !race.running || race.racer[p.car].done || k.gone > 0 || k.spin > 0 || k.ride > 0) { p.tipTime = 0; return; }
     const Track& t = race.track;
     const float speed = len(k.vel);
     Tip now = TIP_NONE;
     const bool pushing = p.pad->held(A_GAS) || cfg.i(S_AUTO_GAS) == 2 || (cfg.i(S_AUTO_GAS) == 1 && p.pad->onRemote);
-    p.stuck = speed < 200 && race.clock > 3 && pushing ? p.stuck + REAL_DT : 0;
+    p.stuck = speed < 200 && race.clock > 3 && pushing ? p.stuck + realDt : 0;
     if (race.racer[p.car].wrongWay || p.stuck > 1) now = TIP_REVERSE;
     else if (race.clock < 9) return;  // every button is on show then
     else if (k.at.cut < 0) {
@@ -462,13 +462,13 @@ void Game::hud(const Snapshot& s, Player& p) {
             arc(cx, cy, 48, 56, a0, lerpf(a0, a1, clampf(v / Race::REV_MOST, .01f, 1)), rgba(v > Race::REV_MOST ? 0xff4f5e : v >= Race::REV_BEST ? 0x5dff6a : C_YELLOW));
         }
         if (me.drift) {
-            static const float AT[4] = {0, DRIFT_PAYS * TEMPO, DRIFT_MORE * TEMPO, DRIFT_FULL * TEMPO};
+            static const float AT[4] = {0, DRIFT_PAYS * tempo, DRIFT_MORE * tempo, DRIFT_FULL * tempo};
             const int k = me.tier;
             const float f = k == 3 ? 1 : (me.driftTime - AT[k]) / (AT[k + 1] - AT[k]);
             arc(cx, cy, 48, 56, a0, a1, rgba(TIER[k], 90));
             arc(cx, cy, 48, 56, a0, lerpf(a0, a1, clampf(f, .01f, 1)), rgba(TIER[k == 3 ? int(time * 14) % 3 + 1 : k + 1]));
         }
-        snprintf(t, sizeof t, "%d", int(len(me.vel) * TEMPO * .2f + .5f));  // in the city's own km/h
+        snprintf(t, sizeof t, "%d", int(len(me.vel) * tempo * .2f + .5f));  // in the city's own km/h
         text(cx - 2, cy - 30, 50, white, t, 1);
         text(cx - 2, cy + 18, 18, rgba(DIM), "KM/H", 1);
         text(cx - 2, cy + 60, 20, rgba(me.hover ? neon : me.dry ? 0xff5a3c : C_YELLOW), me.hover ? "HOVER" : me.dry ? "EMPTY" : "BOOST", 1);

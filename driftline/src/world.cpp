@@ -93,18 +93,69 @@ void buildSky(MeshBuilder& b, const Theme& th) {
         }
         via(az, el, 13, c);
     }
+    const bool further = th.sky >= 4;  // the last two cups lie further out: the black sun is small there, and other things hang in the same sky
     if (th.sky != 1) {  // The eclipse: a thin burning rim round nothing
-        const int N = 48;
-        const float EL = th.sky == 3 ? 38 : 19, S = th.sky == 3 ? 21 : 11;
+        const int N = further ? 24 : 48;
+        const float EL = further ? 30 : th.sky == 3 ? 38 : 19, S = further ? 3.4f : th.sky == 3 ? 21 : 11;
         for (int i = 0; i < N; i++) {
             const float t = 2 * float(M_PI) * i / N, q = 2 * float(M_PI) * (i + 1) / N;
             auto ring = [&](float r0, float r1, uint32_t in, uint32_t out) {
-                patch(90, EL, V3(cosf(t), sinf(t), 0) * r0, V3(cosf(q), sinf(q), 0) * r0, V3(cosf(q), sinf(q), 0) * r1, V3(cosf(t), sinf(t), 0) * r1, in, out, R - 60);
+                patch(further ? 150.f : 90.f, EL, V3(cosf(t), sinf(t), 0) * r0, V3(cosf(q), sinf(q), 0) * r0, V3(cosf(q), sinf(q), 0) * r1, V3(cosf(t), sinf(t), 0) * r1, in, out, R - 60);
             };
             const float low = .5f - .5f * sinf((t + q) / 2);  // hottest at the bottom
             ring(S * 1.03f, S * 1.55f, mix(0x33122c, 0x7a2434, low), 0x190d28);
             ring(.01f, S, 0x020208, 0x04030c);
             ring(S, S * (1.02f + .05f * low), mix(0xb84a38, 0xffe0b0, low), mix(0x8a2a38, 0xff8a3c, low));
+        }
+    }
+
+    if (further) {
+        // Clouds that somebody has drawn with far too few pixels
+        for (int i = 0; i < 13; i++) {
+            const float az = i * 360.f / 13 + 14 * rnd(), el = 15 + 17 * rnd(), s = 1.1f + .9f * rnd();
+            const uint32_t h = mix(mix(th.cold, th.warm, warmth(az)), th.zenith, .30f), low = mix(h, th.warm, .3f), top = mix(h, 0xffffff, .16f);
+            for (int j = 0; j < 3; j++) {
+                const float w = s * (6.5f - 1.8f * j) * (.8f + .4f * rnd()), x = s * (rnd() - .5f) * 3, y = j * s * 1.25f;
+                patch(az, el, {x - w, y, 0}, {x + w, y, 0}, {x + w, y + s * 1.3f, 0}, {x - w, y + s * 1.3f, 0}, mix(low, top, j / 3.f), mix(low, top, (j + 1) / 3.f), R - 62);
+            }
+        }
+        const float AZ = 90;
+        if (th.sky == 4) {  // The gates to the next levels, one behind the other
+            for (int g = 0; g < 5; g++) {
+                const float r1 = 26.f - g * 4.9f, r0 = r1 - 1.5f + g * .16f, x = g * 1.3f, y = 27 + g * 1.7f;
+                const uint32_t c = mix(mix(th.left, th.right, g / 4.f), mix(th.warm, th.zenith, .5f), .62f - g * .13f);
+                for (int k = 0; k < 6; k++) {
+                    const float a = (k + .5f + g * .12f) * float(M_PI) / 3, e = a + float(M_PI) / 3, m = a + (e - a) * (k % 2 ? .82f : 1);
+                    auto P = [&](float t, float r) { return V3(x + cosf(t) * r, y + sinf(t) * r * .92f, 0); };
+                    patch(AZ, 0, P(a, r0), P(m, r0), P(m, r1), P(a, r1), c, mix(c, 0xffffff, .12f), R - 66 - g);
+                }
+            }
+            for (int k = 0; k < 4; k++) { const float t = k * float(M_PI) / 2, q = t + float(M_PI) / 2; patch(AZ, 0, {6.4f, 34.6f, 0}, V3(6.4f, 34.6f, 0) + V3(cosf(t), sinf(t), 0) * 2.f, V3(6.4f, 34.6f, 0) + V3(cosf(q), sinf(q), 0) * 2.f, {6.4f, 34.6f, 0}, 0xf2fcff, th.accent, R - 74); }
+        } else {  // The core of the game: a cut stone as large as a moon, with its circuits lit
+            static constexpr float V[7][2] = {{0, 0}, {1, .1f}, {.52f, .88f}, {-.48f, .92f}, {-1, .06f}, {-.55f, -.84f}, {.5f, -.9f}};
+            const float S = 19, X = AZ, Y = 31;
+            const uint32_t dark = mix(th.zenith, 0x05040c, .4f);
+            auto P = [&](int k) { return V3(V[k][0] * S, Y + V[k][1] * S, 0); };
+            for (int k = 1; k <= 6; k++) {
+                const int j = k % 6 + 1;
+                const V3 o(3, Y + 3, 0), a = P(k), c = P(j), m0 = lerp(o, a, .56f), m1 = lerp(o, c, .56f);
+                const uint32_t f = mix(dark, th.warm, .16f + .13f * float(k * 5 % 6) / 2), g = mix(dark, th.warm, .30f + .12f * float(k * 3 % 5) / 2);
+                patch(X, 0, a, c, m1, m0, f, g, R - 66);
+                patch(X, 0, m0, m1, lerp(m1, o, .999f), o, g, mix(g, th.accent, .28f), R - 66);
+                auto seam = [&](V3 p, V3 q, float w, uint32_t col) { const V3 d = norm(q - p), n(-d.y * w, d.x * w, 0); patch(X, 0, p - n, q - n, q + n, p + n, col, col, R - 70); };
+                seam(a, c, .26f, mix(th.right, dark, .15f)); seam(m0, m1, .16f, mix(th.accent, dark, .25f)); seam(m0, a, .13f, mix(th.right, dark, .45f));
+                if (k & 1) { const V3 h = lerp(lerp(a, c, .5f), lerp(m0, m1, .5f), .5f); seam(lerp(a, c, .5f), h, .12f, mix(th.accent, dark, .3f)); seam(h, h + V3(1.8f, 1.8f, 0), .12f, mix(th.accent, dark, .3f)); }
+            }
+        }
+        // Islands that hang in the air, with a town on some of them
+        for (int i = 0; i < 9; i++) {
+            const float az = 118 + i * 34.f + 12 * rnd(), el = 17 + 15 * rnd(), s = 1.6f + 2.4f * rnd();
+            if (fabsf(remainderf(az - AZ, 360)) < 27) continue;
+            const uint32_t haze = mix(mix(th.cold, th.warm, warmth(az)), th.zenith, .4f), top = mix(haze, 0x03040c, .55f), foot = mix(haze, 0x03040c, .82f), l = mix(mix(th.left, th.right, warmth(az)), foot, .25f);
+            patch(az, el, {-s * 1.5f, 0, 0}, {s * 1.5f, 0, 0}, {s * .7f, -s * .7f, 0}, {-s * .5f, -s * .8f, 0}, top, foot, R - 80);
+            patch(az, el, {-s * .5f, -s * .8f, 0}, {s * .7f, -s * .7f, 0}, {s * .15f, -s * 1.7f, 0}, {s * .05f, -s * 1.7f, 0}, foot, foot, R - 80);
+            patch(az, el, {-s * 1.5f, -.12f, 0}, {s * 1.5f, -.12f, 0}, {s * 1.5f, .1f, 0}, {-s * 1.5f, .1f, 0}, l, l, R - 84);
+            for (int j = 0; j < 4; j++) { const float x = (-1.1f + j * .62f) * s, h = s * (.3f + .8f * rnd()); patch(az, el, {x, 0, 0}, {x + s * .42f, 0, 0}, {x + s * .42f, h, 0}, {x, h, 0}, top, mix(top, haze, .3f), R - 82); }
         }
     }
 
@@ -124,7 +175,7 @@ void buildSky(MeshBuilder& b, const Theme& th) {
     };
     auto neon = [&](float az, float dim) { return mix(mix(th.left, th.right, warmth(az)), 0x05060f, dim); };
     for (layer = 0; layer < 3; layer++) {
-        const float tall = layer == 0 ? 25.f : layer == 1 ? 16.f : 8.f;
+        const float tall = (layer == 0 ? 25.f : layer == 1 ? 16.f : 8.f) * (further ? .62f : 1);
         for (float az = 3 * layer; az < 360 + 3 * layer;) {
             const float w = (layer == 2 ? 7 : 4) + 7 * rnd(), away = fabsf(sinf((az + w / 2) * D));  // lower towards the eclipse and the gate
             const float h = tall * (.35f + .65f * rnd()) * (1.1f - .5f * away * away * away);
@@ -783,22 +834,34 @@ struct Builder {
     }
 
     // Presses hang from a beam on two posts beside the road
-    void gantry(const Hazard& z) {
+    void gantry(const Hazard& z, float high = 1160) {
         const Sample k = t.on(z.way, z.s);
         const Frame f = frame(k);
         const float l = -k.half - k.outL - 70, r = k.half + k.outR + 70;
         for (float s : {-1.f, 1.f}) {
             const float y = s < 0 ? l : r, in = s < 0 ? l + 100 : r - 100;
-            obox(b, f, {-50, fminf(y, y - s * 48), -84}, {50, fmaxf(y, y - s * 48), 1160}, rgba(0x241e54));
-            obox(b, f, {-54, y - s * 24 - 5, -40}, {54, y - s * 24 + 5, 1140}, lit(0xff6a2a));
+            obox(b, f, {-50, fminf(y, y - s * 48), -84}, {50, fmaxf(y, y - s * 48), high}, rgba(0x241e54));
+            obox(b, f, {-54, y - s * 24 - 5, -40}, {54, y - s * 24 + 5, high - 20}, lit(0xff6a2a));
             obox(b, f, {-46, fminf(y, in), -84}, {46, fmaxf(y, in), -50}, rgba(0x241e54));
         }
-        obox(b, f, {-90, l - 30, 1150}, {90, r + 30, 1240}, rgba(CONCRETE));
+        obox(b, f, {-90, l - 30, high - 10}, {90, r + 30, high + 80}, rgba(CONCRETE));
+        if (z.kind != HZ_PRESS) { crossing(z); return; }
         // A warning painted on the road
         for (int j = 0; j < 6; j++) {
             const float x0 = -z.len * .5f, x1 = z.len * .5f, y0 = -z.w + 2 * z.w * j / 6, y1 = y0 + z.w / 6;
             paint({{z.s + x0, z.lat + y0}, {z.s + x0, z.lat + y1}, {z.s + x1, z.lat + y1 + 40}, {z.s + x1, z.lat + y0 + 40}}, lit(mix(0xff6a2a, th.road, .45f)), 2);
         }
+    }
+    // Where something goes across the road, or comes up out of it: a band of chevrons between two lines, painted on the road
+    void crossing(const Hazard& z) {
+        const bool deck = platform(z.kind);
+        const float wide = deck ? DECKS[z.deck()].w + 40 : z.kind == HZ_HAMMER ? 960 : z.kind == HZ_WIPER ? z.w + 30 : z.w + z.len + 30, x0 = deck ? DECKS[z.deck()].x[0] - 40 : -150, x1 = deck ? DECKS[z.deck()].x[3] + 40 : 150;
+        const uint32_t c = lit(mix(z.kind == HZ_FLAP ? 0x55e6ff : z.kind == HZ_TILT ? 0xff4fa8 : z.kind == HZ_LIFT ? 0xffd21f : 0xff6a2a, th.road, .35f));
+        auto box = [&](float a, float b, float l, float r) { paint({{z.s + a, z.lat + l}, {z.s + a, z.lat + r}, {z.s + b, z.lat + r}, {z.s + b, z.lat + l}}, c, 2); };
+        box(x0 - 14, x0, -wide, wide); box(x1, x1 + 14, -wide, wide);
+        if (deck) { box(x0, x1, -wide - 14, -wide); box(x0, x1, wide, wide + 14); return; }
+        if (z.kind == HZ_WIPER) { box(-46, -34, -wide, wide); box(34, 46, -wide, wide); return; }
+        for (int j = 0; j < 8; j++) { const float y = -wide + (j + .25f) * wide / 4; paint({{z.s - 70, z.lat + y}, {z.s - 70, z.lat + y + 70}, {z.s + 70, z.lat + y + 130}, {z.s + 70, z.lat + y + 60}}, c, 2); }
     }
     // The ring that the arms of a rotor reach to, painted on the road
     void dial(const Hazard& z) {
@@ -813,7 +876,7 @@ struct Builder {
     // tow: what an engine or a tractor pulls. All of them look along x
     Mesh machine(Look look, bool tow) {
         const float L = BUILDS[look].len / BIG, W = BUILDS[look].w / BIG, H = BUILDS[look].h / BIG, apart = BUILDS[look].apart / BIG;
-        auto deck = [](float x) { return Hazard::deck(x * BIG) / BIG; };
+        auto deck = [](float x) { return DECKS[0].top(x * BIG) / BIG; };
         const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         const uint32_t hull = rgba(0x2a245c), pale = rgba(0x3a3278), dark = rgba(0x1a1640), steel = rgba(0x4a4488);
         const uint32_t amber = lit(0xffa81f), lime = lit(0x9dff2e), white = lit(0xf2fcff), red = lit(0xff2a3c), blue = lit(0x2fb4ff);
@@ -825,7 +888,7 @@ struct Builder {
         auto tail = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(-x - 1.5f, fminf(e * W * .3f, e * W * .92f), z0, fmaxf(e * W * .3f, e * W * .92f), z1, red); b.layer = 0; };
         auto lamps = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(x + 1.5f, fminf(e * W * .35f, e * W * .92f), z0, fmaxf(e * W * .35f, e * W * .92f), z1, white); b.layer = 0; };
         auto hitch = [&] { obox(b, f, {L - 4, -12, 44}, {apart - L + 4, 12, 62}, steel); };
-        if (look != LK_RAMP) rails(L * .95f);
+        if (look != LK_RAMP && look < LK_ROLLER) rails(L * .95f);
         if (look == LK_TRAIN && !tow) {
             obox(b, f, {-L, -W, 26}, {L * .55f, W, H}, hull, pale);
             // The nose slopes back
@@ -881,9 +944,9 @@ struct Builder {
             b.quad({-L - 1.5f, 0, c - 44}, {-L - 1.5f, 44, c}, {-L - 1.5f, 0, c + 44}, {-L - 1.5f, -44, c}, {-1, 0, 0}, amber);
             b.layer = 0;
         } else if (look == LK_RAMP) {
-            constexpr float X[4] = {Hazard::UP / BIG, Hazard::FLAT / BIG, Hazard::KICK / BIG, Hazard::END / BIG};
+            const float X[4] = {DECKS[0].x[0] / BIG, DECKS[0].x[1] / BIG, DECKS[0].x[2] / BIG, DECKS[0].x[3] / BIG};
             for (int j = 0; j < 3; j++) {
-                const float x0 = X[j], x1 = X[j + 1], z0 = j ? deck(x0) : 2, z1 = deck(x1 - .1f);
+                const float x0 = X[j], x1 = X[j + 1], z0 = j ? deck(x0) : 2, z1 = DECKS[0].z[j + 1] / BIG;
                 b.quad({x0, -W, z0}, {x1, -W, z1}, {x1, W, z1}, {x0, W, z0}, {0, 0, 1}, j == 1 ? pale : hull);
                 for (float e : {-1.f, 1.f}) b.quad({x0, e * W, j ? 22.f : 1.f}, {x1, e * W, 22}, {x1, e * W, z1}, {x0, e * W, z0}, {0, e, 0}, dark);
                 b.layer = 1;
@@ -902,7 +965,7 @@ struct Builder {
             b.layer = 1;
             for (float e : {-1.f, 1.f}) for (int j = 0; j < 5; j++) side(e, -40 + j * 78.f, 36, 4 + j * 78.f, 84, j & 1 ? amber : lit(0xff7a1a), W + 1);
             b.layer = 0;
-            face(L, -W, 22, W, Hazard::LIP / BIG, hull);
+            face(L, -W, 22, W, DECKS[0].z[3] / BIG, hull);
             for (float e : {-1.f, 1.f}) obox(b, f, {-L * .3f, e * W * .7f - 12, 6}, {L * .96f, e * W * .7f + 12, 22}, blue, 0, false);
             lamps(L, 40, 74);
             b.layer = 1;
@@ -921,6 +984,50 @@ struct Builder {
             }
             obox(b, f, {-L * .5f, -8, H}, {-L * .5f + 16, 8, H + 110}, steel, red, false);
             lamps(L, 32, 58); tail(L, 32, 58);
+        } else if (look == LK_ROLLER) {  // a tyre as high as a house, about its own middle. It rolls, see render.cpp
+            const int N = 14;
+            const float R = L;
+            for (int j = 0; j < N; j++) {
+                const float a0 = 2 * float(M_PI) * j / N, a1 = 2 * float(M_PI) * (j + 1) / N, am = (a0 + a1) / 2;
+                auto Q = [&](float a, float r, float y) { return V3(cosf(a) * r, y, sinf(a) * r); };
+                b.quad(Q(a0, R, -W * .5f), Q(a1, R, -W * .5f), Q(a1, R, W * .5f), Q(a0, R, W * .5f), Q(am, 1, 0), j & 1 ? hull : dark);
+                for (float e : {-1.f, 1.f}) {
+                    b.quad(Q(a0, R, e * W * .5f), Q(a1, R, e * W * .5f), Q(a1, R * .82f, e * W), Q(a0, R * .82f, e * W), Q(am, 1, e), j & 1 ? lit(j % 4 == 1 ? 0xffa81f : 0xff4fa8) : pale);
+                    b.quad(Q(a0, R * .82f, e * W), Q(a1, R * .82f, e * W), Q(a1, R * .45f, e * W * .7f), Q(a0, R * .45f, e * W * .7f), {0, e, 0}, hull);
+                    b.tri(Q(a0, R * .45f, e * W * .7f), Q(a1, R * .45f, e * W * .7f), {0, e * W * 1.05f, 0}, {0, e, 0}, j % 7 ? blue : white);
+                }
+            }
+        } else if (look == LK_STRIDER) {  // a cabin on two rows of stilts
+            obox(b, f, {-L, -W, 190}, {L * .8f, W, H}, hull, pale);
+            b.quad({L * .8f, -W, 190}, {L * .8f, W, 190}, {L, W * .8f, 240}, {L, -W * .8f, 240}, {1, 0, -1}, dark);
+            b.quad({L * .8f, -W, H}, {L * .8f, W, H}, {L, W * .8f, 240}, {L, -W * .8f, 240}, {1, 0, 1}, pale);
+            for (float e : {-1.f, 1.f}) {
+                b.tri({L * .8f, e * W, 190}, {L * .8f, e * W, H}, {L, e * W * .8f, 240}, {0, e, 0}, hull);
+                for (float x : {-L * .82f, L * .5f}) {
+                    obox(b, f, {x - 26, e * (W - 36) - 26, 40}, {x + 26, e * (W - 36) + 26, 196}, steel, 0, false);
+                    obox(b, f, {x - 58, e * (W - 40) - 40, 4}, {x + 58, e * (W - 40) + 40, 44}, dark, amber, false);
+                }
+                b.layer = 1;
+                side(e, -L * .9f, 206, L * .7f, 222, lime, W + 1);
+                for (int j = 0; j < 4; j++) side(e, -L * .84f + j * L * .4f, 246, -L * .84f + j * L * .4f + 44, H - 26, j & 1 ? blue : amber, W + 1);
+                b.quad({-L * .9f, e * LEGROOM / BIG, 189}, {L * .7f, e * LEGROOM / BIG, 189}, {L * .7f, e * (LEGROOM / BIG - 18), 189}, {-L * .9f, e * (LEGROOM / BIG - 18), 189}, {0, 0, -1}, lime);  // how wide the way through is
+                b.layer = 0;
+            }
+            b.layer = 1;
+            face(-L - 1.5f, -W * .8f, 214, W * .8f, 236, red);
+            for (float e : {-1.f, 1.f}) b.quad({-L - 2, 0, 262}, {-L - 2, 0, 284}, {-L - 2, e * 60, 314}, {-L - 2, e * 60, 292}, {-1, 0, 0}, lime);  // an arrow: under here
+            b.layer = 0;
+        } else if (look == LK_SWARM) {  // a dart with two fins
+            const V3 nose(L, 0, 30), tail(-L, 0, 34), top(-L * .3f, 0, H);
+            for (float e : {-1.f, 1.f}) {
+                const V3 tip(-L * .7f, e * W, 26);
+                b.tri(nose, tip, top, {0, e, 1}, pale); b.tri(top, tip, tail, {-1, e, 1}, hull); b.tri(nose, tip, tail, {0, 0, -1}, dark);
+                b.tri(tip, tip + V3(-24, 0, 44), tip + V3(26, 0, 0), {0, e, 0}, amber); b.tri(tip, tip + V3(-24, 0, 44), tip + V3(26, 0, 0), {0, -e, 0}, amber);
+                b.layer = 1;
+                b.tri(nose, lerp(nose, tip, .55f), lerp(nose, top, .4f), {0, e, 1}, blue);
+                b.tri(lerp(top, tail, .3f), lerp(top, lerp(tip, tail, .5f), .9f), tail, {-1, e, 1}, red);
+                b.layer = 0;
+            }
         } else {  // a small one, with a beam that holds what it brings
             obox(b, f, {-L, -W, 26}, {L * .6f, W, H}, hull, pale);
             b.quad({L * .6f, -W, H}, {L * .6f, W, H}, {L, W * .8f, 60}, {L, -W * .8f, 60}, {1, 0, 1}, pale);
@@ -1090,6 +1197,90 @@ struct Builder {
                 b.quad(Q(j, R + 110, -70), Q(j + 1, R + 110, -70), Q(j + 1, R + 110, 70), Q(j, R + 110, 70), o, rgba(0x2a245c));
                 for (float e : {-1.f, 1.f}) b.quad(Q(j, R, e * 70), Q(j + 1, R, e * 70), Q(j + 1, R + 110, e * 70), Q(j, R + 110, e * 70), {e, 0, 0}, rgba(j & 1 ? 0x241e54 : 0x3a3278));
                 for (int i : {j, j + 1}) if (i == j ? j % 8 == 0 : j % 8 == 5) b.quad(Q(i, R, -70), Q(i, R, 70), Q(i, R + 110, 70), Q(i, R + 110, -70), Q(i, 1, 0) * 0.f + (i == j ? Q(j, 1, 0) - Q(j + 1, 1, 0) : Q(j + 1, 1, 0) - Q(j, 1, 0)), lit(0xff4fa8));
+            }
+        } else if (platform(z.kind)) {
+            const Deck& d = DECKS[z.deck()];
+            const float W = d.w, low = fminf(d.z[0], 0) - 14;
+            const bool flap = z.kind == HZ_FLAP, lift = z.kind == HZ_LIFT;
+            const uint32_t edge = lit(lift ? 0xffd21f : flap ? 0x55e6ff : z.kind == HZ_TILT ? 0xff4fa8 : th.accent), mark = lit(lift ? 0xff7a1a : 0xf2fcff);
+            const uint32_t hull = rgba(0x2a245c), pale = rgba(0x3a3278), dark = rgba(0x1a1640);
+            for (int j = 0; j < 3; j++) {
+                const float x0 = d.x[j], x1 = d.x[j + 1], z0 = d.z[j], z1 = d.z[j + 1];
+                b.quad({x0, -W, z0}, {x1, -W, z1}, {x1, W, z1}, {x0, W, z0}, {0, 0, 1}, j & 1 ? pale : hull);
+                for (float e : {-1.f, 1.f}) {
+                    b.quad({x0, e * W, low}, {x1, e * W, low}, {x1, e * W, z1}, {x0, e * W, z0}, {0, e, 0}, dark);
+                    b.layer = 1;
+                    b.quad({x0, e * (W - 34), z0}, {x1, e * (W - 34), z1}, {x1, e * W, z1}, {x0, e * W, z0}, {0, 0, 1}, edge);
+                    b.quad({x0, e * (W + 1), z0 - 22}, {x1, e * (W + 1), z1 - 22}, {x1, e * (W + 1), z1}, {x0, e * (W + 1), z0}, {0, e, 0}, edge);
+                    b.layer = 0;
+                }
+            }
+            b.quad({d.x[3], -W, low}, {d.x[3], W, low}, {d.x[3], W, d.z[3]}, {d.x[3], -W, d.z[3]}, {1, 0, 0}, hull);
+            if (z.kind == HZ_FLOAT) b.quad({d.x[0], -W, low}, {d.x[3], -W, low}, {d.x[3], W, low}, {d.x[0], W, low}, {0, 0, -1}, dark);
+            b.layer = 1;
+            const float wide = fminf(W * .62f, 330), from = d.x[0] + (z.kind >= HZ_TILT ? 420 : 130), step = (d.x[3] - from - 260) / 3;
+            for (int j = 0; j < 4; j++) {  // up here
+                const float x = from + j * step;
+                auto on = [&](float x, float y) { return V3(x, y, d.top(x)); };
+                for (float e : {-1.f, 1.f})
+                    if (const V3 tip = on(x + 90, 0), out = on(x, e * wide), n(0, 0, 1); true) b.quad(tip, tip + V3(60, 0, d.top(x + 150) - d.top(x + 90)), out + V3(60, 0, d.top(x + 60) - d.top(x)), out, n, j & 1 ? mark : edge);
+            }
+            b.quad({d.x[3] + 1.5f, -W + 20, d.z[3] - 50}, {d.x[3] + 1.5f, W - 20, d.z[3] - 50}, {d.x[3] + 1.5f, W - 20, d.z[3] - 16}, {d.x[3] + 1.5f, -W + 20, d.z[3] - 16}, {1, 0, 0}, mark);
+            b.layer = 0;
+            if (lift) for (float e : {-1.f, 1.f}) obox(b, f, {-60, e * W * .5f - 50, -330}, {60, e * W * .5f + 50, -14}, rgba(0x4a4488), 0, false);  // its pistons
+        } else if (z.kind == HZ_HAMMER) {  // about the middle of the weight. The arm goes up to the beam it hangs from
+            const int N = 8;
+            const float R = z.w, X = z.len;
+            for (int j = 0; j < N; j++) {
+                const float a0 = 2 * float(M_PI) * (j + .5f) / N, a1 = 2 * float(M_PI) * (j + 1.5f) / N;
+                auto Q = [&](float a, float r, float x) { return V3(x, sinf(a) * r, cosf(a) * r); };
+                const V3 o = Q((a0 + a1) / 2, 1, 0);
+                b.quad(Q(a0, R, -X), Q(a1, R, -X), Q(a1, R, -X * .55f), Q(a0, R, -X * .55f), o, lit(0xff3a4a)); b.quad(Q(a0, R, X), Q(a1, R, X), Q(a1, R, X * .55f), Q(a0, R, X * .55f), o, lit(0xff3a4a));
+                b.quad(Q(a0, R * .86f, -X * .55f), Q(a1, R * .86f, -X * .55f), Q(a1, R * .86f, X * .55f), Q(a0, R * .86f, X * .55f), o, rgba(j & 1 ? 0x2a245c : 0x3a3278));
+                for (float e : {-1.f, 1.f}) {
+                    b.tri({e * X, 0, 0}, Q(a0, R, e * X), Q(a1, R, e * X), {e, 0, 0}, rgba(j & 1 ? 0x241e54 : 0x3a2a6a));
+                    b.layer = 1; b.quad(Q(a0, R * .5f, e * (X + 1)), Q(a1, R * .5f, e * (X + 1)), Q(a1, R * .72f, e * (X + 1)), Q(a0, R * .72f, e * (X + 1)), {e, 0, 0}, lit(j & 1 ? 0xffd21f : 0xff7a1a)); b.layer = 0;
+                }
+            }
+            obox(b, f, {-26, -26, R * .8f}, {26, 26, Hazard::SWING}, rgba(0x4a4488), 0, false);
+            for (float e : {-1.f, 1.f}) b.quad({e * 28, -8, R * .8f}, {e * 28, 8, R * .8f}, {e * 28, 8, Hazard::SWING - 40}, {e * 28, -8, Hazard::SWING - 40}, {e, 0, 0}, lit(0xff7a1a));
+        } else if (z.kind == HZ_WIPER) {
+            for (int j = 0; j < 3; j++) {
+                const float a = 2 * float(M_PI) * j / 3, A = Hazard::ARM;
+                const Frame g{{0, 0, 0}, {1, 0, 0}, {0, cosf(a), sinf(a)}, {0, -sinf(a), cosf(a)}};
+                obox(b, g, {-22, 60, -A * .7f}, {22, z.w - 90, A * .7f}, rgba(0x3a3278));
+                obox(b, g, {-36, z.w - 90, -A * 1.2f}, {36, z.w, A * 1.2f}, lit(0x9dff2e));
+                b.layer = 1;
+                for (float e : {-1.f, 1.f}) for (int i = 0; i < 3; i++) { const float y = 130 + i * (z.w - 230) / 3; b.quad(g.at(e * 23.5f, y, -A * .7f), g.at(e * 23.5f, y + 70, -A * .7f), g.at(e * 23.5f, y + 104, A * .7f), g.at(e * 23.5f, y + 34, A * .7f), {e, 0, 0}, lit(i & 1 ? 0xffd21f : 0x9dff2e)); }
+                b.layer = 0;
+            }
+            const int N = 9;
+            for (int j = 0; j < N; j++) {
+                auto Q = [&](int i, float r, float x) { const float a = 2 * float(M_PI) * i / N; return V3(x, cosf(a) * r, sinf(a) * r); };
+                b.quad(Q(j, 84, -48), Q(j + 1, 84, -48), Q(j + 1, 84, 48), Q(j, 84, 48), Q(j, 1, 0) + Q(j + 1, 1, 0), rgba(j & 1 ? 0x241e54 : 0x3a2a6a));
+                for (float e : {-1.f, 1.f}) b.tri({e * 62, 0, 0}, Q(j, 84, e * 48), Q(j + 1, 84, e * 48), {e, 0, 0}, j % 3 ? rgba(0x241e54) : lit(0x9dff2e));
+            }
+        } else if (z.kind == HZ_DIE) {
+            const float S = z.len, p = S * .19f;
+            obox(b, f, {-S, -S, -S}, {S, S, S}, rgba(0x3a2a7a));
+            static constexpr uint16_t PIPS[6] = {0x010, 0x101, 0x111, 0x145, 0x155, 0x16d};  // on three by three places
+            const V3 X[6] = {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {-1, 0, 0}, {0, 0, -1}};
+            b.layer = 1;
+            for (int j = 0; j < 6; j++) {
+                const V3 n = X[j], x = fabsf(n.z) > .5f ? V3(1, 0, 0) : V3(0, 0, 1), y = cross(n, x), o = n * (S + 1);
+                const uint32_t c = lit(j % 3 == 0 ? 0xffd21f : j % 3 == 1 ? 0x55e6ff : 0xff4fa8);
+                for (float e : {-1.f, 1.f}) { b.quad(o + x * (e * S) - y * S, o + x * (e * S) + y * S, o + x * (e * S * .9f) + y * S, o + x * (e * S * .9f) - y * S, n, c); b.quad(o + y * (e * S) - x * S * .9f, o + y * (e * S) + x * S * .9f, o + y * (e * S * .9f) + x * S * .9f, o + y * (e * S * .9f) - x * S * .9f, n, c); }
+                for (int q = 0; q < 9; q++) if (PIPS[j] >> q & 1) { const V3 m = o + x * ((q % 3 - 1) * S * .55f) + y * ((q / 3 - 1) * S * .55f); b.quad(m + x * p, m + y * p, m - x * p, m - y * p, n, lit(0xf2fcff)); }
+            }
+            b.layer = 0;
+        } else if (z.kind == HZ_BALL) {  // a beach ball of light
+            const int N = 10, M = 5;
+            auto Q = [&](int j, int i) { const float a = 2 * float(M_PI) * j / N, e = float(M_PI) * i / M; return V3(cosf(a) * sinf(e), sinf(a) * sinf(e), cosf(e)) * z.len; };
+            for (int j = 0; j < N; j++) for (int i = 0; i < M; i++) {
+                const uint32_t c = i == 2 && j % 2 ? lit(0xf2fcff) : j & 1 ? rgba(0x3a2a7a) : lit(j % 4 ? 0xff7a1a : 0x2fb4ff);
+                if (i == 0) b.tri(Q(j, 0), Q(j, 1), Q(j + 1, 1), Q(j, 1) + Q(j + 1, 1), c);
+                else if (i == M - 1) b.tri(Q(j, M), Q(j, i), Q(j + 1, i), Q(j, i) + Q(j + 1, i), c);
+                else b.quad(Q(j, i), Q(j + 1, i), Q(j + 1, i + 1), Q(j, i + 1), Q(j, i) + Q(j + 1, i + 1), c);
             }
         } else {  // a logic bomb: a core of plasma between two plates, with spikes
             const int N = 10;
@@ -1318,6 +1509,115 @@ struct Builder {
             }
             break;
         }
+        case 8: {  // a gate of building blocks
+            static constexpr uint32_t C[4] = {0x3ee0ff, 0xffc22e, 0xff5fb0, 0x7dff6a};
+            auto block = [&](float x, float y, float z, float r, int c) {
+                const Frame g{f.at(x, y, z), norm(f.f + f.r * (.12f * ((c * 7 + i) % 3 - 1))), norm(f.r - f.f * (.12f * ((c * 7 + i) % 3 - 1))), f.u};
+                obox(b, g, {-r, -r, -r}, {r, r, r}, rgba(mix(0x241e54, C[c & 3], .34f)), rgba(mix(0x3a3278, C[c & 3], .4f)));
+                b.layer = 1;
+                for (float e : {-1.f, 1.f}) { b.quad(g.at(e * (r + 2), 0, -r * .6f), g.at(e * (r + 2), r * .6f, 0), g.at(e * (r + 2), 0, r * .6f), g.at(e * (r + 2), -r * .6f, 0), g.f * e, lit(C[c & 3])); }
+                b.layer = 0;
+            };
+            for (float e : {-1.f, 1.f}) for (int j = 0; j < 4; j++) block((j & 1) * 24.f, e * (Y + 60), -40 + j * 300.f, 148, j + (e > 0) + i);
+            for (int j = 0; j < 5; j++) block(0, (j - 2) * (Y + 60) * .42f, H + 330 - 40 * (j == 2 ? -1 : 0), 128, j * 3 + i);
+            obox(b, f, {-70, -Y - 200, H + 150}, {70, Y + 200, H + 200}, steel, lit(th.accent));
+            break;
+        }
+        case 9:  // columns of basalt that lean together
+            for (float e : {-1.f, 1.f}) for (int c = 0; c < 4; c++) {
+                const int N = 6;
+                const float r = 150 - c * 18.f, h = H * (1.45f - .3f * c), x0 = (c - 1.5f) * 230;
+                auto Q = [&](int j, float t, float rr) { const float a = 2 * float(M_PI) * j / N; return f.at(x0 + cosf(a) * rr, e * (Y + 120 - t * t * 330) + sinf(a) * rr, -160 + t * (h + 160)); };
+                for (int j = 0; j < N; j++) {
+                    const V3 m = Q(j, 0, 1) + Q(j + 1, 0, 1) - Q(0, 0, 0) * 2;
+                    b.quad(Q(j, 0, r), Q(j + 1, 0, r), Q(j + 1, 1, r * .8f), Q(j, 1, r * .8f), m, rgba(mix(CONCRETE, th.warm, j & 1 ? .12f : .22f)));
+                    b.tri(Q(0, 1, 0), Q(j, 1, r * .8f), Q(j + 1, 1, r * .8f), {0, 0, 1}, lit(mix(th.left, CONCRETE, .3f)));
+                    b.layer = 1;
+                    if (j % 2 == 0) b.quad(Q(j, .15f, r * .985f), Q(j + 1, .15f, r * .985f), Q(j + 1, .19f, r * .985f), Q(j, .19f, r * .985f), m, lit(mix(th.left, CONCRETE, .2f)));
+                    b.layer = 0;
+                }
+            }
+            break;
+        case 10:  // bumpers on posts, and a rail between them
+            for (float e : {-1.f, 1.f}) {
+                const int N = 10;
+                obox(b, f, {-46, e * (Y + 40) - 46, -120}, {46, e * (Y + 40) + 46, H + 130}, steel);
+                auto Q = [&](int j, float r, float z) { const float a = 2 * float(M_PI) * j / N; return f.at(cosf(a) * r, e * (Y + 40) + sinf(a) * r, z); };
+                for (int k = 0; k < 2; k++) for (int j = 0; j < N; j++) {
+                    const float z = H - k * 430, r = 270 - k * 60.f;
+                    const V3 m = Q(j, 1, 0) + Q(j + 1, 1, 0) - Q(0, 0, 0) * 2;
+                    b.quad(Q(j, r, z), Q(j + 1, r, z), Q(j + 1, r, z + 90), Q(j, r, z + 90), m, lit(j & 1 ? 0xffffff : k ? th.accent : e < 0 ? left : right));
+                    b.quad(Q(j, r, z + 90), Q(j + 1, r, z + 90), Q(j + 1, r * .5f, z + 170), Q(j, r * .5f, z + 170), m + V3(0, 0, 2), rgba(j & 1 ? 0x3a3278 : 0x2a245c));
+                    b.quad(Q(j, r, z), Q(j + 1, r, z), Q(j + 1, r * .4f, z - 60), Q(j, r * .4f, z - 60), m - V3(0, 0, 2), dark);
+                }
+            }
+            obox(b, f, {-24, -Y, H + 70}, {24, Y, H + 120}, dark, lit(th.accent));
+            b.layer = 1;
+            for (int j = 0; j < 11; j++) for (float x : {-1.f, 1.f}) { const float y = (j - 5) * Y * .17f; b.quad(f.at(x * 26, y, H + 70), f.at(x * 26, y + 34, H + 96), f.at(x * 26, y, H + 122), f.at(x * 26, y - 34, H + 96), f.f * x, lit(j & 1 ? th.left : th.right)); }
+            b.layer = 0;
+            break;
+        case 11:  // the legs of one of them. The rest of it is up there
+            for (float e : {-1.f, 1.f}) {
+                const float y = e * (Y + 170);
+                obox(b, f, {-260, y - 170, -140}, {330, y + 170, 130}, dark, steel);
+                obox(b, f, {-100, y - 100, 130}, {100, y + 100, H * .62f}, steel);
+                obox(b, f, {-150, y - 140, H * .58f}, {170, y + 140, H * .58f + 230}, rgba(mix(0x3a3278, th.warm, .2f)), dark);
+                beam(f.at(0, y, H * .78f), f.at(0, e * Y * .52f, H + 420), 105, steel, dark);
+                b.layer = 1;
+                b.quad(f.at(-153, y - 90, H * .58f + 70), f.at(-153, y + 90, H * .58f + 70), f.at(-153, y + 90, H * .58f + 130), f.at(-153, y - 90, H * .58f + 130), -f.f, lit(e < 0 ? left : right));
+                for (int j = 0; j < 3; j++) b.quad(f.at(-263, y - 130 + j * 95, -20), f.at(-263, y - 70 + j * 95, -20), f.at(-263, y - 70 + j * 95, 90), f.at(-263, y - 130 + j * 95, 90), -f.f, lit(mix(th.accent, CONCRETE, .3f)));
+                b.layer = 0;
+            }
+            obox(b, f, {-190, -Y * .66f, H + 340}, {190, Y * .66f, H + 620}, rgba(0x2a245c), dark);
+            b.layer = 1;
+            b.quad(f.at(-192, -Y * .3f, H + 420), f.at(-192, Y * .3f, H + 420), f.at(-192, Y * .2f, H + 540), f.at(-192, -Y * .2f, H + 540), -f.f, lit(th.accent));
+            b.layer = 0;
+            break;
+        case 12:  // a rainbow of cubes that nothing holds up
+            for (int j = 0; j < 13; j++) {
+                const float a = float(M_PI) * (j + .5f) / 13, r = 74 + float((j * 5 + i) % 4) * 14;
+                const Frame g{f.at(0, -cosf(a) * (Y + 80), 120 + sinf(a) * (H + 40)), f.f, f.r * sinf(a) + f.u * cosf(a), f.u * sinf(a) - f.r * cosf(a)};
+                obox(b, g, {-r, -r, -r}, {r, r, r}, rgba(mix(0x3a3278, mix(th.left, th.right, j / 12.f), .3f)), rgba(mix(0x4a4488, mix(th.left, th.right, j / 12.f), .4f)));
+                b.layer = 1;
+                b.quad(g.at(-r * .8f, -r * .8f, -r - 2), g.at(r * .8f, -r * .8f, -r - 2), g.at(r * .8f, r * .8f, -r - 2), g.at(-r * .8f, r * .8f, -r - 2), -g.u, lit(mix(th.left, th.right, j / 12.f)));
+                b.layer = 0;
+            }
+            break;
+        case 13:  // a cog on each side, and the hands of a clock between them
+            for (float e : {-1.f, 1.f}) {
+                const int N = 10;
+                const float y = e * (Y + 330), R = 420, z = H * .72f;
+                obox(b, f, {-30, y - 60, -160}, {90, y + 60, z}, dark);
+                auto Q = [&](float a, float r, float x) { return f.at(x, y + cosf(a) * r, z + sinf(a) * r); };
+                for (int j = 0; j < N; j++) {
+                    const float a0 = 2 * float(M_PI) * (j + (i % 3) * .3f) / N, a1 = a0 + 2 * float(M_PI) / N, am = a0 + .5f * (a1 - a0);
+                    for (float x : {-1.f, 1.f}) b.quad(Q(a0, R * .5f, x * 60), Q(a1, R * .5f, x * 60), Q(a1, R, x * 60), Q(a0, R, x * 60), f.f * x, j & 1 ? steel : rgba(mix(0x3a3278, th.left, .2f)));
+                    b.quad(Q(a0, R, -60), Q(a1, R, -60), Q(a1, R, 60), Q(a0, R, 60), Q(am, 1, 0) - Q(0, 0, 0), dark);
+                    b.quad(Q(a0, R * .5f, -60), Q(a1, R * .5f, -60), Q(a1, R * .5f, 60), Q(a0, R * .5f, 60), Q(0, 0, 0) - Q(am, 1, 0), lit(e < 0 ? left : right));
+                    for (float x : {-1.f, 1.f}) b.quad(Q(a0, R, x * 60), Q(am, R, x * 60), Q(am, R * 1.18f, x * 60), Q(a0, R * 1.18f, x * 60), f.f * x, steel);
+                }
+            }
+            beam(f.at(0, -Y - 200, H + 90), f.at(0, Y + 200, H + 90), 34, steel, lit(th.accent));
+            beam(f.at(0, 0, H + 90), f.at(0, 190 * (i % 2 ? 1 : -1), H + 400), 20, lit(th.right), lit(th.right));
+            beam(f.at(0, 0, H + 90), f.at(0, 330 * (i % 2 ? -1 : 1), H + 200), 16, lit(th.accent), lit(th.accent));
+            break;
+        case 14:  // two trees that have grown together over the road, drawn with a ruler
+            for (float e : {-1.f, 1.f}) {
+                const V3 p[4] = {f.at(0, e * (Y + 60), -160), f.at(40, e * (Y + 130), H * .5f), f.at(0, e * (Y - 60), H + 60), f.at(-30, e * Y * .12f, H + 420)};
+                for (int j = 0; j < 3; j++) beam(p[j], p[j + 1], 46 - j * 12.f, steel, lit(mix(e < 0 ? left : right, CONCRETE, .25f)));
+                for (int j = 0; j < 4; j++) { const V3 o = lerp(p[1 + j / 2], p[2 + j / 2], j & 1 ? .75f : .25f), t = o + f.r * (e * (j & 1 ? -120.f : 330.f)) + f.u * (330.f + 60 * j) + f.f * (j & 1 ? 160.f : -160.f); beam(o, t, 11, lit(mix(th.accent, CONCRETE, .35f)), lit(th.accent)); }
+            }
+            break;
+        case 15:  // gates within gates, and something that looks back at you
+            for (int g = 0; g < 3; g++) {
+                const float q = g * 170.f, s = 1 + g * .16f, x = g * 210.f - 210;
+                const V3 p[6] = {f.at(x, -(Y + 40) * s, -160), f.at(x, -(Y + 200) * s, H * .5f), f.at(x, -(Y + 200) * .45f * s, H + 160 + q), f.at(x, (Y + 200) * .45f * s, H + 160 + q), f.at(x, (Y + 200) * s, H * .5f), f.at(x, (Y + 40) * s, -160)};
+                for (int j = 0; j < 5; j++) beam(p[j], p[j + 1], 58 - g * 10.f, g & 1 ? dark : steel, lit(mix(g == 1 ? th.right : th.left, CONCRETE, .2f)));
+            }
+            b.layer = 1;
+            for (float e : {-1.f, 1.f}) b.quad(f.at(-272, e * 60, H + 120), f.at(-272, e * 330, H + 210), f.at(-272, e * 290, H + 300), f.at(-272, e * 70, H + 200), -f.f, lit(0xff2a3c));
+            b.layer = 0;
+            break;
         default:  // horns that reach for the black sun
             for (float e : {-1.f, 1.f}) {
                 V3 p = f.at(0, e * Y, -160);
@@ -1446,6 +1746,41 @@ struct Builder {
             }
             break;
         }
+        case PR_BLOCKS: {  // four cubes that belong together. It is looking for its gap
+            static constexpr int8_t AT[4][2] = {{-1, 0}, {0, 0}, {1, 0}, {1, 1}};
+            for (int j = 0; j < 4; j++) {
+                const V3 o(0, AT[j][0] * 170.f - 40, AT[j][1] * 170.f - 60);
+                obox(b, {o, f.f, f.r, f.u}, {-82, -82, -82}, {82, 82, 82}, hull, pale);
+                b.layer = 1;
+                for (float s : {-1.f, 1.f}) b.quad(o + V3(s * 83, -56, -56), o + V3(s * 83, 56, -56), o + V3(s * 83, 56, 56), o + V3(s * 83, -56, 56), {s, 0, 0}, j == 3 ? e0 : a);
+                b.quad(o + V3(-56, -56, -83), o + V3(56, -56, -83), o + V3(56, 56, -83), o + V3(-56, 56, -83), {0, 0, -1}, j & 1 ? c : a);
+                b.layer = 0;
+            }
+            break;
+        }
+        case PR_CRITTER: {  // somebody's first game character, ten pixels wide: ears, eyes and four feet
+            static const char* const ROW[8] = {"#........#", "##......##", "##########", "##.####.##", "##########", ".###..###.", "..######..", ".#.#..#.#."};
+            const float p = 62;
+            for (int j = 0; j < 8; j++) for (int k = 0; k < 10; k++) if (ROW[j][k] == '#') {
+                int e = k; while (e < 10 && ROW[j][e] == '#') e++;
+                const float y0 = (k - 5) * p, y1 = (e - 5) * p, z = (4 - j) * p;
+                for (float s : {-1.f, 1.f}) b.quad({s * 40, y0, z - p}, {s * 40, y1, z - p}, {s * 40, y1, z}, {s * 40, y0, z}, {s, 0, 0}, j < 3 ? c : a);
+                b.quad({-40, y0, z - p}, {40, y0, z - p}, {40, y1, z - p}, {-40, y1, z - p}, {0, 0, -1}, hull);
+                k = e;
+            }
+            break;
+        }
+        case PR_TOP: {  // a spinning top, on its point
+            const int N = 10;
+            static constexpr float R[6] = {0, 330, 520, 420, 90, 70}, Z[6] = {-650, -120, 60, 250, 380, 640};
+            for (int k = 0; k < 5; k++) for (int j = 0; j < N; j++) {
+                auto Q = [&](int i, int l) { const float an = 2 * float(M_PI) * i / N; return V3(cosf(an) * R[l], sinf(an) * R[l], Z[l]); };
+                const V3 out = Q(j, 2) + Q(j + 1, 2) + V3(0, 0, k < 1 ? -900.f : k > 1 ? 900.f : 0);
+                const uint32_t col = k == 1 ? (j & 1 ? a : c) : k == 3 ? (j & 1 ? hull : e0) : j & 1 ? hull : pale;
+                if (!k) b.tri(Q(j, 0), Q(j, 1), Q(j + 1, 1), out, col); else b.quad(Q(j, k), Q(j + 1, k), Q(j + 1, k + 1), Q(j, k + 1), out, col);
+            }
+            break;
+        }
         default:  // PR_CRANE: a boom that swings round on its mast, with something on the hook
             obox(b, f, {-160, -160, -120}, {160, 160, 160}, pale, hull);
             obox(b, f, {-700, -70, 160}, {1500, 70, 270}, hull, pale);
@@ -1478,8 +1813,10 @@ struct Builder {
             w.air[j].z = top;
         }
         for (int pass = 0; pass < 4; pass++) { const std::vector<V3> was = w.air; for (int j = 0; j < N; j++) w.air[j] = (was[(j + N - 1) % N] + was[j] * 2.f + was[(j + 1) % N]) * .25f; }
-        static constexpr PropKind FLY[NUM_TRACKS][3] = {{PR_DRONE, PR_HAULER, PR_DRONE}, {PR_RAY, PR_RAY, PR_HAULER}, {PR_DRONE, PR_RAY, PR_DRONE}, {PR_HAULER, PR_DRONE, PR_HAULER}, {PR_DRONE, PR_DRONE, PR_HAULER}, {PR_SHARD, PR_DRONE, PR_SHARD}, {PR_HAULER, PR_RAY, PR_DRONE}, {PR_SHARD, PR_RAY, PR_SHARD}};
-        static constexpr PropKind STAND[NUM_TRACKS][3] = {{PR_ROBOT, PR_ROBOT, PR_CRANE}, {PR_CRANE, PR_ROBOT, PR_CRANE}, {PR_ROBOT, PR_CRANE, PR_GEAR}, {PR_ROBOT, PR_CRANE, PR_ROBOT}, {PR_GEAR, PR_CRANE, PR_GEAR}, {PR_ROBOT, PR_SHARD, PR_GEAR}, {PR_GEAR, PR_ROBOT, PR_GEAR}, {PR_GEAR, PR_ROBOT, PR_SHARD}};
+        static constexpr PropKind FLY[NUM_TRACKS][3] = {{PR_DRONE, PR_HAULER, PR_DRONE}, {PR_RAY, PR_RAY, PR_HAULER}, {PR_DRONE, PR_RAY, PR_DRONE}, {PR_HAULER, PR_DRONE, PR_HAULER}, {PR_DRONE, PR_DRONE, PR_HAULER}, {PR_SHARD, PR_DRONE, PR_SHARD}, {PR_HAULER, PR_RAY, PR_DRONE}, {PR_SHARD, PR_RAY, PR_SHARD},
+            {PR_BLOCKS, PR_CRITTER, PR_DRONE}, {PR_RAY, PR_SHARD, PR_RAY}, {PR_CRITTER, PR_BLOCKS, PR_CRITTER}, {PR_DRONE, PR_HAULER, PR_DRONE}, {PR_RAY, PR_BLOCKS, PR_RAY}, {PR_DRONE, PR_BLOCKS, PR_HAULER}, {PR_BLOCKS, PR_RAY, PR_SHARD}, {PR_CRITTER, PR_HAULER, PR_SHARD}};
+        static constexpr PropKind STAND[NUM_TRACKS][3] = {{PR_ROBOT, PR_ROBOT, PR_CRANE}, {PR_CRANE, PR_ROBOT, PR_CRANE}, {PR_ROBOT, PR_CRANE, PR_GEAR}, {PR_ROBOT, PR_CRANE, PR_ROBOT}, {PR_GEAR, PR_CRANE, PR_GEAR}, {PR_ROBOT, PR_SHARD, PR_GEAR}, {PR_GEAR, PR_ROBOT, PR_GEAR}, {PR_GEAR, PR_ROBOT, PR_SHARD},
+            {PR_TOP, PR_ROBOT, PR_TOP}, {PR_SHARD, PR_ROBOT, PR_SHARD}, {PR_TOP, PR_GEAR, PR_TOP}, {PR_ROBOT, PR_ROBOT, PR_ROBOT}, {PR_SHARD, PR_TOP, PR_SHARD}, {PR_GEAR, PR_GEAR, PR_CRANE}, {PR_SHARD, PR_ROBOT, PR_SHARD}, {PR_ROBOT, PR_GEAR, PR_TOP}};
         Rnd rnd{uint32_t(t.id * 7919 + 31)};
         const int flyers = t.id == 3 ? 20 : 15;
         for (int j = 0; j < flyers; j++) {
@@ -1509,7 +1846,7 @@ struct Builder {
             m.yaw = atan2f(to.y, to.x);
             m.size = m.kind == PR_ROBOT ? .9f + .4f * rnd() : m.kind == PR_CRANE ? 1 : .8f + .3f * rnd();
             const float top = o.z + (m.kind == PR_ROBOT ? -500.f : m.kind == PR_CRANE ? 1900.f : -650.f);
-            m.at.z = top + w.origin.z + (m.kind == PR_ROBOT ? 0 : m.kind == PR_CRANE ? 120 : 1020 * m.size);
+            m.at.z = top + w.origin.z + (m.kind == PR_ROBOT ? 0 : m.kind == PR_CRANE ? 120 : m.kind == PR_TOP ? 660 * m.size : 1020 * m.size);
             w.movers.push_back(m);
             stands.push_back({o.x, o.y, 0});
             // What it stands on
@@ -1614,6 +1951,109 @@ struct Builder {
                 for (float q : {-1.f, 1.f}) b.quad(g.at(x0, q * (s * .22f + 4), z), g.at(x0 + s * .5f, q * (s * .22f + 4), z), g.at(x0 + s * .5f, q * (s * .22f + 4), z + 18), g.at(x0, q * (s * .22f + 4), z + 18), g.r * q, lit(mix(neon, dark, .45f)));
                 b.layer = 0;
             }
+        } else if (kind == 6) {  // blocks, piled up by somebody very large
+            float z = base, r = s * 1.05f;
+            const int N = 3 + int(rnd() * 2);
+            for (int i = 0; i < N; i++) {
+                const float to = i == N - 1 ? high : lerpf(base, high, i == 0 ? .6f : .6f + .4f * i / (N - 1)), yaw = i ? (rnd() - .5f) * .7f : 0;
+                const Frame g{f.at((rnd() - .5f) * s * .2f, (rnd() - .5f) * s * .2f, 0), f.f * cosf(yaw) + f.r * sinf(yaw), f.r * cosf(yaw) - f.f * sinf(yaw), f.u};
+                const uint32_t bright = i & 1 ? left : right, own = mix(dark, bright, .22f);
+                tower(b, g, {-r, -r, z}, {r, r, to}, rgba(own), rgba(mix(own, 0xffffff, .1f)));
+                b.layer = 1;
+                for (float q : {-1.f, 1.f}) {
+                    b.quad(g.at(q * (r + 3), -r, to - 60), g.at(q * (r + 3), r, to - 60), g.at(q * (r + 3), r, to), g.at(q * (r + 3), -r, to), g.f * q, lit(mix(bright, dark, .3f)));
+                    b.quad(g.at(-r, q * (r + 3), to - 60), g.at(r, q * (r + 3), to - 60), g.at(r, q * (r + 3), to), g.at(-r, q * (r + 3), to), g.r * q, lit(mix(bright, dark, .3f)));
+                    const float m = fmaxf(z + 100, to - r * 1.5f), h = r * .42f;  // a sign on each face: a diamond
+                    const uint32_t c = lit(mix(i & 1 ? th.accent : bright, dark, .35f));
+                    if (to - z > h * 2 + 160) { b.quad(g.at(q * (r + 3), 0, m - h), g.at(q * (r + 3), h, m), g.at(q * (r + 3), 0, m + h), g.at(q * (r + 3), -h, m), g.f * q, c); b.quad(g.at(0, q * (r + 3), m - h), g.at(h, q * (r + 3), m), g.at(0, q * (r + 3), m + h), g.at(-h, q * (r + 3), m), g.r * q, c); }
+                }
+                b.layer = 0;
+                z = to; r *= .72f;
+            }
+            if (rnd() < .5f) for (int i = 0; i < 4; i++) { const V3 c[4] = {f.at(r, r, z), f.at(-r, r, z), f.at(-r, -r, z), f.at(r, -r, z)}; b.tri(c[i], c[(i + 1) & 3], f.at(0, 0, z + r * 2.2f), (c[i] + c[(i + 1) & 3]) * .5f - f.at(0, 0, z), i & 1 ? lit(mix(th.accent, dark, .3f)) : rgba(mix(dark, th.accent, .4f))); }  // and a roof
+        } else if (kind == 7) {  // basalt, with the heat showing between its columns
+            const int N = 6;
+            for (int c = 0; c < 4; c++) {
+                const float an = c * 1.57f + rnd(), r = s * (c ? .52f : .7f), top = high - (c ? (300 + 900 * rnd()) : 0);
+                const V3 o = c ? f.at(cosf(an) * s * .85f, sinf(an) * s * .85f, 0) : f.o;
+                auto Q = [&](int i, float rr, float z) { const float t = 6.2832f * i / N; return o + f.f * (cosf(t) * rr) + f.r * (sinf(t) * rr) + V3(0, 0, z); };
+                for (int i = 0; i < N; i++) {
+                    const V3 m = Q(i, 1, 0) + Q(i + 1, 1, 0) - o * 2;
+                    b.quad(Q(i, r, base), Q(i + 1, r, base), Q(i + 1, r, top), Q(i, r, top), m, rgba(mix(dark, th.warm, .06f + .1f * (i % 3 == 0))));
+                    b.tri(o + V3(0, 0, top), Q(i, r, top), Q(i + 1, r, top), {0, 0, 1}, rgba(pale));
+                    b.layer = 1;
+                    if (!c || i % 2) b.quad(Q(i, r + 3, top - 26), Q(i + 1, r + 3, top - 26), Q(i + 1, r + 3, top), Q(i, r + 3, top), m, lit(mix(neon, dark, .3f)));
+                    if (i % 2 == 0) { const V3 x = norm(Q(i + 1, 1, 0) - Q(i, 1, 0)) * 16; const V3 g = lerp(Q(i, r + 4, 0), Q(i + 1, r + 4, 0), .3f + .3f * rnd()) - V3(0, 0, 0); const V3 lo(0, 0, fmaxf(base, top - 3600)), hi(0, 0, top - 200 - 500 * rnd()); b.quad(g - x + lo, g + x + lo, g + x * .2f + hi, g - x * .2f + hi, m, lit(mix(th.left, dark, .25f))); }
+                    b.layer = 0;
+                }
+            }
+        } else if (kind == 8) {  // islands: they hang in the air, and nothing holds them
+            const int N = 7;
+            const float r[4] = {s * 1.5f, s * 1.35f, s * .7f, s * .08f}, z[4] = {high, high - 150, high - s * 1.1f, high - s * 2.4f};
+            float j[N];
+            for (float& x : j) x = .75f + .5f * rnd();
+            auto Q = [&](int c, int l) { const float an = 6.2832f * c / N; return f.at(cosf(an) * r[l] * j[c % N], sinf(an) * r[l] * j[c % N], z[l]); };
+            for (int i = 0; i < N; i++) {
+                b.tri(f.at(0, 0, high), Q(i, 0), Q(i + 1, 0), {0, 0, 1}, rgba(mix(pale, th.left, .12f)));
+                for (int k = 0; k < 3; k++) {
+                    const V3 m = (Q(i, k) + Q(i + 1, k)) * .5f - f.at(0, 0, z[k]) - V3(0, 0, k ? s : 0);
+                    b.quad(Q(i, k), Q(i + 1, k), Q(i + 1, k + 1), Q(i, k + 1), m, k ? rgba(mix(dark, k == 1 ? th.warm : 0, .15f + .1f * (i & 1))) : lit(mix(neon, dark, .35f)));
+                }
+            }
+            for (int i = 0; i < 3; i++) { const float x = (rnd() - .5f) * s, y = (rnd() - .5f) * s, w = s * (.12f + .14f * rnd()), h = high + s * (.5f + 1.3f * rnd()); tower(b, f, {x - w, y - w, high}, {x + w, y + w, h}, rgba(dark), lit(mix(i ? th.accent : neon, dark, .3f))); }
+        } else if (kind == 9) {  // a clock tower without a clock: drums and cogs on one axle
+            const int N = 8;
+            const float R = s * .5f;
+            auto drum = [&](float r, float z0, float z1, uint32_t c0, uint32_t c1, uint32_t top) {
+                for (int i = 0; i < N; i++) {
+                    auto Q = [&](int c, float z) { const float an = 6.2832f * c / N; return f.at(cosf(an) * r, sinf(an) * r, z); };
+                    const V3 m = Q(i, 0) + Q(i + 1, 0) - f.o * 2;
+                    b.quad(Q(i, z0), Q(i + 1, z0), Q(i + 1, z1), Q(i, z1), m, i & 1 ? c0 : c1);
+                    if (top) { b.tri(f.at(0, 0, z1), Q(i, z1), Q(i + 1, z1), {0, 0, 1}, top); b.tri(f.at(0, 0, z0), Q(i, z0), Q(i + 1, z0), {0, 0, -1}, rgba(dark)); }
+                }
+            };
+            drum(R, base, high, rgba(dark), rgba(mix(dark, pale, .5f)), 0);
+            for (int k = 0; k < 2; k++) {
+                const float z = high - 260 - k * 1100.f * (.8f + .5f * rnd()), r = s * (.75f + .5f * rnd());
+                drum(r, z, z + 190, rgba(mix(dark, th.warm, .25f)), lit(mix(neon, dark, .35f)), rgba(pale));
+                for (int i = 0; i < 4; i++) { const float an = 1.5708f * i + k; const Frame g{f.at(0, 0, 0), f.f * cosf(an) + f.r * sinf(an), f.r * cosf(an) - f.f * sinf(an), f.u}; tower(b, g, {r * .94f, -r * .16f, z + 20}, {r * 1.22f, r * .16f, z + 170}, rgba(mix(dark, th.warm, .25f)), rgba(pale)); }
+            }
+            drum(R * .4f, high, high + 500, rgba(dark), rgba(dark), lit(th.accent));
+        } else if (kind == 10) {  // trees that are still only their own outlines
+            const float h = high + 500;
+            const uint32_t line = lit(mix(neon, dark, .25f)), leaf = rgba(mix(dark, th.left, .10f));
+            tower(b, f, {-s * .1f, -s * .1f, base}, {s * .1f, s * .1f, h - s}, rgba(dark));
+            for (int k = 0; k < 3; k++) {
+                const float z0 = h - s * (3.4f - k * 1.05f), z1 = z0 + s * 1.5f, r = s * (1.15f - k * .27f);
+                const V3 top = f.at(0, 0, z1);
+                for (int i = 0; i < 5; i++) {
+                    const float a0 = 1.2566f * i + k * .6f, a1 = a0 + 1.2566f;
+                    const V3 p = f.at(cosf(a0) * r, sinf(a0) * r, z0), q = f.at(cosf(a1) * r, sinf(a1) * r, z0), m = (p + q) * .5f - f.at(0, 0, z0) + V3(0, 0, r * .5f), e = norm(m) * 5;
+                    b.tri(p, q, top, m, leaf);
+                    b.layer = 1;
+                    b.quad(p + e, q + e, lerp(q, top, .05f) + e, lerp(p, top, .05f) + e, m, line);
+                    b.tri(p + e, lerp(p, q, .06f) + e, top + e, m, line);
+                    b.layer = 0;
+                }
+            }
+        } else if (kind == 11) {  // the watch: a pylon with shoulders, and a visor that never closes
+            const float d = s * .62f, neck = high - s * .9f;
+            for (int i = 0; i < 4; i++) {
+                static constexpr float X[4] = {1, 1, -1, -1}, Y[4] = {-1, 1, 1, -1};
+                const int j = (i + 1) & 3;
+                auto Q = [&](int c, float w, float z) { return f.at(X[c] * w, Y[c] * w * .8f, z); };
+                const V3 m = Q(i, 1, 0) + Q(j, 1, 0) - f.o * 2;
+                b.quad(Q(i, d * .7f, base), Q(j, d * .7f, base), Q(j, d, neck), Q(i, d, neck), m, rgba(i & 1 ? dark : mix(dark, th.cold, .15f)));
+                b.quad(Q(i, d, neck), Q(j, d, neck), Q(j, d * .55f, neck + s * .3f), Q(i, d * .55f, neck + s * .3f), m + V3(0, 0, 1), rgba(pale));
+            }
+            for (float q : {-1.f, 1.f}) tower(b, f, {-d * .7f, q * d * 1.05f - d * .35f, neck - s * 1.2f}, {d * .7f, q * d * 1.05f + d * .35f, neck + s * .12f}, rgba(mix(dark, th.warm, .2f)), lit(mix(neon, dark, .3f)));
+            tower(b, f, {-d * .5f, -d * .42f, neck + s * .3f}, {d * .5f, d * .42f, high}, rgba(mix(dark, 0xffffff, .08f)), rgba(dark));
+            b.layer = 1;
+            for (float q : {-1.f, 1.f}) {
+                b.quad(f.at(q * (d * .5f + 3), -d * .34f, high - s * .3f), f.at(q * (d * .5f + 3), d * .34f, high - s * .3f), f.at(q * (d * .5f + 3), d * .34f, high - s * .16f), f.at(q * (d * .5f + 3), -d * .34f, high - s * .16f), f.f * q, lit(th.accent));
+                for (float e : {-1.f, 1.f}) b.quad(f.at(q * (d * .92f), e * d * .3f - 12, neck - s * 3), f.at(q * (d * .92f), e * d * .3f + 12, neck - s * 3), f.at(q * (d + 6), e * d * .3f + 12, neck - 40), f.at(q * (d + 6), e * d * .3f - 12, neck - 40), f.f * q, lit(mix(neon, dark, .3f)));
+            }
+            b.layer = 0;
         } else {  // splinters that stand in the grid
             const float h = high + 1200 * rnd(), l = s * (1 + rnd());
             const V3 top = f.at(0, 0, h + l), low = f.at(0, 0, base), c[4] = {f.at(s * .5f, 0, h), f.at(0, s * .4f, h), f.at(-s * .5f, 0, h), f.at(0, -s * .4f, h)};
@@ -1631,7 +2071,7 @@ struct Builder {
 
     void surroundings() {
         Rnd rnd{uint32_t(t.id * 977 + 5)};
-        static const uint8_t KIND[NUM_TRACKS] = {0, 1, 2, 0, 3, 4, 0, 5};
+        static const uint8_t KIND[NUM_TRACKS] = {0, 1, 2, 0, 3, 4, 0, 5, 6, 7, 6, 11, 8, 9, 10, 11};
         const float M = 9000, CELL = 7000;
         struct Lot { V3 p; float size, high; int cell; };
         std::vector<Lot> lots;
@@ -1735,7 +2175,7 @@ void buildWorld(const Track& t, World& w) {
         auto here = [&](int on, float s) { const int i = int(s / step); return on == way && i >= from && i < to; };
         for (const Feature& f : t.features) if (here(f.way, f.s) && !k.loose(f)) k.furniture(f);
         k.way = way;
-        for (const Hazard& z : t.hazards) if (here(z.way, z.s)) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); }
+        for (const Hazard& z : t.hazards) if (here(z.way, z.s)) { if (z.kind == HZ_PRESS) k.gantry(z); if (z.kind == HZ_ROTOR) k.dial(z); if (z.kind == HZ_HAMMER) k.gantry(z, Hazard::PIVOT); else if (z.kind >= HZ_LIFT && z.kind != HZ_FLOAT) k.crossing(z); }
         k.way = -1;
     };
     constexpr int LONG = Builder::LONG, LONG2 = Builder::LONG2;
@@ -1766,7 +2206,9 @@ void buildWorld(const Track& t, World& w) {
     for (const Hazard& z : t.hazards) { b.out.clear(); k.hazard(z); }
     for (const Feature& f : t.features) w.featureAt.push_back(t.on(f.way, f.s + f.len / 2).pos);
     for (const Hazard& z : t.hazards) w.hazardAt.push_back(t.on(z.way, z.s).pos);
-    for (int look = 0; look < NUM_LOOKS; look++) for (int tow = 0; tow < 2; tow++) if (!tow || BUILDS[look].parts > 1) w.traffic[look][tow] = k.machine(Look(look), tow);
+    bool used[NUM_LOOKS] = {};
+    for (const Hazard& z : t.hazards) used[platform(z.kind) ? LK_RAMP : z.look] |= z.rides();
+    for (int look = 0; look < NUM_LOOKS; look++) if (used[look]) for (int tow = 0; tow < 2; tow++) if (!tow || BUILDS[look].parts > 1) w.traffic[look][tow] = k.machine(Look(look), tow);
     k.movers();
     k.surroundings();
     b.begin(4);

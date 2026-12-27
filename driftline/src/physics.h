@@ -63,7 +63,7 @@ inline float driftBite(float t) { return .5f + .37f * smooth(clampf(t / 1.8f, 0,
 // a drift is DRIFT_FULL long, and the sparks change colour at these times
 constexpr float DRIFT_PAYS = 1.5f, DRIFT_MORE = 2.3f, DRIFT_FULL = 3.2f;
 inline float driftKick(float t) {  // speed at once. t as above
-    const float s = t / TEMPO;
+    const float s = t / tempo;
     return s < DRIFT_PAYS ? 0 : lerpf(90, 260, clampf((s - DRIFT_PAYS) / (DRIFT_FULL - DRIFT_PAYS), 0, 1));
 }
 inline float driftStick(float arc) { return clampf(arc < DRIFT_MID ? (arc - DRIFT_MID) / (DRIFT_MID - DRIFT_WIDE) : (arc - DRIFT_MID) / (DRIFT_TIGHT - DRIFT_MID), -1, 1); }
@@ -81,8 +81,9 @@ void hold(bool on);                              // cars stand still during the 
 void tick(const KartInput* in, KartEvents& ev);
 void now(float clock, const Turnover& p);            // what the moving parts of the track go by
 Kart& kart(int i);
-// A car carrier among the traffic: solid, and it moves. Where it is before the next tick, and how fast it goes
-void carrier(int n, V3 pos, const Basis& b, V3 vel, bool there);
+// Something that cars drive over while it moves, like a car carrier. Which of the DECKS it is, where it is before the next
+// tick, and how fast it goes and turns
+void carrier(int n, int deck, V3 pos, const Basis& b, V3 vel, V3 spin);
 void hurt(int i, bool tumble, KartEvents& ev);   // spins a car out, unless something protects it
 void push(int i, V3 v);                          // adds to its speed
 void deflect(int i, V3 vel);                     // sends it another way at once, and its nose follows
