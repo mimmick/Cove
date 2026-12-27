@@ -27,9 +27,15 @@ inline void pipe(MeshBuilder& b, V3 c, float len, float r0, float r1) {
         if (i > 1) b.tri(P(0, r1 * .7f, 0), P(i - 1, r1 * .7f, 0), P(i, r1 * .7f, 0), back, TRIM);
     }
 }
+// Everything that goes round a wheel is written for the wheel that the physics roll on, and grows with the one that is drawn: from
+// the ground up, by WHEEL
+inline float grown(float z) { return (z + 17) * WHEEL - 17; }
 // A half cowl over a wheel: dark, with a lit rim and a second, thinner arc inside it, like a light cycle's hub
 inline void hood(MeshBuilder& b, float x, float z, float r, float in, float out, bool lit) {
     const int N = vehicleLevel ? 3 : 6;
+    z = grown(z);
+    r *= WHEEL;
+    out += 1.2f;
     for (float q : {-1.f, 1.f})
         for (int i = 0; i < N; i++) {
             const float t0 = lerpf(-.1f, float(M_PI) + .1f, float(i) / N), t1 = lerpf(-.1f, float(M_PI) + .1f, float(i + 1) / N);
@@ -62,8 +68,8 @@ inline void strut(MeshBuilder& b, V3 p, V3 q, float wide, float high, uint32_t c
 inline void struts(MeshBuilder& b, V3 p, V3 q, float wide, float high, uint32_t col) {  // on both sides
     for (float s : {1.f, -1.f}) strut(b, {p.x, p.y * s, p.z}, {q.x, q.y * s, q.z}, wide, high, col);
 }
-// A fender: an arc over a wheel from angle a0 to a1 (0 is forwards, 90 is up), lit along both edges
-inline void fender(MeshBuilder& b, float x, float z, float r, float thick, float half, float a0, float a1, uint32_t col, bool lit, int N = 6) {
+// An arc from angle a0 to a1 (0 is forwards, 90 is up), lit along both edges
+inline void arch(MeshBuilder& b, float x, float z, float r, float thick, float half, float a0, float a1, uint32_t col, bool lit, int N = 6) {
     if (vehicleLevel) N = N / 2;
     const float D = float(M_PI) / 180;
     for (int i = 0; i < N; i++) {
@@ -80,6 +86,9 @@ inline void fender(MeshBuilder& b, float x, float z, float r, float thick, float
         if (i == 0) b.quad(P(t0, r, -half), P(t0, r + thick, -half), P(t0, r + thick, half), P(t0, r, half), V3(sinf(t0), 0, -cosf(t0)), TRIM);
         if (i == N - 1) b.quad(P(t1, r, -half), P(t1, r + thick, -half), P(t1, r + thick, half), P(t1, r, half), V3(-sinf(t1), 0, cosf(t1)), TRIM);
     }
+}
+inline void fender(MeshBuilder& b, float x, float z, float r, float thick, float half, float a0, float a1, uint32_t col, bool lit, int N = 6) {  // over a wheel
+    arch(b, x, grown(z), r * WHEEL, thick, half * WHEEL, a0, a1, col, lit, N);
 }
 
 // Where the outline of a loft lies at x, for whatever goes round it
@@ -113,6 +122,9 @@ inline void core(MeshBuilder& b, V3 c, float r, float wide) {
 
 // A guard over a pair of wheels: three flat plates, lit along their edge
 inline void guard(MeshBuilder& b, float x, float z, float r, float in, float out, uint32_t top, bool lit) {
+    z = grown(z);
+    r *= WHEEL;
+    out += 1.2f;
     const V3 p[4] = {{x - r - 6, 0, z - 3}, {x - r * .5f - 3, 0, z + r + 5}, {x + r * .5f + 3, 0, z + r + 5}, {x + r + 6, 0, z - 3}};
     const V3 mid(x, 0, z);
     for (float q : {-1.f, 1.f}) for (int i = 0; i < 3; i++) {
@@ -350,7 +362,7 @@ inline void buildThirdKey(MeshBuilder& b) {
     loft(b, keel, 3, [](int, Part p) { return p == TOP ? BODY3 : p == SHOULDER ? PAINT2 : TRIM; });
     const Ring spine[] = {{-66, 25, 28, 30, 4, 7, 3}, {-46, 28, 33, 37, 8, 13, 6}, {-22, 34, 41, 47, 8, 14, 5}, {6, 40, 47, 53, 7, 13, 4}, {32, 32, 39, 45, 8, 14, 5}, {54, 23, 29, 33, 7, 12, 5}, {74, 11, 14, 17, 3, 6, 2}};
     loft(b, spine, 7, [](int i, Part p) { return p == TOP ? (i == 2 || i == 3 ? PAINT : BODY) : p == SHOULDER ? (i == 0 || i > 3 ? PAINT : BODY) : p == SIDE ? BODY2 : TRIM; });
-    for (int h = 0; h < 2; h++) fender(b, 5, 19, 14.5f, 4, 8, h * 180.f, h * 180.f + 180, BODY3, false, 6);     // the ring
+    for (int h = 0; h < 2; h++) arch(b, 5, 19, 14.5f, 4, 8, h * 180.f, h * 180.f + 180, BODY3, false, 6);     // the ring
     for (float q : {-1.f, 1.f}) {
         strut(b, {-24, q * 10, 4}, {-17, q * 10, 38}, 2, 4, BODY3);                                       // from the keel to the spine
         strut(b, {33, q * 9, 6}, {27, q * 10, 38}, 2, 4, BODY3);
@@ -366,7 +378,7 @@ inline void buildThirdKey(MeshBuilder& b) {
     pipe(b, {-54, 0, 10}, 8, 5, 6.5f);
     b.lights();
     core(b, {5, 0, 19}, 11.5f, 10);
-    for (int h = 0; h < 2; h++) fender(b, 5, 19, 14.5f, 4, 8, h * 180.f, h * 180.f + 180, 0, true, 6);
+    for (int h = 0; h < 2; h++) arch(b, 5, 19, 14.5f, 4, 8, h * 180.f, h * 180.f + 180, 0, true, 6);
     fender(b, -35, 4, 23, 4, 13, 38, 140, 0, true);
     rail(b, spine, 0, 6, UNDER, 2.2f);
     rail(b, spine, 1, 5, OVER, 1.6f);
@@ -505,7 +517,8 @@ template <class F> inline void moved(MeshBuilder& b, V3 by, F f) {
 }
 
 // Solo Queue: one enormous wheel with nothing in it but its engine, which hangs on two arms and pushes from both sides
-inline void buildSoloQueue(MeshBuilder& b) {
+constexpr float SOLO_UP = 39 * (WHEEL - 1);  // it hangs in the middle of a wheel that has grown
+inline void soloEngine(MeshBuilder& b) {
     b.box({-16, -9, 8}, {18, 9, 34}, BODY);                                  // the block in the middle of the wheel
     for (float q : {-1.f, 1.f}) {
         strut(b, {0, q * 9, 21}, {0, q * 22, 21}, 5, 5, BODY3);
@@ -521,6 +534,8 @@ inline void buildSoloQueue(MeshBuilder& b) {
     line(b, {36, 26, 24}, {28, 26, 27}, {0, 3, 0}, {.4f, 0, 1}, LAMP);
     line(b, {-32, 29.6f, 30}, {-37, 34.6f, 47}, {3, 0, 0}, {0, 1, 0}, TAIL);
 }
+
+inline void buildSoloQueue(MeshBuilder& b) { moved(b, {0, 0, SOLO_UP}, [&] { soloEngine(b); }); }
 
 // Side Quest: a long cycle that has brought a friend, on its right and nowhere else
 inline void buildSideQuest(MeshBuilder& b) {
@@ -569,7 +584,7 @@ inline void buildSteamPunkd(MeshBuilder& b) {
         strut(b, {0, q * 14, 24}, {18, q * 34, 27}, 3, 4, BODY); strut(b, {18, q * 34, 27}, {42, q * 34, 8}, 2.6f, 4.5f, PAINT);
         b.box({-46, fminf(q * 18, q * 24), -4}, {-34, fmaxf(q * 18, q * 24), 4}, TRIM);
     }
-    moved(b, {42, 0, 8}, [&] { fender(b, 0, 0, 28, 3, 25, 60, 128, PAINT, false, 3); });
+    fender(b, 42, 8, 28, 3, 25, 60, 128, PAINT, false, 3);
     strut(b, {-18, 0, 30}, {-22, 0, 52}, 6, 6, BODY3); strut(b, {-21, 0, 50}, {-23, 0, 58}, 9, 9, BODY2);   // the stack
     pipe(b, {-60, 0, 13}, 9, 8, 10);
     b.lights();
@@ -626,7 +641,7 @@ struct Vehicle { const char* name; void (*build)(MeshBuilder&); V3 nozzle; };
 constexpr Vehicle VEHICLES[16] = {{"Extra Life", buildExtraLife, {-52, 0, 9.5f}}, {"Final Boss", buildFinalBoss, {-62, 0, 5}}, {"Egg Hunter", buildEggHunter, {-63, 0, 4}},
                                   {"Level Six", buildLevelSix, {-56, 0, 6}}, {"Gatecrasher", buildGatecrasher, {-54, 0, 9}}, {"Disc Jockey", buildDiscJockey, {-59, 0, 4}},
                                   {"Glowdillo", buildGlowdillo, CYCLES[0].nozzle}, {"Third Key", buildThirdKey, CYCLES[1].nozzle}, {"Insert Coin", buildInsertCoin, CYCLES[2].nozzle}, {"Glitchzilla", buildGlitchzilla, CYCLES[3].nozzle},
-                                  {"Solo Queue", buildSoloQueue, {-38, 27, 20}}, {"Side Quest", buildSideQuest, {-64, -13, 25}}, {"Lag Spike", buildLagSpike, {-56, 0, 10}},
+                                  {"Solo Queue", buildSoloQueue, {-38, 27, 20 + SOLO_UP}}, {"Side Quest", buildSideQuest, {-64, -13, 25}}, {"Lag Spike", buildLagSpike, {-56, 0, 10}},
                                   {"Steam Punk'd", buildSteamPunkd, {-60, 0, 13}}, {"Beta Build", buildBetaBuild, {-62, -30, 17}}, {"Rage Quit", buildRageQuit, {-46, 0, 32}}};
 
 // Which of a vehicle's triangles anyone can ever see, a bit for each. tools/shows.sh works them out: run it after a change here

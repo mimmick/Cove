@@ -323,12 +323,17 @@ void panel(MeshBuilder& b, float x0, float x1, float z0, float z1, float y0, flo
 
 #include "vehicles.h"
 
+// A wheel at the side of a car grows outwards, not into it. half: how wide it was, from the middle
+float outward(float y, float half) { return fabsf(y) > 20 ? y + copysignf(half * (WHEEL - 1), y) : y; }
 Mesh buildCar(MeshBuilder& b, int body, int level) {
     static_assert(sizeof VEHICLES / sizeof *VEHICLES == NUM_BODIES);
     b.begin(1 / CAR_SCALE);
     Mesh m = buildVehicle(b, body, level);
     if (level == 2) {  // so far away it has its wheels in the same mesh: a dark hub in a hoop of light on the outside, and a tread that is just two plates
         auto wheel = [&](float x, float y, float rad, float half, float side) {
+            y = outward(y, half);
+            rad *= WHEEL;
+            half *= WHEEL;
             const float z = rad - 17;
             const uint32_t tyre = rgba(0x15122f, GLOW);
             for (int part = 0; part < 2; part++)
@@ -1037,6 +1042,8 @@ void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll,
     // Far away only a coloured outline shows
     draw(mBody[level][c.body], seat, body, scale, TEAM[c.team], level == 2 && !lit ? 0 : clampf(dist * (lit ? .0045f : .0022f), lit ? 2.6f : .9f, lit ? 14 : 9), c.reboot > 0 ? .4f : .74f, c.reboot > 0 ? .25f : .44f, rim);
     auto wheel = [&](float x, float y, float spring, float rad, float wide, bool front, bool hoop) {
+        y = outward(y, wide * rad * .4f);
+        rad *= WHEEL;
         Basis b = car;
         const bool turned = !both && y < 0;  // the left ones are the right ones turned round
         if (front) {
@@ -1049,7 +1056,7 @@ void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll,
         V3 f = b.f * cs - b.u * sn, u = b.u * cs + b.f * sn;
         b.f = f; b.u = u; b.r = b.r * wide;
         draw(hoop ? far ? mHoopFar : mHoop : both ? mWheelBoth : far ? mWheelFar : mWheel, at + (car.f * x + car.r * y + car.u * (rad - 17 + spring)) * big, b, scale * rad / 15, TEAM[c.team], 0, .74f, .44f);
-        if (wide * rad / 15 > 1.6f && !far && c.body >= FIRST_ODD) draw(mBars, at + (car.f * x + car.r * y + car.u * (rad - 17 + spring)) * big, b, scale * rad / 15, TEAM[c.team], 0, .74f, .44f);
+        if (wide * rad / 15 > 1.6f * WHEEL && !far && c.body >= FIRST_ODD) draw(mBars, at + (car.f * x + car.r * y + car.u * (rad - 17 + spring)) * big, b, scale * rad / 15, TEAM[c.team], 0, .74f, .44f);
     };
     if (level == 2) {  // they are in its mesh
     } else if (c.body >= FIRST_ODD) {
@@ -1690,7 +1697,7 @@ void takeLand(bool wait) {
 void gfx::prepare() {
     if (!builder.joinable()) builder = std::thread([] {
         MeshBuilder b;
-        b.out.reserve(51000);
+        b.out.reserve(52000);
         buildModels(b);
         ready = indexed(b);
     });

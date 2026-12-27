@@ -106,7 +106,7 @@ void Game::kickoff() {
     phase = mode == M_MATCH ? P_COUNTDOWN : P_LIVE;
     phaseTime = 0;
     clockRunning = false;
-    for (Bot& b : bots) { b.opener = -1; b.ruse = R_NONE; }
+    for (Bot& b : bots) { b.opener = -1; b.ruse = R_NONE; b.dash = b.recover = 0; }
     for (Bot& b : bots) b.dodge = b.reverse = b.stuck = b.air = b.flip = b.hop = b.kick = b.again = 0;
     for (Player& p : players) {
         const V3 f = cur.cars[p.car].rot.f;
@@ -248,6 +248,7 @@ void Game::tick() {
     if ((tickCount % 4 == 0 || (ev.lastTouch >= 0 && ev.ballHit > 100)) && cur.numCars > people) {
         predictBall(cur, path);
         timeCars(cur, path, cfg.v[S_BOT_SKILL]);
+        sharePlans(cur, path, bots);
         for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) bots[i].think(cur, path, i, botLevel(cur.cars[i].team), bots);
     }
     for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) { bots[i].act(cur, i); in[i] = bots[i].out; }

@@ -508,6 +508,25 @@ static void pinball() {
         moved[k] = me.vel.x - x0;
     }
     CHECK(fabsf(moved[0] - NUDGE_MOST / 2) < 6 && fabsf(moved[1]) < 1 && fabsf(moved[2]) < 5, "half a second of boost in the air pushes a bot at most %.0f uu/s sideways, %.0f without boost, %.0f on the ground", moved[0], moved[1], moved[2]);
+    // What bots do with the drift button: taps for a tight turn, sliding out of an awkward landing, and wave dashes
+    auto steer = [&](float grip, V3 from, V3 vel, float yaw, V3 to, int most, int& ticks, float& speed) {
+        testSetCar(0, from, vel, yaw, 0, 0); testBoost(0, 0); run(1);
+        Bot b; b.grip = grip; b.gain = 3.2f; b.aimAt = to; b.down = false;
+        int waved = 0;
+        for (ticks = 0; ticks < most && len(flat(to - me.pos)) > 140; ticks++) { b.out = CarInput(); b.out.throttle = 1; b.act(s, 0); in[0] = b.out; run(1); waved += ev.waved & 1; }
+        speed = len(me.vel); in[0] = CarInput();
+        return waved;
+    };
+    float turn[4] = {}, speed, slow;
+    int took2;
+    for (int k = 0; k < 4; k++)
+        for (float v : {800.f, 1400.f, 2000.f}) for (float a : {.6f, 1.1f, 1.7f, 2.6f}) for (float far : {900.f, 1800.f}) {
+            steer(float(k), {0, 0, 17}, {0, v, 0}, PI / 2, {sinf(a) * far, cosf(a) * far, 17}, 720, took2, speed);
+            turn[k] += took2 / 120.f / 24;
+        }
+    CHECK(turn[0] < 2 && turn[1] < turn[0] && turn[2] < turn[1] && turn[3] < turn[2] && turn[3] < 1.7f, "bots take a bend in %.2f s, %.2f, %.2f and %.2f from Rookie to Legend", turn[0], turn[1], turn[2], turn[3]);
+    const int waved = steer(3, {0, -4000, 300}, {0, 1100, 0}, PI / 2, {0, 4500, 17}, 150, took2, speed), none = steer(0, {0, -4000, 300}, {0, 1100, 0}, PI / 2, {0, 4500, 17}, 150, took2, slow);
+    CHECK(waved == 1 && !none && speed > slow + 200, "it lands in a wave dash, %.0f uu/s faster", speed - slow);
     // A Boomer fills it, and the ceiling lets go at once
     in[0] = CarInput(); testSetCar(0, {0, arcade::boomerPos(0).y + 500, H - 17}, {0, -1400, 0}, -PI / 2, 0, PI); in[0].throttle = 1; testBoost(0, 5);
     int took = -1, loose = -1; float filled = 0;
@@ -676,7 +695,7 @@ void keeper() {
         const float sg = side ? 1.f : -1.f; const int car = side * 2;
         auto at = [&](V3 p) { testSetCar(car, p, {}, 0, 0, 0); run(1); spots++; if (s.cars[car].keeper != (d > -55)) { wrong++; printf("%d %.0f %.0f %.0f %.0f\n", side, p.x, p.y, p.z, d); } };
         stage({3000, 0, 17}, {-3000, 0, 17}, {0, 0, 600}, {});
-        at({q * 700, sg * (Y - 1560 + d), 17});
+        at({q * 700, sg * (Y - KEEP_DEPTH + d), 17});
         at({q * (1500 - d), sg * (Y - 700), 17});
         at({q * 600, sg * (Y - 60), 1500 - d});
     }
@@ -686,7 +705,7 @@ void keeper() {
     int late = 0, swaps = 0, two = 0, whose = -1;
     for (int i = 0; i < 3000; i++) {
         if (i > 1500 && i % 15 == 0)  // and thrown about
-            for (int k = 0; k < 2; k++) testSetCar(k, {float(i * 37 % 3400) - 1700 + 300 * k, 100 - Y + float(i * (k ? 53 : 91) % 2100), 17}, {}, PI / 2, 0, 0);
+            for (int k = 0; k < 2; k++) testSetCar(k, {float(i * 37 % 3400) - 1700 + 300 * k, 100 - Y + float(i * (k ? 53 : 91) % int(KEEP_DEPTH * 2)), 17}, {}, PI / 2, 0, 0);
         in[0].throttle = i / 150 % 2 ? -1 : 1; in[1].throttle = i / 200 % 2 ? 1 : -1; physics::placeBall({0, 0, 600}, {}); run(1);
         const float a = me.pos.y, b = mate.pos.y; const bool ia = inBox(0, me.pos), ib = inBox(0, mate.pos);
         const int now = me.keeper ? 0 : mate.keeper ? 1 : -1, due = whose == 0 && ia ? 0 : whose == 1 && ib ? 1 : ia && ib ? (a < b ? 0 : 1) : ia ? 0 : ib ? 1 : -1;
@@ -700,7 +719,7 @@ void keeper() {
     in[0].throttle = -1; in[0].boost = false; const float shown = me.boost;
     testSetCar(0, {0, 1000 - Y, 1200}, {}, PI / 2, PI / 2, 0); in[0].boost = true; run(20);
     const float inside = me.boost; const bool burns = me.boosting;
-    testSetCar(0, {0, 2500 - Y, 17}, {}, PI / 2, 0, 0); in[0] = CarInput(); run(2);
+    testSetCar(0, {0, KEEP_DEPTH + 940 - Y, 17}, {}, PI / 2, 0, 0); in[0] = CarInput(); run(2);
     CHECK(shown == MAX_BOOST && inside == MAX_BOOST && burns && fabsf(me.boost - 100) < 2, "boost is endless in the box (%.0f, %.0f), and its own is kept (%.0f)", shown, inside, me.boost);
     // A shot into its hands
     stage({0, 60 - Y, 17}, {2000, 0, 17}, {0, 700 - Y, 100}, {0, -2500, 0});
@@ -780,10 +799,10 @@ void keeper() {
         for (int k = 0; k < 4; k++) { in[0].jump = true; in[0].pitch = -1; const float y0 = me.vel.y; run(2); n += me.vel.y - y0 > 300; in[0] = CarInput(); run(95); }
         return n;
     };
-    const int inside2 = flips({0, 700 - Y, 17}), outside1 = flips({0, 3000 - Y, 17});
+    const int inside2 = flips({0, 700 - Y, 17}), outside1 = flips({0, KEEP_DEPTH + 1440 - Y, 17});
     CHECK(inside2 == 2 && outside1 == 1, "a goalkeeper has two flips in the air (%d), others one (%d)", inside2, outside1);
     // Everyone else plays on as ever
-    stage({0, 2000 - Y, 17}, {2000, 0, 17}, {0, 2000 - Y, 230}, {0, 0, -100});
+    stage({0, KEEP_DEPTH + 440 - Y, 17}, {2000, 0, 17}, {0, KEEP_DEPTH + 440 - Y, 230}, {0, 0, -100});
     run(60); const bool out = s.holder < 0;
     testSetCar(2, {600, 500 - Y, 17}, {}, 0, 0, 0); physics::placeBall({600, 500 - Y, 230}, {0, 0, -100}); run(60);
     CHECK(out && s.holder < 0, "the ball sticks to nobody outside the box, nor to an opponent in it");
@@ -803,6 +822,40 @@ void keeper() {
     CHECK(size == GROW && me.size == 1 && wide > thin + 10 && fabsf(still - 17) < 3, "a Boomer makes a car %.0f%% bigger, hitbox too (%.0f against %.0f), and it stays on its wheels (%.0f)", (size - 1) * 100, wide, thin, still);
     physics::newMatch(1, 0, body, .5f);
 }
+// Bots tell their team-mates where they go, and share one guess at each person
+static void plans() {
+    const uint8_t body[6] = {};
+    physics::newMatch(3, 1, body, .5f);
+    Snapshot s; TickEvents ev; CarInput in[MAX_CARS] = {};
+    Bot b[MAX_CARS]; BallPath path;
+    b[0].human = true;
+    int left = 0, looks = 0, went = 0, still = 0;
+    float bent = 0, straight = 0, told = 0, seen = 0; int n = 0;
+    for (int drives = 1; drives >= 0; drives--) for (int k = 0; k < 6; k++) {
+        const float x = -1500 + 600.f * k;
+        testSetCar(0, {x, -2600, 17}, {0, drives ? 900.f : 0.f, 0}, PI / 2 + (drives ? .5f : 0), 0, 0);
+        testSetCar(1, {x + 900, -2700, 17}, {0, 900, 0}, PI / 2, 0, 0); testSetCar(2, {-x, -4300, 17}, {}, PI / 2, 0, 0);
+        testSetCar(3, {0, 4800, 17}, {}, -PI / 2, 0, 0);
+        physics::placeBall({x, 300, 93}, {}); physics::read(s);
+        for (int i = 0; i < MAX_CARS; i++) { b[i].dodge = b[i].air = b[i].dash = 0; path.going[i] = 0; in[i] = CarInput(); }
+        V3 guess, line, plan, way;
+        for (int t = 0; t < 110; t++) {
+            if (t % 4 == 0) { predictBall(s, path); timeCars(s, path, 2); sharePlans(s, path, b); for (int i : {1, 2}) b[i].think(s, path, i, 2, b); }
+            if (drives) {
+                const V3 to = s.ballPos - s.cars[0].pos;
+                in[0].throttle = 1; in[0].steer = clampf(atan2f(dot(to, s.cars[0].rot.r), dot(to, s.cars[0].rot.f)) * 3, -1, 1);
+            }
+            if (t == 40) { guess = path.where(s, b, 0, 0, .5f); line = s.cars[0].pos + s.cars[0].vel * .5f; plan = path.where(s, b, 0, 1, .5f); way = path.where(s, b, 1, 1, .5f); }
+            if (t == 100 && drives) { bent += len(guess - s.cars[0].pos); straight += len(line - s.cars[0].pos); told += len(plan - s.cars[1].pos); seen += len(way - s.cars[1].pos); n++; }
+            if (t > 40) { if (drives) { looks++; left += b[1].role != FIRST && b[2].role != FIRST; } else { still++; went += b[1].role == FIRST; } }
+            for (int i : {1, 2}) { b[i].act(s, i); in[i] = b[i].out; }
+            physics::tick(in, s, ev);
+        }
+    }
+    CHECK(bent < straight, "the bots' guess at a person half a second ahead is off by %.0f, going straight on by %.0f", bent / n, straight / n);
+    CHECK(told < seen, "a bot's own word is off by %.0f, what the other side sees of it by %.0f", told / n, seen / n);
+    CHECK(left > looks * .9f && went > still * .9f, "all of them leave the ball to a person who goes for it (%d%% of the time) and take it from one who stands (%d%%)", left * 100 / looks, went * 100 / still);
+}
 int main() {
     physics::init();
     uint8_t b[1] = {0};
@@ -814,6 +867,7 @@ int main() {
     pinball();
     assists();
     keeper();
+    plans();
     printf("%d failed\n", fails);
     return fails != 0;
 }

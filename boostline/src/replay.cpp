@@ -2,7 +2,7 @@
 #include <algorithm>
 
 namespace {
-constexpr float PLACE = 4, TURN = 32000, ROLL = 10000, WHEEL = 6, SIZE = 100;
+constexpr float PLACE = 4, TURN = 32000, ROLL = 10000, SPRING = 6, SIZE = 100;
 void put(int16_t (&o)[3], V3 v, float k) {
     const float a[3] = {v.x, v.y, v.z};
     for (int i = 0; i < 3; i++) o[i] = int16_t(lrintf(clampf(a[i] * k, -32767, 32767)));
@@ -58,7 +58,7 @@ void Replay::write(const Snapshot& s) {
         Car& k = o.cars[i];
         put(k.p, c.pos, PLACE);
         put(k.turn, c.rot);
-        for (int w = 0; w < 4; w++) k.wheel[w] = int8_t(clampf(c.wheel[w] * WHEEL, -127, 127));
+        for (int w = 0; w < 4; w++) k.wheel[w] = int8_t(clampf(c.wheel[w] * SPRING, -127, 127));
         k.boost = uint8_t(c.boost);
         k.boomer = uint8_t(clampf(c.boomer * 20, 0, 255));
         k.size = uint8_t(c.size * SIZE);
@@ -99,7 +99,7 @@ void Replay::at(float t, Snapshot& o) const {
         CarView& v = o.cars[c];
         mix(p.p, q.p, v.pos, v.vel);
         v.rot = lerp(get(p.turn), get(q.turn), k);
-        for (int w = 0; w < 4; w++) v.wheel[w] = lerpf(p.wheel[w], q.wheel[w], k) / WHEEL;
+        for (int w = 0; w < 4; w++) v.wheel[w] = lerpf(p.wheel[w], q.wheel[w], k) / SPRING;
         v.boost = m.boost;
         v.boomer = m.boomer / 20.f;
         v.size = m.size / SIZE;

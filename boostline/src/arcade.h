@@ -61,11 +61,11 @@ constexpr float DANGER_TIME = 6, DANGER_LEAST = 700, PARRY = .35f;  // seconds, 
 // farthest back in there is its goalkeeper: its boost never runs down, and a ball that it touches in any way sticks to it,
 // over the goal line too, until its next flip, which flings the ball the way it flips, or HOLD_TIME is up. With the ball it can fly
 // out of the box and is still the goalkeeper, until a wheel touches anything out there. It has two jumps or flips in the air, one to get to the ball and one to throw it.
-constexpr float KEEP_X = 1500, KEEP_DEPTH = 1560, KEEP_Z = 1500, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
+constexpr float KEEP_X = 1500, KEEP_DEPTH = 2400, KEEP_Z = 1500, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
 // Whether a car at p is in it. Any part over the painted line counts, which is KEEP_TOUCH from the car's middle
 inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) { return p.x < KEEP_X + over && p.x > -KEEP_X - over && p.z < KEEP_Z + over && (team ? p.y : -p.y) > field::Y - KEEP_DEPTH - over; }
-constexpr float NUDGE = 80, NUDGE_MOST = 320;  // uu/s each second that a bot may push itself sideways while it boosts in the air: NUDGE on Rookie and as much again
-                                               // with every level, up to 30% of what boost gives
+constexpr float NUDGE = 40, NUDGE_MOST = 160;  // uu/s each second that a bot may push itself sideways while it boosts in the air: NUDGE on Rookie and as much again
+                                               // with every level, up to 15% of what boost gives, and less the nearer it is to the way the car faces
 constexpr float HOME_REFILL = 8;  // boost a second in a car's own half, while it is not using any
 constexpr float GROW = 1.35f;  // how much bigger a car is while it has a Boomer
 constexpr float AURA_POWER = 1.3f;

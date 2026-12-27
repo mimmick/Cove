@@ -1,6 +1,7 @@
 #pragma once
 #include "physics.h"
 
+struct Bot;
 struct BallPath {
     static constexpr int N = 36;
     static constexpr float DT = 0.1f;
@@ -8,9 +9,17 @@ struct BallPath {
     int goal = -1;       // the end it is on course to enter: 0 for y < 0, 1 for y > 0
     float goalTime = 0;  // and when
     float reach[MAX_CARS];  // seconds until each car could meet the ball
+    // Where everyone will be in a second. Bots of one team tell each other, and there is one guess at each person, which all bots
+    // share. `going` is how sure they are that this person is after the ball, 0 to 1
+    static constexpr float SOON = 1;
+    V3 soon[MAX_CARS];
+    float going[MAX_CARS] = {};
+    // Where car i will be in t seconds, for a bot of `team`: the other side's bots do not tell it, so it only sees how they move
+    V3 where(const Snapshot& s, const Bot* bots, int team, int i, float t) const;
 };
 void predictBall(const Snapshot& s, BallPath& out);
 void timeCars(const Snapshot& s, BallPath& path, float level);  // fills in reach, once for all the bots to share
+void sharePlans(const Snapshot& s, BallPath& path, const Bot* bots);  // and soon and going, after that
 
 // One way to jump into a ball that is low enough to reach without flying. tests/train_bots.cpp tries thousands of them on the
 // real physics, and src/bot_moves.h holds the best for each height of the ball and each speed.
@@ -68,6 +77,11 @@ struct Bot {
     float feather = 0;            // the boost that small corrections in the air have asked for, let out in short bursts
     V3 push;                      // the way it still has to be moved in the air, which a boosting bot gets a little help with
     float strength = 0;           // and how much of it, by its level
+    float grip = 0;               // how well it uses the drift button: its level, from 0 to 3
+    float slip = 0;               // how far that button has let the tyres go, 0 to 1: up in .2 s, down in half a second
+    int recover = 0;              // ticks left to slide out of an awkward landing
+    int dash = 0;                 // ticks into a wave dash
+    bool down = true;             // on its wheels a tick ago
     V3 airTarget, airWay, lastF, lastR;  // where it meets the ball, and which way it hits it
     V3 aimAt;                     // what it steers for, which act() keeps up with on every tick
     float gain = 0;               // and how hard
@@ -85,6 +99,8 @@ struct Bot {
     // on Legend and less below, and twice that for a pass to a person. Its speed stays what the hit made it
     void finish(Snapshot& s, const TickEvents& ev, float level);
 private:
+    void play(const Snapshot& s, int me);
+    bool astray(const CarView& c) const;
     void fly(const CarView& c, V3 ball);
     void puff(float share);
     bool takeOff(const CarView& c, Flight f, V3 at, V3 way, float T);
