@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: [main]
-    paths: ['windows-games/**', '.github/workflows/windows-games.yml']
+    paths: ['windows-games/**', 'boostline/**', 'driftline/**', '.github/workflows/windows-games.yml']
 permissions:
   contents: read
 concurrency:
