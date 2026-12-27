@@ -7,7 +7,7 @@ struct Particle { V3 p, v; float size, life, span; uint32_t color; V3 dash; };  
 constexpr int MAX_PARTICLES = 320;
 // Where a car has just been, for the light trails behind it
 struct Trail {
-    static constexpr int N = 18, TICKS = 3;  // one sample every three ticks
+    static constexpr int N = 18, TICKS = 1;  // one sample a tick
     V3 p[N], side[N], up[N];
     uint8_t on[N] = {};           // 1 supersonic, 2 boosting, 4 drifting
     uint8_t tier[N] = {};
@@ -19,7 +19,7 @@ struct Sway {
     float hover = 0;              // 1 once the wheels have folded flat
     float lean = 0;               // light cycles lean into bends
     Motion air;                   // its tricks
-    static constexpr int N = 12, TICKS = 4;  // where both of its sides just were, for ribbons of light in the faster tricks
+    static constexpr int N = 16, TICKS = 1;  // where both of its sides just were, for ribbons of light in the faster tricks
     V3 tip[N][2];
     int head = 0, tips = 0;
     float flair = 0;              // 1 when a trick has just been landed, then down to 0

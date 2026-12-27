@@ -60,7 +60,7 @@ const Item SPLIT_CUP_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RAC
 const Item SPLIT_ONE_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RACES), PICK("Track", S_TRACK, TRACK), SHARED};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, steering help and deadzone"), DO("CAMERA", AC_CAMERA, "Distance, height and field of view"),
                           DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume, and music on or off")};
-const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 192 ticks a second either way."),
+const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 60 ticks a second either way."),
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate. Three or four players run at 30."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a race can't keep up."),

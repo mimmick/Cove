@@ -32,7 +32,7 @@ void Bot::think(const Race& r, int me) {
     const Kart& k = physics::kart(me);
     const Racer& self = r.racer[me];
     const float speed = len(k.vel);
-    constexpr float DT = TICK_DT * 8;
+    const float DT = TICK_DT * THINK;
     if ((laneFor -= DT) < 0) { laneFor = 2 + frand() * 4; lane = (frand() * 2 - 1) * 260; }
     if (lapSeen != self.lap) {  // a new lap, and another way round it
         lapSeen = self.lap;

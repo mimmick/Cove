@@ -4,7 +4,7 @@
 #include <cstdio>
 
 static constexpr int64_t SEC = 1000000000;
-static int64_t tickNs() { return int64_t(double(SEC) * TICK_DT / tempo); }
+static int64_t tickNs() { return SEC / TICK_RATE; }
 static int maxCatchUp() { return int(.2f / realDt); }  // 200 ms: below 5 fps the game slows down instead of freezing
 static constexpr float PI = float(M_PI), D = PI / 180, INTRO = 6;  // seconds of flying round the track before the countdown
 
@@ -241,7 +241,7 @@ void Game::control(int p, KartInput& c) {
     const Kart& k = cur.kart[me.car];
     c = KartInput();
     if (autopilot) {
-        if ((tickCount + p) % 8 == 0) race.bots[me.car].think(race, me.car);
+        if ((tickCount + p) % THINK == 0) race.bots[me.car].think(race, me.car);
         race.bots[me.car].act(race, me.car, c);
         return;
     }
@@ -339,7 +339,7 @@ void Game::control(int p, KartInput& c) {
 void Game::tick() {
     tickCount++;
     menuTick();
-    if (tickCount % 6 == 0) sound();
+    if (tickCount % 2 == 0) sound();
     const bool racing = mode != M_MENU && phase != P_LOADING && !busy;
     if (!racing || (screen != SC_NONE && screen != SC_RESULT)) return;
     for (int p = 0; p < numPlayers; p++) {
@@ -430,12 +430,12 @@ void Game::springs() {
         spring(w.pitch, w.vPitch, pitch);
         spring(w.roll, w.vRoll, roll);
         const bool hover = c.hover || c.ride > 0;
-        w.hover += ((hover ? 1 : 0) - w.hover) * (hover ? .07f : .1f);
+        w.hover += ((hover ? 1 : 0) - w.hover) * (hover ? .2f : .28f);
         if (w.hover < .003f) w.hover = 0;
         // Cycles lean into a bend, by how hard it pulls
         const V3 u = c.rot.u, side = cross(u, c.rot.f);
         const float pull = c.onGround ? dot(push, side) * TICK_HZ / 2600 : in[i].steer * .3f;
-        w.lean += (-clampf(pull * .5f, -.7f, .7f) - c.drift * .12f - w.lean) * .05f;
+        w.lean += (-clampf(pull * .5f, -.7f, .7f) - c.drift * .12f - w.lean) * .14f;
         w.air.step(c, in[i].steer, in[i].pitch, trickRng);
         w.flair = fmaxf(0, w.flair - realDt / .8f);
         // How far a drift has got: from 0 to 3, and what it was goes out quickly afterwards
@@ -443,8 +443,8 @@ void Game::springs() {
         const float held = c.driftTime / tempo;
         w.built = !c.drift ? fmaxf(0, w.built - realDt * 9) : held < DRIFT_PAYS ? held / DRIFT_PAYS : held < DRIFT_MORE ? 1 + (held - DRIFT_PAYS) / (DRIFT_MORE - DRIFT_PAYS) : 2 + clampf((held - DRIFT_MORE) / (DRIFT_FULL - DRIFT_MORE), 0, 1);
         // What it holds is let out behind it, and swings out of a bend
-        w.tow += ((race.racer[i].item ? 1.f : 0.f) - w.tow) * (race.racer[i].item ? .06f : 1);
-        w.trail += (clampf(-pull * 46 - c.drift * 30, -60, 60) - w.trail) * .05f;
+        w.tow += ((race.racer[i].item ? 1.f : 0.f) - w.tow) * (race.racer[i].item ? .16f : 1);
+        w.trail += (clampf(-pull * 46 - c.drift * 30, -60, 60) - w.trail) * .14f;
         // The newest place moves along with the car until it is time for the next
         const bool drawn = c.trick > 0 && c.stunt;
         if (drawn || w.tips) {
@@ -507,16 +507,16 @@ void Game::effects() {
         }
     for (int i = 0; i < race.cars; i++) {
         const Kart& c = cur.kart[i];
-        if (c.gone > 0 || ((tickCount + i) & 3)) continue;
+        if (c.gone > 0 || ((tickCount + i) & 1)) continue;
         bool near = false;
         for (int p = 0; p < numPlayers; p++) near |= players[p].car == i || len(c.pos - players[p].cam.pos) < 2600;
         if (!near) continue;
         const uint32_t neon = COLOURS[colours[i]].neon;
         if (c.drift && c.onGround) {  // sparks from both rear wheels, brighter as the drift builds
-            const float s = tickCount & 4 ? 1.f : -1.f;
+            const float s = tickCount & 2 ? 1.f : -1.f;
             const V3 p = c.pos - c.rot.f * 38 + c.rot.r * (s * 32) - c.rot.u * 14;
             emit(p, c.vel * .55f + c.rot.u * (120 + 110 * rnd()) + c.rot.r * (-c.drift * 190 + 130 * rnd()) , 6 + 2.f * c.tier, .32f, rgba(rnd() > .4f ? C_WHITE : TIER[c.tier]));
-        } else if (c.boosting) emit(c.pos - c.rot.f * 84, c.vel * .7f - c.rot.f * 300 + V3(rnd(), rnd(), rnd()) * 220, 7, .28f, tickCount & 8 ? rgba(C_WHITE) : rgba(neon));
+        } else if (c.boosting) emit(c.pos - c.rot.f * 84, c.vel * .7f - c.rot.f * 300 + V3(rnd(), rnd(), rnd()) * 220, 7, .28f, tickCount & 2 ? rgba(C_WHITE) : rgba(neon));
         if (c.rough && len(c.vel) > 300) emit(c.pos - c.rot.f * 30 + c.rot.r * (rnd() * 34) - c.rot.u * 14, c.vel * .3f + c.rot.u * 200 + V3(rnd(), rnd(), rnd()) * 140, 9, .4f, rgba(tickCount & 2 ? 0xffa83d : 0x6a3a14, 200));
         if (c.charging) emit(c.pos + c.rot.r * (rnd() * 60) + c.rot.f * (rnd() * 60) - c.rot.u * 16, c.vel * .85f + c.rot.u * 330, 8, .35f, rgba(rnd() > .3f ? C_WHITE : 0x7dffb2));
         if (c.hover) emit(c.pos + c.rot.r * (rnd() * 44) - c.rot.u * 22, c.vel * .8f - c.rot.u * 240, 6, .3f, rgba(neon));
@@ -698,7 +698,7 @@ void Game::events(const RaceEvents& e) {
     for (int p = 0; p < numPlayers; p++) {  // ticks of the box, and a warning that quickens
         Player& k = players[p];
         const Racer& r = race.racer[k.car];
-        if (r.roll > 0 && tickCount % 9 == 0) audio::play(SFX_TICK);
+        if (r.roll > 0 && tickCount % 3 == 0) audio::play(SFX_TICK);
         if (r.warn > 0 && (k.warned -= realDt) <= 0) { audio::play(SFX_WARN); k.warned = .34f - .24f * r.warn; }
     }
 }

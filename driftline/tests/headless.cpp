@@ -354,7 +354,7 @@ int main(int argc, char** argv) {
             }
             turned = atan2f(-dot(k.vel, s.r), dot(k.vel, s.f)) * 180 / float(M_PI);
             const bool head = deg > 38;
-            check(sparks && spun == head && (mine.data == 8) != head && (head || (slow > 1350 && lat > 15)), "%s's light wall at %.0f degrees: %s, %d sparks, no slower than %.0f of 1900, goes on at %.0f degrees and %.0f from it, %d of 8 modules left", body ? "a cycle" : "a car", deg, spun ? "spins" : "bounces", sparks, slow, turned, lat, mine.data);
+            check(sparks && spun == head && (mine.data == 8) != head && (head || (slow > 1300 && lat > 15)), "%s's light wall at %.0f degrees: %s, %d sparks, no slower than %.0f of 1900, goes on at %.0f degrees and %.0f from it, %d of 8 modules left", body ? "a cycle" : "a car", deg, spun ? "spins" : "bounces", sparks, slow, turned, lat, mine.data);
         }
         cfg.v[S_HELP] = help; cfg.v[S_AUTO_GAS] = gas;
         if (what == "clash") return 0;

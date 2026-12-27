@@ -37,21 +37,22 @@ int main(int argc, char** argv) {
                 k.down = a.flags & TF_MAG ? -a.u : V3(0, 0, -1);
                 KartInput in; in.throttle = 1;
                 KartEvents ev;
-                int wheels = 0, lean = 0; float back = 0; bool out = false;
-                for (int n = 0; n < 240; n++) {
-                    in.steer = n < 60 ? float(side) : 0;  // held into the wall, then let go
+                float wheels = 0, lean = 0, back = 0;  // seconds of each
+                bool out = false;
+                for (float t = 0; t < 2; t += TICK_DT) {
+                    in.steer = t < .5f ? float(side) : 0;  // held into the wall, then let go
                     ev = KartEvents();
                     physics::tick(&in, ev);
                     if (ev.fell & 1) { out = true; break; }
-                    const Sample road = t.road(k.at);
-                    const V3 n0 = t.normal(road, clampf(k.at.lat, -road.half, road.half));
-                    wheels += k.onGround && dot(k.rot.u, n0) < .7f;
-                    lean += dot(k.rot.u, n0) < .5f;
+                    const Sample road = track->road(k.at);
+                    const V3 n0 = track->normal(road, clampf(k.at.lat, -road.half, road.half));
+                    if (k.onGround && dot(k.rot.u, n0) < .7f) wheels += TICK_DT;
+                    if (dot(k.rot.u, n0) < .5f) lean += TICK_DT;
                     if (k.at.up - Track::height(road, clampf(k.at.lat, -road.half, road.half)) > 90 && fabsf(k.at.lat) > road.half + (k.at.lat < 0 ? road.outL : road.outR) - 130) back += TICK_DT;  // hanging about beside it, off the road
                 }
-                if (argc > 2 && (back > .8f || out || lean > 12)) printf("kind %d at %d (%.0f) side %d back %.2f out %d lean %d | s %.0f lat %.0f up %.0f half %.0f out %.0f %.0f flags %d v %.0f gnd %d ezz %.2f\n", kind, at, a.s, side, back, out, lean, k.at.s, k.at.lat, k.at.up, t.road(k.at).half, t.road(k.at).outL, t.road(k.at).outR, t.road(k.at).flags, len(k.vel), k.onGround, a.u.z);
+                if (argc > 2 && (back > .8f || out || lean > .1f)) printf("kind %d at %d (%.0f) side %d back %.2f out %d lean %.2f | s %.0f lat %.0f up %.0f half %.0f out %.0f %.0f flags %d v %.0f gnd %d ezz %.2f\n", kind, at, a.s, side, back, out, lean, k.at.s, k.at.lat, k.at.up, t.road(k.at).half, t.road(k.at).outL, t.road(k.at).outR, t.road(k.at).flags, len(k.vel), k.onGround, a.u.z);
                 runs++;
-                gripped += wheels > 6; leaned += lean > 12; stayed += back > .8f; fell += out;
+                gripped += wheels > .05f; leaned += lean > .1f; stayed += back > .8f; fell += out;
                 slowest = fmaxf(slowest, back);
                 kept += len(k.vel);
             }

@@ -36,7 +36,7 @@ struct LightWall {
     static constexpr float LOW = -4, HIGH = 54, HIGH_CAR = 45;  // from the wheels up. A cycle leaves one, and a car two that are 15% lower
     static constexpr float high(int body) { return slim(body) ? HIGH : HIGH_CAR; }
     static constexpr float row(int body) { return slim(body) ? 0 : 31.f; }  // from the middle of a car to each of its rows of wheels
-    static constexpr int N = 96, TICKS = 9;  // a post every nine ticks: more than the item needs
+    static constexpr int N = 96, TICKS = 3;  // a post every three ticks: more than the item needs
     struct Post { V3 p, up, r; float until = 0; uint8_t kind = 0; } post[N];  // kind: 0 none, 1 supersonic, 2 the item
     int head = 0;                            // the next post to write
     float lit = 0;                           // when the last of it goes out
@@ -134,7 +134,7 @@ public:
     };
     std::vector<Toss> toss;                                       // of each hazard
     float late(const Hazard& z, float t) const { const size_t n = &z - track.hazards.data(); return n < toss.size() ? toss[n].late(t) : 0; }
-    std::vector<uint8_t> away;                                    // which of them have nobody near: those move every eighth tick only
+    std::vector<uint8_t> away;                                    // which of them have nobody near: those move every third tick only
     uint32_t hauled = 0;                                          // ticks
     float gap(const Shot& q, const Kart& k) const;                // how far in front of a loose thing a car is
     float there(const Hazard& z) const { return Feature::present(z.laps, phase); }

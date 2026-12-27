@@ -15,23 +15,24 @@ const ItemInfo ITEMS[IT_COUNT] = {
     {"Uplink", "Rides a stream of light past the others", 0x22e6c8}};
 
 namespace {
-constexpr float DT = TICK_DT, CAR = 95;
+constexpr float CAR = 95;
+const float& DT = TICK_DT;
 constexpr float EVEN[3] = {.905f, .97f, 1.f};  // how fast bots are, by difficulty
-struct Odds { ItemKind kind; uint8_t count, at[5]; };  // for the first, then the next quarter, the middle, the back and the very last
-constexpr Odds ODDS[] = {{IT_DISC, 1, {24, 20, 13, 5, 0}},
-                         {IT_DISC, 3, {3, 12, 14, 8, 2}},
-                         {IT_SEEKER, 1, {0, 16, 16, 9, 2}},
-                         {IT_SEEKER, 3, {0, 3, 10, 14, 10}},
-                         {IT_GLITCH, 1, {30, 15, 8, 2, 0}},
-                         {IT_GLITCH, 3, {8, 11, 9, 5, 0}},
-                         {IT_WALL, 1, {12, 11, 8, 4, 0}},
-                         {IT_SHIELD, 1, {23, 12, 8, 3, 0}},
-                         {IT_SURGE, 1, {0, 9, 13, 10, 4}},
-                         {IT_SURGE, 3, {0, 2, 11, 24, 30}},
-                         {IT_EMP, 1, {0, 0, 2, 7, 10}},
-                         {IT_PURGE, 1, {0, 0, 3, 6, 6}},
-                         {IT_CLOCK, 1, {0, 0, 4, 15, 24}},
-                         {IT_UPLINK, 1, {0, 0, 0, 3, 13}}};
+struct Odds { ItemKind kind; uint8_t count, at[5]; };  // for the first, then the next quarter, the middle, the back and the very last. Most of all it is speed
+constexpr Odds ODDS[] = {{IT_DISC, 1, {72, 60, 39, 15, 0}},
+                         {IT_DISC, 3, {9, 36, 42, 24, 6}},
+                         {IT_SEEKER, 1, {0, 48, 48, 27, 6}},
+                         {IT_SEEKER, 3, {0, 9, 30, 42, 30}},
+                         {IT_GLITCH, 1, {90, 45, 24, 6, 0}},
+                         {IT_GLITCH, 3, {24, 33, 27, 15, 0}},
+                         {IT_WALL, 1, {36, 33, 24, 12, 0}},
+                         {IT_SHIELD, 1, {69, 36, 24, 9, 0}},
+                         {IT_SURGE, 1, {110, 90, 75, 60, 40}},
+                         {IT_SURGE, 3, {20, 40, 55, 85, 110}},
+                         {IT_EMP, 1, {0, 0, 1, 5, 6}},
+                         {IT_PURGE, 1, {0, 0, 9, 18, 18}},
+                         {IT_CLOCK, 1, {0, 0, 12, 45, 72}},
+                         {IT_UPLINK, 1, {0, 0, 0, 9, 39}}};
 }  // namespace
 
 float Race::distance(const Track& t, float from, float to) {
@@ -124,7 +125,7 @@ void Race::herd() {
     for (int i = 0; i < cars; i++) if (!racer[i].human && !racer[i].done) { const int p = bots[i].pack; at[p][n[p]++] = physics::kart(i).progress; }
     for (int p = 0; p < packs; p++) if (n[p]) { std::nth_element(at[p], at[p] + n[p] / 2, at[p] + n[p]); pack[p].at = at[p][n[p] / 2]; }
     // Whoever has lost their own pack for good joins the one they are closest to, as long as the first stays the smallest
-    if (clock < 25 || ticks % 64) return;
+    if (clock < 25 || ticks % 24) return;
     for (int i = 0; i < cars; i++) {
         Bot& b = bots[i];
         if (racer[i].human || racer[i].done || b.away > 0) continue;
@@ -161,7 +162,7 @@ void Race::read() {
     float want = 0;
     if (p == 0) want = clampf((physics::kart(me).progress - physics::kart(order[1]).progress - 800) / 4000, 0, .6f);
     else if (p * 2 > cars) want = -.6f * float(p * 2 - cars) / cars;
-    mood += (want - mood) * (TICK_DT * 8 / 25);
+    mood += (want - mood) * (TICK_DT * THINK / 25);
 }
 
 // A place in the first quarter is where a race is the most fun, so that is where this leads
@@ -275,7 +276,7 @@ void Race::use(int i, int8_t aim, RaceEvents& ev) {
             Kart& o = physics::kart(j);
             if (j == i || racer[j].done || o.charge > 0 || o.ride > 0 || o.gone > 0) continue;
             if (racer[j].shield > 0) { racer[j].shield = 0; ev.add(FX_BLOCK, j, o.pos, it, i); continue; }
-            o.slow = 5.5f - 2.8f * racer[j].place / fmaxf(1, cars - 1.f);
+            o.slow = 11 - 5.6f * racer[j].place / fmaxf(1, cars - 1.f);
             o.free = 0;
             racer[j].item = racer[j].spare = IT_NONE; racer[j].count = racer[j].spares = 0;
         }
@@ -288,6 +289,9 @@ void Race::use(int i, int8_t aim, RaceEvents& ev) {
     if (r.count > 1) r.count--;
     else { r.item = r.spare; r.count = r.spares; r.spare = IT_NONE; r.spares = 0; }
 }
+
+// Two things that pass each other by `move` in this tick, and are `d` apart at its end: how far apart they were at the nearest
+static V3 nearest(V3 d, V3 move) { return d - move * clampf(dot(d, move) / fmaxf(1, dot(move, move)), 0, 1); }
 
 void Race::moveShots(RaceEvents& ev) {
     for (Shot& q : shots) {
@@ -359,7 +363,9 @@ void Race::moveShots(RaceEvents& ev) {
         if (q.way < 0) q.s = track.wrapS(q.s); else settle(q);
         const Sample at = track.on(q.way, q.s);
         q.n = track.normal(at, clampf(q.lat, -at.half, at.half));
+        const V3 from = q.pos;
         q.pos = track.surface(at, q.lat) + q.n * (q.kind == IT_PURGE ? 170 : q.kind == IT_GLITCH ? 38 + 760 * q.fly * (1 - q.fly) : 45);
+        const V3 went = q.age > DT * 1.5f ? q.pos - from : V3();
         // A disc has no target, but it warns whoever is about to be hit, and so does anything that comes from ahead
         if ((q.kind == IT_DISC || q.vs < 0) && q.target < 0)
             for (int i = 0; i < cars; i++) {
@@ -371,7 +377,7 @@ void Race::moveShots(RaceEvents& ev) {
         for (int i = 0; i < cars && q.kind; i++) {
             Kart& c = physics::kart(i);
             if (c.gone > 0 || c.ride > 0 || (i == q.owner && q.age < .5f) || q.kind == IT_PURGE) continue;
-            const V3 d = c.pos - q.pos;
+            const V3 d = nearest(c.pos - q.pos, c.vel * DT - went);
             if (dot(d, d) > (CAR + 30) * (CAR + 30) || fabsf(dot(d, q.n)) > 100) continue;
             if (c.safe > 0 && c.charge <= 0) continue;  // passes through someone who has only just been hit
             hit(i, q.owner, false, q.kind, ev);
@@ -381,7 +387,7 @@ void Race::moveShots(RaceEvents& ev) {
         // Loose things destroy each other
         if (q.kind == IT_DISC || q.kind == IT_SEEKER)
             for (Shot& o : shots)
-                if (&o != &q && o.kind && o.kind != IT_PURGE && len(o.pos - q.pos) < 90) {
+                if (&o != &q && o.kind && o.kind != IT_PURGE && len(nearest(o.pos - q.pos, V3() - went)) < 90) {
                     ev.add(FX_CUT, q.owner, q.pos, q.kind);
                     o.kind = q.kind = IT_NONE;
                     break;
@@ -410,8 +416,7 @@ void Race::moveWalls(RaceEvents& ev) {
             for (const LightWall::Post& q : w.post)
                 if (q.kind && q.until >= clock) { w.lo = {fminf(w.lo.x, q.p.x), fminf(w.lo.y, q.p.y), fminf(w.lo.z, q.p.z)}; w.hi = {fmaxf(w.hi.x, q.p.x), fmaxf(w.hi.y, q.p.y), fmaxf(w.hi.z, q.p.z)}; }
         }
-    // Half the cars each tick
-    for (int i = ticks & 1; i < cars; i += 2) {
+    for (int i = 0; i < cars; i++) {
         Kart& k = physics::kart(i);
         if (k.gone > 0 || k.ride > 0 || k.spin > 0) continue;
         for (int j = 0; j < cars; j++) {
@@ -433,9 +438,8 @@ void Race::moveWalls(RaceEvents& ev) {
                 if (along < -10 || along > l + 10 || high < -60 || high > top) continue;
                 const V3 side = cross(a.up, f);
                 const float off = dot(q, side);
-                if (fabsf(off) > 44 + row) continue;
                 const float into = -dot(k.vel, side) * (off < 0 ? -1 : 1), speed = len(k.vel);
-                if (into <= 0) continue;
+                if (into <= 0 || fabsf(off) > 44 + row + into * DT) continue;  // or it will be there by the next tick
                 const float s = off < 0 ? -1 : 1;
                 const bool square = into > speed * HEAD_ON && into > 350;
                 if (into > 60 && racer[i].clash <= 0) {  // where the car meets it, sparks fly
@@ -607,7 +611,7 @@ void Race::haul() {
         if (!z.rides()) continue;
         for (int part = 0; part < z.parts(); part++, at++) {
             if (all) { traffic.push_back(danger(z, clock, part)); away.push_back(0); continue; }
-            const bool look = (hauled + at) % 8 == 0;
+            const bool look = (hauled + at) % THINK == 0;
             if (away[at] && !look) continue;
             traffic[at] = danger(z, clock, part);
             if (look && !z.carries()) {  // what cars can stand on never stops
@@ -758,19 +762,18 @@ void Race::modules(RaceEvents& ev) {
         ev.add(FX_DATA, i, at);
         return true;
     };
-    // Half the cars each tick
     float x[MAX_CARS], y[MAX_CARS];
     for (int i = 0; i < cars; i++) x[i] = physics::kart(i).pos.x, y[i] = physics::kart(i).pos.y;
     for (size_t c = 0; c < track.data.size(); c++) {
         if (dataWait[c] > 0) { dataWait[c] = fmaxf(0, dataWait[c] - realDt); continue; }
         const V3 at = track.data[c].pos;
-        for (int i = ticks & 1; i < cars; i += 2) if (fabsf(x[i] - at.x) < 116 && fabsf(y[i] - at.y) < 116 && take(i, track.data[c].pos)) { dataWait[c] = 5; break; }
+        for (int i = 0; i < cars; i++) if (fabsf(x[i] - at.x) < 116 && fabsf(y[i] - at.y) < 116 && take(i, track.data[c].pos)) { dataWait[c] = 5; break; }
     }
     for (Drop& d : drops) {
         if (d.age >= DROP_LIFE) continue;
         d.age += realDt;
         if (d.age < DROP_HOP) continue;
-        for (int i = ticks & 1; i < cars; i += 2) if (take(i, d.to)) { d.age = 99; break; }
+        for (int i = 0; i < cars; i++) if (take(i, d.to)) { d.age = 99; break; }
     }
     // What was knocked out of a car this tick lands in a ring around it
     for (int i = 0; i < cars; i++) {
@@ -826,12 +829,12 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             else if (held > REV_SOME) { k.free = lerpf(.2f, .8f, (held - REV_SOME) / (REV_BEST - REV_SOME)); ev.add(FX_START, i, k.pos); }
         }
     }
-    if (ticks % 8 == 0) herd();
+    if (ticks % THINK == 0) herd();
     for (int i = 0; i < cars; i++) {
         Racer& r = racer[i];
         Kart& k = physics::kart(i);
         if (!r.human || r.done) {
-            if ((ticks + i) % 8 == 0) bots[i].think(*this, i);
+            if ((ticks + i) % THINK == 0) bots[i].think(*this, i);
             in[i] = KartInput();
             bots[i].act(*this, i, in[i]);
             if (bots[i].tries > 3) { bots[i].tries = 0; physics::lose(i, ev); }  // nothing helps: back to the middle of the road
@@ -948,8 +951,8 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
         r.back = running && k.gone <= 0 && k.spin <= 0 && dot(k.vel, road.f) < -150 ? r.back + realDt : 0;
         r.wrongWay = r.back > .8f;
     }
-    if (ticks % 6 == 0) places();
-    if (ticks % 8 == 0) read();
+    if (ticks % 2 == 0) places();
+    if (ticks % THINK == 0) read();
     for (int i = 0; i < cars; i++) calm[i] = fmaxf(0, calm[i] - realDt);
 }
 

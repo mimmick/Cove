@@ -1,5 +1,5 @@
 // Driving. The only file that touches RocketSim (MIT), which it shares with Boostline: the same car,
-// suspension, tyres, boost and collisions, run in the same steps of 1/120 s. What a kart racer needs
+// suspension, tyres, boost and collisions, run once a tick. What a kart racer needs
 // on top is here: the locked drift, hovering, gravity that follows the road, and coming back after a fall.
 #include "physics.h"
 #include "../../boostline/third_party/RocketSim/src/RocketSim.h"
@@ -32,7 +32,13 @@ const Stats STATS[NUM_BODIES] = {{0.999f, 1.00f, 1.00f, 1.00f},   // Extra Life
                                  {0.997f, 1.18f, 1.10f, 0.90f}};  // Rage Quit
 
 namespace {
-constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.5f, THROWN = 1.9f, BACK = 1.5f, MAX_RISE = 650, DRY = 5;
+const float& DT = TICK_DT;
+#ifdef TICK_TEST
+const int STEPS = getenv("STEPS") ? atoi(getenv("STEPS")) : 2;
+#else
+constexpr int STEPS = 2;  // springs and collisions go twice a tick: in one step a nose would dive into the foot of a ramp
+#endif
+constexpr float G = 650, HOP = 130, STUN = 1.5f, THROWN = 1.9f, BACK = 1.5f, MAX_RISE = 650, DRY = 5;
 
 // The road as Bullet wants it. One track is in memory at a time.
 struct World {
@@ -539,7 +545,7 @@ void drive(int i, const KartInput& in, KartEvents& ev) {
     // Walls and rails turn a car along them before it touches: against so many flat pieces it would catch on a joint now
     // and then and stop dead. n: away from the wall, near: how far away it is, keep: how much of the lost speed it gets back
     auto glance = [&](V3 n, float near, float keep) {
-        const float room = 44 * fabsf(dot(k.rot.r, n)) + 60 * fabsf(dot(k.rot.f, n)) + 4 - near, into = -dot(vel, n);
+        const float into = -dot(vel, n), room = 44 * fabsf(dot(k.rot.r, n)) + 60 * fabsf(dot(k.rot.f, n)) + 4 + fmaxf(into, 0) * DT - near;  // by the next tick
         if (room <= 0) return;
         if (into > 0) {
             const float was = len(vel);
@@ -682,7 +688,7 @@ void after(int i, KartEvents& ev) {
     k.supersonic = fast && (k.supersonic || k.boosting) && k.spin <= 0;
 
     // What a wall or another car took away in one tick
-    const float lost = len(k.vel - m.before) - G * DT * 2;
+    const float lost = len(k.vel - m.before) - 4500 * DT;  // less what tyres alone can do
     if (lost > 140 && !held) {
         ev.hard[i] = lost;
         const V3 hit = k.vel - m.before;
@@ -693,6 +699,16 @@ void after(int i, KartEvents& ev) {
     }
 
     if (k.onGround && !back && !(road.flags & TF_GAP) && fabsf(k.at.lat) < road.half) m.lastSafe = k.at.s;
+    // Pushed into a ramp from behind or from the side: it is set down on top
+    if (!held && speed < 1100)
+        for (const Feature& f : track->features) {
+            if (f.kind != FT_RAMP) continue;
+            const float x = -track->ahead(k.at, f.way, f.s), over = f.h * x / f.len - k.at.up;
+            if (x < 40 || x > f.len || over < 40 || fabsf(k.at.lat - f.lat) > f.w - 20) continue;
+            place(i, k.pos + road.u * (over + 30), {road.f, road.r, road.u}, road.f * fmaxf(speed, 500));
+            read(i);
+            break;
+        }
     // Off the edge, or on its side with no way back
     const bool under = k.at.up < -700 || (k.at.up < -250 && fabsf(k.at.lat) < road.half + 1500 && !(road.flags & TF_GAP)) || fabsf(k.at.lat) > road.half + 2600 || k.at.up > 5000;
     const V3 upright = k.at.up < 400 && k.mag ? road.u : -k.down;
@@ -736,7 +752,7 @@ void physics::prepare() {
     rs::ArenaConfig cfg;
     cfg.memWeightMode = rs::ArenaMemWeightMode::LIGHT;
     cfg.useCustomBroadphase = false;
-    arena = rs::Arena::Create(rs::GameMode::THE_VOID, cfg, TICK_HZ);
+    arena = rs::Arena::Create(rs::GameMode::THE_VOID, cfg, 60);
     arena->_bulletWorld.removeCollisionObject(&arena->ball->_rigidBody);  // no ball in a race
     usual = gContactAddedCallback;
     gContactAddedCallback = contact;
@@ -922,7 +938,7 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
             if (k.at.cut >= 0) { const float s = k.at.s; k.at = Track::Place(); k.at.s = s; k.at.i = int(s / track->length * track->n()) % track->n(); }  // both go on on the road itself
             if (k.gone > 0) {
                 k.gone -= realDt;
-                if (k.gone > 0) { k.vel = k.vel * .96f; continue; }
+                if (k.gone > 0) { k.vel = k.vel * .9f; continue; }
                 k.gone = 0;
                 const Sample s = track->at(returnPoint(k, mind[i]));
                 const float lat = clampf(s.line, -s.half * .4f, s.half * .4f);
@@ -997,7 +1013,8 @@ void physics::tick(const KartInput* in, KartEvents& ev) {
         for (int j = 0; j < numCars; j++) if (i != j && p.distance2(cars[j]->_rigidBody.getWorldTransform().m_origin) < NEAR * NEAR) w.near[w.others++] = cars[j]->_rigidBody.getBroadphaseHandle();
         for (int n = 0; n < Track::CARRIERS; n++) if (carriers->there[n] && p.distance2(b3(carriers->pos[n] * UU_TO_BT)) < BIG * BIG) w.near[w.others++] = carriers->body[n]->getBroadphaseHandle();
     }
-    arena->Step(1);
+    arena->tickTime = DT / STEPS;
+    arena->Step(STEPS);
     for (int i = 0; i < numCars; i++) if (mind[i].on >= 0) carry(i, 1);
     for (int i = 0; i < numCars; i++) if (karts[i].gone <= 0 && karts[i].ride <= 0) after(i, ev);
     ev.bumped = bumps;

@@ -169,11 +169,11 @@ int tricks::match(const Motion& m, const Kart& k, uint32_t& rng, float& at) {
 }
 
 void Motion::step(const Kart& k, float side, float pitch, uint32_t& rng) {
-    constexpr float DT = TICK_DT;
+    const float DT = TICK_DT;
     const bool flying = !k.onGround && (k.air > .05f || k.trick > 0) && k.gone <= 0 && k.spin <= 0;
     const Quat was = pose;
     // The stick by itself: the tail swings out and the car lies over, or its nose goes up or down. It straightens out before the ground
-    auto spring = [](float& x, float& v, float to, float K) { v += ((to - x) * K * K - v * 1.5f * K) * DT; x += v * DT; };
+    auto spring = [DT](float& x, float& v, float to, float K) { v += ((to - x) * K * K - v * 1.5f * K) * DT; x += v * DT; };
     const float room = flying ? smooth((k.land - .16f) / .3f) * smooth(k.air / .3f) * (k.trick > 0 ? .45f : 1) : 0;
     spring(whip, whipV, room * side, flying ? 8 : 15);
     spring(dip, dipV, room * pitch, flying ? 8 : 15);
@@ -200,7 +200,7 @@ void Motion::step(const Kart& k, float side, float pitch, uint32_t& rng) {
         }
         // It ends just before the car is down, by where that will be as seen from here
         const float want = (1 - at) / fmaxf(k.land - .07f, .05f);
-        rate += (clampf(want, .55f / CLIPS[clip].time, 2.6f / CLIPS[clip].time) - rate) * .06f;
+        rate += (clampf(want, .55f / CLIPS[clip].time, 2.6f / CLIPS[clip].time) - rate) * fminf(1, 7.2f * DT);
         at = fminf(1, at + rate * DT);
         to = frame(clip, at, way);
     } else if (clip >= 0) {  // down, or hit: whatever is left goes in a moment

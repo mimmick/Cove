@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
             if (!on || air) continue;
             tries[how]++;
             missed[how] += high < (f.kind == FT_KICK ? 120 : f.h * .8f);
-            inside[how] += in > 4;
+            inside[how] += in > 4; if (in > 4 && argc > 2) printf("in %d x at s %.0f lat %.0f %s q%d kind %d w %.0f len %.0f h %.0f\n", in, f.s, lat, HOW[how], q, f.kind, f.w, f.len, f.h);
         }
     }
     for (const Hazard& z : t.hazards) {
@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
                     if (x > e.x[0] && x < e.x[3] && fabsf(dot(p, d.rot.r)) < e.w - 60 && up > -60) { on = true; in += e.top(x) - up > 35; }
                 }
                 tries[how] += on;
-                inside[how] += in > 6;
+                inside[how] += in > 6; if (in > 6 && argc > 2) printf("in %d deck %zu %s q%d\n", in, h, HOW[how], q);
             }
         if (z.kind == HZ_TANKER) {
             begin(int(h), 1);

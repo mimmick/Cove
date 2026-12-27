@@ -49,7 +49,7 @@ struct Bot {
     int8_t fireAim = 0;
     uint32_t rng = 1;
     void act(const Race& r, int me, KartInput& out);
-    void think(const Race& r, int me);   // every eighth tick
+    void think(const Race& r, int me);   // every third tick
 private:
     void weave(const Race& r, int me, float half);
     void arm(const Race& r, int me, bool straight);

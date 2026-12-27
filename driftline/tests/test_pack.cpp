@@ -23,7 +23,7 @@ int main(int argc, char** argv) {  // track, races for each kind of driver, and 
             KartInput in[N];
             Bot me = r.bots[0];
             me.grade = p.g; me.form = p.form; me.skill = 2; me.dare = false;
-            for (int n = 0; n < 120 * 500 && !r.racer[0].done; n++) {
+            for (int n = 0; n < TICK_HZ * 500 && !r.racer[0].done; n++) {
                 RaceEvents ev;
                 if (n % 8 == 0) me.think(r, 0);
                 in[0] = KartInput();

@@ -6,15 +6,22 @@
 #include <cstring>
 
 constexpr float MAX_BOOST = 100;
-// The physics works in steps of 1/120 of its own second, and its second passes `tempo` times as fast as ours. That is
+// The game advances TICK_RATE times a second. The physics has a second of its own, which passes `tempo` times as fast as ours. That is
 // what makes the game fast: every speed goes up by the same factor, and a car still takes every bend, ramp and gap on
 // the same path. The slower speed classes have a slower tempo, so everything on the track slows down with the cars.
 // What moves the cars counts in TICK_DT. What a person sees on a clock or reacts to counts in realDt.
-constexpr int   TICK_HZ = 120;
-constexpr float TICK_DT = 1.f / TICK_HZ;
 constexpr float TEMPOS[3] = {1.25f, 1.45f, 1.6f};
-inline float tempo = TEMPOS[2], realDt = TICK_DT / TEMPOS[2];
-inline void setTempo(int speedClass) { tempo = TEMPOS[speedClass]; realDt = TICK_DT / tempo; }
+#ifdef TICK_TEST
+#include <cstdlib>
+inline const int TICK_RATE = getenv("RATE") ? atoi(getenv("RATE")) : 60;
+inline const float realDt = 1.f / TICK_RATE;
+#else
+constexpr int   TICK_RATE = 60;
+constexpr float realDt = 1.f / TICK_RATE;
+#endif
+inline float tempo = TEMPOS[2], TICK_DT = realDt * TEMPOS[2], TICK_HZ = 1 / TICK_DT;
+inline void setTempo(int speedClass) { tempo = TEMPOS[speedClass]; TICK_DT = realDt * tempo; TICK_HZ = 1 / TICK_DT; }
+constexpr int   THINK = 3;           // what is slow to change is looked at every third tick only
 constexpr int   MAX_CARS = 16;
 constexpr int   NUM_BODIES = 16;     // Boostline's six cars, four light cycles, then six oddities
 constexpr int   FIRST_CYCLE = 6, FIRST_ODD = 10;
