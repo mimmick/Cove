@@ -27,8 +27,8 @@ const char* const RES[] = {"540p", "720p", "900p", "1080p"
 };
 const char* const AA[] = {"Off", "2x", "4x"};
 const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
-const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
-const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend"};
+const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3", "4 v 4", "5 v 5"};
+const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend", "Mythic"};
 const char* const FREE_BOOST[] = {"Normal", "Unlimited"};
 const char* const BODY[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla",
                             "Solo Queue", "Side Quest", "Lag Spike", "Steam Punk'd", "Beta Build", "Rage Quit"};

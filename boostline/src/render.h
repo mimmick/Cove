@@ -6,7 +6,7 @@ struct Particle { V3 p, v; float size, life, span; uint32_t color; };
 constexpr int MAX_PARTICLES = 256;
 // Where a car has just been, for the light trails behind it
 struct Trail {
-    static constexpr int N = 26, TICKS = 3;  // one sample every three ticks: 0.65 s
+    static constexpr int N = 26, TICKS = 3;  // one sample every three ticks: 0.65 s, and a third of it while the car is overloaded
     static constexpr float wide(int body) { return slim(body) ? 9 : 33; }
     V3 p[N], side[N], up[N];
     uint8_t on[N] = {};           // 1 supersonic, 2 boosting
@@ -39,7 +39,10 @@ struct Flash { float t = 0; uint32_t color = 0; };
 struct Mark { V3 at, n; float left = 0, whole = 1; };  // seconds to go, and at the start. Nothing shows at 0
 // How a car's body sits on its springs. Only for the eye: the physics and the hitbox know nothing of it.
 struct Sway { float lift = 0, pitch = 0, roll = 0, vLift = 0, vPitch = 0, vRoll = 0, lean = 0; };
+// The lights of the arena take a colour from the plane where p.y * slope + from is 0, and all of it where that is 1
+struct Flare { uint32_t color = 0; float power = 0, much = 0, slope = 0, from = 0; };
 struct Scene {
+    Flare flare;
     Snapshot s;          // already blended between two ticks
     Camera cam;
     int car = 0;         // the one this view belongs to
@@ -56,7 +59,7 @@ struct Scene {
     const float* bumped;  // for each bumper, 1 when the ball has just hit it, then falling to 0
     Mark mark;
     float pinched = 0;    // the same for a pinch
-    uint8_t charged = 0;  // cars holding a flip from the ball
+    CarBits charged = 0;  // cars holding a flip from the ball
     uint32_t ballHue = 0xffffff;
     float mood = 0;       // 1 while there is no gravity
     float waveT = 9;      // seconds since it went, and where from

@@ -56,6 +56,7 @@ public:
     bool keyDown(uint16_t k) const { return k < key::COUNT && (keys[k >> 5] >> (k & 31) & 1); }
     float axis(Axis a) const { return axes[a]; }
     bool busy() const;       // something is held or pushed
+    bool touched() const;    // or a stick is not quite at rest
     int navX() const;        // the way a menu should move: D-pad, arrows, WASD or left stick
     int navY() const;
     DeviceKind kind = PC ? KEYBOARD : REMOTE;  // of the device, or of the one used last

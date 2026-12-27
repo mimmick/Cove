@@ -4,9 +4,10 @@
 #include <algorithm>
 #include <cstdio>
 
-constexpr float BEFORE = 2.4f, PASS_BEFORE = 1.6f, PASS_AFTER = .55f;  // seconds of play shown round a touch
+constexpr float BEFORE = 3.4f, PASS_BEFORE = 2.2f, PASS_AFTER = .55f;  // seconds of play shown round a touch
 constexpr float LONG = 3.3f;
 constexpr float LAST = 1.5f, SLOW = .6f;  // the last man back: the final seconds again, slower
+constexpr float SLOWEST = .4f;           // the shot itself, and the ball on its way over the line
 constexpr float REST = .55f;              // to see the explosion
 
 void Game::replayStart() {
@@ -14,9 +15,11 @@ void Game::replayStart() {
     numClips = 0;
     if (end < .5f) { afterGoal(); return; }
     const int hero = scorer >= 0 ? scorer : touch[1 - lastGoal];
+    float shot = -9;
     float from = fmaxf(0, end - BEFORE);
     if (hero >= 0) {
-        const float shot = replay.lastTouch(hero, end), pass = helper >= 0 && shot >= 0 ? replay.lastTouch(helper, shot) : -1;
+        shot = replay.lastTouch(hero, end);
+        const float pass = helper >= 0 && shot >= 0 ? replay.lastTouch(helper, shot) : -1;
         if (shot >= 0) from = fmaxf(0, shot - BEFORE);
         if (pass >= 0) {
             const float to = fminf(pass + PASS_AFTER, end - .4f), start = fmaxf(0, pass - PASS_BEFORE);
@@ -25,10 +28,10 @@ void Game::replayStart() {
         if (from > end - .4f) from = fmaxf(0, end - .8f);
         const char* what = scorer >= 0 ? "GOAL" : "OWN GOAL";
         if (shot >= 0 && end - shot > LONG) {  // a ball that takes its time: only how it set off and how it went in
-            clips[numClips++] = {from, shot + LONG - 2, 1, int8_t(hero), what};
+            clips[numClips++] = {from, shot + LONG - 2, 1, int8_t(hero), what, shot};
             from = end - 1.6f;
         }
-        clips[numClips++] = {from, end, 1, int8_t(hero), what};
+        clips[numClips++] = {from, end, 1, int8_t(hero), what, shot};
     }
     // Whoever was nearest to stopping it, or keeping goal
     Snapshot s = cur;
@@ -55,6 +58,7 @@ void Game::replayStart() {
     replayCut(0);
 }
 
+static void broken(const Replay::Frame& f, int cars) { for (int i = 0; i < cars; i++) if (f.cars[i].broke()) physics::breakWall(i); }
 // Goes to the start of a clip. What the cars left behind in the seconds before it is laid out first
 void Game::replayCut(int k) {
     clip = k;
@@ -77,9 +81,11 @@ void Game::replayCut(int k) {
         eyes.yaw = atan2f(way.y, way.x);
         eyes.pitch = asinf(clampf(way.z, -1, 1));
     }
+    replayFrame = int((c.from - lead) / Replay::DT);
     for (replayAt = c.from - lead; replayAt < c.from; replayAt += TICK_DT) {
         replay.at(replayAt, cur);
         physics::layWalls(cur);
+        for (; replayFrame < int(replayAt / Replay::DT); replayFrame++) broken(replay.frame(replayFrame + 1), cur.numCars);
         if (c.from - replayAt < 1) { tickCount++; leaveTrails(); replayCamera(cur, TICK_DT); }  // the camera has settled by the cut
     }
     replayAt = c.from;
@@ -89,11 +95,19 @@ void Game::replayCut(int k) {
     replayFrame = int(replayAt / Replay::DT);
 }
 
+// Slow motion from just before the last shot until the ball is on its way, and again as it goes in. A short one stays slow all the way
+float Game::pace() const {
+    const Clip& c = clips[clip];
+    if (c.shot < 0) return c.speed;
+    const float t = replayAt, end = replay.length();
+    const float hit = fminf(t - c.shot + .4f, c.shot + .65f - t), in = t - end + .6f;  // how long it has been slow, or will be
+    return lerpf(c.speed, SLOWEST, clampf(fmaxf(hit, in) / .2f, 0, 1));
+}
 // The camera of the one whose replay it is, in ball camera or not as they had it
 void Game::replayCamera(const Snapshot& s, float dt) {
     const bool ball = replay.frame(std::clamp(int(replayAt / Replay::DT), 0, replay.frames() - 1)).ballCams >> eyes.car & 1;
     if (ball != eyes.ballCam) { eyes.ballCam = ball; eyes.blend = 1; }
-    camera(eyes, s, dt * clips[clip].speed);
+    camera(eyes, s, dt * pace());
 }
 
 void Game::replayTick() {
@@ -104,50 +118,53 @@ void Game::replayTick() {
     }
     const Clip& c = clips[clip];
     const CarView& me = cur.cars[eyes.car];
+    const float speed = pace(), then = replayAt;
     audio::engine(clampf(len(me.vel) / 2300, 0, 1), 1, me.boosting && !replayRest, !me.demoed && !replayRest);
+    engines();
     prev = cur;
     if (replayRest > 0) {
         if ((replayRest -= TICK_DT) > 0) return;
         if (clip + 1 < numClips) replayCut(clip + 1); else replayEnd();
         return;
     }
-    auto loudness = [&](V3 p) { return 1 / (1 + len(p - eyes.cam.pos) / 1800); };
-    replayAt += TICK_DT * c.speed;
+    replayAt += TICK_DT * speed;
+    const bool whole = int(replayAt * TICK_HZ) != int(then * TICK_HZ);  // a tick of the recording has gone by: what the cars leave behind keeps its length
     if (replayAt >= c.to) {
         if (c.to < replay.length() - .01f) { replayCut(clip + 1); return; }  // there is always another one after such a clip
         replayRest = REST;
         const V3 at = cur.ballPos;
+        goalT = 0;
         for (int k = 0; k < 90; k++) emit(at, V3(rnd() * 1700, rnd() * 1700, 300 + rnd() * 1300), 48, 1.3f, k % 3 ? rgba(lastGoal ? C_ORANGE : C_BLUE) : rgba(C_WHITE));
         audio::play(SFX_GOAL, .7f);
         return;
     }
     replay.at(replayAt, cur);
-    for (float& r : cur.bumpers.rest) r = fmaxf(0, r - TICK_DT * c.speed);
-    physics::layWalls(cur);
-    leaveTrails();
-    if (tickCount % BallTail::TICKS == 0) {
+    for (float& r : cur.bumpers.rest) r = fmaxf(0, r - TICK_DT * speed);
+    if (whole) { physics::layWalls(cur); leaveTrails(); }
+    if (whole && int(replayAt * TICK_HZ) % BallTail::TICKS == 0) {
         tail.p[tail.head] = cur.ballPos;
         tail.fast[tail.head] = BallTail::heat(cur.ballVel);
         tail.head = (tail.head + 1) % BallTail::N;
     }
     for (int i = 0; i < cur.numCars; i++) {
         if (!cur.cars[i].demoed) exhaust(i);
-        wheelSpin[i] = fmodf(wheelSpin[i] + dot(cur.cars[i].vel, cur.cars[i].rot.f) * TICK_DT * c.speed / 15, 2 * float(M_PI));
+        wheelSpin[i] = fmodf(wheelSpin[i] + dot(cur.cars[i].vel, cur.cars[i].rot.f) * TICK_DT * speed / 15, 2 * float(M_PI));
     }
     while (replayFrame < int(replayAt / Replay::DT)) {  // what happened since the frame before
         const Replay::Frame& f = replay.frame(++replayFrame);
+        broken(f, cur.numCars);
         if (f.by >= 0 && f.force > 3) {
             const V3 n = norm(cur.ballPos - cur.cars[f.by].pos);
             const uint32_t color = f.hit ? C_HIT[f.hit] : C_WHITE;
             hueTo = cur.cars[f.by].team ? 1 : -1;
-            audio::play(SFX_HIT, clampf(f.force / 75.f, .25f, 1) * loudness(cur.ballPos) * 1.4f);
+            hear(SFX_HIT, cur.ballPos, clampf(f.force / 75.f, .25f, 1) * ear(cur.ballPos).gain * 1.4f);
             if (f.hit) { hot = flash[f.by] = {1, color}; ripple(n * -91, -n, color, true); }
             for (int k = 0; k < 8; k++) emit(cur.ballPos - n * 80, V3(rnd(), rnd(), rnd()) * 600, 14, .3f, rgba(color));
         }
-        if (f.bumper >= 0) { bumped[f.bumper] = 1; cur.bumpers.rest[f.bumper] = arcade::TIRED_TIME; audio::play(SFX_BUMPER, loudness(cur.ballPos)); }
+        if (f.bumper >= 0) { bumped[f.bumper] = 1; cur.bumpers.rest[f.bumper] = arcade::TIRED_TIME; hear(SFX_BUMPER, cur.ballPos, ear(cur.ballPos).gain); }
         for (int i = 0; i < cur.numCars; i++)
             if (f.demoed >> i & 1) {
-                audio::play(SFX_DEMO, loudness(cur.cars[i].pos));
+                hear(SFX_DEMO, cur.cars[i].pos, ear(cur.cars[i].pos).gain);
                 for (int k = 0; k < 20; k++) emit(cur.cars[i].pos, V3(rnd() * 900, rnd() * 900, 300 + rnd() * 700), 34, .8f, k & 1 ? rgba(C_YELLOW) : rgba(C_ORANGE));
             }
     }

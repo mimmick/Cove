@@ -34,8 +34,8 @@ void Game::judge(int by, const BallPath& was, const BallPath& now) {
         return true;
     };
     if (due(hitTime, 1)) award(by, HIT);
-    const uint8_t bit = uint8_t(1 << by);
-    auto mark = [&](uint8_t& set, bool on) { set = uint8_t(on ? set | bit : set & ~bit); };
+    const CarBits bit = CarBits(1 << by);
+    auto mark = [&](CarBits& set, bool on) { set = CarBits(on ? set | bit : set & ~bit); };
     mark(aerial, !c.onGround && c.pos.z > 400);
     mark(distant, b.y * side < 0);
     if (ev.hit) mark(backwards, ev.hit == HIT_GOLD);
@@ -59,7 +59,7 @@ void Game::scored(int) {
     using namespace points;
     if (scorer >= 0) {
         Tally& t = tally[scorer];
-        const uint8_t bit = uint8_t(1 << scorer);
+        const CarBits bit = CarBits(1 << scorer);
         award(scorer, GOAL, "GOAL");
         if (tickCount - shotTime[scorer] > 5 * TICK_HZ) t.shots++;  // it goes in, so it was one
         if (aerial & bit) award(scorer, FANCY, "AERIAL GOAL");
@@ -88,7 +88,7 @@ void Game::results() {
     for (int i = 0; i < cur.numCars; i++) if (cur.cars[i].team == won && (best < 0 || tally[i].points > tally[best].points)) best = i;
     static const char* const HEAD[] = {"SCORE", "GOALS", "ASSISTS", "SAVES", "SHOTS", "DEMOS", "TARGETS"};
     constexpr float COL = 104, X0 = 510;
-    const float row = cur.numCars > 4 ? 46 : 52;
+    const float row = cur.numCars > 6 ? 39 : cur.numCars > 4 ? 46 : 52;
     float y = 152;
     for (int k = 0; k < 7; k++) text(X0 + k * COL, y, 22, DIM, HEAD[k], 1);
     y += 32;
@@ -102,7 +102,7 @@ void Game::results() {
             order[k] = i;
         }
         for (int r = 0; r < n; r++, y += row) {
-            const int i = order[r], who = driver(i);
+            const int i = order[r], who = autopilot ? -1 : seat(i);
             const Tally& a = tally[i];
             rect(100, y, 1080, row - 5, rgba(who >= 0 ? 0x3a2f7d : 0x201b4d, 240), -8);
             rect(100, y, 10, row - 5, rgba(NEON[team]), -8);

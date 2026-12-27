@@ -65,10 +65,11 @@ int main(int argc, char** argv) {
     if (!gfx::init(0)) return 1;
     double update = 0, draw = 0, sound = 0;
     int frames = 0;
-    static float buf[512];
-    for (int size = 1; size <= 3; size++) for (int people = 1; people <= (size > 1 ? 2 : 1); people++) {
+    static float buf[1024];
+    for (int size = 1; size <= MAX_CARS / 2; size++) for (int people = 1; people <= (size > 1 ? 2 : 1); people++) {
         cfg.v[S_TEAM_SIZE] = size - 1;
-        cfg.v[S_BOT_SKILL] = size;
+        cfg.v[S_BOT_SKILL] = size < BOT_SKILLS ? size : BOT_SKILLS - 1;
+        const double u0 = update, d0 = draw, s0 = sound;
         g.screen = SC_NONE;
         g.start(M_MATCH);
         for (int i = 0; i < seconds * 60; i++) {
@@ -79,9 +80,11 @@ int main(int argc, char** argv) {
             const double b = ms();
             if (i % 2 == 0) g.render(1280, 720);
             const double c = ms();
-            audio::render(buf, 367, 44100);
+            audio::render(buf, 367, 44100, 2);
             sound += ms() - c; draw += c - b; update += b - a; frames++;
         }
+        const int n = seconds * 60;
+        printf("%dv%d, %d playing: update %.3f ms, drawing %.3f ms, sound %.3f ms\n", size, size, people, (update - u0) / n, (draw - d0) * 2 / n, (sound - s0) / n);
     }
     printf("per frame: update %.3f ms, drawing %.3f ms, sound %.3f ms\n", update / frames, draw * 2 / frames, sound / frames);
     fflush(stdout);

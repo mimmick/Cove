@@ -64,7 +64,7 @@ int main() {
     input.releaseAll();
     // Let the bots play out whole matches
     int goals = 0, played = 0;
-    for (int m = 0; m < 3; m++) {
+    for (int m = 0; m < 5; m++) {
         cfg.v[S_TEAM_SIZE] = float(m); cfg.v[S_BOT_SKILL] = 2; cfg.v[S_MATCH_MIN] = 3;
         g.screen = SC_NONE; g.autopilot = true; g.start(M_MATCH);
         bool goalShot = false;
@@ -119,7 +119,7 @@ int main() {
         run(.5f, true); const int64_t from = now;
         while (g.phase == P_REPLAY && now - from < 20e9) run(.02f, true);
         const float took = (now - from) / 1e9f + .5f;
-        printf("%s it shows %d views, the first from the scorer's camera, for %.1f s, then comes the kickoff\n", began && by == 0 && clips >= 1 && took < 11 && g.phase == P_COUNTDOWN && g.score[0] == was && len(g.cur.ballPos - V3(0, 0, 93)) < 20 ? "ok  " : "FAIL", clips, took);
+        printf("%s it shows %d views, the first from the scorer's camera, for %.1f s, then comes the kickoff\n", began && by == 0 && clips >= 1 && took < 14 && g.phase == P_COUNTDOWN && g.score[0] == was && len(g.cur.ballPos - V3(0, 0, 93)) < 20 ? "ok  " : "FAIL", clips, took);
         toGoal(); while (g.phase == P_LIVE || g.phase == P_GOAL) run(.02f);
         run(.1f); press(key::BTN_A); const bool early = g.phase == P_REPLAY;
         run(.4f); press(key::BTN_X); press(key::BTN_B); press(key::DPAD_LEFT); const bool others = g.phase == P_REPLAY;
@@ -383,13 +383,24 @@ int main() {
     {  // Bots that keep up with the player: opponents get a little better after goals of theirs, and worse after goals against them
         cfg.defaults(); input.releaseAll(); g.numPlayers = 1; g.autopilot = false; g.screen = SC_NONE; g.start(M_MATCH);
         const float base = cfg.v[S_BOT_SKILL];
-        const bool even = g.botLevel(1) == base && g.botLevel(0) == base;
-        g.adapt(0, .1f); const bool up = g.botLevel(1) > base && g.botLevel(0) == base;
+        const bool even = g.botLevel(1) == base && g.botLevel(0) == base + Game::MATES;
+        g.adapt(0, .1f); const bool up = g.botLevel(1) > base && g.botLevel(0) == g.botLevel(1) + Game::MATES;
         for (int i = 0; i < 40; i++) g.adapt(1, .1f);
-        const float low = g.botLevel(1); const bool down = low < base - .3f && low > base - .7f && g.botLevel(0) > base;
+        const float low = g.botLevel(1); const bool down = low < base - .3f && low > base - .7f && g.botLevel(0) == base + Game::MATES;
         g.numPlayers = 2; g.players[0].team = 0; g.players[1].team = 1; const bool both = g.botLevel(0) == base && g.botLevel(1) == base; g.numPlayers = 1; g.players[1] = Player();
         cfg.save(); Settings kept; kept.load("/tmp"); cfg.v[S_FORM] = 0; cfg.save();
         printf("%s opponents adapt a little to the player, and it is remembered\n", even && up && down && both && kept.v[S_FORM] == -1 ? "ok  " : "FAIL");
+        {   // After ten seconds without any input a bot drives, as good as those it plays against, and a touch of a stick ends that
+            cfg.v[S_FORM] = 0; g.start(M_MATCH); input.releaseAll(); run(3.1f); press(key::BTN_L3);  // this pad drives
+            auto idle = [&](float t) { for (int i = 0; i < int(t * 60); i++) { if (g.phase != P_LIVE) { g.phase = P_LIVE; } run(1 / 60.f); } };
+            idle(8); const bool not_yet = g.driver(0) == 0;
+            input.push({now, uint16_t(AXIS_FLAG | AX_RX), true, .5f}); run(.1f); input.push({now, uint16_t(AXIS_FLAG | AX_RX), true, 0}); idle(8); const bool camera = g.driver(0) == 0;
+            idle(3); const float foes = g.botLevel(1);  // a goal meanwhile can have changed it
+            const bool bot = g.driver(0) < 0 && !g.bots[0].human && g.levelOf(0) == foes && g.botLevel(0) == foes;
+            if (foes != base) printf("     (the opponents adapted meanwhile: %.2f to %.2f, score %d %d)\n", base, foes, g.score[0], g.score[1]); run(.1f, true); shot("44-idle");
+            input.push({now, uint16_t(AXIS_FLAG | AX_LX), true, .5f}); run(.05f); const bool back = g.driver(0) == 0 && g.bots[0].human && g.botLevel(0) > foes; input.releaseAll();
+            printf("%s a bot drives for an idle player until they touch something %d%d%d%d\n", not_yet && camera && bot && back ? "ok  " : "FAIL", not_yet, camera, bot, back);
+        }
         g.screen = SC_NONE; g.open(SC_MAIN); g.open(SC_PLAY); g.sel = 2; run(.4f, true); shot("43-bots");
         cfg.defaults();
     }
@@ -409,5 +420,16 @@ int main() {
         cfg.defaults(); applyVolumes();
     }
     for (int i = 0; i < SFX_TOTAL; i++) { audio::play(Sfx(i)); audio::engine(.8f, 1, true, true); audio::render(buf, 4800, 48000); for (float v : buf) { peak = fmaxf(peak, fabsf(v)); if (!std::isfinite(v)) printf("FAIL audio\n"); } }
+    {   // Sounds come from where they are: to the right, more in the right ear
+        float two[9600]; auto ears = [&](float& l, float& rr) { l = rr = 0; for (int i = 0; i < 9600; i += 2) { l += two[i] * two[i]; rr += two[i + 1] * two[i + 1]; } };
+        audio::quiet(); audio::scene(0, 0, 0); audio::playMusic(false); for (int i = 0; i < 80; i++) audio::render(buf, 4800, 48000);
+        float a[2], b[2], c[2];
+        audio::play(SFX_JUMP, 1, .8f, 0); audio::render(two, 4800, 48000, 2); ears(a[0], a[1]);
+        for (int i = 0; i < 60; i++) audio::render(two, 4800, 48000, 2);
+        audio::Far far[MAX_CARS]; far[9] = {.8f, 1, 1, .8f, -.8f, 0}; audio::others(far);
+        for (int i = 0; i < 10; i++) audio::render(two, 4800, 48000, 2);
+        ears(b[0], b[1]); audio::quiet(); for (int i = 0; i < 80; i++) audio::render(two, 4800, 48000, 2); ears(c[0], c[1]);
+        printf("%s a jump on the right is %.1f times louder there, an engine on the left %.1f times, and then all is quiet (%.6f)\n", a[1] > 3 * a[0] && b[0] > 3 * b[1] && c[0] < b[0] * .001f ? "ok  " : "FAIL", sqrtf(a[1] / a[0]), sqrtf(b[0] / b[1]), c[0]);
+    }
     printf("%s audio peak %.2f\n", peak < 1.6f && peak > .1f ? "ok  " : "FAIL", peak);
 }

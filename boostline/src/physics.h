@@ -13,13 +13,14 @@ struct CarView {
     bool aura = false;      // charged by a flip reset: it hits harder until that flip is over or the car lands
     bool overload = false;  // the other team hit all three targets: it can only burn its boost, flat out
     float reboot = 0;       // then the seconds until it can use boost again
-    float boomer = 0;       // seconds left of a Boomer, more than BOOMER_TIME while its countdown has not begun
+    float boomer = 0;       // seconds left of a Boomer
     float size = 1;         // it grows while it has one
     bool keeper = false;    // its team's goalkeeper
+    bool drifts = false;    // a powerslide is filling its tank
     float flipLeft = 0;  // share of the flip timer still to run, 1 when it has not started
 };
-// Whether its own half is filling its tank right now
-inline bool charging(const CarView& c) { return !c.demoed && !c.boosting && !c.keeper && !c.overload && c.boost < MAX_BOOST && (c.team ? c.pos.y > 0 : c.pos.y < 0); }
+// Whether its own half or a powerslide is filling its tank right now
+inline bool charging(const CarView& c) { return !c.demoed && !c.boosting && !c.keeper && !c.overload && c.boost < MAX_BOOST && (c.drifts || (c.team ? c.pos.y > 0 : c.pos.y < 0)); }
 struct Snapshot {
     V3 ballPos{0, 0, 93}, ballVel;
     Basis ballRot;
@@ -46,27 +47,29 @@ struct TickEvents {
     int goalFor = -1;         // team that just scored
     float ballHit = 0;        // speed change of the ball from a car
     float ballBounce = 0;     // speed change of the ball from the arena
-    uint8_t demoed = 0, jumped = 0, padBig = 0, padSmall = 0;  // bit per car
-    uint8_t reset = 0;        // cars that got their flip back by landing on the ball or another car
-    uint8_t waved = 0;        // and those that landed a wave dash: wheels down just after a dodge
+    CarBits demoed = 0, jumped = 0, padBig = 0, padSmall = 0;  // bit per car
+    CarBits reset = 0;        // cars that got their flip back by landing on the ball or another car
+    CarBits waved = 0;        // and those that landed a wave dash: wheels down just after a dodge
     int pinch = -1;           // the car that shot the ball out from between itself and a wall, the floor or the ceiling
     int partner = -1;         // the team-mate that pinched the ball together with lastTouch, when hit is HIT_TEAM
-    uint8_t resetBall = 0;    // those of them that landed on the ball
+    CarBits resetBall = 0;    // those of them that landed on the ball
     V3 resetAt[MAX_CARS], resetN[MAX_CARS];  // where the wheels met it and which way it faces there
-    int8_t demoBy[MAX_CARS] = {-1, -1, -1, -1, -1, -1};
+    int8_t demoBy[MAX_CARS] = {-1, -1, -1, -1, -1, -1, -1, -1, -1, -1};
     int lastTouch = -1;
-    uint8_t walled = 0;       // cars that a light wall demolished
-    uint8_t bounced = 0;      // and those that ran into a team-mate's
+    CarBits flipped = 0;      // cars that have just dodged
+    CarBits broke = 0;        // and those whose light wall somebody ran into, which breaks all of it
+    CarBits walled = 0;       // cars that a light wall demolished
+    CarBits bounced = 0;      // and those that ran into a team-mate's
     V3 sparkAt[MAX_CARS], sparkN[MAX_CARS];  // where, and the way out
     HitKind hit = HIT_PLAIN;  // what kind of shot lastTouch has just made
-    uint8_t aura = 0, boomed = 0;    // cars that hit with the power of a flip reset, or spent their Boomer
-    uint8_t boomer = 0;       // cars that picked one up
+    CarBits aura = 0, boomed = 0;    // cars that hit with the power of a flip reset, or spent their Boomer
+    CarBits boomer = 0;       // cars that picked one up
     int danger = -1;          // the car that has just made the ball dangerous
-    uint8_t parried = 0;      // cars that have flipped through it
+    CarBits parried = 0;      // cars that have flipped through it
     int caught = -1, flung = -1, dropped = -1;  // the goalkeeper that has just caught the ball, flung it or let go of it
     int bumper = -1, target = -1;    // what the ball has just run into
     int overload = -1;        // the team whose boost has just been overloaded
-    uint8_t down = 0, up = 0; // cars whose boost has run dry after that, and those whose is back
+    CarBits down = 0, up = 0; // cars whose boost has run dry after that, and those whose is back
 };
 struct CarShape {  // hitbox, for building the car model
     V3 size, offset, frontWheel, backWheel;
@@ -75,14 +78,19 @@ struct CarShape {  // hitbox, for building the car model
 
 // What a car leaves behind while it boosts at supersonic speed. It stands for four seconds, demolishes opponents and stops
 // team-mates. Its owner drives through it. A light cycle leaves one wall, and a car two lower ones, behind its rows of wheels.
+// Whoever runs into it breaks the whole of it. While its owner is overloaded it is a third as long.
 struct LightWall {
-    static constexpr int N = 60, TICKS = 8;  // one post every eight ticks
+    static constexpr int N = 60, SHORT = N / 3, TICKS = 8;  // one post every eight ticks
+    static constexpr int CRUMBLE = 80;                      // ticks that a broken one takes to fall apart
     static constexpr float LOW = -20, TAIL = 46;
     static constexpr float high(int body) { return slim(body) ? 37 : 28; }
     static constexpr float row(int body) { return slim(body) ? 0 : 31; }  // from the middle of a car to each of its walls
     V3 p[N], up[N], r[N];
     uint64_t lit = 0;    // bit k: whether the wall runs through the post at(k)
+    uint64_t broken = 0; // and through which ones it ran when it was broken
     int head = 0;        // the next post to write
+    uint8_t cut = 0;     // how many posts shorter it has to be
+    uint8_t falling = 0; // ticks until nothing is left of the broken one
     // k = 1 is the newest. The wall between posts k and k + 1:
     int at(int k) const { return head >= k ? head - k : head - k + N; }
     bool solid(int k) const { return lit >> k & lit >> (k + 1) & 1; }
@@ -95,6 +103,7 @@ namespace physics {
 const LightWall& wall(int car);
 void layWalls(const Snapshot& s);         // on every tick of a replay: the cars in s leave theirs behind
 void clearWalls();
+void breakWall(int car);
 void prepare();                          // starts building the arena on another thread
 void init();                             // waits until it is ready
 void newMatch(int carsPerTeamBlue, int carsPerTeamOrange, const uint8_t* bodies, float playerDodgeDeadzone, int players = 1);  // players: a bit for each car driven by one
