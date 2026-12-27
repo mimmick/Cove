@@ -16,7 +16,7 @@
 
 namespace {
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
-struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
+struct UV { int16_t x, y; uint16_t u, v; float s; uint32_t c; };       // interface, 16 bytes. x and y in sixteenths of a pixel
 constexpr int MAX_DV = 14000, MAX_DI = 24000, MAX_UQ = 2400;
 DV dv[MAX_DV];
 uint16_t di[MAX_DI];  // its triangles, so that corners which meet are sent and worked out once
@@ -354,22 +354,43 @@ bool seen(V3 p, float radius) {
 }
 void rgb3(GLint u, uint32_t c, float a) { glUniform4f(u, (c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, a); }
 
+// What the program was told last. Every call to a slow TV's driver costs time, and the stretches of a track differ in nothing
+// but their triangles, the wheels of a car in nothing but where they are
+struct Told {
+    bool any = false;
+    V3 pos; Basis r; float scale = 0;
+    float k[4]; uint32_t tint = 0, over = 0;
+} told;
+void tellK(float a, float b, float c, float d) {
+    const float k[4] = {a, b, c, d};
+    if (told.any && !memcmp(k, told.k, sizeof k)) return;
+    memcpy(told.k, k, sizeof k);
+    glUniform4f(uK, a, b, c, d);
+}
+void tellOver(uint32_t over) { if (told.any && told.over == over) return; told.over = over; rgb3(uOver, over & 0xffffff, over >> 24 ? 1 : 0); }
+
 void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, float outline = 0, float ambient = .62f, float sun = .5f) {
     from(outline > 0 ? m.inkBase : m.base);
-    const M4 mvp = mul(viewProj, model(pos, r, scale));
-    glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp.m);
+    const bool moved = !told.any || scale != told.scale || memcmp(&pos, &told.pos, sizeof pos) || memcmp(&r, &told.r, sizeof r);
+    if (moved) {
+        const M4 mvp = mul(viewProj, model(pos, r, scale));
+        glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp.m);
+        told.pos = pos; told.r = r; told.scale = scale;
+    }
     if (outline > 0) {
-        glUniform4f(uK, 1, 0, outline / scale, 0);
-        rgb3(uOver, C_INK, 1);
+        tellK(1, 0, outline / scale, 0);
+        tellOver(rgba(C_INK));
         glCullFace(GL_FRONT);
         glDrawElements(GL_TRIANGLES, m.ink, GL_UNSIGNED_SHORT, (void*)(size_t(m.inkFirst) * 2));
         glCullFace(GL_BACK);
-        rgb3(uOver, 0, 0);
         from(m.base);
     }
-    glUniform3f(uL, dot(SUN, r.f), dot(SUN, r.r), dot(SUN, r.u));
-    glUniform4f(uK, ambient, sun, 0, 0);
-    rgb3(uTint, tint, 1);
+    tellOver(0);
+    if (moved) glUniform3f(uL, dot(SUN, r.f), dot(SUN, r.r), dot(SUN, r.u));
+    tellK(ambient, sun, 0, 0);
+    if (!told.any || told.tint != tint) rgb3(uTint, tint, 1);
+    told.tint = tint;
+    told.any = true;
     glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2));
 }
 
@@ -647,6 +668,7 @@ void drawDynamic(int first, int count) {
     glUniformMatrix4fv(uMvp, 1, GL_FALSE, viewProj.m);
     glUniform4f(uK, 1, 0, 0, 1);
     glUniform1f(uBias, hair * 5);  // light lies over all paint
+    told.any = false;
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (void*)(size_t(first) * 2));
@@ -862,6 +884,7 @@ void state() {
     if (lines) glUniform2f(p.rows, 1.f / std::max(3, viewH / 240), .88f);
     glUniform1f(uBias, hair);
     rgb3(uOver, 0, 0);
+    told = Told();
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glEnable(GL_DEPTH_TEST);
@@ -1635,7 +1658,7 @@ void gfx::scene(const Scene& sc) {
 static void uiQuad(const V3* p, const float* t, float s, uint32_t c) {
     if (nuv + 4 > MAX_UQ * 4) return;
     for (int i = 0; i < 4; i++)
-        uv[nuv++] = {p[i].x, p[i].y, uint16_t(t[i & 1 ? 2 : 0] * 65535 / FONT_W), uint16_t(t[i & 2 ? 3 : 1] * 65535 / FONT_H), s, c};
+        uv[nuv++] = {int16_t(lrintf(clampf(p[i].x, -2000, 2000) * 16)), int16_t(lrintf(clampf(p[i].y, -2000, 2000) * 16)), uint16_t(t[i & 1 ? 2 : 0] * 65535 / FONT_W), uint16_t(t[i & 2 ? 3 : 1] * 65535 / FONT_H), s, c};
 }
 static const float SOLID[4] = {1, 1, 2, 2};
 void gfx::quad(const V3* p, uint32_t c) { uiQuad(p, SOLID, 8, c); }
@@ -1690,6 +1713,17 @@ float gfx::text(float x, float y, float size, uint32_t c, const char* str, int a
     return w;
 }
 void gfx::arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t c) {
+    if (r0 <= 0 && to - from > 6.28f) {  // a full disc is cut into bands from top to bottom, for a third of the corners a fan has
+        const int n = std::max(3, int(ceilf(float(M_PI) / clampf(sqrtf(3 / fmaxf(r1, 1)), .1f, .6f))));
+        float y = -r1, x = 0;
+        for (int i = 1; i <= n; i++) {
+            const float a = float(M_PI) * i / n, y1 = -r1 * cosf(a), x1 = i == n ? 0 : r1 * sinf(a);
+            const V3 p[4] = {{cx - x, cy + y, 0}, {cx + x, cy + y, 0}, {cx - x1, cy + y1, 0}, {cx + x1, cy + y1, 0}};
+            uiQuad(p, SOLID, 8, c);
+            y = y1; x = x1;
+        }
+        return;
+    }
     const int n = int(ceilf(fabsf(to - from) / clampf(sqrtf(1.2f / fmaxf(r1, 1)), .1f, .5f)));  // small ones need fewer corners
     if (n < 1) return;
     const float cs = cosf((to - from) / n), sn = sinf((to - from) / n);  // each corner is the one before, turned
@@ -1708,7 +1742,7 @@ static void flush(bool flat) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(flat ? pFlat : p2);
-    glUniform2f(flat ? uFlatScale : uScale, sx, sy);
+    glUniform2f(flat ? uFlatScale : uScale, sx / 16, sy / 16);  // places come in sixteenths of a pixel
     glBindTexture(GL_TEXTURE_2D, font);
     glBindBuffer(GL_ARRAY_BUFFER, vbUi);
     glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(nuv * sizeof(UV)), uv, GL_STREAM_DRAW);
@@ -1717,10 +1751,10 @@ static void flush(bool flat) {
     glEnableVertexAttribArray(1);
     glEnableVertexAttribArray(2);
     glEnableVertexAttribArray(3);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(UV), (void*)0);
-    glVertexAttribPointer(1, 2, GL_UNSIGNED_SHORT, GL_TRUE, sizeof(UV), (void*)8);
-    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(UV), (void*)12);
-    glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(UV), (void*)16);
+    glVertexAttribPointer(0, 2, GL_SHORT, GL_FALSE, sizeof(UV), (void*)0);
+    glVertexAttribPointer(1, 2, GL_UNSIGNED_SHORT, GL_TRUE, sizeof(UV), (void*)4);
+    glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(UV), (void*)8);
+    glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(UV), (void*)12);
     glDrawElements(GL_TRIANGLES, nuv / 4 * 6, GL_UNSIGNED_SHORT, 0);
     glDisableVertexAttribArray(3);
     glDisable(GL_BLEND);

@@ -68,6 +68,7 @@ public:
     Phase phase = P_LOADING;
     Screen screen = SC_MAIN;
     bool autopilot = false;           // a bot drives for the players
+    bool inStep = true;               // ticks fall into step with the pictures, see update()
     Race race;
     void start(Mode m, int trackId);
     bool loading() const { return busy; }

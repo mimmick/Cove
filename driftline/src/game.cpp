@@ -5,6 +5,7 @@
 
 static constexpr int64_t SEC = 1000000000;
 static int64_t tickNs() { return SEC / TICK_RATE; }
+constexpr float IN_STEP = .85f;  // how much of the newest tick a picture should show, see update()
 static int maxCatchUp() { return int(.2f / realDt); }  // 200 ms: below 5 fps the game slows down instead of freezing
 static constexpr float PI = float(M_PI), D = PI / 180, INTRO = 6;  // seconds of flying round the track before the countdown
 
@@ -225,6 +226,11 @@ int Game::update(int64_t now) {
     }
     alpha = clampf(1 - float(tickTime - now) / tickNs(), 0, 1);
     frameDt = clampf(float(now - lastFrame) / SEC, 0, .1f);
+    // Where the screen shows a picture for every tick, or for every second one, the two fall into step: each tick then ends just
+    // after its picture is begun, so that this picture shows nearly all of what the buttons did in it. It gets there by going
+    // 1% faster or slower for a moment
+    const float each = frameDt * TICK_RATE;
+    if (inStep && n && fabsf(each - roundf(each)) < .12f && each < 4.5f) tickTime -= int64_t(clampf(IN_STEP - alpha, -.01f, .01f) * tickNs());
     lastFrame = now;
     return n;
 }

@@ -4,7 +4,7 @@
 Mesh Pack::add(const MeshBuilder& b, const Mesh& m, bool still) {
     Mesh o = m;
     o.first = int(index.size());
-    o.base = int(points.size());
+    o.base = room(m.count);
     size_t slots = 64;
     while (slots < size_t(m.count) * 2) slots *= 2;
     std::vector<int32_t> slot(slots, -1);
@@ -28,11 +28,12 @@ Mesh Pack::add(const MeshBuilder& b, const Mesh& m, bool still) {
     if (still || !m.count || !(b.out[m.first].ox | b.out[m.first].oy | b.out[m.first].oz)) return o;
     // The outline only needs to know where a corner is and which way is outwards
     o.inkFirst = int(index.size());
-    o.inkBase = int(points.size());
+    o.inkBase = room(m.ink);
+    const size_t from = points.size();
     for (int c = 0; c < m.ink; c++) {
         const SV& q = b.out[m.first + c];
         const SV p{q.x, q.y, q.z, 0, 0, 0, 0, 0, 0, q.ox, q.oy, q.oz, 0};
-        size_t i = o.inkBase;
+        size_t i = from;
         while (i < points.size() && memcmp(&points[i], &p, sizeof p)) i++;
         if (i == points.size()) points.push_back(p);
         index.push_back(uint16_t(i - o.inkBase));

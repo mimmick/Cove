@@ -806,7 +806,7 @@ int main(int argc, char** argv) {
     // The first run only warms up: the engine is a hair different right after it has been made
     {
         V3 end[4]; const int fps[4] = {24, 60, 500, 24};
-
+        g.inStep = false;  // or a key can land one tick later, but no more
         for (int r = 0; r < 4; r++) {
             now = 1000000000000; g.resync(now); g.rng = 9; g.numPlayers = 1; g.screen = SC_NONE; input.releaseAll(); g.mode = M_MENU; g.tickCount = 0;
             g.start(M_TRIAL, 0);  // alone: the engine takes the cars of a full grid in no fixed order
@@ -821,6 +821,7 @@ int main(int argc, char** argv) {
             }
             end[r] = g.now().kart[0].pos;
         }
+        g.inStep = true;
         const float apart = len(end[3] - end[1]) + len(end[1] - end[2]);
         check(apart == 0, "driving is identical at 24, 60 and 500 frames a second (%.3f uu apart)", apart);
     }

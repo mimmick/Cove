@@ -6,6 +6,8 @@ const V3 SUN = norm(V3(.35f, -.45f, .82f));
 struct Pack {  // triangles over a list of distinct points, so that a shared corner is stored and worked out once
     std::vector<SV> points;
     std::vector<uint16_t> index;
+    int base = 0;  // what the newest models count their points from. Many share one, so that drawing one after another needs no new pointers
+    int room(int corners) { if (int(points.size()) - base + corners > 65536) base = int(points.size()); return base; }
     // Moves one model in. The light on one that stands still never changes, so it is worked out here, and neighbours of the
     // same colour can share their corners however they are turned
     Mesh add(const MeshBuilder& b, const Mesh& m, bool still = false);

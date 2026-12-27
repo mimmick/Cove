@@ -92,6 +92,8 @@ Every button can be changed in Settings. The remote also gets steering help, whi
 - Three or four players are drawn at 30 frames a second, so that slow TV boxes keep up. The ticks stay as they are
 - What a TV's graphics chip has to read is kept small: positions apart from colours, so that it can place a triangle before it reads the rest, points shared between triangles, light worked out ahead for all that stands still, and only the part of the sky that is in view. Depth is thrown away after each frame instead of being written to memory
 - HDR is HLG with 10 bits a colour, written straight from the vertex shader, with no pass over the picture afterwards. It is offered only from Android 14 on, as older ones refuse it, and where the screen takes HLG: for one with nothing but HDR10, Android would convert every frame itself. See `src/render.cpp`
+- Where the screen shows one picture for every tick, or for every second one, ticks fall into step with the pictures, so that each shows nearly all of what the buttons did in it
+- The graphics driver is told only what changes from one model to the next, and models share their pointers: about 350 calls a picture instead of 970
 - City traffic with nobody near moves every third tick. Android 13 and newer is told how long a frame may take, so that it picks the right clock speed
 - 18 original songs with a swing, one for every track and two for the menus, played live by nine synthesised instruments. Each joins in or rests by what happens: boosting, leading, the last lap. They are a few kilobytes of text in `src/songs.h`
 - Tracks, models, music and effects are generated in code at launch and on the loading screen
