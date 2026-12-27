@@ -48,6 +48,7 @@ abstract class RustLibrary extends DefaultTask {
     @OutputDirectory abstract DirectoryProperty getOutput()
     @Inject abstract ExecOperations getExec()
     @TaskAction void build() {
+        output.get().asFile.deleteDir()
         def host = System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' : 'linux-x86_64'
         def targets = ['armeabi-v7a': ['armv7-linux-androideabi', 'armv7a-linux-androideabi', ' -C target-feature=+neon'],
                        'arm64-v8a': ['aarch64-linux-android', 'aarch64-linux-android', ''],
