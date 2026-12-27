@@ -1892,7 +1892,7 @@ void gfx::done() {
     static const char* ext = (const char*)glGetString(GL_EXTENSIONS);
     static const bool can = drop && ext && strstr(ext, "GL_EXT_discard_framebuffer");
     const GLenum depth = GL_DEPTH_EXT;
-    if (can) drop(GL_FRAMEBUFFER, 1, &depth);
+    if (can && !PC) drop(GL_FRAMEBUFFER, 1, &depth);  // on a PC the picture is no window, see main_windows.cpp
 }
 
 void gfx::line(float x0, float y0, float x1, float y1, float w, uint32_t c) {

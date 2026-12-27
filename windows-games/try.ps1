@@ -26,7 +26,7 @@ Copy-Item (Get-Item "out\$Game-Windows-*-x64.msix") $msix
 if ($LASTEXITCODE) { throw 'makeappx does not take the package' }
 [xml]$m = Get-Content "$env:TEMP\unpacked\AppxManifest.xml"
 $cert = New-SelfSignedCertificate -Type Custom -Subject $m.Package.Identity.Publisher -KeyUsage DigitalSignature -CertStoreLocation Cert:\LocalMachine\My -TextExtension '2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}'
-Export-Certificate $cert -FilePath "$env:TEMP\test.cer" | Out-Null
+Export-Certificate -Cert $cert -FilePath "$env:TEMP\test.cer" | Out-Null
 Import-Certificate "$env:TEMP\test.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
 & "$kit\signtool.exe" sign /sm /fd SHA256 /sha1 $cert.Thumbprint $msix
 if ($LASTEXITCODE) { throw 'signtool does not take the package' }
