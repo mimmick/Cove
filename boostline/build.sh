@@ -4,7 +4,7 @@
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.13.0 VERSION_CODE=15 MIN_SDK=26
+VERSION=1.14.0 VERSION_CODE=16 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -17,7 +17,7 @@ build_abi() { # abi target flags
     mkdir -p $o
     {
         find $RS -name '*.cpp' | while read -r f; do echo "$BIN/clang++ $flags -std=c++20 -w -c $f -o $o/$(echo "$f" | tr / _).o"; done
-        for f in arena_mesh physics settings input audio bot game menu render main_android; do
+        for f in arena_mesh physics settings input audio bot game menu points replay replays render main_android; do
             echo "$BIN/clang++ $flags -std=c++20 -Wall -Wno-overloaded-virtual -Wno-null-arithmetic -Wno-null-conversion -Wno-reorder-ctor -I$GLUE -c src/$f.cpp -o $o/$f.o"
         done
         echo "$BIN/clang $flags -Wno-unused-parameter -c $GLUE/android_native_app_glue.c -o $o/glue.o"

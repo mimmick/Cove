@@ -89,6 +89,8 @@ struct LightWall {
 
 namespace physics {
 const LightWall& wall(int car);
+void layWalls(const Snapshot& s);         // on every tick of a replay: the cars in s leave theirs behind
+void clearWalls();
 void prepare();                          // starts building the arena on another thread
 void init();                             // waits until it is ready
 void newMatch(int carsPerTeamBlue, int carsPerTeamOrange, const uint8_t* bodies, float playerDodgeDeadzone, int players = 1);  // players: a bit for each car driven by one

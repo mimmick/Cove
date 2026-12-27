@@ -3,10 +3,11 @@
 #include "audio.h"
 #include "bot.h"
 #include "render.h"
+#include "replay.h"
 #include "settings.h"
 
 enum Mode : uint8_t { M_MENU, M_MATCH, M_FREE };
-enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER };
+enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER, P_REPLAY };
 enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE, SC_JOIN, SC_SPLIT, SC_DRILLS, SC_DEVICES };
 
 // Someone at the screen: their controller, their car, and the camera that follows it
@@ -24,10 +25,19 @@ struct Player {
     const char* cheer = nullptr;      // a word for what they have just done
     uint32_t cheerColor = 0;
     float cheerTime = 0;
+    struct Award { const char* what; int points; float t; } awards[3] = {};  // what they have just been given points for, newest first
     bool ballCam = true, rear = false, camDown = false, jumpBlocked = false;
     float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
 };
 constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};
+
+// What each car has done in a match. The points are Rocket League's, and some of its own for what only this game has.
+struct Tally { int points = 0; uint8_t goals = 0, assists = 0, saves = 0, shots = 0, demos = 0, targets = 0; };
+namespace points {
+constexpr int GOAL = 100, FANCY = 20, OVERTIME = 25, TRIPLE = 25, ASSIST = 50, SHOT = 10, CENTRE = 10, CLEAR = 20, HIT = 2, SEVENTH = 20;
+constexpr int SAVE = 50, EPIC = 75, KEEPER_SAVE = 20, KEEPER_EPIC = 30;  // a goalkeeper has it easier
+constexpr int TARGET = 20, ALL_TARGETS = 25, PARRY = 20;
+}
 
 struct Stats { float fps = 0, simMs = 0, frameMs = 0; int ticks = 0; };
 
@@ -69,7 +79,22 @@ private:
     void drill(const InputEvent& e);
     void drill(int k);           // 0 to 3: lob, on the roof, pass, shot. 4 brings the ball back
     void devices();              // notices controllers that come and go
-    void touched(int by);
+    void touched(int by, bool caught = false);
+    void award(int car, int points, const char* what = nullptr);  // one without a name shows only in the total
+    void judge(int by, const BallPath& was, const BallPath& now);  // points for a touch
+    void saved(int by, bool epic);
+    void scored(int team);
+    void results();              // the table after a match
+    // goal replays (replays.cpp)
+    void replayStart();
+    void replayTick();
+    void replayCut(int clip);
+    void replayView();
+    void replayEnd();
+    void afterGoal();            // on to the next kickoff, or the end of the match
+    void look(Player& p, const Snapshot& s, float dt);  // out of a car
+    void exhaust(int car);       // the flame of one that boosts
+    void leaveTrails();
     int side() const;
     float botLevel(int team) const;
     void adapt(int winner, float by);  // after a goal, and more after a match
@@ -128,6 +153,19 @@ private:
     void special(const TickEvents& ev);
     void ripple(V3 at, V3 n, uint32_t color, bool ball);
     uint8_t stunt = 0;           // cars whose last touch came out of one of those
+    Tally tally[MAX_CARS];
+    int64_t shotTime[MAX_CARS] = {}, clearTime[MAX_CARS] = {}, centreTime[MAX_CARS] = {}, hitTime[MAX_CARS] = {};
+    uint8_t aerial = 0, distant = 0, backwards = 0;  // cars whose last touch was one of those
+    Replay replay;
+    struct Clip { float from, to, speed; int8_t car; const char* what; } clips[4];
+    int numClips = 0, clip = 0;
+    float replayAt = 0, replayRest = 0;  // where in the recording it is, and the seconds to stay after the goal
+    int replayFrame = 0;
+    int scorer = -1, helper = -1;        // of the last goal. Without a scorer it was an own goal
+    float goalSpeed = 0;
+    bool skip = false;
+    Player eyes;                         // the view of a replay
+    V3 gaze, headUp;                     // which way it looks, and what is up for it
     int64_t passTime[2] = {}, assistTime[2] = {}, saveTime[MAX_CARS] = {};
     uint8_t resets = 0;          // cars whose flip in hand came from the ball
     Pulse pulses[MAX_PULSES];

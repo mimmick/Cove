@@ -27,6 +27,7 @@ const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
 const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend"};
 const char* const FREE_BOOST[] = {"Normal", "Unlimited"};
 const char* const BODY[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla"};
+const char* const ARENA[ARENAS] = {"Eclipse", "Last Level"};
 #define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
 #define SLIDE(label, set, lo, hi, step, fmt, ...) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
 #define DO(label, act, ...) {label, ACT, act, 0, 0, 0, nullptr, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
@@ -38,12 +39,13 @@ const char* const BODY[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six
 
 const Item MAIN_[] = {DO("PLAY", AC_PLAY), DO("SPLIT SCREEN", AC_JOIN), DO("FREE PLAY", AC_FREE), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
 const Item PLAY_[] = {DO("START MATCH", AC_START), PICK("Teams", S_TEAM_SIZE, TEAMS), PICK("Bots", S_BOT_SKILL, SKILL),
-                      SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"), PICK("Car", S_BODY, BODY)};
+                      SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"), PICK("Arena", S_ARENA, ARENA), PICK("Car", S_BODY, BODY)};
 const char* const SPLIT[] = {"Stacked", "Side by side"};
 const Item SPLIT_[] = {DO("START MATCH", AC_START_SPLIT), PICK("Teams", S_TEAM_SIZE, TEAMS, "Bots take the empty places. Teams grow if more of you are on one side."),
                        PICK("Bots", S_BOT_SKILL, SKILL, "They also adapt a little to how well you play."), SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"),
+                       PICK("Arena", S_ARENA, ARENA, "Same field, another world."),
                        PICK("Screen", S_SPLIT, SPLIT, "How two or three views share the screen. Four are always quarters.")};
-const Item FREE_[] = {DO("START", AC_START_FREE), PICK("Boost", S_FREE_BOOST, FREE_BOOST), PICK("Car", S_BODY, BODY)};
+const Item FREE_[] = {DO("START", AC_START_FREE), PICK("Boost", S_FREE_BOOST, FREE_BOOST), PICK("Arena", S_ARENA, ARENA), PICK("Car", S_BODY, BODY)};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, sensitivity and deadzones"), DO("CAMERA", AC_CAMERA, "The same sliders as Rocket League"),
                           DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume")};
 const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as soon as it is ready. Physics stays at 120 ticks a second either way."),
@@ -51,7 +53,8 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a match can't keep up."),
                        PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
-                       PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars.")};
+                       PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars."),
+                       PICK("Goal replays", S_REPLAYS, OFF_ON, "Through the eyes of those who made the goal. Any button skips one.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 100, 400, 10, "%.0f"),
                         SLIDE("Height", S_CAM_HEIGHT, 40, 200, 10, "%.0f"), SLIDE("Angle", S_CAM_ANGLE, -15, 0, 1, "%.0f"),
                         SLIDE("Stiffness", S_CAM_STIFF, 0, 1, .05f, "%.2f", "Lower lets the camera fall back at speed. 1 keeps it fixed to the car."),
@@ -182,6 +185,7 @@ void Game::menuKey(const InputEvent& press) {
     if (screen == SC_NONE) {
         if (e.code == BTN_START || e.code == BACK || e.code == ESCAPE) { open(SC_PAUSE); audio::play(SFX_BACK); }
         else if (mode == M_FREE) drill(e);
+        else if (phase == P_REPLAY && phaseTime > .3f) skip = true;
         return;
     }
     if (waitBind > 0) {
@@ -222,6 +226,7 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     }
     Page p = pageOf(screen);
     if (!p.n) return;
+    if (screen == SC_RESULT && dx) dy = dx;  // its buttons stand side by side
     if (dy) {
         if (repeat && (sel + dy < 0 || sel + dy >= p.n)) return;  // a held key stops at the ends
         sel = (sel + dy + p.n) % p.n;
@@ -238,6 +243,7 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     settingsDirty = true;
     audio::play(SFX_MOVE);
     if (it.id == S_VSYNC || it.id == S_RESOLUTION || it.id == S_MSAA || it.id == S_SMOOTH) { videoChanged = true; cfg.v[S_STEP] = 0; }
+    if (it.id == S_ARENA) gfx::arena(cfg.i(S_ARENA));
     if (it.id == S_HDR) { videoChanged = true; hdrSlow = false; }
     applyVolumes();
 }
@@ -491,16 +497,7 @@ void Game::menuDraw() {
         return;
     }
     if (screen == SC_RESULT) {
-        bool win = score[0] > score[1];
-        rect(-40, 120, 1400, 230, rgba(win ? C_BLUE : C_ORANGE), 0);
-        text(640, 120, 110, W, numPlayers > 1 ? win ? "BLUE WINS" : "ORANGE WINS" : win ? "VICTORY" : "DEFEAT", 1);
-        snprintf(t, sizeof t, "%d - %d", score[0], score[1]);
-        text(640, 236, 86, INK, t, 1);
-        for (int i = 0; i < 2; i++) {
-            float y = 400 + i * 72.f;
-            if (!i) { rect(480, 400, 330, 60, rgba(C_INK, 235), -16); rect(480, 472, 330, 60, rgba(C_INK, 235), -16); rect(480, glide(400 + sel * 72.f), 330, 60, Y, -16); }
-            text(638, y + 6, 42, i == sel ? INK : W, RESULT_[i].label, 1);
-        }
+        results();
         return;
     }
 
@@ -574,14 +571,15 @@ void Game::menuDraw() {
         text(292, 601, 42, INK, "BACK", 1);
         return;
     }
+    const float pitch = screen == SC_PLAY ? 51 : 56, top = screen == SC_PLAY ? 158 : 166;  // six rows above the cars
     for (int i = 0; i < p.n; i++) {
-        rect(190 - in * (1 + i * .3f), 166 + i * 56.f, 900, 50, ROW, -12);
-        rect(190 - in * (1 + i * .3f), 166 + i * 56.f, 5, 50, rgba(NEON[0]), -12);
+        rect(190 - in * (1 + i * .3f), top + i * pitch, 900, 50, ROW, -12);
+        rect(190 - in * (1 + i * .3f), top + i * pitch, 5, 50, rgba(NEON[0]), -12);
     }
-    rect(190 - in * (1 + sel * .3f), glide(166 + sel * 56.f), 900, 50, Y, -12);
+    rect(190 - in * (1 + sel * .3f), glide(top + sel * pitch), 900, 50, Y, -12);
     for (int i = 0; i < p.n; i++) {
         const Item& it = p.items[i];
-        const float y = 166 + i * 56.f, x = -in * (1 + i * .3f);
+        const float y = top + i * pitch, x = -in * (1 + i * .3f);
         const bool s = i == sel;
         const uint32_t fg = s ? INK : W;
         const float big = s ? 34 + 7 * bump : 34;
@@ -600,7 +598,7 @@ void Game::menuDraw() {
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
     }
     const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && (!hdrScreen || hdrSlow) ? hdrScreen ? "Turned off, because it was too slow on this device. You can pick it again." : "Not here: it needs Android 14 and a screen that takes HLG." : p.items[sel].tip;
-    if (tip) text(200, 178 + p.n * 56.f, 26, DIM, tip);
+    if (tip) text(200, top + 12 + p.n * pitch, 26, DIM, tip);
     if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the cars that Game::render draws
         static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp",
                                                         "Cycle, long reach", "Cycle, quick to turn", "Cycle, all-rounder", "Cycle, big hits"};

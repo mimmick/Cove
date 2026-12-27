@@ -80,7 +80,7 @@ int main() {
     printf("%s %d goals in %d matches\n", goals ? "ok  " : "FAIL", goals, played);
     // After a goal: no gravity until the next kickoff, then all of it back, for the ball as well
     {
-        cfg.v[S_TEAM_SIZE] = 0; g.autopilot = false; input.releaseAll(); g.screen = SC_NONE; g.start(M_MATCH);
+        cfg.v[S_TEAM_SIZE] = 0; cfg.v[S_REPLAYS] = 0; g.autopilot = false; input.releaseAll(); g.screen = SC_NONE; g.start(M_MATCH);
         run(3.1f);
         physics::placeBall({0, 5900, 400}, {0, 2500, 0});
         for (int i = 0; i < 60 && g.phase != P_GOAL; i++) run(.02f);
@@ -95,6 +95,51 @@ int main() {
         const float ball = g.now().ballVel.z, car = g.now().cars[0].vel.z;
         printf("%s celebration lasts %.1f s, cars float (%.0f uu/s after 2 s), gravity is back afterwards (ball %.0f, car %.0f)\n",
                fabsf(held - 5.7f) < .2f && fabsf(vz - 40) < 5 && ball < -280 && car < -280 ? "ok  " : "FAIL", held, vz, ball, car);
+    }
+    // Replays: what is played back is what happened, each one ends by itself, a button skips it, and it leaves the match as it was
+    {
+        cfg.v[S_REPLAYS] = 1;
+        extern void testSetCar(int, V3, V3, float, float, float);
+        auto toGoal = [&] {
+            g.screen = SC_NONE; g.start(M_MATCH); run(3.1f);
+            testSetCar(0, {0, 5000, 17}, {0, 1500, 0}, 1.5708f, 0, 0); physics::placeBall({0, 5300, 93}, {0, 900, 0});
+        };
+        toGoal();
+        V3 car[900], ball[900], up[900]; int n = 0;
+        while (g.phase == P_LIVE && n < 900) { now += 8333334; g.update(now); if (g.phase == P_LIVE) { car[n] = g.cur.cars[0].pos; ball[n] = g.cur.ballPos; up[n++] = g.cur.cars[0].rot.u; } }
+        float off = 0, tilt = 0; const float end = g.replay.length();
+        for (int i = 60; i < n; i++) {
+            Snapshot s = g.cur; const float t = end - (n - i) * TICK_DT; if (t < 0) continue;
+            g.replay.at(t, s);
+            off = fmaxf(off, fmaxf(len(s.cars[0].pos - car[i]), len(s.ballPos - ball[i]))); tilt = fmaxf(tilt, len(s.cars[0].rot.u - up[i]));
+        }
+        printf("%s a replay shows what happened, within %.0f uu and %.1f degrees\n", n > 60 && off < 60 && tilt < .1f ? "ok  " : "FAIL", off, tilt * 57.3f);
+        while (g.phase == P_GOAL) run(.02f);
+        const bool began = g.phase == P_REPLAY; const int by = g.eyes.car, clips = g.numClips, was = g.score[0];
+        run(.5f, true); const int64_t from = now;
+        while (g.phase == P_REPLAY && now - from < 20e9) run(.02f, true);
+        const float took = (now - from) / 1e9f + .5f;
+        printf("%s it shows %d views, the first out of the scorer's car, for %.1f s, then comes the kickoff\n", began && by == 0 && clips >= 1 && took < 11 && g.phase == P_COUNTDOWN && g.score[0] == was && len(g.cur.ballPos - V3(0, 0, 93)) < 20 ? "ok  " : "FAIL", clips, took);
+        toGoal(); while (g.phase == P_LIVE || g.phase == P_GOAL) run(.02f);
+        run(.1f); press(key::BTN_X); const bool early = g.phase == P_REPLAY;
+        run(.4f); press(key::BTN_START); const bool paused = g.screen == SC_PAUSE && g.phase == P_REPLAY; press(key::BTN_START);
+        press(key::BTN_X);
+        printf("%s any button skips it, but not in its first moment, and it can be paused\n", early && paused && g.phase == P_COUNTDOWN ? "ok  " : "FAIL");
+        // Points
+        g.screen = SC_NONE; g.start(M_MATCH); run(3.1f);
+        auto save = [&](bool keeper, float from) {
+            const int had = g.tally[0].points; g.tally[0].saves = 0; g.saveTime[0] = g.hitTime[0] = -999999;
+            for (Snapshot* s : {&g.prev, &g.cur}) { s->cars[0].keeper = keeper; s->ballPos = V3(0, -field::Y + from, 300); }
+            g.prev.ballVel = V3(0, -3000, 0); g.cur.ballVel = V3(300, 900, 200); g.clearTime[0] = g.tickCount;
+            g.touched(0);
+            return g.tally[0].points - had - points::HIT;
+        };
+        const int far = save(false, 3000), close = save(false, 500), keeper = save(true, 3000);
+        printf("%s saves: %d points, %d at the last moment, %d as goalkeeper\n", far == 50 && close == 75 && keeper == 20 ? "ok  " : "FAIL", far, close, keeper);
+        g.start(M_MATCH); run(3.1f);
+        TickEvents e; g.touch[0] = 0; g.passTime[0] = g.tickCount; e.goalFor = 0; g.events(e);
+        printf("%s a goal is worth %d points\n", g.tally[0].points >= 100 && g.tally[0].goals == 1 ? "ok  " : "FAIL", g.tally[0].points);
+        cfg.v[S_REPLAYS] = 0;
     }
     // The crowd judges goals and saves by the speed of the ball, and likes a flip reset or a ceiling shot
     {

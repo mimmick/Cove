@@ -100,6 +100,7 @@ constexpr float COAST = .58f, THRUST = 1058;  // what boost adds to the speed in
 // up to TURN_MOST radians. The one it is for gets RUN uu/s to run onto it
 constexpr float PASS_SPEED = 1700, RUN = 900, TURN = .35f, TURN_ON = .0004f, TURN_MOST = .8f;
 constexpr int GAVE = 70;
+constexpr float FRIEND = .22f, WIDER = .17f;  // how much better a pass looks when a person is waiting for it, and how much further it turns for one
 constexpr float FULL = .5f, SPARE = .7f;  // the share of full thrust from which it holds the button, and the least it saves up for a burst
 // Where the middle of a car belongs when it meets a ball at p that it hits along `way`
 static V3 meetAt(Flight f, V3 p, V3 way, float side) {
@@ -143,7 +144,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const int k = std::clamp(int(x), 0, BOT_SKILLS - 2);
         return t[k] + (t[k + 1] - t[k]) * (x - k);
     };
-    if (c.demoed) { dodge = air = reverse = flip = hop = kick = parry = 0; out = CarInput(); return; }
+    if (c.demoed) { dodge = air = reverse = flip = hop = kick = parry = again = 0; out = CarInput(); return; }
     const float side = c.team == 0 ? 1.f : -1.f;  // direction of attack along Y
     const V3 goal(0, side * (Y + 100), 0), own(0, -side * Y, 0);
     auto rnd = [&] { rng = rng * 1664525 + 1013904223; return float(rng >> 16) / 32768.f - 1; };
@@ -183,7 +184,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 const V3 to = flat(s.cars[i].pos - s.ballPos);
                 if (i == me || s.cars[i].demoed || dot(to, way) < 0) continue;
                 const float wide = len(to - way * dot(to, way));
-                if (s.cars[i].team == c.team) r += fmaxf(0, 700 - wide) * .5f; else r = fminf(r, wide);
+                if (s.cars[i].team == c.team) r += fmaxf(0, 700 - wide) * (bots[i].human ? 1 : .5f); else r = fminf(r, wide);
             }
             if (r > room) { room = r; best = way; }
         }
@@ -306,9 +307,10 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 to.y = clampf(to.y, 500 - Y, Y - 500);
                 const V3 way = to - from;
                 const float d = len(way);
-                if (d < 1100 || d > 4800 || dot(run, norm(way)) < turn || way.y * side < -800) continue;
-                const float q = chance(s, c.team, to) * (.35f + .65f * lane(s, c.team, from, to)) + (before == i ? .1f : 0);
-                if (q > best) { best = q; pass = int8_t(i); at = given = to; }
+                if (d < 1100 || d > 4800 || dot(run, norm(way)) < turn - (bots[i].human ? WIDER : 0) || way.y * side < -800) continue;
+                const float clear = lane(s, c.team, from, to);
+                const float q = chance(s, c.team, to) * (.35f + .65f * clear) + (before == i ? .1f : 0) + (bots[i].human ? FRIEND * clear : 0);
+                if (q > best) { best = q; pass = int8_t(i); toPlayer = bots[i].human; at = given = to; }
             }
         }
         // The ball keeps some of the way it was going, so the push has to make up for that
@@ -475,7 +477,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     }
 
     // ---- Driving
-    if (flip) return;
+    if (flip || again) return;
     if (!c.onGround) {
         if (air && flight != F_BOOMER) {  // keep the meeting point fresh while flying
             const float f = clampf(airLeft / BallPath::DT - 1, 0, BallPath::N - 2);
@@ -743,7 +745,7 @@ void Bot::fly(const CarView& c, V3 ball) {
 
 void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
     if (ev.ballHit < 60 || ev.bumper >= 0 || ev.flung >= 0 || s.holder >= 0 || (air && flight == F_PINCH) || role != FIRST) return;
-    if (!rest) bend = clampf(2.5f + 2.5f * level, 1, 10);
+    if (!rest) bend = clampf(2.5f + 2.5f * level, 1, 10) * (pass >= 0 && toPlayer ? 2 : 1);
     rest = TICK_HZ / 3;
     const V3 v = s.ballVel, to = intent - s.ballPos;
     const float speed = len(v), T = len(flat(to)) / fmaxf(len(flat(v)), 1);
@@ -761,6 +763,15 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
     physics::turnBall(s.ballVel);
 }
 
+void Bot::fresh(const Snapshot& s, int me) {
+    const CarView& c = s.cars[me];
+    dodge = air = flip = hop = kick = reverse = 0;
+    again = 1;
+    lastJump = true;
+    const V3 goal(0, (c.team ? -1 : 1) * (Y + 100), 0), to = s.ballPos - c.pos;
+    const V3 shot = norm(flat(goal - s.ballPos)), at = flat(to);
+    againWay = norm(len(at) > 60 && dot(norm(at), shot) > -.2f ? norm(at) + shot * .5f : shot);  // through the ball, or over it towards the goal
+}
 void Bot::act(const Snapshot& s, int me) {
     const CarView& c = s.cars[me];
     if (rest) rest--;
@@ -770,6 +781,19 @@ void Bot::act(const Snapshot& s, int me) {
         out.jump = t < 6 || (t > 8 && t < 13);
         if (t > 8 && t < 13) out.pitch = -1;
         if (t > 60 && (c.onGround || t > 200)) parry = 0;
+        return;
+    }
+    if (again) {  // off the ball first if the wheels are still on it, then the flip
+        const int t = again++;
+        const bool on = c.onGround && t < 10;
+        out = CarInput();
+        out.throttle = 1;
+        if (t < 2 || (on && t == 6)) return;
+        if (on) { out.jump = t < 6; return; }
+        if (!c.canFlip || t > 24) { again = 0; return; }
+        out.jump = !lastJump;
+        if (out.jump) { out.pitch = -dot(c.rot.f, againWay); out.yaw = dot(c.rot.r, againWay); }
+        lastJump = out.jump;
         return;
     }
     if (c.onGround && c.rot.u.z < -.7f) out.throttle = 0;  // a bot does not hang about on the ceiling

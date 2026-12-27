@@ -42,6 +42,7 @@ struct Scene {
     Snapshot s;          // already blended between two ticks
     Camera cam;
     int car = 0;         // the one this view belongs to
+    bool inside = false; // looking out of that car, which is then not drawn
     const Trail* trails;
     const Particle* parts;
     int numParts;
@@ -70,6 +71,7 @@ constexpr uint32_t NEON[2] = {0x55e6ff, 0xffa83d};  // light strips and trails, 
 
 namespace gfx {
 void prepare();                    // starts building the models on another thread
+void arena(int k);                 // which one to show. It is built on another thread and appears when it is ready
 bool init(int hdr = 0);                       // needs a current GL ES 2 context, waits for the models
 void warm();                       // draws one picture of a match that nobody sees, see there
 void begin(int w, int h, uint32_t background);

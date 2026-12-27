@@ -37,6 +37,7 @@ struct Power {
     float hit = 1;                        // how much harder the touch under way is
 } power[MAX_CARS];
 int dangerBy = -1;                       // see Snapshot
+bool dangerLain = false;                 // whether the dangerous ball was pressed against something a step ago
 float danger = 0;
 int keeperOf[2] = {-1, -1};              // the goalkeeper of each team
 struct Hold { int by = -1, rest = 0, safe = 0; float left = 0, flip = 9; V3 at, way; } hold;  // the ball in a goalkeeper's hands: where it sits on the car
@@ -231,16 +232,16 @@ void magnetRelease(int i) {
 // a moment late.
 struct Pinch { int car = -1, wait = 0, carAge = 99, wallAge = 99; float into = 0; V3 wall, at; float drawn[MAX_CARS] = {}; int rest = 0; } pinch;
 bool pinchHelp = true;
-constexpr float PINCH_DRAW = 160, PINCH_INTO = 600, PINCH_SIDE = 55, PINCH_FAST = 1.45f, PINCH_LEAST = 2200;
-constexpr int PINCH_LATE = 8;  // ticks
+constexpr float PINCH_DRAW = 420, PINCH_INTO = 350, PINCH_SIDE = 95, PINCH_FAST = 1.45f, PINCH_LEAST = 2200;
+constexpr int PINCH_LATE = 18;  // ticks
 void pinchDraw(int i) {
     const auto& s = cars[i]->_internalState;
-    const V3 ball = v(arena->ball->_internalState.pos), n = ball - keepInside(ball, 160), to = ball - v(s.pos), vel = v(s.vel);
+    const V3 ball = v(arena->ball->_internalState.pos), n = ball - keepInside(ball, 230), to = ball - v(s.pos), vel = v(s.vel);
     float& drawn = pinch.drawn[i];
-    if (len(n) < 20 || s.isOnGround || s.isDemoed || dot(to, to) > 500 * 500 || dot(vel, norm(n)) < PINCH_INTO) { drawn = 0; return; }
+    if (len(n) < 20 || s.isOnGround || s.isDemoed || dot(to, to) > 800 * 800 || dot(vel, norm(n)) < PINCH_INTO) { drawn = 0; return; }
     const V3 side = to - norm(n) * dot(to, norm(n));
     if (len(side) < 25 || drawn >= PINCH_DRAW) return;
-    const float add = fminf(1100 * TICK_DT, PINCH_DRAW - drawn);
+    const float add = fminf(2400 * TICK_DT, PINCH_DRAW - drawn);
     const V3 p = norm(side) * (add * UU_TO_BT);
     auto& body = cars[i]->_rigidBody;
     body.setLinearVelocity(body.getLinearVelocity() + btVector3(p.x, p.y, p.z));
@@ -320,13 +321,14 @@ void swell(int i) {
 bool keeps(int i) { return keeperOf[i >= blueCars] == i; }
 void keepers() {
     for (int team = 0; team < 2; team++) {
+        auto fit = [&](int i) { const auto& s = cars[i]->_internalState; return !s.isDemoed && !wallsOff && arcade::inBox(team, v(s.pos)); };
+        if (keeperOf[team] >= 0 && fit(keeperOf[team])) continue;  // whoever keeps goal does so until they leave the box
         int best = -1;
         float back = -1e9f;
         for (int i = team ? blueCars : 0; i < (team ? numCars : blueCars); i++) {
             const auto& s = cars[i]->_internalState;
-            if (s.isDemoed || wallsOff || !arcade::inBox(team, v(s.pos))) continue;
-            // Two that are level do not swap to and fro, and nobody takes the job from the one with the ball
-            const float y = (team ? s.pos.y : -s.pos.y) + (hold.by == i ? 1e6f : keeperOf[team] == i ? 50 : 0);
+            if (!fit(i)) continue;
+            const float y = team ? s.pos.y : -s.pos.y;
             if (y > back) { back = y; best = i; }
         }
         keeperOf[team] = best;
@@ -438,7 +440,19 @@ void dangerBall(TickEvents& ev) {
         cars[i]->Demolish();
         demoMask |= 1 << i;
         demoBy[i] = int8_t(dangerBy);
+        danger = 0;
+        dangerBy = -1;
+        return;
     }
+}
+// After a step: it is an ordinary ball again after the first thing it meets, `met` being a car. The hit that made it dangerous
+// does not count, nor does the floor that it was lying on. `push` is how much the step changed its speed, gravity aside.
+void dangerMet(const TickEvents& ev, bool met, float push) {
+    if (ev.danger >= 0) dangerLain = true;
+    if (dangerBy < 0 || ev.danger >= 0) return;
+    const bool lies = push > 5;  // the air slows it by 1 at most
+    if (met || ev.bumper >= 0 || (lies && !dangerLain && power[dangerBy].sinceHit > 0)) { danger = 0; dangerBy = -1; }
+    dangerLain = lies;
 }
 // The ceiling holds on to a car that drives on it, where Rocket League's lets it drop after a moment
 void ceilingGrip(int i) {
@@ -663,16 +677,17 @@ void physics::gravity(bool on) {
     if (rules.gravity.z == g) return;
     rules.gravity.z = g;
     wallsOff = !on;
-    if (wallsOff) for (LightWall& w : walls) w.lit = 0;
+    if (wallsOff) clearWalls();
     arena->SetMutatorConfig(rules);
     // The world passes gravity on only to bodies that are awake, and a ball that is not moving sleeps
     const btVector3 pull(0, 0, g * UU_TO_BT);
     arena->ball->_rigidBody.setGravity(pull);
     for (int i = 0; i < numCars; i++) cars[i]->_rigidBody.setGravity(pull);
 }
+void physics::clearWalls() { for (LightWall& w : walls) w.lit = 0; }
 void physics::kickoff() {
     gravity(true);
-    for (LightWall& w : walls) w.lit = 0;
+    clearWalls();
     memset(safe, 0, sizeof safe);
     for (Power& p : power) p = Power();
     memset(boomerBack, 0, sizeof boomerBack);
@@ -835,18 +850,21 @@ static bool cuts(V3 a, V3 b, V3 up, float top, const CarView& c, const CarShape&
     }
     return true;
 }
+void physics::layWalls(const Snapshot& s) {
+    if (++wallTick % LightWall::TICKS) return;
+    for (int i = 0; i < numCars; i++) {
+        const CarView& c = s.cars[i];
+        LightWall& w = walls[i];
+        w.p[w.head] = c.pos - c.rot.f * LightWall::TAIL;
+        w.up[w.head] = c.rot.u;
+        w.r[w.head] = c.rot.r;
+        w.lit = w.lit << 1 | uint64_t(c.supersonic && c.boosting && !c.demoed) << 1;
+        w.head = (w.head + 1) % LightWall::N;
+    }
+}
 static void lightWalls(Snapshot& o, TickEvents& ev) {
     if (wallsOff) return;
-    if (++wallTick % LightWall::TICKS == 0)
-        for (int i = 0; i < numCars; i++) {
-            const CarView& c = o.cars[i];
-            LightWall& w = walls[i];
-            w.p[w.head] = c.pos - c.rot.f * LightWall::TAIL;
-            w.up[w.head] = c.rot.u;
-            w.r[w.head] = c.rot.r;
-            w.lit = w.lit << 1 | uint64_t(c.supersonic && c.boosting && !c.demoed) << 1;
-            w.head = (w.head + 1) % LightWall::N;
-        }
+    physics::layWalls(o);
     for (int i = 0; i < numCars; i++) {
         CarView& c = o.cars[i];
         if (c.demoed) { safe[i] = TICK_HZ; continue; }
@@ -951,7 +969,12 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     const bool held = pinball && catches(ev);
     if (held || hold.safe > 0) scored = -1;
     if (held) pinch.wait = 0;
-    else {
+    bool met = false;  // a car touching the dangerous ball, other than the end of the hit that made it so
+    for (int i = 0; i < numCars && dangerBy >= 0; i++) {
+        const auto& hit = cars[i]->_internalState.ballHitInfo;
+        met |= hit.isValid && hit.tickCountWhenHit != lastHitTick[i] && (i != dangerBy || power[i].sinceHit > 12);
+    }
+    if (!held) {
         hitPower(rest, ev);
         ev.pinch = pinchCheck(was);
     }
@@ -961,6 +984,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     float dv = len(o.ballVel - before - V3(0, 0, -650 * TICK_DT));
     bool touched = ev.lastTouch >= 0;  // a jump off it counts
     if (touched) lastBy = ev.lastTouch;
+    dangerMet(ev, met || touched, dv);
     for (int i = 0; i < numCars; i++) {
         const rs::CarState& s = cars[i]->_internalState;
         if (s.ballHitInfo.isValid && s.ballHitInfo.tickCountWhenHit != lastHitTick[i]) {

@@ -45,6 +45,15 @@ inline Basis lerp(const Basis& a, const Basis& b, float t) {
     return o;
 }
 
+// Facing along f, upright
+inline Basis lookAlong(V3 f) {
+    Basis b;
+    b.f = norm(f);
+    b.r = norm(cross(V3(0, 0, 1), b.f));
+    b.u = cross(b.f, b.r);
+    return b;
+}
+
 struct M4 { float m[16]; };
 inline M4 mul(const M4& a, const M4& b) {
     M4 o;

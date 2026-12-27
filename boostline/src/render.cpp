@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <map>
 #include <thread>
 #include <vector>
@@ -20,23 +21,29 @@ struct SV { int16_t x, y, z, w; int8_t nx, ny, nz, nw; uint32_t c; int8_t ox, oy
 // The same in two streams, as the graphics chip gets them: it reads where all points are first, and how they look only for those in view
 struct Place { int16_t x, y, z; int8_t ox, oy, oz, pad[3]; };
 struct Look { int8_t nx, ny, nz, nw; uint32_t c; };
-size_t looks = 0;  // where the second begins
+size_t looks = 0, landLooks = 0;  // where the second begins
 struct DV { float x, y, z; uint32_t c; };                              // per-frame world geometry, 16 bytes
 struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interface, 20 bytes
 constexpr int MAX_DV = 12000, MAX_DI = 21000, MAX_UQ = 1400;
-DV dv[MAX_DV];
+// The world and the interface take turns in the same memory: a scene has gone to the driver before the interface over it
+// is drawn, and gfx::area() sends that off before the next scene
+union { DV dv[MAX_DV]; UV uv[MAX_UQ * 4]; };
+static_assert(sizeof(DV) * MAX_DV >= sizeof(UV) * MAX_UQ * 4);
 uint16_t di[MAX_DI];  // the corners of the triangles over them
-UV uv[MAX_UQ * 4];
 int ndv = 0, ndi = 0, nuv = 0;
 
-GLuint p3, p2, ibStatic, vbStatic, vbDyn, ibDyn, vbUi, ibQuad, font;
+GLuint p3, p2, ibStatic, vbStatic, ibLand, vbLand, vbDyn, ibDyn, vbUi, ibQuad, font;
 struct BallProgram { GLuint p; GLint mvp, eye, hue, phase; } pBall[2];  // the ball, and the plainer one of the Boomers
 GLint uMvp, uL, uK, uTint, uOver, uScale;
 struct Mesh { int first, count, ink, part, parts, edge; };  // the outline has `ink` corners of its own, from `edge` on
 // The arena and the city come in parts, in the order they are drawn in, so that those out of the picture can be left out
 struct Piece { int first, count; V3 mid; float reach; };
-std::vector<Piece> parts;
-Mesh mSky, mAbyss, mGlass, mGoals[2], mShell, mDecals, mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
+// Everything that makes one arena look different from another. Only the one in use is in memory, in buffers of its own
+struct Land {
+    std::vector<Piece> parts;
+    Mesh sky, abyss, glass, goals[2], shell, decals, creature[2] = {};
+} land;
+Mesh mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
@@ -133,6 +140,7 @@ struct MeshBuilder {
     std::vector<SV> out;
     float scale = 1;
     int start = 0, ink = 0;
+    std::vector<Piece> parts;
     void begin(float s) { scale = s; start = int(out.size()); ink = 0; }
     void lights() { ink = int(out.size()) - start; }  // flat strips follow, which need no outline of their own
     Mesh end() {
@@ -392,10 +400,10 @@ void buildFlame(MeshBuilder& b) {
     mFlame = b.end();
 }
 
-uint32_t shadeOf(const Tri& t, V3 mid) {
+uint32_t shadeOf(const Tri& t, V3 mid, int arena) {
     bool blue = mid.y < 0;
     switch (t.surf) {
-    case S_RAMP: return blue ? rgba(0x2358e0) : rgba(0xf2561f);
+    case S_RAMP: if (arena) return blue ? rgba(0x3a44e4) : rgba(0xe04a16); return blue ? rgba(0x2358e0) : rgba(0xf2561f);
     case S_TRIM: return rgba(NEON[!blue], GLOW);
     case S_WALL: return t.shade & 1 ? rgba(0x5546c4) : rgba(0x4a3cb0);
     case S_POST: return rgba(C_WHITE);
@@ -419,7 +427,7 @@ void clipHalf(std::vector<V3>& p, float s, float y) {  // keep s*y' >= s*y
 // The sky surrounds the camera at a fixed distance: a dead city of concrete under a black
 // sky. An eclipse hangs behind the orange goal and a gate of light behind the blue one.
 // The ground below is one great circuit board, whose traces run out to the horizon.
-void buildSky(MeshBuilder& b) {
+void buildSky(MeshBuilder& b, Land& l, int arena) {
     const float R = 4000, D = float(M_PI) / 180;
     auto at = [&](float az, float el, float r) { return V3(cosf(az * D) * cosf(el * D), sinf(az * D) * cosf(el * D), sinf(el * D)) * r; };
     auto mix = [](uint32_t a, uint32_t c, float t) {
@@ -427,6 +435,9 @@ void buildSky(MeshBuilder& b) {
         for (int s = 0; s < 24; s += 8) o |= uint32_t(lerpf(float(a >> s & 255), float(c >> s & 255), t)) << s;
         return o;
     };
+    // The second arena: the last cups of Driftline, with the arcade behind the blue goal and the final level behind the orange one
+    const bool cups = arena == 1;
+    constexpr uint32_t COLD = 0x5a32c4, WARM = 0xb8441a, ZENITH = 0x0b0424, BLACK = 0x03040c;
     auto warmth = [&](float az) { return .5f + .5f * sinf(az * D); };  // 1 towards the orange goal, 0 towards the blue one
     b.begin(4);
     // Each band goes from cold to warm on its way round
@@ -436,7 +447,11 @@ void buildSky(MeshBuilder& b) {
     for (int i = 0; i + 1 < int(sizeof BAND / sizeof *BAND); i++)
         for (int k = 0; k < SEG; k++) {
             const float a = 360.f * k / SEG, c = 360.f * (k + 1) / SEG;
-            auto col = [&](int j, float az) { return mix(BAND[j].cold, BAND[j].warm, warmth(az)); };
+            auto col = [&](int j, float az) {
+                if (!cups) return mix(BAND[j].cold, BAND[j].warm, warmth(az));
+                static constexpr float FAR[] = {1, .95f, .87f, .78f, 0, .35f, .68f, .88f, .96f, 1};  // from the horizon's colour to black below it, and to the zenith's above
+                return mix(mix(COLD, WARM, warmth(az)), j < 4 ? BLACK : ZENITH, FAR[j]);
+            };
             const V3 p = at(a, BAND[i].el, R), q = at(c, BAND[i].el, R), r = at(c, BAND[i + 1].el, R), t = at(a, BAND[i + 1].el, R);
             b.blend(p, q, r, t, -(p + r), col(i, a), col(i, c), col(i + 1, c), col(i + 1, a));
         }
@@ -462,7 +477,7 @@ void buildSky(MeshBuilder& b) {
     };
     for (int i = 0; i < 26; i++) {
         float az = i * 360.f / 26 + 9 * rnd(), el = 20 + 8 * rnd();
-        const uint32_t c = mix(mix(0x1d4a72, 0x5a2244, warmth(az)), 0x04071a, .35f + .3f * rnd());
+        const uint32_t c = cups ? mix(mix(COLD, WARM, warmth(az)), ZENITH, .45f + .3f * rnd()) : mix(mix(0x1d4a72, 0x5a2244, warmth(az)), 0x04071a, .35f + .3f * rnd());
         via(az, el, 17, mix(c, 0x9fe8ff, .3f));
         for (int k = 0, n = 2 + i % 3; k < n; k++) {
             const float up = 6 + 9 * rnd(), side = (rnd() < .5f ? -1 : 1) * (3 + 5 * rnd());
@@ -474,7 +489,57 @@ void buildSky(MeshBuilder& b) {
         }
         via(az, el, 13, c);
     }
-    {  // The eclipse: a thin burning rim round nothing
+    if (cups) {
+        // Clouds that somebody has drawn with far too few pixels
+        for (int i = 0; i < 11; i++) {
+            const float az = i * 360.f / 11 + 14 * rnd(), el = 15 + 17 * rnd(), s = 1.1f + .9f * rnd();
+            const uint32_t h = mix(mix(COLD, WARM, warmth(az)), ZENITH, .3f), low = mix(h, 0xff5fb0, .22f), top = mix(h, 0xffffff, .16f);
+            for (int j = 0; j < 3; j++) {
+                const float w = s * (6.5f - 1.8f * j) * (.8f + .4f * rnd()), x = s * (rnd() - .5f) * 3, y = j * s * 1.25f;
+                patch(az, el, {x - w, y, 0}, {x + w, y, 0}, {x + w, y + s * 1.3f, 0}, {x - w, y + s * 1.3f, 0}, mix(low, top, j / 3.f), mix(low, top, (j + 1) / 3.f), R - 62);
+            }
+        }
+        // The gates to the next levels, one behind the other, with a gem at the end
+        for (int g = 0; g < 5; g++) {
+            const float r1 = 23.f - g * 4.3f, r0 = r1 - 1.4f + g * .15f, x = g * 1.1f, y = 25 + g * 1.5f;
+            const uint32_t c = mix(mix(0x3ee0ff, 0xffc22e, g / 4.f), mix(COLD, ZENITH, .5f), .6f - g * .13f);
+            for (int k = 0; k < 6; k++) {
+                const float a = (k + .5f + g * .12f) * float(M_PI) / 3, e = a + float(M_PI) / 3, m = a + (e - a) * (k % 2 ? .82f : 1);
+                auto P = [&](float t, float r) { return V3(x + cosf(t) * r, y + sinf(t) * r * .92f, 0); };
+                patch(270, 0, P(a, r0), P(m, r0), P(m, r1), P(a, r1), c, mix(c, 0xffffff, .12f), R - 66 - g);
+            }
+        }
+        for (int k = 0; k < 4; k++) {
+            const float t = k * float(M_PI) / 2, q = t + float(M_PI) / 2;
+            const V3 o(5.4f, 31.6f, 0);
+            patch(270, 0, o, o + V3(cosf(t), sinf(t), 0) * 1.8f, o + V3(cosf(q), sinf(q), 0) * 1.8f, o, 0xf2fcff, 0xff5fb0, R - 74);
+        }
+        {  // The core of the game: a cut stone as large as a moon, with its circuits lit
+            static constexpr float V[7][2] = {{0, 0}, {1, .1f}, {.52f, .88f}, {-.48f, .92f}, {-1, .06f}, {-.55f, -.84f}, {.5f, -.9f}};
+            constexpr float S = 17, EL = 28;
+            const uint32_t dark = mix(ZENITH, 0x05040c, .4f), edge = 0xffd23f, core = 0x48e8ff;
+            auto P = [&](int k) { return V3(V[k][0] * S, EL + V[k][1] * S, 0); };
+            for (int k = 1; k <= 6; k++) {
+                const int j = k % 6 + 1;
+                const V3 o(3, EL + 3, 0), a = P(k), c = P(j), m0 = lerp(o, a, .56f), m1 = lerp(o, c, .56f);
+                const uint32_t f = mix(dark, WARM, .16f + .13f * float(k * 5 % 6) / 2), g = mix(dark, WARM, .30f + .12f * float(k * 3 % 5) / 2);
+                patch(90, 0, a, c, m1, m0, f, g, R - 66);
+                patch(90, 0, m0, m1, lerp(m1, o, .999f), o, g, mix(g, core, .28f), R - 66);
+                auto seam = [&](V3 p, V3 q, float w, uint32_t col) { const V3 d = norm(q - p), n(-d.y * w, d.x * w, 0); patch(90, 0, p - n, q - n, q + n, p + n, col, col, R - 70); };
+                seam(a, c, .26f, mix(edge, dark, .15f)); seam(m0, m1, .16f, mix(core, dark, .25f)); seam(m0, a, .13f, mix(edge, dark, .45f));
+                if (k & 1) { const V3 h = lerp(lerp(a, c, .5f), lerp(m0, m1, .5f), .5f); seam(lerp(a, c, .5f), h, .12f, mix(core, dark, .3f)); seam(h, h + V3(1.8f, 1.8f, 0), .12f, mix(core, dark, .3f)); }
+            }
+        }
+        // Islands that hang in the air, with a town on them
+        for (int i = 0; i < 8; i++) {
+            const float az = (i < 4 ? 128 : 308) + (i % 4) * 28.f + 10 * rnd(), el = 15 + 13 * rnd(), s = 1.6f + 2.2f * rnd();
+            const uint32_t haze = mix(mix(COLD, WARM, warmth(az)), ZENITH, .4f), top = mix(haze, BLACK, .55f), foot = mix(haze, BLACK, .82f), l = mix(mix(0x3ee0ff, 0xffc22e, warmth(az)), foot, .25f);
+            patch(az, el, {-s * 1.5f, 0, 0}, {s * 1.5f, 0, 0}, {s * .7f, -s * .7f, 0}, {-s * .5f, -s * .8f, 0}, top, foot, R - 80);
+            patch(az, el, {-s * .5f, -s * .8f, 0}, {s * .7f, -s * .7f, 0}, {s * .15f, -s * 1.7f, 0}, {s * .05f, -s * 1.7f, 0}, foot, foot, R - 80);
+            patch(az, el, {-s * 1.5f, -.12f, 0}, {s * 1.5f, -.12f, 0}, {s * 1.5f, .1f, 0}, {-s * 1.5f, .1f, 0}, l, l, R - 84);
+            for (int j = 0; j < 4; j++) { const float x = (-1.1f + j * .62f) * s, h = s * (.3f + .8f * rnd()); patch(az, el, {x, 0, 0}, {x + s * .42f, 0, 0}, {x + s * .42f, h, 0}, {x, h, 0}, top, mix(top, haze, .3f), R - 82); }
+        }
+    } else {  // The eclipse: a thin burning rim round nothing
         const int N = 32;
         const float EL = 19, S = 11;
         for (int i = 0; i < N; i++) {
@@ -495,7 +560,12 @@ void buildSky(MeshBuilder& b) {
         static const uint32_t TOP[3][2] = {{0x0d1c3c, 0x210e2e}, {0x080f28, 0x140a20}, {0x03050f, 0x06040e}};
         static const uint32_t FOOT[3][2] = {{0x1b426a, 0x5a2042}, {0x0e2144, 0x2e1130}, {0x050a1c, 0x0d0716}};
         const float r = R - 90 - 40 * layer, m = az + w / 2, k = warmth(m);
-        const uint32_t foot = mix(FOOT[layer][0], FOOT[layer][1], k), top = mix(TOP[layer][0], TOP[layer][1], k);
+        uint32_t foot = mix(FOOT[layer][0], FOOT[layer][1], k), top = mix(TOP[layer][0], TOP[layer][1], k);
+        if (cups) {
+            static constexpr float HIGH[3] = {.72f, .85f, .95f}, LOW[3] = {.32f, .62f, .86f};
+            const uint32_t haze = mix(COLD, WARM, k);
+            foot = mix(haze, BLACK, LOW[layer]); top = mix(haze, BLACK, HIGH[layer]);
+        }
         const V3 p = at(az, lo, r), q = at(az + w, lo, r), t = at(az + w, hi, r), u = at(az, hi, r);
         b.fade(p, q, t, u, -(p + t), mix(foot, top, clampf(lo / 14, 0, 1)), mix(foot, top, clampf(hi / 14, 0, 1)));
     };
@@ -504,9 +574,9 @@ void buildSky(MeshBuilder& b) {
         const V3 p = at(az, lo, r), q = at(az + w, lo, r), t = at(az + w, hi, r), u = at(az, hi, r);
         b.quad(p, q, t, u, -(p + t), rgba(c, GLOW));
     };
-    auto neon = [&](float az, float dim) { return mix(mix(0x55e6ff, 0xff7a3c, warmth(az)), 0x05060f, dim); };
+    auto neon = [&](float az, float dim) { return mix(mix(cups ? 0x3ee0ff : 0x55e6ff, cups ? 0xffc22e : 0xff7a3c, warmth(az)), 0x05060f, dim); };
     for (layer = 0; layer < 3; layer++) {
-        const float tall = layer == 0 ? 25.f : layer == 1 ? 16.f : 8.f;
+        const float tall = (layer == 0 ? 25.f : layer == 1 ? 16.f : 8.f) * (cups ? .62f : 1);
         for (float az = 3 * layer; az < 360 + 3 * layer;) {
             const float w = (layer == 2 ? 7 : 4) + 7 * rnd(), away = fabsf(sinf((az + w / 2) * D));  // lower towards the eclipse and the gate
             const float h = tall * (.35f + .65f * rnd()) * (1.1f - .5f * away * away * away);
@@ -527,7 +597,7 @@ void buildSky(MeshBuilder& b) {
             az += w + (layer == 2 ? 2 + 7 * rnd() : 1.5f * rnd());
         }
     }
-    {  // The gate behind the blue goal: two pylons and a lintel, with a beam into the dark
+    if (!cups) {  // The gate behind the blue goal: two pylons and a lintel, with a beam into the dark
         layer = 1;
         const uint32_t core = rgba(0xe6fdff, GLOW);
         const float r = R - 150;
@@ -581,7 +651,7 @@ void buildSky(MeshBuilder& b) {
         constexpr float s = .5f;  // a solder pad at each end
         b.quad(G(px - s, py), G(px, py - s), G(px + s, py), G(px, py + s), -G(px, py), rgba(c, GLOW));
     }
-    mSky = b.endReversed();
+    l.sky = b.endReversed();
 
     // The drop below the arena: its outline again and again, wider and dimmer with depth,
     // over a far grid. Stored at a quarter of its size.
@@ -600,18 +670,32 @@ void buildSky(MeshBuilder& b) {
     }
     static const struct { float z, grow, w; uint32_t c[2]; } STEP[] = {{-1150, 1.95f, 24, {0x2a4ab8, 0x7a2f9a}}, {-720, 1.6f, 20, {0x2f6fdc, 0xa03a9e}},
                                                                        {-380, 1.32f, 16, {0x38a0f0, 0xd2479e}}, {-120, 1.12f, 13, {NEON[0], NEON[1]}}};
+    static const uint32_t STEP2[4][2] = {{0x4a2ab0, 0x8a2f3a}, {0x6a3ad8, 0xb8441a}, {0x3ea0ff, 0xf07a20}, {NEON[0], NEON[1]}};
     for (auto& s : STEP)
         for (size_t i = 0; i < edge.size(); i++) {
             const V3 p = edge[i] * (.25f * s.grow), q = edge[(i + 1) % edge.size()] * (.25f * s.grow), z(0, 0, s.z);
             const V3 po = p + norm(p) * s.w, qo = q + norm(q) * s.w;
-            const uint32_t c = rgba(s.c[p.y + q.y > 0], GLOW);
+            const uint32_t c = rgba((cups ? STEP2[&s - STEP] : s.c)[p.y + q.y > 0], GLOW);
             b.quad(p + z, q + z, qo + z, po + z, UP, c);
             b.quad(p + z, q + z, q + z + V3(0, 0, s.w), p + z + V3(0, 0, s.w), p + q, c);
         }
-    mAbyss = b.endReversed();
+    l.abyss = b.endReversed();
 }
 
-void buildModels(MeshBuilder& b) {
+// Two creatures out of an old arcade game, 11 by 8 pixels. `at` lays them down in the world
+template <class F> void creature(MeshBuilder& b, int which, float size, F at, V3 out, uint32_t col, uint32_t crown = 0) {
+    static constexpr uint16_t ROWS[2][8] = {{0x104, 0x088, 0x1fc, 0x376, 0x7ff, 0x5fd, 0x505, 0x0d8}, {0x401, 0x603, 0x7ff, 0x673, 0x673, 0x7ff, 0x3fe, 0x2aa}};
+    for (int r = 0; r < 8; r++)
+        for (int k = 0; k < 11;) {  // neighbours in a row are one piece
+            if (!(ROWS[which][r] >> k & 1)) { k++; continue; }
+            const int from = k;
+            while (k < 11 && ROWS[which][r] >> k & 1) k++;
+            const float x0 = (from - 5.5f) * size, x1 = (k - 5.5f) * size, y0 = (3 - r) * size, y1 = y0 + size;
+            b.quad(at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), out, crown && r < 3 ? crown : col);
+        }
+}
+
+void buildLand(MeshBuilder& b, Land& l, int arena) {
     using namespace field;
     const V3 UP(0, 0, 1);
     {
@@ -622,7 +706,7 @@ void buildModels(MeshBuilder& b) {
                 V3 p = m.verts[t.a], q = m.verts[t.b], r = m.verts[t.c];
                 if (t.surf == S_TOP) continue;  // open to the sky
                 if ((t.surf == S_NET ? int(p.y + q.y + r.y > 0) : t.surf == S_WALL ? 2 : -1) != goal) continue;
-                b.tri(p, q, r, cross(q - p, r - p), shadeOf(t, (p + q + r) * (1 / 3.f)));
+                b.tri(p, q, r, cross(q - p, r - p), shadeOf(t, (p + q + r) * (1 / 3.f), arena));
             }
         };
         for (int i = 0; i < 2; i++) {
@@ -636,7 +720,7 @@ void buildModels(MeshBuilder& b) {
             goalLines(strips, i, 9);
             for (size_t k = 0; k < strips.size(); k += 4)
                 b.quad(strips[k], strips[k + 1], strips[k + 2], strips[k + 3], V3(0, s * (Y + 440), GOAL_Z / 2) - (strips[k] + strips[k + 2]) * .5f, rgba(NEON[i], GLOW));
-            mGoals[i] = b.endStill();
+            l.goals[i] = b.endStill();
         }
         b.begin(1);
         const size_t walls = b.out.size();
@@ -651,17 +735,29 @@ void buildModels(MeshBuilder& b) {
             auto poly = edge;
             clipHalf(poly, 1, y0);
             clipHalf(poly, -1, y1);
-            for (size_t k = 1; k + 1 < poly.size(); k++) b.tri(poly[0], poly[k], poly[k + 1], UP, rgba(turf(i)));
+            // The second arena has the big square tiles of an arcade: every other one is lighter
+            constexpr int TILES = 7;
+            for (int n = 0; n < (arena ? TILES : 1); n++) {
+                auto part = poly;
+                if (arena) {
+                    for (V3& p : part) std::swap(p.x, p.y);
+                    clipHalf(part, 1, X * (2 * n - TILES) / TILES);
+                    clipHalf(part, -1, X * (2 * n + 2 - TILES) / TILES);
+                    for (V3& p : part) std::swap(p.x, p.y);
+                }
+                const uint32_t c = !arena ? turf(i) : i < BANDS / 2 ? ((i + n) & 1 ? 0x2b2a86 : 0x222070) : ((i + n) & 1 ? 0x5e1f3e : 0x4c1834);
+                for (size_t k = 1; k + 1 < part.size(); k++) b.tri(part[0], part[k], part[k + 1], UP, rgba(c));
+            }
         }
         for (float s : {-1.f, 1.f})
             b.quad({-GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * Y, 0}, {-GOAL_X, s * Y, 0}, UP,
-                   rgba(turf(s < 0 ? 0 : BANDS - 1)));
-        mShell = b.endStill();
+                   rgba(arena ? s < 0 ? 0x222070 : 0x5e1f3e : turf(s < 0 ? 0 : BANDS - 1)));
+        l.shell = b.endStill();
         b.begin(1);
         add(2);
-        mGlass = b.endStill();
+        l.glass = b.endStill();
     }
-    buildSky(b);
+    buildSky(b, l, arena);
     {  // Painted lines, over a grid of light
         b.begin(1);
         std::vector<V3> edge, top, wall;
@@ -682,7 +778,7 @@ void buildModels(MeshBuilder& b) {
         // Each light is a wide dim band with a bright core, so it reads as a glow without any blending
         for (int pass = 0; pass < 2; pass++) {
             const float w = pass ? 5 : 15;
-            const uint32_t dim[2] = {0x2a78ea, 0xd2479e}, wallDim[2] = {0x3f6fe0, 0xa8509e};
+            const uint32_t dim[2] = {arena ? 0x5a4af0u : 0x2a78eau, arena ? 0xe0582au : 0xd2479eu}, wallDim[2] = {arena ? 0x6a5ae8u : 0x3f6fe0u, arena ? 0xb8543au : 0xa8509eu};
             for (int axis = 0; axis < 2; axis++)
                 for (int k = -7; k <= 7; k++) {
                     if (axis && !k) continue;  // the halfway line is painted
@@ -711,7 +807,7 @@ void buildModels(MeshBuilder& b) {
         for (float s : {-1.f, 1.f}) {
             for (int k = 0; k < 3; k++) {  // Chevrons pointing at each goal
                 float y = s * (1900 + 1020 * k);
-                uint32_t c = s < 0 ? rgba(0x1b43ae) : rgba(0x8c2fa8);
+                uint32_t c = arena ? s < 0 ? rgba(0x4038b8) : rgba(0x8e2c38) : s < 0 ? rgba(0x1b43ae) : rgba(0x8c2fa8);
                 for (float q : {-1.f, 1.f})
                     b.quad({0, y + s * 420, 0}, {q * 900, y - s * 80, 0}, {q * 900, y - s * 330, 0}, {0, y + s * 170, 0}, UP, c);
             }
@@ -721,6 +817,7 @@ void buildModels(MeshBuilder& b) {
             line(1455, s * (Y - 1560), 1500, s * (Y - RAMP_BACK - 56), rim);
             line(-GOAL_X, s * (Y - 30), GOAL_X, s * (Y + 10), w);
         }
+        if (arena) creature(b, 0, 68, [](float x, float y) { return V3(x, y, 0); }, UP, rgba(0x7a3a9c));
         line(-(X - RAMP - 17), -20, X - RAMP - 17, 20, w);
         const int SEG = 32;
         for (int i = 0; i < SEG; i++) {
@@ -738,8 +835,17 @@ void buildModels(MeshBuilder& b) {
             for (float q : {-1.f, 1.f})
                 b.quad({q * GOAL_X, y, RAMP_POST}, {q * (GOAL_X + T), y, RAMP_POST}, {q * (GOAL_X + T), y, GOAL_Z}, {q * GOAL_X, y, GOAL_Z}, in, c);
         }
-        mDecals = b.endStill();
+        l.decals = b.endStill();
     }
+    if (arena)
+        for (int i = 0; i < 2; i++) {  // the creatures that float about outside
+            b.begin(1);
+            for (float s : {-1.f, 1.f}) creature(b, i, 90, [&](float x, float z) { return V3(s * 12, x, z); }, V3(s, 0, 0), rgba(i ? 0xff4fc0 : 0x3ee0ff, GLOW), rgba(i ? 0x4ff0e0 : 0xffc22e, GLOW));
+            l.creature[i] = b.end();
+        }
+}
+void buildModels(MeshBuilder& b) {
+    const V3 UP(0, 0, 1);
     for (bool far : {false, true}) {  // A target: a disc in rings that hardly swells, with a white cap and a rim. Its colour is a tint
         using namespace arcade;
         b.begin(8);
@@ -819,15 +925,17 @@ void buildModels(MeshBuilder& b) {
 // ---- Drawing --------------------------------------------------------------
 M4 viewProj;
 
-void bindStatic() {
-    glBindBuffer(GL_ARRAY_BUFFER, vbStatic);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibStatic);
+void bindModels(GLuint vb, GLuint ib, size_t looks) {
+    glBindBuffer(GL_ARRAY_BUFFER, vb);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib);
     for (int i = 0; i < 4; i++) glEnableVertexAttribArray(i);
     glVertexAttribPointer(0, 3, GL_SHORT, GL_FALSE, sizeof(Place), (void*)0);
     glVertexAttribPointer(3, 3, GL_BYTE, GL_TRUE, sizeof(Place), (void*)6);
     glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(Look), (void*)looks);
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Look), (void*)(looks + 4));
 }
+void bindStatic() { bindModels(vbStatic, ibStatic, looks); }
+void bindLand() { bindModels(vbLand, ibLand, landLooks); }
 // Whether any of a ball round p can be in the picture
 struct View { V3 pos, f, r, u; float tx, ty, ex, ey; } view;
 void look(const Camera& cam) {
@@ -862,7 +970,7 @@ void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, flo
     constexpr int GAP = 220;
     int from = -1, to = 0;
     for (int i = m.part; i < m.part + m.parts; i++) {
-        const Piece& p = parts[i];
+        const Piece& p = land.parts[i];
         if (!seen(pos + p.mid * scale, p.reach * scale)) continue;
         if (from >= 0 && p.first - to > GAP) { glDrawElements(GL_TRIANGLES, to - from, GL_UNSIGNED_SHORT, (void*)(size_t(from) * 2)); from = -1; }
         if (from < 0) from = p.first;
@@ -1493,11 +1601,7 @@ struct Models {
     std::vector<SV> points;
     std::vector<uint16_t> index;
 };
-Models buildIndexed() {
-    MeshBuilder mb;
-    mb.out.reserve(48000);
-    parts.clear();
-    buildModels(mb);
+Models indexed(const MeshBuilder& mb) {
     Models m;
     m.index.reserve(mb.out.size());
     const size_t SLOTS = 1 << 16;
@@ -1512,16 +1616,72 @@ Models buildIndexed() {
         m.index.push_back(uint16_t(slot[i]));
     }
 #ifdef BOOSTLINE_TEST
-    printf("%s models: %zu corners, %zu points of 65536 at most\n", m.points.size() < 65536 ? "ok  " : "FAIL", mb.out.size(), m.points.size());
+    if (m.points.size() >= 65536 || getenv("MODELS")) printf("%s models: %zu corners, %zu points of 65536 at most\n", m.points.size() < 65536 ? "ok  " : "FAIL", mb.out.size(), m.points.size());
 #endif
     return m;
 }
-Models ready;
-std::thread builder;
+// Hands them to the graphics chip. Returns where the second stream begins
+size_t upload(GLuint vb, GLuint ib, const Models& m) {
+    glBindBuffer(GL_ARRAY_BUFFER, vb);
+    const size_t n = m.points.size(), second = n * sizeof(Place);
+    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(second + n * sizeof(Look)), nullptr, GL_STATIC_DRAW);
+    constexpr size_t BATCH = 512;  // a few at a time, so that no second copy of all of them is needed
+    Place place[BATCH];
+    Look look[BATCH];
+    for (size_t at = 0; at < n; at += BATCH) {
+        const size_t k = std::min(BATCH, n - at);
+        for (size_t i = 0; i < k; i++) {
+            const SV& p = m.points[at + i];
+            place[i] = {p.x, p.y, p.z, p.ox, p.oy, p.oz, {}};
+            look[i] = {p.nx, p.ny, p.nz, p.nw, p.c};
+        }
+        glBufferSubData(GL_ARRAY_BUFFER, GLintptr(at * sizeof(Place)), GLsizeiptr(k * sizeof(Place)), place);
+        glBufferSubData(GL_ARRAY_BUFFER, GLintptr(second + at * sizeof(Look)), GLsizeiptr(k * sizeof(Look)), look);
+    }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ib);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(m.index.size() * 2), m.index.data(), GL_STATIC_DRAW);
+    return second;
+}
+Models ready, landReady;
+Land landNext;
+std::thread builder, landBuilder;
+std::atomic<bool> landDone{false};
+int landWant = 0, landIs = -1;  // the arena that was asked for, and the one that is there or being built
+void startLand() {
+    landIs = landWant;
+    landDone = false;
+    landBuilder = std::thread([k = landIs] {
+        MeshBuilder b;
+        b.out.reserve(26600);
+        landNext = Land();
+        buildLand(b, landNext, k);
+        landNext.parts = b.parts;
+        landReady = indexed(b);
+        landDone = true;
+    });
+}
+// Puts a new arena in the place of the old one as soon as it is built, or waits for that
+void takeLand(bool wait) {
+    if (!landBuilder.joinable() || (!wait && !landDone)) return;
+    landBuilder.join();
+    landLooks = upload(vbLand, ibLand, landReady);
+    landReady = Models();
+    land = std::move(landNext);
+    if (landIs != landWant) startLand();
+}
 }  // namespace
 
 void gfx::prepare() {
-    if (!builder.joinable()) builder = std::thread([] { ready = buildIndexed(); });
+    if (!builder.joinable()) builder = std::thread([] {
+        MeshBuilder b;
+        b.out.reserve(38000);
+        buildModels(b);
+        ready = indexed(b);
+    });
+}
+void gfx::arena(int k) {
+    landWant = k;
+    if (landIs != k && !landBuilder.joinable()) startLand();
 }
 
 bool gfx::init(int hdr) {
@@ -1544,28 +1704,15 @@ bool gfx::init(int hdr) {
     uOver = glGetUniformLocation(p3, "over");
     uScale = glGetUniformLocation(p2, "scale");
 
-    GLuint b[6];
-    glGenBuffers(6, b);
+    GLuint b[8];
+    glGenBuffers(8, b);
     vbStatic = b[0]; vbDyn = b[1]; vbUi = b[2]; ibQuad = b[3]; ibStatic = b[4]; ibDyn = b[5];
+    vbLand = b[6]; ibLand = b[7];
     builder.join();
-    glBindBuffer(GL_ARRAY_BUFFER, vbStatic);
-    {
-        const size_t n = ready.points.size();
-        std::vector<Place> place(n);
-        std::vector<Look> look(n);
-        for (size_t i = 0; i < n; i++) {
-            const SV& p = ready.points[i];
-            place[i] = {p.x, p.y, p.z, p.ox, p.oy, p.oz, {}};
-            look[i] = {p.nx, p.ny, p.nz, p.nw, p.c};
-        }
-        looks = n * sizeof(Place);
-        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(looks + n * sizeof(Look)), nullptr, GL_STATIC_DRAW);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, GLsizeiptr(looks), place.data());
-        glBufferSubData(GL_ARRAY_BUFFER, GLintptr(looks), GLsizeiptr(n * sizeof(Look)), look.data());
-    }
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibStatic);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GLsizeiptr(ready.index.size() * 2), ready.index.data(), GL_STATIC_DRAW);
+    looks = upload(vbStatic, ibStatic, ready);
     ready = Models();  // frees the CPU copy
+    if (!landBuilder.joinable()) startLand();
+    takeLand(true);
     std::vector<uint16_t> idx(MAX_UQ * 6);
     for (int i = 0; i < MAX_UQ; i++) {
         const uint16_t q[6] = {0, 1, 2, 2, 1, 3};
@@ -1626,6 +1773,7 @@ void gfx::warm() {
 }
 
 void gfx::begin(int w, int h, uint32_t background) {
+    takeLand(false);
     viewW = w;
     viewH = h;
     glViewport(0, 0, w, h);
@@ -1647,8 +1795,8 @@ void gfx::begin(int w, int h, uint32_t background) {
 void backdrop(const Camera& cam, bool abyss) {
     glDepthFunc(GL_LESS);
     glDepthRangef(.99995f, .99995f);
-    if (abyss) draw(mAbyss, cam.pos * .5f, {}, 2, 0, 0, 1, 0);  // four times its size, at half scale from the camera so that it stays in range
-    draw(mSky, cam.pos, {}, .25f, 0, 0, 1, 0);
+    if (abyss) draw(land.abyss, cam.pos * .5f, {}, 2, 0, 0, 1, 0);  // four times its size, at half scale from the camera so that it stays in range
+    draw(land.sky, cam.pos, {}, .25f, 0, 0, 1, 0);
     glDepthRangef(0, 1);
 }
 
@@ -1668,7 +1816,7 @@ void gfx::sky(const Camera& cam) {
     glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glEnable(GL_DEPTH_TEST);
-    bindStatic();
+    bindLand();
     backdrop(cam, false);
     glDisable(GL_DEPTH_TEST);
 }
@@ -1790,7 +1938,7 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < MAX_PULSES; i++) if (sc.pulses[i].t < Pulse::LIFE) pulse(sc.pulses[i], s.ballPos, cam);
     for (int i = 0; i < s.numCars; i++) {  // a flip in hand is a ring of light under the wheels
         const CarView& c = s.cars[i];
-        if (!(sc.charged >> i & 1) || c.demoed) continue;
+        if (!(sc.charged >> i & 1) || c.demoed || (sc.inside && i == sc.car)) continue;
         const V3 o = c.pos - c.rot.u * 24;
         const float k = 1 + .06f * sinf(sc.time * 9);
         band(o, c.rot.f * (72 * k), c.rot.r * (58 * k), .84f, 1, 20, rgba(C_RESET, 220));
@@ -1799,6 +1947,7 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < s.numCars; i++) {
         lastingWall(physics::wall(i), s.cars[i], cam, NEON[s.cars[i].team], i == sc.car);
         if (s.cars[i].demoed) continue;
+        if (sc.inside && i == sc.car) continue;
         trail(sc.trails[i], s.cars[i], cam);
         if (seen(s.cars[i].pos, 260)) carEffects(s.cars[i], sc.flash[i], cam, sc.time, i, i == sc.car);
     }
@@ -1832,28 +1981,37 @@ void gfx::scene(const Scene& sc) {
     const bool outside = nearGoal >= 0 || len(keepInside(cam.pos, 0) - cam.pos) > 1;
     // Without gravity the lights fail, then settle into a dim violet. The shader already mixes in a colour, so this is free.
     auto dim = [&](uint32_t c, float k) { rgb3(uOver, c, k * sc.mood); };
-    bindStatic();
+    bindLand();
     dim(0x0d0628, .5f);
-    for (int i = 0; i < 2; i++) if (i != nearGoal && seen({0, i ? field::Y + 440 : -field::Y - 440, 430}, 1100)) draw(mGoals[i], {}, I, 1, 0, 0, .8f, .3f);
-    draw(mShell, {}, I, 1, 0, 0, .8f, .3f);
+    for (int i = 0; i < 2; i++) if (i != nearGoal && seen({0, i ? field::Y + 440 : -field::Y - 440, 430}, 1100)) draw(land.goals[i], {}, I, 1, 0, 0, .8f, .3f);
+    draw(land.shell, {}, I, 1, 0, 0, .8f, .3f);
     dim(0x2a0f52, .35f);
+    if (land.creature[0].count) {  // they move in steps, like their ancestors, and look at the field
+        glDepthFunc(GL_LEQUAL);
+        for (int i = 0; i < 6; i++) {
+            const float beat = floorf(sc.time * 2 + i * .37f), step = fabsf(fmodf(beat, 16) - 8) - 4, s = i % 2 ? 1.f : -1.f;
+            const V3 at(s * (5600 + 500 * (i % 3)), (i / 2 - 1) * 4700 + step * 190, 1750 + 330 * (i * 5 % 4) + (fmodf(beat, 2) ? 60 : 0));
+            if (seen(at, 800)) draw(land.creature[i / 2 % 2 ^ (i & 1)], at, lookAlong(V3(-at.x, -at.y * .3f, 0)), 1, 0, 0, 1, 0);
+        }
+        glDepthFunc(GL_ALWAYS);
+    }
     backdrop(cam, outside);
     glDepthFunc(GL_ALWAYS);
     // The upper walls are clear from inside: only their lights are drawn
     dim(0xa56bff, .6f);
-    draw(mDecals, {}, I, 1, 0, 0, .8f, .3f);
+    draw(land.decals, {}, I, 1, 0, 0, .8f, .3f);
     dim(0, 0);
     glDepthMask(GL_FALSE);  // the curtain round a goalkeeper's box hides nothing behind it
     drawDynamic(0, floorCorners);
     bindStatic();
     bumpers(sc);
     glDepthMask(GL_TRUE);
+    if (nearGoal >= 0) { bindLand(); draw(land.goals[nearGoal], {}, I, 1, 0, 0, .8f, .3f); }
     bindStatic();
-    if (nearGoal >= 0) draw(mGoals[nearGoal], {}, I, 1, 0, 0, .8f, .3f);
 
     glDepthFunc(GL_LEQUAL);
     for (int i = 0; i < s.numCars; i++)
-        if (!s.cars[i].demoed) drawCar(s.cars[i], sc.sway[i], sc.flash[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
+        if (!s.cars[i].demoed && !(sc.inside && i == sc.car)) drawCar(s.cars[i], sc.sway[i], sc.flash[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
     if (!sc.ballHidden && seen(s.ballPos, 110)) drawBall(s.ballPos, s.ballRot, cam, sc.ballHue, sc.time);
     for (int i = 0; i < arcade::BOOMERS; i++)
         if (s.boomers >> i & 1 && seen(arcade::boomerPos(i), 100)) drawBall(arcade::boomerPos(i), {}, cam, C_BOOMER, sc.time * 2, 1.05f, true);
@@ -1871,16 +2029,16 @@ void gfx::scene(const Scene& sc) {
     drawDynamic(floorCorners, ndi - floorCorners);
     if (outside) {
         // The camera has passed through a wall or a net: show what is in the way as tinted glass
-        bindStatic();
+        bindLand();
         glEnable(GL_BLEND);
         glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
         glCullFace(GL_FRONT);
         glBlendColor(0, 0, 0, .2f);
-        draw(mShell, {}, I, 1, 0, 0, 1, .1f);
-        draw(mGlass, {}, I, 1, 0, 0, 1, .1f);
-        if (nearGoal >= 0) draw(mGoals[nearGoal], {}, I, 1, 0, 0, 1, .1f);
+        draw(land.shell, {}, I, 1, 0, 0, 1, .1f);
+        draw(land.glass, {}, I, 1, 0, 0, 1, .1f);
+        if (nearGoal >= 0) draw(land.goals[nearGoal], {}, I, 1, 0, 0, 1, .1f);
         glBlendColor(0, 0, 0, .3f);
-        draw(mDecals, {}, I, 1, 0, 0, 1, 0);
+        draw(land.decals, {}, I, 1, 0, 0, 1, 0);
         glCullFace(GL_BACK);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDisable(GL_BLEND);

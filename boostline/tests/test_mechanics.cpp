@@ -6,6 +6,7 @@ static int fails = 0;
 #define CHECK(c, ...) do { bool ok = (c); if (!ok) fails++; printf(ok ? "ok    " : "FAIL  "); printf(__VA_ARGS__); puts(""); } while (0)
 void testBoost(int i, float boost);
 void testPower(int i, bool aura, bool overload, float boomer, float reboot);
+void testDanger(int by);
 void testSetCar(int i, V3 pos, V3 vel, float yaw, float pitch, float roll);
 void testHold(float speed);
 void testLift(float z, float up);
@@ -342,7 +343,7 @@ static void assists() {
     }
     testMagnet(true); testPinch(true);
     CHECK(resetRate[1] > resetRate[0] && resetRate[1] < 90, "flip resets come off in %.0f%% of rough tries, %.0f%% without help", resetRate[1], resetRate[0]);
-    CHECK(pinchRate[1] > pinchRate[0] * 4, "pinches in %.1f%%, %.1f%% without help", pinchRate[1], pinchRate[0]);
+    CHECK(pinchRate[1] > 95 && pinchRate[0] < 5, "pinches in %.1f%%, %.1f%% without help", pinchRate[1], pinchRate[0]);
 }
 static void marker() {
     // Where the ball is said to hit next, against where it does
@@ -501,10 +502,11 @@ static void pinball() {
         testSetCar(1, {0, 0, 17}, {}, -PI / 2, 0, 0); in[0] = in[1] = CarInput(); testPower(0, false, false, 9, 0);
         put({-600, 3000, 1000}, {900, 0, 100}); physics::placeBall({-270, 3000, 1010}, {});
         in[0].pitch = -1; in[0].jump = true; int made = 0;
-        for (int i = 0; i < 40; i++) { run(1); in[0].jump = false; made |= ev.danger == 0; }
+        for (int i = 0; i < 20; i++) { run(1); in[0].jump = false; made |= ev.danger == 0; }
+        made = made && s.danger > 0;  // the end of the same hit does not take it away
         if (team == 0) { testSetCar(0, {0, 0, 17}, {}, 0, 0, 0); testSetCar(1, {0, 6000, 17}, {}, 0, 0, 0); }
         const int who = team ? 1 : 0;
-        physics::placeBall({0, -2500, 110}, {0, 2500, 60});
+        physics::placeBall({0, -2500, 400}, {0, 2500, 0});  // through the air, onto the car
         float speed = 0; int out = 0;
         for (int i = 0; i < 150; i++) {
             const float left = (-150 - s.ballPos.y) / 2500;
@@ -515,10 +517,24 @@ static void pinball() {
             if (ev.demoed >> who & 1) { out |= 1; speed = s.ballVel.y / was; }
         }
         in[0] = in[1] = CarInput();
-        return made ? out + (speed > .98f ? 4 : 0) : -1;
+        return made ? out + (speed > .98f ? 4 : 0) + (s.danger > 0 ? 8 : 0) : -1;
     };
     int dead = danger(1, 0), parried = danger(1, .1f), early = danger(1, .55f), mate = danger(0, 0);
-    CHECK(dead == 5, "a dangerous ball demolishes an opponent and rolls on (%d)", dead);
+    CHECK(dead == 5, "a dangerous ball demolishes an opponent, flies on and is an ordinary one again (%d)", dead);
+    {   // so it is after a wall, the floor and a bumper, but not while it only flies
+        auto ends = [&](V3 at, V3 v) {
+            physics::newMatch(1, 1, body, .5f); testSetCar(0, {3000, 5000, 17}, {}, 0, 0, 0); testSetCar(1, {-3000, 5000, 17}, {}, 0, 0, 0); run(1);
+            physics::placeBall(at, v); testDanger(0);
+            int t = 0; bool met = false;
+            do { run(1); t++; met = ev.ballBounce > 0 || ev.bumper >= 0; } while (s.danger > 0 && t < 400);
+            return met && s.danger == 0 ? t : -1;
+        };
+        const int wall = ends({3000, 800, 1300}, {2000, 0, 0}), floor = ends({0, 0, 600}, {1000, 0, 0}), pin = ends(bumperPos(WALL_BUMPERS) + V3(0, 0, 500), {0, 0, -900});
+        CHECK(wall > 20 && floor > 100 && pin > 5, "or after the first wall, floor or bumper it meets (%d, %d and %d ticks)", wall, floor, pin);
+        physics::newMatch(1, 1, body, .5f); testSetCar(1, {-3000, 5000, 17}, {}, 0, 0, 0); put({0, 0, 17}); run(1); physics::placeBall({0, 0, 400}, {0, 0, -900}); testDanger(0); int t = 0;
+        do { run(1); t++; } while (s.danger > 0 && t < 60);
+        CHECK(t > 10 && t < 50, "or after a car of either team touches it (%d ticks)", t);
+    }
     CHECK(parried == 2 && early == 5, "a flip just in time parries it, and one half a second early does not (%d, %d)", parried, early);
     CHECK(mate == 0, "it leaves its own team alone (%d)", mate);
     const float plain = strike(false), doubled = strike(true);
@@ -550,6 +566,31 @@ static void pinball() {
         away += !(k % 2) && dot(norm(flat(now.ballVel)), to) < dot(norm(flat(was)), to) - 1e-4f;
     }
     CHECK(bent[3] < 10.1f && bent[3] > 9 && bent[2] < 7.6f && bent[1] < 5.1f && bent[0] < 2.6f && faster < 1 && !away, "a bot's hit turns by at most %.1f, %.1f, %.1f and %.1f degrees, always closer to what it meant, at the same speed", bent[0], bent[1], bent[2], bent[3]);
+    {   // Twice that for a pass to a person
+        float most[4] = {};
+        for (int level = 0; level < 4; level++) for (int k = 0; k < 40; k++) {
+            Bot b; b.role = FIRST; b.pass = 1; b.toPlayer = true; b.intent = {0, 2000, 0};
+            TickEvents hit; hit.ballHit = 900;
+            Snapshot now = s; now.holder = -1; now.ballPos = {0, -2000, 300}; now.ballVel = V3(sinf(k * .03f), cosf(k * .03f), .2f) * 1900;
+            const V3 was = now.ballVel;
+            for (int touch = 0; touch < 5; touch++) b.finish(now, hit, level);
+            most[level] = fmaxf(most[level], acosf(fminf(1, dot(norm(was), norm(now.ballVel)))) * 180 / PI);
+        }
+        CHECK(most[3] > 19 && most[3] < 20.1f && most[2] < 15.1f && most[1] < 10.1f && most[0] < 5.1f, "a pass to a player turns by at most %.1f, %.1f, %.1f and %.1f degrees", most[0], most[1], most[2], most[3]);
+    }
+    {   // A bot flips within a tenth of a second of a flip reset
+        physics::newMatch(1, 1, body, .5f); testSetCar(1, {-3000, 5000, 17}, {}, 0, 0, 0); in[0] = in[1] = CarInput();
+        put({0, 0, 1200}, {0, 300, 0}); testSpent(); physics::placeBall({0, 0, 1050}, {0, 300, 60});
+        Bot b; int got = -1, used = -1;
+        for (int i = 0; i < 90 && used < 0; i++) {
+            const bool had = me.canFlip;
+            b.act(s, 0); in[0] = got < 0 ? CarInput() : b.out; run(1);
+            if (ev.reset & 1 && got < 0) { got = i; b.fresh(s, 0); }
+            else if (got >= 0 && had && !me.canFlip && !me.onGround) used = i - got;
+        }
+        CHECK(got >= 0 && used > 0 && used <= 12, "a bot flips %d ticks after a flip reset", used);
+        in[0] = CarInput();
+    }
     // Targets: all three make the other team burn its boost, which then takes three seconds to come back
     physics::newMatch(1, 1, body, .5f);
     int over = -1, got = 0;
@@ -611,7 +652,7 @@ void keeper() {
         at({q * 600, sg * (Y - 60), 1500 - d});
     }
     CHECK(!wrong, "the box is where it is painted, at %d of %d places round its edges", spots - wrong, spots);
-    // Two cars that drive about in it: at every moment the one farthest back has the job, and it changes hands at once
+    // Two cars that drive about in it: whoever has the job keeps it until they leave, then it goes to the other at once
     stage({-400, 300 - Y, 17}, {400, 900 - Y, 17}, {0, 0, 600}, {});
     int late = 0, swaps = 0, two = 0, whose = -1;
     for (int i = 0; i < 3000; i++) {
@@ -619,12 +660,12 @@ void keeper() {
             for (int k = 0; k < 2; k++) testSetCar(k, {float(i * 37 % 3400) - 1700 + 300 * k, 100 - Y + float(i * (k ? 53 : 91) % 2100), 17}, {}, PI / 2, 0, 0);
         in[0].throttle = i / 150 % 2 ? -1 : 1; in[1].throttle = i / 200 % 2 ? 1 : -1; physics::placeBall({0, 0, 600}, {}); run(1);
         const float a = me.pos.y, b = mate.pos.y; const bool ia = inBox(0, me.pos), ib = inBox(0, mate.pos);
-        const int now = me.keeper ? 0 : mate.keeper ? 1 : -1;
+        const int now = me.keeper ? 0 : mate.keeper ? 1 : -1, due = whose == 0 && ia ? 0 : whose == 1 && ib ? 1 : ia && ib ? (a < b ? 0 : 1) : ia ? 0 : ib ? 1 : -1;
         two += me.keeper && mate.keeper;
-        late += (ia || ib) != (now >= 0) || (now == 0 && !ia) || (now == 1 && !ib) || (ia && ib && fabsf(a - b) > 55 && now != (a < b ? 0 : 1));
+        late += now != due && fabsf(a - b) > 1;
         swaps += now != whose && now >= 0; whose = now;
     }
-    CHECK(!late && !two && swaps >= 30, "the job goes to whoever is farthest back, at once (%d swaps, %d late, %d double)", swaps, late, two);
+    CHECK(!late && !two && swaps >= 15, "the job stays with its holder until they leave the box, then goes to whoever is farthest back, at once (%d swaps, %d late, %d double)", swaps, late, two);
     // Boost never runs down in the box, and what it had is still there outside
     stage({0, 300 - Y, 17}, {0, 0, 17}, {2000, 2000, 600}, {});
     in[0].throttle = -1; in[0].boost = false; const float shown = me.boost;

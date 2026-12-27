@@ -43,6 +43,7 @@ struct Bot {
     bool alert = true;            // whether it is watching for them
     Flight flight = F_HIT;
     int8_t pass = -1;             // the team-mate it is sending the ball to, or -1
+    bool toPlayer = false;        // whether that is a person
     uint8_t gave = 0;             // how many more looks it leaves the ball to the one it passed to
     V3 intent;                    // where it means to send the ball, at 0 height for along the ground
     float bend = 0;               // how many more degrees this contact may be bent that way
@@ -54,6 +55,8 @@ struct Bot {
     bool twice = false;           // whether a flight starts with a second jump
     int parry = 0;                // ticks into a flip against a dangerous ball
     int kick = 0;                 // ticks left of a jump off the ball
+    int again = 0;                // ticks into the flip that it uses a flip reset for
+    V3 againWay;                  // and where that goes
     float airLeft = 0;            // seconds until an aerial meets it
     float feather = 0;            // the boost that small corrections in the air have asked for, let out in short bursts
     V3 airTarget, airWay, lastF, lastR;  // where it meets the ball, and which way it hits it
@@ -63,12 +66,14 @@ struct Bot {
     V3 lastBall;                  // how the ball went when it last looked, to notice a touch
     uint8_t nerve = 0, style = 0; // drawn again at every touch: 0 to 99, below what a level manages it tries it
     uint32_t rng = 1;
+    bool lastJump = false;        // whether it held the button a tick ago, for that flip
     CarInput out;
     // A few times a second. bots is everyone's bot, so that they agree on who goes
     void think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots);
     void act(const Snapshot& s, int me);  // every tick
+    void fresh(const Snapshot& s, int me);  // after a tick that gave it a flip reset: uses it at once
     // After a tick in which it has hit the ball: turns the ball's new way a little towards the intended one, by up to 10 degrees
-    // on Legend and less below. Its speed stays what the hit made it
+    // on Legend and less below, and twice that for a pass to a person. Its speed stays what the hit made it
     void finish(Snapshot& s, const TickEvents& ev, float level);
 private:
     void fly(const CarView& c, V3 ball);
