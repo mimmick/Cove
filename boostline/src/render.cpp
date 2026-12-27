@@ -43,7 +43,7 @@ struct Land {
     std::vector<Piece> parts;
     Mesh sky, abyss, glass, goals[2], shell, decals, creature[2] = {};
 } land;
-Mesh mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
+Mesh mBall, mTarget, mTargetFar, mHolo, mHoloFar, mOrb, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mBars, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
@@ -339,7 +339,9 @@ Mesh buildCar(MeshBuilder& b, int body, int level) {
             for (float q : {-1.f, 1.f}) b.quad({x + q * rad * .8f, y - half, z - rad * .9f}, {x + q * rad * .8f, y + half, z - rad * .9f}, {x + q * rad * .8f, y + half, z + rad * .7f}, {x + q * rad * .8f, y - half, z + rad * .7f}, {q, 0, 0}, tyre);
         };
         const size_t from = b.out.size();
-        if (body >= FIRST_CYCLE) {
+        if (body >= FIRST_ODD) {
+            for (const OddWheel& o : ODD[body - FIRST_ODD]) if (o.rad) for (float q : {-1.f, 1.f}) wheel(o.x, o.y, o.rad, 6 * o.wide, q);
+        } else if (body >= FIRST_CYCLE) {
             const CycleWheels& k = CYCLES[body - FIRST_CYCLE];
             for (float q : {-1.f, 1.f}) { wheel(k.frontX, 0, k.frontRad, 6 * k.frontWide, q); wheel(k.backX, 0, k.backRad, 6 * k.backWide, q); }
         } else {
@@ -379,6 +381,12 @@ void buildWheel(MeshBuilder& b) {
     mWheel = wheel(10, 5, true, false);
     mWheelFar = wheel(6, 2, false, false);  // for cars a long way off
     mWheelBoth = wheel(10, 5, true, true);  // for a cycle, which shows both sides
+    b.begin(1 / CAR_SCALE);  // what a very wide tyre has on its tread, or it would be all dark from behind
+    for (int i = 0; i < 10; i++) {
+        auto P = [](float at, float y) { const float t = 2 * float(M_PI) * at / 10; return V3(cosf(t) * 15.1f, y, sinf(t) * 15.1f); };
+        b.quad(P(i + .3f, -4.6f), P(i + .7f, -4.6f), P(i + .7f, 4.6f), P(i + .3f, 4.6f), P(i + .5f, 0), i & 1 ? PAINT3 : STRIP);
+    }
+    mBars = b.end();
 }
 // Boost flame: a white-hot core inside a cone of team colour and magenta, pointing back from the origin
 void buildFlame(MeshBuilder& b) {
@@ -1009,7 +1017,7 @@ bool rimOf(const CarView& c, const Flash& f, float time, uint32_t& color) {
 void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll, float dist, float time) {
     if (!seen(c.pos, 170)) return;
     const int level = dist > 4500 ? 2 : dist > 1500 ? 1 : 0;
-    const bool far = level, cycle = c.body >= FIRST_CYCLE;
+    const bool far = level, cycle = slim(c.body), both = c.body >= FIRST_CYCLE;  // both: its wheels show both sides
     Basis car = c.rot;
     const float big = c.size, scale = CAR_SCALE * big;  // with a Boomer it grows, up from the ground
     V3 at = c.pos + c.rot.u * (17 * (big - 1));
@@ -1030,7 +1038,7 @@ void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll,
     draw(mBody[level][c.body], seat, body, scale, TEAM[c.team], level == 2 && !lit ? 0 : clampf(dist * (lit ? .0045f : .0022f), lit ? 2.6f : .9f, lit ? 14 : 9), c.reboot > 0 ? .4f : .74f, c.reboot > 0 ? .25f : .44f, rim);
     auto wheel = [&](float x, float y, float spring, float rad, float wide, bool front, bool hoop) {
         Basis b = car;
-        const bool turned = !cycle && y < 0;  // the left ones are the right ones turned round
+        const bool turned = !both && y < 0;  // the left ones are the right ones turned round
         if (front) {
             float cs = cosf(c.steer), sn = sinf(c.steer);
             b.f = car.f * cs + car.r * sn;
@@ -1040,9 +1048,16 @@ void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll,
         float a = (turned ? -roll : roll) * 15 / rad, cs = cosf(a), sn = sinf(a);
         V3 f = b.f * cs - b.u * sn, u = b.u * cs + b.f * sn;
         b.f = f; b.u = u; b.r = b.r * wide;
-        draw(hoop ? far ? mHoopFar : mHoop : cycle ? mWheelBoth : far ? mWheelFar : mWheel, at + (car.f * x + car.r * y + car.u * (rad - 17 + spring)) * big, b, scale * rad / 15, TEAM[c.team], 0, .74f, .44f);
+        draw(hoop ? far ? mHoopFar : mHoop : both ? mWheelBoth : far ? mWheelFar : mWheel, at + (car.f * x + car.r * y + car.u * (rad - 17 + spring)) * big, b, scale * rad / 15, TEAM[c.team], 0, .74f, .44f);
+        if (wide * rad / 15 > 1.6f && !far && c.body >= FIRST_ODD) draw(mBars, at + (car.f * x + car.r * y + car.u * (rad - 17 + spring)) * big, b, scale * rad / 15, TEAM[c.team], 0, .74f, .44f);
     };
     if (level == 2) {  // they are in its mesh
+    } else if (c.body >= FIRST_ODD) {
+        for (const OddWheel& o : ODD[c.body - FIRST_ODD]) {
+            if (!o.rad) break;
+            const int w = o.front ? 0 : 2;
+            wheel(o.x, o.y, o.y == 0 ? (c.wheel[w] + c.wheel[w + 1]) * .5f : c.wheel[w + (o.y > 0)], o.rad, o.wide * 15 / o.rad, o.front, o.hoop);
+        }
     } else if (cycle) {
         const CycleWheels& k = CYCLES[c.body - FIRST_CYCLE];
         wheel(k.frontX, 0, (c.wheel[0] + c.wheel[1]) * .5f, k.frontRad, k.frontWide * 15 / k.frontRad, true, k.hoop);
@@ -1058,7 +1073,8 @@ void drawCar(const CarView& c, const Sway& sway, const Flash& flash, float roll,
         const V3 n = VEHICLES[c.body].nozzle;
         Basis b = body;
         b.f = b.f * (1 + .22f * sinf(time * 71) + .12f * sinf(time * 113));  // flicker
-        draw(mFlame, seat + (body.f * n.x + body.u * n.z) * big, b, scale, TEAM[c.team], 0, 1, 0);
+        draw(mFlame, seat + (body.f * n.x + body.r * n.y + body.u * n.z) * big, b, scale, TEAM[c.team], 0, 1, 0);
+        if (c.body == FIRST_ODD) draw(mFlame, seat + (body.f * n.x - body.r * n.y + body.u * n.z) * big, b, scale, TEAM[c.team], 0, 1, 0);  // one on each side
     }
 }
 
@@ -1185,7 +1201,7 @@ void trail(const Trail& t, const CarView& c, const Camera& cam) {
     uint8_t any = on[0];
     for (int i = 1; i < N; i++) any |= on[i] = t.on[(t.head - i + Trail::N) % Trail::N];
     if (!any) return;
-    const bool near = len(c.pos - cam.pos) < 3500, cycle = c.body >= FIRST_CYCLE;
+    const bool near = len(c.pos - cam.pos) < 3500, cycle = slim(c.body);
     auto place = [&](float s) {
         p[0] = now + side * s;
         up[0] = c.rot.u;
@@ -1674,7 +1690,7 @@ void takeLand(bool wait) {
 void gfx::prepare() {
     if (!builder.joinable()) builder = std::thread([] {
         MeshBuilder b;
-        b.out.reserve(38000);
+        b.out.reserve(51000);
         buildModels(b);
         ready = indexed(b);
     });

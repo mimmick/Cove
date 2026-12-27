@@ -26,7 +26,9 @@ const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
 const char* const TEAMS[] = {"1 v 1", "2 v 2", "3 v 3"};
 const char* const SKILL[] = {"Rookie", "Pro", "All-out", "Legend"};
 const char* const FREE_BOOST[] = {"Normal", "Unlimited"};
-const char* const BODY[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla"};
+const char* const BODY[] = {"Extra Life", "Final Boss", "Egg Hunter", "Level Six", "Gatecrasher", "Disc Jockey", "Glowdillo", "Third Key", "Insert Coin", "Glitchzilla",
+                            "Solo Queue", "Side Quest", "Lag Spike", "Steam Punk'd", "Beta Build", "Rage Quit"};
+static_assert(sizeof BODY / sizeof *BODY == NUM_BODIES);
 const char* const ARENA[ARENAS] = {"Eclipse", "Last Level"};
 #define PICK(label, set, names, ...) {label, CHOICE, set, 0, 0, 0, nullptr, names, int(sizeof names / sizeof *names) __VA_OPT__(,) __VA_ARGS__}
 #define SLIDE(label, set, lo, hi, step, fmt, ...) {label, SLIDER, set, lo, hi, step, fmt, nullptr, 0 __VA_OPT__(,) __VA_ARGS__}
@@ -601,7 +603,8 @@ void Game::menuDraw() {
     if (tip) text(200, top + 12 + p.n * pitch, 26, DIM, tip);
     if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the cars that Game::render draws
         static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp",
-                                                        "Cycle, long reach", "Cycle, quick to turn", "Cycle, all-rounder", "Cycle, big hits"};
+                                                        "Cycle, long reach", "Cycle, quick to turn", "Cycle, all-rounder", "Cycle, big hits",
+                                                        "One wheel, long reach", "With a sidecar", "Needle, big hits", "Roller, tall", "Half done, stable", "Tiny, quick to turn"};
         const int first = firstPlate();
         if (first > 0) text(48, 548, 44, Y, "<", 1);
         if (first + PLATES < NUM_BODIES) text(1232, 548, 44, Y, ">", 1);

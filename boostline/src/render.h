@@ -7,7 +7,7 @@ constexpr int MAX_PARTICLES = 256;
 // Where a car has just been, for the light trails behind it
 struct Trail {
     static constexpr int N = 26, TICKS = 3;  // one sample every three ticks: 0.65 s
-    static constexpr float wide(int body) { return body >= FIRST_CYCLE ? 9 : 33; }
+    static constexpr float wide(int body) { return slim(body) ? 9 : 33; }
     V3 p[N], side[N], up[N];
     uint8_t on[N] = {};           // 1 supersonic, 2 boosting
     int head = 0;                 // the next sample to write

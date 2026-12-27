@@ -74,8 +74,8 @@ struct CarShape {  // hitbox, for building the car model
 struct LightWall {
     static constexpr int N = 60, TICKS = 8;  // one post every eight ticks
     static constexpr float LOW = -20, TAIL = 46;
-    static constexpr float high(int body) { return body >= FIRST_CYCLE ? 37 : 28; }
-    static constexpr float row(int body) { return body >= FIRST_CYCLE ? 0 : 31; }  // from the middle of a car to each of its walls
+    static constexpr float high(int body) { return slim(body) ? 37 : 28; }
+    static constexpr float row(int body) { return slim(body) ? 0 : 31; }  // from the middle of a car to each of its walls
     V3 p[N], up[N], r[N];
     uint64_t lit = 0;    // bit k: whether the wall runs through the post at(k)
     int head = 0;        // the next post to write

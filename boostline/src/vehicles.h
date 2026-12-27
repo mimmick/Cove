@@ -1,4 +1,4 @@
-// All ten vehicles, for both games: six on four wheels, then four light cycles on two. Include it after the mesh helpers
+// All sixteen vehicles, for both games: six on four wheels, four light cycles on two, then six oddities. Include it after the mesh helpers
 // (mesh.h here, the top of render.cpp in Boostline). Lengths are in uu from the centre of mass, X forward, Y right, Z up,
 // the ground at -17. Each car keeps to its hitbox and has its wheels where they always were.
 // Built by buildVehicle() at the end of this file, which leaves out what cannot be seen and lets corners be shared. There are
@@ -488,11 +488,146 @@ inline void buildHoop(MeshBuilder& b, int N) {
     }
 }
 
+// The last six are the odd ones out. Their wheels are where nobody would put them, so each has a list of its own
+struct OddWheel { float x, y, rad, wide; bool hoop, front; };
+constexpr OddWheel ODD[6][4] = {{{0, 0, 39, 1.7f, true, false}},                                                                          // Solo Queue: only one
+                                {{44, -13, 23, 1.3f, true, true}, {-36, -13, 23, 1.8f, true, false}, {-6, 32, 15, 1, false, false}},        // Side Quest
+                                {{70, -13, 9, .7f, false, true}, {70, 13, 9, .7f, false, true}, {-38, -31, 28, 2, false, false}, {-38, 31, 28, 2, false, false}},  // Lag Spike
+                                {{42, 0, 25, 5.4f, false, true}, {-40, -30, 17, 1.3f, false, false}, {-40, 30, 17, 1.3f, false, false}},     // Steam Punk'd
+                                {{40, -30, 16, 1.1f, false, true}, {-38, -30, 16, 1.1f, false, false}, {24, 30, 11, .9f, false, true}, {-34, 30, 25, 1.7f, true, false}},  // Beta Build
+                                {{40, -31, 27, 2.5f, false, true}, {40, 31, 27, 2.5f, false, true}, {-37, -31, 27, 2.5f, false, false}, {-37, 31, 27, 2.5f, false, false}}};  // Rage Quit
+
+// Builds something, then moves it to where it belongs
+template <class F> inline void moved(MeshBuilder& b, V3 by, F f) {
+    const size_t at = b.out.size();
+    f();
+    for (size_t i = at; i < b.out.size(); i++) { auto& p = b.out[i]; p.x += int16_t(lrintf(by.x * b.scale)); p.y += int16_t(lrintf(by.y * b.scale)); p.z += int16_t(lrintf(by.z * b.scale)); }
+}
+
+// Solo Queue: one enormous wheel with nothing in it but its engine, which hangs on two arms and pushes from both sides
+inline void buildSoloQueue(MeshBuilder& b) {
+    b.box({-16, -9, 8}, {18, 9, 34}, BODY);                                  // the block in the middle of the wheel
+    for (float q : {-1.f, 1.f}) {
+        strut(b, {0, q * 9, 21}, {0, q * 22, 21}, 5, 5, BODY3);
+        const Ring pod[] = {{-34, 13, 21, 27, 4, 6, 4}, {-6, 11, 21, 31, 5, 7, 5}, {40, 18, 21, 23, 1, 2, 1}};
+        moved(b, {0, q * 27, 0}, [&] { loft(b, pod, 3, [](int i, Part p) { return p == TOP || p == SHOULDER ? (i ? PAINT : BODY) : p == SIDE ? BODY2 : TRIM; }); });
+        moved(b, {-38, q * 27, 20}, [&] { pipe(b, {0, 0, 0}, 6, 4.5f, 5.6f); });
+        b.tri({-30, q * 29, 27}, {-8, q * 29, 30}, {-36, q * 34, 48}, {0, q, 0}, PAINT); b.tri({-30, q * 28, 27}, {-8, q * 28, 30}, {-36, q * 33, 48}, {0, -q, 0}, BODY2);  // fins
+    }
+    b.lights();
+    core(b, {1, 0, 21}, 9, 14);
+    line(b, {-32, 33.4f, 21}, {-6, 34.4f, 21}, {0, 0, -2}, {0, 1, 0});
+    line(b, {-6, 34.4f, 21}, {38, 29.4f, 21}, {0, 0, -2}, {0, 1, 0});
+    line(b, {36, 26, 24}, {28, 26, 27}, {0, 3, 0}, {.4f, 0, 1}, LAMP);
+    line(b, {-32, 29.6f, 30}, {-37, 34.6f, 47}, {3, 0, 0}, {0, 1, 0}, TAIL);
+}
+
+// Side Quest: a long cycle that has brought a friend, on its right and nowhere else
+inline void buildSideQuest(MeshBuilder& b) {
+    const Ring spine[] = {{-62, 20, 26, 31, 5, 7, 4}, {-20, 14, 26, 37, 7, 10, 6}, {20, 14, 24, 33, 7, 10, 6}, {66, 14, 18, 21, 2, 4, 2}};
+    moved(b, {0, -13, 0}, [&] {
+        loft(b, spine, 4, [](int i, Part p) { return p == TOP ? (i == 1 ? PAINT : BODY) : p == SHOULDER ? (i == 1 ? PAINT2 : BODY2) : p == SIDE ? BODY3 : TRIM; });
+        b.box({-18, -9, -6}, {16, 9, 15}, BODY3);
+        for (float q : {-1.f, 1.f}) { strut(b, {28, q * 11, 22}, {44, q * 11, 6}, 1.8f, 3, BODY3); strut(b, {-22, q * 14, 18}, {-36, q * 14, 6}, 1.8f, 3, BODY3); }
+        pipe(b, {-64, 0, 25}, 7, 5, 6.4f);
+    });
+    const Ring pod[] = {{-32, -4, 4, 10, 8, 12, 9}, {-8, -9, 4, 20, 11, 15, 10}, {30, -7, 1, 7, 7, 11, 7}, {48, -3, 0, 2, 2, 4, 2}};
+    moved(b, {0, 28, 0}, [&] { loft(b, pod, 4, [](int i, Part p) { return p == TOP || (p == SHOULDER && i < 3) ? PAINT : p == SIDE ? BODY2 : TRIM; }); });
+    strut(b, {10, -4, 4}, {10, 18, 1}, 3, 2.6f, BODY3); strut(b, {-14, -4, 4}, {-14, 18, 1}, 3, 2.6f, BODY3);
+    strut(b, {-6, 40, 14}, {-22, 40, 52}, .8f, .8f, BODY3);                      // a mast with a flag of light
+    b.lights();
+    moved(b, {0, -13, 0}, [&] { rail(b, spine, 0, 3, UNDER, 2); core(b, {-1, 0, 4}, 7, 12); across(b, -62.6f, 5, 27.4f, 30, -1, TAIL); line(b, {64, 4, 19}, {50, 7, 22}, {0, 0, 2.4f}, {.5f, 1, 0}, LAMP); });
+    moved(b, {0, 28, 0}, [&] { rail(b, pod, 0, 3, UNDER, 2); core(b, {10, 0, 12}, 7, 8); across(b, -32.6f, 8, 5, 8, -1, TAIL); });
+    for (float q : {-1.f, 1.f}) b.quad({-14, 40 + q * .6f, 36}, {-20, 40 + q * .6f, 50}, {-44, 40 + q * .6f, 46}, {-38, 40 + q * .6f, 34}, {0, q, 0}, SLAT);
+}
+
+// Lag Spike: a needle with an engine far too large at the wrong end of it
+inline void buildLagSpike(MeshBuilder& b) {
+    const Ring needle[] = {{-46, -4, 8, 22, 12, 16, 11}, {-16, -7, 5, 18, 10, 13, 8}, {36, -9, -3, 4, 5, 7, 4}, {84, -11, -9, -7, 2, 3, 2}};
+    loft(b, needle, 4, [](int i, Part p) { return p == TOP ? (i == 1 ? PAINT : BODY) : p == SHOULDER ? PAINT2 : p == SIDE ? BODY2 : TRIM; });
+    b.box({-44, -13, 20}, {-12, 13, 31}, BODY3);
+    for (float x : {-38.f, -26.f}) for (float q : {-1.f, 1.f}) strut(b, {x, q * 10, 27}, {x - 9, q * 21, 44}, 2, 2.6f, BODY3);  // its pipes
+    struts(b, {-38, 13, 10}, {-38, 24, 10}, 3, 4, BODY3);
+    struts(b, {64, 2, -9}, {70, 9, -8}, 1.4f, 1.4f, BODY3);
+    strut(b, {-52, -24, 46}, {-52, 24, 46}, 7, 1.4f, PAINT);                      // and a wing over it all
+    struts(b, {-44, 9, 28}, {-52, 14, 45}, 1.4f, 2, BODY3);
+    pipe(b, {-56, 0, 10}, 11, 8, 10);
+    b.lights();
+    rail(b, needle, 0, 3, UNDER, 2);
+    rail(b, needle, 1, 3, OVER, 1.4f);
+    core(b, {-28, 0, 32}, 8, 10);
+    across(b, -59.4f, 24, 45, 47.4f, -1, TAIL);
+    line(b, {-47.4f, 19.6f, 42.6f}, {-35.4f, 19.6f, 42.6f}, {0, 2.6f, 2.8f}, {0, 0, 1}, SLAT);
+    line(b, {80, 3.2f, -9}, {60, 5, -6}, {0, 0, 2}, {0, 1, .4f}, LAMP);
+}
+
+// Steam Punk'd: a road roller that has been told it is a race car. Its front wheel is as wide as the rest of it
+inline void buildSteamPunkd(MeshBuilder& b) {
+    const Ring boiler[] = {{-54, 0, 14, 26, 14, 18, 12}, {-30, -6, 14, 34, 18, 22, 14}, {4, -2, 14, 30, 14, 18, 11}, {14, 6, 14, 24, 9, 11, 7}};
+    loft(b, boiler, 4, [](int i, Part p) { return p == TOP ? (i == 1 ? PAINT : BODY) : p == SHOULDER ? (i == 1 ? PAINT2 : BODY2) : p == SIDE ? BODY3 : TRIM; });
+    for (float q : {-1.f, 1.f}) {                                                // the fork that holds the roller
+        strut(b, {0, q * 14, 24}, {18, q * 34, 27}, 3, 4, BODY); strut(b, {18, q * 34, 27}, {42, q * 34, 8}, 2.6f, 4.5f, PAINT);
+        b.box({-46, fminf(q * 18, q * 24), -4}, {-34, fmaxf(q * 18, q * 24), 4}, TRIM);
+    }
+    moved(b, {42, 0, 8}, [&] { fender(b, 0, 0, 28, 3, 25, 60, 128, PAINT, false, 3); });
+    strut(b, {-18, 0, 30}, {-22, 0, 52}, 6, 6, BODY3); strut(b, {-21, 0, 50}, {-23, 0, 58}, 9, 9, BODY2);   // the stack
+    pipe(b, {-60, 0, 13}, 9, 8, 10);
+    b.lights();
+    rail(b, boiler, 0, 3, UNDER, 2.2f);
+    band(b, boiler, 4, -32, 3, 0); band(b, boiler, 4, -4, 3, 0);
+    for (int i = 0; i < 2; i++) across(b, -29.6f - i * 1.7f, 5, 34 + i * 9.f, 38 + i * 9.f, -1, TAIL);
+    core(b, {-22.8f, 0, 60}, 6.4f, 6.4f);
+    line(b, {19, 37, 26}, {41, 37, 9}, {1.6f, 0, 2.4f}, {0, 1, 0});
+    line(b, {66, 25.4f, 17}, {60, 25.4f, 26}, {-2.4f, 0, -1.6f}, {0, 1, 0}, LAMP);
+    across(b, -54.6f, 13, 18, 21, -1, TAIL);
+}
+
+// Beta Build: nobody has merged its two halves. A long hull on the left, half a one on the right, and scaffolding between them
+inline void buildBetaBuild(MeshBuilder& b) {
+    const Ring left[] = {{-56, 2, 10, 17, 7, 10, 6}, {-10, -4, 10, 27, 8, 11, 7}, {40, -2, 9, 20, 7, 10, 6}, {72, 0, 3, 6, 3, 5, 3}};
+    moved(b, {0, -30, 6}, [&] { loft(b, left, 4, [](int i, Part p) { return p == TOP || (p == SHOULDER && i == 1) ? PAINT : p == SHOULDER ? BODY : p == SIDE ? BODY2 : TRIM; }); });
+    moved(b, {0, 30, 0}, [&] {
+        b.box({-8, -9, -4}, {30, 9, 14}, BODY);                                   // the unfinished half: a crate, and an engine on it
+        b.box({-4, -7, 14}, {12, 7, 24}, BODY3);
+        strut(b, {-8, -11, 6}, {-34, -13, 8}, 2, 3, BODY3); strut(b, {-8, 11, 6}, {-34, 13, 8}, 2, 3, BODY3);
+    });
+    strut(b, {30, -22, 10}, {4, 22, 8}, 2.4f, 2.4f, BODY3); strut(b, {-6, -22, 14}, {24, 22, 8}, 2.4f, 2.4f, BODY3); strut(b, {-40, -22, 14}, {-6, 22, 8}, 2.4f, 2.4f, BODY3);
+    strut(b, {-34, 0, 14}, {-34, 0, 40}, 1.6f, 1.6f, BODY3);
+    moved(b, {-34, 0, 42}, [&] { plate(b, {0, 0, 0}, -.5f, 0, 14, 6, BODY2); });   // a dish that points at nothing
+    pipe(b, {-62, -30, 17}, 8, 6, 7.6f);
+    b.lights();
+    moved(b, {0, -30, 6}, [&] { rail(b, left, 0, 3, UNDER, 2); rail(b, left, 0, 2, OVER, 1.5f); line(b, {71, 5, 2}, {60, 7, 6}, {0, 0, 2.4f}, {.4f, 1, 0}, LAMP); across(b, -56.6f, 6, 12, 15, -1, TAIL); });
+    moved(b, {0, 30, 0}, [&] {
+        for (float q : {-1.f, 1.f}) for (int i = 0; i < 3; i++) b.quad({-6.f + i * 12, q * 9.4f, 0}, {0.f + i * 12, q * 9.4f, 0}, {4.f + i * 12, q * 9.4f, 10}, {-2.f + i * 12, q * 9.4f, 10}, {0, q, 0}, i & 1 ? SLAT : LAMP);  // still in its warning tape
+        across(b, 30.6f, 7, 3, 7, 1, LAMP); core(b, {21, 0, 20}, 7, 6); across(b, -4.6f, 6, 17, 21, -1, TAIL);
+    });
+    moved(b, {-34, 0, 42.6f}, [&] { plate(b, {0, 0, 0}, -.5f, 9, 13, 6, STRIP); });
+}
+
+// Rage Quit: a very small car on very large wheels, and it has had enough
+inline void buildRageQuit(MeshBuilder& b) {
+    b.box({-40, -10, 6}, {43, 10, 15}, BODY3);
+    for (float x : {40.f, -37.f}) strut(b, {x, -20, 10}, {x, 20, 10}, 3.4f, 3.4f, TRIM);
+    const Ring shellRing[] = {{-40, 24, 32, 42, 14, 18, 14}, {-14, 22, 34, 56, 16, 20, 12}, {12, 22, 33, 45, 16, 20, 13}, {48, 24, 29, 34, 13, 16, 11}};
+    loft(b, shellRing, 4, [](int i, Part p) { return p == TOP ? (i < 2 ? PAINT : BODY) : p == SHOULDER ? (i == 2 ? PAINT : PAINT2) : p == SIDE ? BODY2 : TRIM; });
+    for (float x : {28.f, -26.f}) struts(b, {x, 8, 14}, {x * .8f, 11, 25}, 2, 2, BODY3);
+    for (float q : {-1.f, 1.f}) b.tri({12, q * 13, 45}, {-8, q * 14, 54}, {4, q * 22, 66}, {.3f, q, 0}, PAINT), b.tri({12, q * 12, 45}, {-8, q * 13, 54}, {4, q * 21, 66}, {-.3f, -q, 0}, BODY2);  // ears, laid back
+    pipe(b, {-46, 0, 32}, 8, 7, 9);
+    b.lights();
+    rail(b, shellRing, 0, 3, UNDER, 2.4f);
+    for (float q : {-1.f, 1.f}) b.quad({48.6f, q * 14, 33}, {48.6f, q * 3, 28}, {48.6f, q * 3, 31.4f}, {48.6f, q * 14, 36.6f}, {1, 0, 0}, LAMP);   // it scowls
+    across(b, 48.6f, 9, 24.6f, 26.4f, 1, SLAT);
+    across(b, -40.6f, 14, 37, 40, -1, TAIL);
+    core(b, {1, 0, 13}, 8, 13);
+}
+
 // In the order in which settings store them. The flame of each comes out at its nozzle
 struct Vehicle { const char* name; void (*build)(MeshBuilder&); V3 nozzle; };
-constexpr Vehicle VEHICLES[10] = {{"Extra Life", buildExtraLife, {-52, 0, 9.5f}}, {"Final Boss", buildFinalBoss, {-62, 0, 5}}, {"Egg Hunter", buildEggHunter, {-63, 0, 4}},
+constexpr Vehicle VEHICLES[16] = {{"Extra Life", buildExtraLife, {-52, 0, 9.5f}}, {"Final Boss", buildFinalBoss, {-62, 0, 5}}, {"Egg Hunter", buildEggHunter, {-63, 0, 4}},
                                   {"Level Six", buildLevelSix, {-56, 0, 6}}, {"Gatecrasher", buildGatecrasher, {-54, 0, 9}}, {"Disc Jockey", buildDiscJockey, {-59, 0, 4}},
-                                  {"Glowdillo", buildGlowdillo, CYCLES[0].nozzle}, {"Third Key", buildThirdKey, CYCLES[1].nozzle}, {"Insert Coin", buildInsertCoin, CYCLES[2].nozzle}, {"Glitchzilla", buildGlitchzilla, CYCLES[3].nozzle}};
+                                  {"Glowdillo", buildGlowdillo, CYCLES[0].nozzle}, {"Third Key", buildThirdKey, CYCLES[1].nozzle}, {"Insert Coin", buildInsertCoin, CYCLES[2].nozzle}, {"Glitchzilla", buildGlitchzilla, CYCLES[3].nozzle},
+                                  {"Solo Queue", buildSoloQueue, {-38, 27, 20}}, {"Side Quest", buildSideQuest, {-64, -13, 25}}, {"Lag Spike", buildLagSpike, {-56, 0, 10}},
+                                  {"Steam Punk'd", buildSteamPunkd, {-60, 0, 13}}, {"Beta Build", buildBetaBuild, {-62, -30, 17}}, {"Rage Quit", buildRageQuit, {-46, 0, 32}}};
 
 // Which of a vehicle's triangles anyone can ever see, a bit for each. tools/shows.sh works them out: run it after a change here
 #include "vehicles_show.h"

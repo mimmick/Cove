@@ -4,7 +4,7 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 
 ![Gameplay](docs/gameplay.png)
 
-![The ten vehicles: Extra Life, Final Boss, Egg Hunter, Level Six, Gatecrasher and Disc Jockey, then the light cycles Glowdillo, Third Key, Insert Coin and Glitchzilla](docs/cars.png)
+![The sixteen vehicles: Extra Life, Final Boss, Egg Hunter, Level Six, Gatecrasher and Disc Jockey, the light cycles Glowdillo, Third Key, Insert Coin and Glitchzilla, then Solo Queue, Side Quest, Lag Spike, Steam Punk'd, Beta Build and Rage Quit](docs/cars.png)
 
 ![Four players on one screen](docs/split.png)
 
@@ -49,7 +49,7 @@ Most of this is about delay. The newest tick already contains what you just pres
 
 ## How close it is to Rocket League
 
-- The car physics are RocketSim's. Extra Life uses the Octane hitbox, which the Fennec shares. Final Boss has the Dominus one, Egg Hunter the Plank, Level Six the Hybrid, Gatecrasher the Merc and Disc Jockey the Breakout. The two-wheeled light cycles use them too: Glowdillo the Breakout, Third Key the Octane, Insert Coin the Hybrid and Glitchzilla the Dominus. They lean into bends, but only for the eye. Driving, turning, boost, flip and air rotation numbers are within 1.5% of published measurements ([driving and dodges](https://github.com/samuelpmish/RLUtilities), [throttle](https://callumdevlin.github.io/ProjectPages/rlbot/ground-kinematics/)). `tests/test_mechanics.cpp` checks each one, then performs every mechanic with controller input. Air rotation follows RocketSim's constants, which are about 6% stronger than RLUtilities' older fit. Steering is nudged by up to 1% so that it agrees with both RocketSim and the published table
+- The car physics are RocketSim's. Extra Life uses the Octane hitbox, which the Fennec shares. Final Boss has the Dominus one, Egg Hunter the Plank, Level Six the Hybrid, Gatecrasher the Merc and Disc Jockey the Breakout. The two-wheeled light cycles use them too: Glowdillo the Breakout, Third Key the Octane, Insert Coin the Hybrid and Glitchzilla the Dominus. They lean into bends, but only for the eye. The last six are oddities: Solo Queue has a single wheel and the Breakout hitbox, Side Quest a sidecar and the Hybrid one, Lag Spike the Dominus, Steam Punk'd the Merc, Beta Build the Plank and Rage Quit the Octane. Driving, turning, boost, flip and air rotation numbers are within 1.5% of published measurements ([driving and dodges](https://github.com/samuelpmish/RLUtilities), [throttle](https://callumdevlin.github.io/ProjectPages/rlbot/ground-kinematics/)). `tests/test_mechanics.cpp` checks each one, then performs every mechanic with controller input. Air rotation follows RocketSim's constants, which are about 6% stronger than RLUtilities' older fit. Steering is nudged by up to 1% so that it agrees with both RocketSim and the published table
 - The arena is generated in code. Its wall, ramp, corner and ceiling curves follow measurements of the standard arena, but it is 38% longer, about 20% narrower and 33% taller, and slightly angled: the middle third of each side wall is flat, the rest of it leans in by 6 degrees and the walls beside the goals by 8, so both lead the ball to the middle, and every seam is rounded, with goals 33% taller. Every edge inside a goal is ramped, so you can drive up its walls and along its roof
 - A flip can be used for 2.75 seconds after a jump, instead of 1.25
 - A car holds up to 200 boost instead of 100, used at the usual rate. Big pads still give 100. A pad on the ceiling above each one fills the whole tank

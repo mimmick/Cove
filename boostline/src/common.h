@@ -9,8 +9,9 @@ constexpr int   TICK_HZ = 120;
 constexpr float TICK_DT = 1.f / TICK_HZ;
 constexpr int   MAX_CARS = 6;
 constexpr int   NUM_PADS = 40;       // 6 big, 28 small, then 6 on the ceiling above the big ones
-constexpr int   NUM_BODIES = 10;     // the cars to choose from
-constexpr int   FIRST_CYCLE = 6;      // from here on they have two wheels
+constexpr int   NUM_BODIES = 16;     // the cars to choose from
+constexpr int   FIRST_CYCLE = 6, FIRST_ODD = 10;  // two wheels, and then whatever they came with
+constexpr bool  slim(int body) { return body >= FIRST_CYCLE && body <= FIRST_ODD; }  // all its wheels stand in one line, so it leans. The first oddity has only one
 constexpr int   CEILING_PADS = 34;   // the first of those
 constexpr float MAX_BOOST = 200;
 
