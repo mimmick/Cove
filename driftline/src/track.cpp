@@ -22,24 +22,25 @@ const TrackInfo TRACKS[NUM_TRACKS] = {
     {"Wireframe Woods", "A level nobody finished: bare edges and a road up a wall.", 4},
     {"Unbeatable", "The last level. A loop, a road on its back, and all the rest.", 5}};
 const Theme THEMES[NUM_TRACKS] = {
-    {0x2a6288, 0x8a2f4a, 0x03040f, 0x14235e, 0x182a6e, 0x0d1233, 0x55e6ff, 0xffa83d, 0xffd21f, 0, 2, 0, 0},
-    {0x1f7f8c, 0x3a3fa0, 0x020812, 0x10385a, 0x14446a, 0x0a1c30, 0x5cffd6, 0xb48cff, 0xff8ad8, 1, 1, 3, 1},
-    {0x8a4a22, 0x9a2438, 0x0b0508, 0x3a1c38, 0x462242, 0x1d0e18, 0xffa83d, 0xff4f5e, 0x7dffb2, 0, 1, -2, 2},
-    {0x274bb0, 0xa0308c, 0x05051a, 0x1a1c52, 0x212464, 0x0f1030, 0x5aa8ff, 0xff5fc4, 0xffe45c, 1, 3, 5, 0},
-    {0x8c5a18, 0x7a2a18, 0x0a0604, 0x2a2430, 0x352d3a, 0x16121a, 0xffd21f, 0xff6a2a, 0x55e6ff, 0, 3, -4, 1},
-    {0x1c5a40, 0x14384c, 0x010604, 0x102c2c, 0x153838, 0x081716, 0x7dffb2, 0x4fd0e0, 0xd9ff5c, 1, 1, -5, 2},
-    {0x4a3cc0, 0xb04a9a, 0x080420, 0x261a5c, 0x30226e, 0x140d34, 0xb79bff, 0xff8ad8, 0x55e6ff, 2, 3, 2, 0},
-    {0x35206a, 0xb03a1c, 0x020104, 0x18102e, 0x20163c, 0x0c0818, 0xff7a1a, 0xe9fbff, 0xff4fa8, 3, 0, -7, 2},
-    {0x3a56c8, 0xb8488a, 0x0a0628, 0x24266e, 0x2c2e80, 0x14153e, 0x3ee0ff, 0xffc22e, 0xff5fb0, 4, 2, 4, 1},
-    {0x9a3a14, 0xb8661c, 0x100406, 0x2c1a34, 0x382040, 0x3a1410, 0xff8a2a, 0xffd23f, 0x48e8ff, 5, 1, -3, 2},
-    {0x6a2ac0, 0xc03a7a, 0x0a0420, 0x221a58, 0x2c226c, 0x120e32, 0xff4fc0, 0x4ff0e0, 0xffe13f, 4, 2, 1, 0},
-    {0x2a7a86, 0xa8542a, 0x040a10, 0x1c2a44, 0x243452, 0x0f1626, 0x4fe8ff, 0xff7a2e, 0xb8ff3f, 5, 2, -6, 1},
-    {0x4a78d8, 0xd87aa0, 0x0c1040, 0x283a82, 0x324694, 0x161e4c, 0x9fe8ff, 0xffb0dc, 0xfff07a, 4, 0, 6, 0},
-    {0x8a6a1c, 0x5a2a7a, 0x0a0610, 0x2a2046, 0x362a56, 0x181228, 0xffb82e, 0xb07aff, 0x4ff0c0, 5, 2, -1, 1},
-    {0x1c7a4a, 0x1c4a8a, 0x010a08, 0x0c2430, 0x10303c, 0x081a1c, 0x6dff8a, 0x6ab8ff, 0xf2ff6a, 4, 0, -4, 2},
-    {0x7a1c5a, 0xd0481c, 0x0c0210, 0x1e1238, 0x281848, 0x120a22, 0xff3a6a, 0xffb02e, 0x5af0ff, 5, 1, 0, 2}};
+    {0x2a6288, 0x8a2f4a, 0x03040f, 0x14235e, 0x182a6e, 0x0d1233, 0x55e6ff, 0xffa83d, 0xffd21f, 0, 2},
+    {0x1f7f8c, 0x3a3fa0, 0x020812, 0x10385a, 0x14446a, 0x0a1c30, 0x5cffd6, 0xb48cff, 0xff8ad8, 1, 1},
+    {0x8a4a22, 0x9a2438, 0x0b0508, 0x3a1c38, 0x462242, 0x1d0e18, 0xffa83d, 0xff4f5e, 0x7dffb2, 0, 1},
+    {0x274bb0, 0xa0308c, 0x05051a, 0x1a1c52, 0x212464, 0x0f1030, 0x5aa8ff, 0xff5fc4, 0xffe45c, 1, 3},
+    {0x8c5a18, 0x7a2a18, 0x0a0604, 0x2a2430, 0x352d3a, 0x16121a, 0xffd21f, 0xff6a2a, 0x55e6ff, 0, 3},
+    {0x1c5a40, 0x14384c, 0x010604, 0x102c2c, 0x153838, 0x081716, 0x7dffb2, 0x4fd0e0, 0xd9ff5c, 1, 1},
+    {0x4a3cc0, 0xb04a9a, 0x080420, 0x261a5c, 0x30226e, 0x140d34, 0xb79bff, 0xff8ad8, 0x55e6ff, 2, 3},
+    {0x35206a, 0xb03a1c, 0x020104, 0x18102e, 0x20163c, 0x0c0818, 0xff7a1a, 0xe9fbff, 0xff4fa8, 3, 0},
+    {0x3a56c8, 0xb8488a, 0x0a0628, 0x24266e, 0x2c2e80, 0x14153e, 0x3ee0ff, 0xffc22e, 0xff5fb0, 4, 2},
+    {0x9a3a14, 0xb8661c, 0x100406, 0x2c1a34, 0x382040, 0x3a1410, 0xff8a2a, 0xffd23f, 0x48e8ff, 5, 1},
+    {0x6a2ac0, 0xc03a7a, 0x0a0420, 0x221a58, 0x2c226c, 0x120e32, 0xff4fc0, 0x4ff0e0, 0xffe13f, 4, 2},
+    {0x2a7a86, 0xa8542a, 0x040a10, 0x1c2a44, 0x243452, 0x0f1626, 0x4fe8ff, 0xff7a2e, 0xb8ff3f, 5, 2},
+    {0x4a78d8, 0xd87aa0, 0x0c1040, 0x283a82, 0x324694, 0x161e4c, 0x9fe8ff, 0xffb0dc, 0xfff07a, 4, 0},
+    {0x8a6a1c, 0x5a2a7a, 0x0a0610, 0x2a2046, 0x362a56, 0x181228, 0xffb82e, 0xb07aff, 0x4ff0c0, 5, 2},
+    {0x1c7a4a, 0x1c4a8a, 0x010a08, 0x0c2430, 0x10303c, 0x081a1c, 0x6dff8a, 0x6ab8ff, 0xf2ff6a, 4, 0},
+    {0x7a1c5a, 0xd0481c, 0x0c0210, 0x1e1238, 0x281848, 0x120a22, 0xff3a6a, 0xffb02e, 0x5af0ff, 5, 1}};
 
 namespace {
+constexpr float EASY = 48;  // no bend is rounder than this only for being easier
 constexpr float M = 100;  // tracks are written in units of 100 uu
 struct Knot {  // a corner of the way round, seen from above, and how wide a circle rounds it off. Without one the way runs straight through
     float x, y, z, bend, w;
@@ -66,8 +67,9 @@ struct Put {
     Put& in(int which) { laps = which; return *this; }          // only in these laps: 1 the first, 2 the second, 4 the third, or a sum of them
 };
 struct Risk { HazardKind kind; float at, lat, w, len, h, period, phase; int way; int laps = 7; Risk& in(int which) { laps = which; return *this; } };
-struct Node { float at, lat, up = 0, roll = 0; };               // where another way passes, measured from the middle of the road at that place
-struct Way { float from, to; int side; float half; std::vector<Node> node; int laps; };
+// Another way: it leaves the road on one side and comes back to it on the same one, straight across whatever bends lie between.
+// far: how long it keeps the direction it leaves in, as a share of the distance. up: how high it climbs on its way
+struct Way { float from, to; int side; float half, far, up; int laps; bool route; };
 struct Plan {
     std::vector<Knot> k;
     std::vector<Put> f;
@@ -75,8 +77,8 @@ struct Plan {
     std::vector<Way> c;
     int way = -1;                                           // what follows is put here
     void road() { way = -1; }
-    void backdoor(float from, float to, int side, int laps = 7) { c.push_back({from, to, side, 2.7f, {}, laps}); way = int(c.size()) - 1; }  // side: 1 is right
-    void route(float from, float to, int side, std::vector<Node> n, int laps = 7, float half = 7.5f) { c.push_back({from, to, side, half, std::move(n), laps}); way = int(c.size()) - 1; }
+    void backdoor(float from, float to, int side, float far, int laps = 7) { c.push_back({from, to, side, 2.7f, far, 0, laps, false}); way = int(c.size()) - 1; }  // side: 1 is right
+    void route(float from, float to, int side, float far, float up = 0, int laps = 7) { c.push_back({from, to, side, 7.5f, far, up, laps, true}); way = int(c.size()) - 1; }
     Put& put(FeatureKind kind, float at, float lat, float w, float len, float h) { f.push_back({kind, at, lat, w, len, h, way}); return f.back(); }
     Risk& risk(HazardKind kind, float at, float lat, float w, float len, float h, float period, float phase) { z.push_back({kind, at, lat, w, len, h, period, phase, way}); return z.back(); }
     Put& dash(float at, float lat = 0, float w = 2.4f) { return put(FT_DASH, at, lat, w, 3.6f, 0); }
@@ -120,9 +122,10 @@ Plan plan(int id) {
     switch (id) {
     case 0:  // Bitstream Speedway. The drift school: three half-turns that are one long drift each, wide straights between them, and nothing nasty
         k = {K(0, 0, 0, 0, 15).wave(12, 0, 1, .2f), K(130, 0, 0, 0, 14.5f), K(250, 0, 0, 46).bowl(4), K(250, 100, 2, 46).bowl(4), K(110, 104, 4, 0), K(-25, 108, 6, 42), K(-25, 200, 9, 42), K(95, 204, 10, 0).wave(9), K(235, 204, 9, 44).bowl(4), K(235, 298, 6, 44).bowl(4), K(80, 300, 5, 0, 14.5f).wave(-9, 2, 1, .24f), K(-130, 300, 3, 0, 14.5f), K(-290, 300, 2, 62), K(-290, 150, 1, 0), K(-290, 0, 0, 62), K(-180, 0, 0, 0, 14.5f), K(-90, 0, 0, 0, 15)};
-        // Paths: an upper deck round the second half-turn, and a lane beside the back straight that opens after the first lap
-        p.route(4.15f, 6.95f, 1, {{4.45f, 25, 1}, {5, 29, 9}, {6, 29, 9}, {6.62f, 25, 1}}); p.dash(.3f); p.cubes(.5f); p.dash(.68f, 0, 3);
-        p.route(9.8f, 11.75f, -1, {{10.12f, -25, 0}, {10.4f, -26, 2}, {10.75f, -27, 4}, {11.1f, -36, 2}, {11.4f, -25, 0}}, 6); p.dash(.25f); p.dash(.5f, 0, 3); p.dash(.75f);
+        // Paths: across both half-turns, and a hatch between them. The second one opens after the first lap
+        p.route(1.34f, 3.52f, 1, 1.4f); p.dash(.2f, 0, 3); p.cubes(.5f); p.dash(.75f, 0, 3);
+        p.backdoor(4.6f, 6.47f, -1, 1.4f);
+        p.route(10.95f, 13.05f, 1, 1.05f, 12, 6); p.dash(.12f, 0, 3); p.ramp(.3f, 0, 3.6f); p.cubes(.5f); p.chamber(.66f, 0, 3.4f);
         p.road();
         // Jumps: boxes over the rims of the banked turns, and one plain ramp
         p.kicks(2.5f, true); p.kicks(8.5f, true); p.ramp(13.05f, 0, 4.4f); p.ring(4.05f, 14); p.ring(10.5f, -14);
@@ -136,9 +139,9 @@ Plan plan(int id) {
     case 1:  // Prism Harbor. Water: currents that carry you, ferries that cross the pier, and serpents in the way
         k = {K(0, 0, 0, 0, 14).wave(9, 0, 1, .2f), K(110, 0, 1, 0), K(190, 0, 2, 38), K(196, 82, 6, 38), K(118, 84, 10, 38), K(116, 4, 18, 38), K(194, -60, 20, 34), K(270, -40, 18, 32), K(285, 60, 13, 40).bowl(4.5f), K(245, 150, 8, 40).bowl(5), K(285, 240, 3, 40).bowl(4.5f), K(200, 290, 0, 44), K(80, 290, 0, 0, 15).wave(-7), K(-60, 290, 0, 0, 15), K(-180, 290, 0, 42),
              K(-200, 200, 3, 36).rough(0, 8), K(-110, 170, 6, 36), K(-100, 80, 9, 38), K(-190, 70, 10, 34), K(-215, 150, 8, 30), K(-290, 140, 5, 36), K(-300, 0, 1, 46).bowl(4), K(-160, 0, 0, 0).wave(-14, 0, 1, 0, .85f)};
-        // Paths: a breakwater beside the pier, which leans and sways, and a channel under the cliff
-        p.route(11.5f, 14.2f, -1, {{11.85f, -25, 0}, {12.2f, -35, -2, 25}, {12.6f, -27, 2, 50}, {13, -44, 0, 25}, {13.5f, -25, 0}}, 5); p.dash(.35f); p.ramp(.52f, 0, 3.4f); p.cubes(.7f); p.belt(.8f, 0, 4, 20, 700);
-        p.backdoor(15.5f, 16.5f, -1);
+        // Paths: a jetty from the pier straight to the next bay, and a channel under the cliff
+        p.route(12.89f, 16.24f, 1, 1.05f); p.belt(.2f, 0, 4.4f, 24, 700); p.cubes(.48f); p.ramp(.66f, 0, 3.4f);
+        p.backdoor(18.25f, 20.5f, 1, 1.4f);
         p.road();
         // Jumps: a wave to start with, and the walls of the slide
         p.ramp(1.4f, 0, 4.4f); p.kicks(9, true); p.kicks(9.55f); p.kicks(10.3f, true); p.kicks(21.35f, true); p.ramp(15.35f, -6, 3.2f);
@@ -147,16 +150,16 @@ Plan plan(int id) {
         // Items
         p.cubes(.7f); p.cubes(5.35f); p.cubes(11.3f); p.cubes(15.62f, 5, 5); p.cubes(19.5f); p.charge(17.6f, 5); p.chamber(13.35f, 0);
         // Hazards: ferries and serpents
-        p.slider(12.75f, 6, 7, 1); p.worm(12.02f, 6, 6, 0); p.worm(22.15f, 6, 6.5f, 1); p.sludge(19.62f, 5);
+        p.slider(12.75f, 6, 7, 1); p.worm(12.02f, 4.5f, 6, 0); p.worm(22.15f, 4.5f, 6.5f, 1); p.sludge(19.62f, 5);
         // In between, so that there is always something to go for
         p.kicks(.38f); p.kicks(7.62f, true); p.ramp(12.45f, 0, 4); p.kicks(13.05f); p.kicks(18.68f, true); p.ramp(20.55f, 0, 4); p.kicks(21.92f);
         break;
     case 2:  // Relay Canyon. Leaps: three gaps that everybody has to clear, walls of rock on both sides, and ground that falls to pieces
         k = {K(0, 0, 0, 0, 15).wave(8, 0, 1, .2f), K(110, 0, 0, 0), K(170, 0, 4, 0).is(TF_GAP), K(197, 0, 0, 0, 15), K(290, 0, 2, 40), K(285, -85, 4, 40), K(180, -80, 7, 32), K(175, -160, 9, 32), K(260, -170, 12, 34), K(290, -260, 14, 42).bowl(5), K(180, -290, 15, 40).bowl(4), K(130, -215, 16, 32), K(60, -215, 17, 32), K(20, -290, 17, 34),
              K(-55, -290, 18, 0).is(TF_GAP), K(-81, -290, 14, 0, 15), K(-175, -290, 9, 44).rough(9, 0), K(-190, -190, 10, 40), K(-90, -170, 13, 34), K(-80, -85, 14, 34), K(-160, -70, 16, 0).is(TF_GAP), K(-186, -70, 12, 0, 15), K(-290, -70, 6, 34).bowl(4), K(-290, 0, 3, 34).bowl(4), K(-190, 0, 1, 0, 14).wave(16, 0, 1, 0, .82f)};
-        // Paths: a high road over the switchbacks, and a crack in the rock
-        p.route(4.55f, 8.35f, 1, {{4.95f, 25, 1}, {5.5f, 26, 11}, {6, 0, 12}, {6.45f, 6, 12}, {6.95f, 25, 8}, {7.8f, 25, 1}}, 5); p.dash(.3f); p.cubes(.45f); p.ramp(.56f, 0, 3.6f); p.dash(.75f);
-        p.backdoor(16.4f, 17.55f, -1);
+        // Paths: a high road past the switchbacks, and a crack in the rock
+        p.route(4.68f, 8.67f, 1, 1.05f); p.dash(.2f, 0, 3); p.cubes(.42f); p.ramp(.6f, 0, 3.6f); p.dash(.8f, 0, 3);
+        p.backdoor(15.35f, 17.72f, -1, 1.4f);
         p.road();
         // Jumps: every gap has a pad over the whole road, a straight before it and a wide landing. More ramps in between
         p.dash(1.6f, 0, 9); p.dash(13.65f, 0, 9); p.dash(19.72f, 0, 9); p.kicks(9.3f, true); p.kicks(9.7f, true); p.kicks(22.5f, true); p.ramp(18.5f, 0, 4.4f); p.ramp(11.55f, 6, 3.4f);
@@ -172,10 +175,10 @@ Plan plan(int id) {
     case 3:  // Skyline Exchange. Traffic: the busiest road in the city, which crosses over itself, with walls to ride on to get past
         k = {K(0, 0, 0, 0, 15).wave(-12, 0, 1, .2f), K(140, 0, 0, 0, 14), K(255, 0, 1, 46), K(262, 105, 4, 46), K(150, 105, 12, 40), K(130, -90, 14, 36), K(205, -115, 13, 36), K(212, -210, 11, 44).rough(8, 0), K(90, -215, 9, 0, 14), K(0, -215, 9, 34), K(-20, -130, 11, 34), K(-100, -125, 13, 34), K(-112, -215, 13, 36), K(-240, -215, 12, 44).roll(-68).is(TF_MAG), K(-245, -110, 12, 44).roll(-62).is(TF_MAG),
              K(-165, -60, 13, 36), K(-150, 95, 13, 44), K(-262, 105, 6, 44), K(-272, 0, 0, 44).bowl(4.5f), K(-140, 0, 0, 0, 14).wave(12, 0, 1, 0, .85f)};
-        // Paths: a flyover above the narrow streets, a wall to ride on, and an alley
-        p.route(7.12f, 12.42f, 1, {{7.45f, 25, 1}, {8, 25, 11}, {8.6f, 0, 12}, {10.9f, 0, 12}, {11.4f, 25, 10}, {12, 25, 1}}); p.dash(.22f); p.cubes(.35f); p.ramp(.47f, 0, 3.6f); p.dash(.6f, 0, 3); p.dash(.8f);
-        p.route(15.15f, 17.05f, -1, {{15.45f, -25, 0}, {15.8f, -26, 5, 60}, {16.2f, -26, 5, 60}, {16.65f, -25, 0}}, 6); p.dash(.4f); p.dash(.62f);
-        p.backdoor(4.5f, 5.55f, 1);
+        // Paths: a flyover past the narrow streets, one across the first bend that opens after the first lap, and an alley
+        p.route(8.87f, 12.07f, 1, 1.05f); p.dash(.2f, 0, 3); p.cubes(.45f); p.chamber(.64f, 0, 3.4f);
+        p.route(1.35f, 3.7f, 1, 1.4f, 0, 6); p.dash(.25f, 0, 3); p.ramp(.6f, 0, 3.6f);
+        p.backdoor(5.27f, 7.67f, -1, 1.05f);
         p.road();
         // Jumps
         p.ramp(4.3f, 0, 4.4f); p.kicks(17.72f, true); p.kicks(18.2f); p.ramp(15.6f, 5, 3.4f); p.ring(2.55f, 12);
@@ -191,9 +194,9 @@ Plan plan(int id) {
     case 4:  // Voltage Foundry. The assembly line: floors that run with you and against you, presses, and bombs on their way to the furnace
         k = {K(0, 0, 0, 0, 15).wave(-8, 0, 1, .2f), K(100, 0, 0, 0), K(170, 0, 0, 34), K(175, 75, 0, 34), K(255, 85, 1, 34), K(280, 180, 3, 40), K(200, 230, 4, 36), K(210, 310, 4, 34), K(110, 320, 3, 40), K(60, 240, 2, 38), K(-60, 240, 1, 0, 14), K(-190, 240, 0, 42).rough(0, 7), K(-200, 140, 4, 42), K(-105, 135, 8, 42), K(-100, 232, 13, 42), K(-190, 330, 14, 40),
              K(-290, 320, 11, 44).bowl(5), K(-290, 210, 8, 0).bowl(5), K(-290, 100, 5, 0).bowl(5), K(-290, 0, 1, 44).bowl(4), K(-180, 0, 0, 0, 14).wave(-15, 0, 1, 0, .82f)};
-        // Paths: a gantry over the first bends, and a hatch in the spiral that opens after the first lap
-        p.route(1.5f, 7.9f, -1, {{1.95f, -25, 1}, {2.55f, -26, 11}, {3.1f, 0, 12}, {6, 0, 12}, {6.55f, -25, 11}, {7.4f, -25, 1}}); p.dash(.2f); p.belt(.36f, 0, 4.4f, 30, 750); p.cubes(.5f); p.press(.6f, 0, 3, 3, 0); p.dash(.68f); p.belt(.8f, 0, 4.4f, 24, 750);
-        p.backdoor(12.5f, 13.55f, 1, 6);
+        // Paths: a gantry with a press of its own, and a hatch beside the furnace that opens after the first lap
+        p.route(5.78f, 9.05f, 1, 1.05f); p.belt(.2f, 0, 4.4f, 26, 750); p.cubes(.45f); p.press(.6f, 0, 3, 3, 0); p.dash(.78f, 0, 3);
+        p.backdoor(17.97f, 19.96f, 1, 1.05f, 6);
         p.road();
         // Jumps
         p.kicks(16.45f, true); p.kicks(17.35f); p.kicks(18.2f, true); p.ramp(4.5f, 0, 4); p.ramp(14.5f, 0, 4.4f);
@@ -204,16 +207,16 @@ Plan plan(int id) {
         // Items
         p.cubes(.6f); p.cubes(3.6f); p.cubes(8.35f); p.cubes(11.5f); p.cubes(15.65f); p.cubes(18.7f); p.charge(6.5f, -5); p.chamber(19.65f, 0, 3.6f);
         // Hazards: presses in pairs, one up while the other is down, and logic bombs
-        p.press(8.95f, 0, 4, 3, 0); p.press(9.5f, -5.2f, 4, 3, 0); p.press(9.66f, 5.2f, 4, 3, 1.5f); p.sweeper(10.42f, 8, 3.6f, 0); p.sweeper(14.12f, 7, 3.6f, 1); p.press(20.62f, -5.2f, 4, 3, 0); p.press(20.7f, 5.2f, 4, 3, 1.5f);
+        p.press(9.3f, 0, 4, 3, 0); p.press(9.5f, -5.2f, 4, 3, 0); p.press(9.66f, 5.2f, 4, 3, 1.5f); p.sweeper(10.42f, 8, 3.6f, 0); p.sweeper(14.12f, 7, 3.6f, 1); p.press(20.62f, -5.2f, 4, 3, 0); p.press(20.7f, 5.2f, 4, 3, 1.5f);
         // In between, so that there is always something to go for
-        p.kicks(.35f); p.kicks(9.3f, true); p.dash(9.8f, 0, 3); p.ramp(10.62f, 0, 4); p.dash(13.68f, 0, 3); p.kicks(17.02f, true); p.kicks(20.3f);
+        p.kicks(.35f); p.dash(9.8f, 0, 3); p.ramp(10.62f, 0, 4); p.dash(13.68f, 0, 3); p.kicks(17.02f, true); p.kicks(20.3f);
         break;
     case 5:  // Ghost Sector. Half-pipes in the dark: one trick after another off the rims, boxes that lie, and a pier with one open edge
         k = {K(0, 0, 0, 0, 14).wave(-8, 0, 1, .2f), K(110, 0, -2, 0).bowl(2), K(220, 0, -6, 46).bowl(6), K(230, -110, -9, 46).bowl(6), K(110, -120, -10, 36).bowl(4), K(110, -205, -8, 36), K(220, -215, -5, 38), K(215, -310, 0, 42).bowl(5), K(95, -310, 4, 40).bowl(5), K(70, -220, 7, 34), K(0, -200, 8, 34), K(-20, -290, 9, 36), K(-120, -300, 7, 0, 14).is(TF_OPEN_R), K(-230, -300, 4, 44).is(TF_OPEN_R), K(-250, -190, 0, 44).rough(8, 0),
              K(-130, -170, -4, 36), K(-120, -90, -6, 34).bowl(3), K(-200, -85, -6, 30).bowl(6), K(-290, -85, -4, 38).bowl(6), K(-295, 0, -2, 40).bowl(5), K(-190, 0, 0, 0, 14).wave(16, 0, 1, 0, .82f)};
-        // Paths: a balcony round the outside of the second bowl, on its side, and a hole in the fence
-        p.route(5.25f, 8.85f, 1, {{5.65f, 25, 0}, {6.2f, 29, 6, -60}, {7, 29, 6, -60}, {7.6f, 25, 3, 0}, {8.3f, 25, 0}}); p.dash(.25f); p.dash(.4f); p.cubes(.58f); p.ramp(.7f, 0, 3.4f); p.dash(.85f);
-        p.backdoor(13.4f, 14.5f, -1, 5);
+        // Paths: a balcony past the second bowl, and a hole in the fence
+        p.route(7.94f, 11.21f, 1, 1.05f); p.dash(.2f, 0, 3); p.cubes(.45f); p.ramp(.62f, 0, 3.4f); p.dash(.8f, 0, 3);
+        p.backdoor(3.53f, 5.53f, 1, 1.4f, 5);
         p.road();
         // Jumps: rims, rims and more rims, half of them with a box above
         p.kicks(1.85f, true); p.kicks(2.35f); p.kicks(2.8f, true); p.kicks(3.35f); p.kicks(7.2f, true); p.kicks(7.7f); p.kicks(16.6f, true); p.kicks(17.35f); p.kicks(18.1f, true); p.kicks(18.75f); p.ramp(10.5f, 0, 4.4f);
@@ -229,9 +232,9 @@ Plan plan(int id) {
     case 6:  // Helix Tower. The climb: one endless drift up the spiral, the ceiling, a leap off the top and a corkscrew all the way down
         k = {K(0, 0, 0, 0, 14).wave(8, 0, 1, .2f), K(110, 0, 0, 0), K(200, 0, 2, 42).rough(0, 6), K(200, 95, 7, 42), K(105, 95, 12, 42), K(105, 0, 18, 42), K(200, 0, 25, 42), K(200, 100, 30, 40), K(120, 180, 33, 40), K(140, 280, 35, 46).roll(55).is(TF_MAG), K(20, 300, 36, 0).roll(180).is(TF_MAG), K(-120, 300, 36, 0).roll(180).is(TF_MAG), K(-260, 290, 35, 46).roll(75).is(TF_MAG),
              K(-270, 185, 34, 0).roll(0), K(-272, 145, 34, 0).is(TF_GAP), K(-273, 112, 27, 0, 15), K(-275, 45, 24, 38).bowl(4), K(-185, 45, 21, 36).bowl(4), K(-170, 135, 18, 36), K(-90, 140, 16, 34), K(-75, 40, 15, 34), K(-165, -70, 9, 42), K(-285, -70, 4, 32).bowl(4), K(-285, 0, 0, 32).bowl(3), K(-180, 0, 0, 0, 14).wave(-15, 0, 1, 0, .82f)};
-        // Paths: a wall round the first bend at the bottom of the leap, and an outer stair that opens after the first lap
-        p.route(15.25f, 17.75f, -1, {{15.6f, -25, 0}, {16.05f, -29, 6, 60}, {16.8f, -29, 6, 60}, {17.35f, -25, 0}}); p.dash(.2f, 0, 3); p.dash(.36f, 0, 3); p.dash(.52f, 0, 3); p.dash(.68f, 0, 3);
-        p.route(17.85f, 20.75f, 1, {{18.2f, 25, 1}, {18.8f, 29, 7}, {19.5f, 29, 7}, {20.25f, 25, 1}}, 6); p.dash(.3f); p.cubes(.45f); p.ramp(.6f, 0, 3.4f); p.dash(.75f);
+        // Paths: an inner stair at the bottom of the leap, and a shaft inside the spiral
+        p.route(17.18f, 19.99f, -1, 1.4f); p.dash(.2f, 0, 3); p.cubes(.48f); p.dash(.72f, 0, 3);
+        p.backdoor(4.42f, 6.5f, 1, 1.4f);
         p.road();
         // Jumps: off the top, with a pad over the whole road, and off the rims further down
         p.dash(13.45f, 0, 9); p.kicks(16, true); p.kicks(16.5f); p.kicks(22.5f, true); p.ramp(20.95f, 0, 4.2f); p.ramp(7.35f, 0, 4.2f); p.ring(10.5f, 10); p.ring(11.35f, -10);
@@ -247,9 +250,10 @@ Plan plan(int id) {
     case 7:  // Eclipse Core. The last one: a loop, waves of half-pipe, a bare bridge, a corkscrew over the void, and pieces of the sun on the road
         k = {K(0, 0, 0, 0, 14).wave(8, 0, 1, .15f, .75f), K(140, 0, 0, 0, 12).loop(29, 27), K(225, 27, 0, 46), K(290, 95, 4, 44).bowl(5), K(230, 180, 9, 42).bowl(5), K(270, 280, 13, 44), K(160, 310, 16, 44), K(110, 210, 18, 40), K(10, 210, 20, 40).is(TF_OPEN_L | TF_OPEN_R), K(-10, 310, 22, 42), K(-110, 300, 24, 42), K(-150, 210, 26, 44), K(-250, 200, 28, 46), K(-260, 90, 28, 46).roll(20).is(TF_MAG), K(-140, 85, 28, 0).roll(180).is(TF_MAG), K(-70, 85, 28, 0).roll(180).is(TF_MAG),
              K(60, 85, 18, 36).roll(372), K(60, 165, 14, 36), K(10, 165, 15, 0).is(TF_GAP), K(-17, 165, 11, 0, 15), K(-160, 115, 6, 36), K(-285, 60, 3, 40).bowl(5), K(-275, 0, 0, 30).bowl(4).wave(-13), K(-120, 0, 0, 0, 14).wave(0, 3, 1, 0, .7f)};
-        // Paths: a wall outside the last wave, and a crown above the bridges
-        p.route(4.72f, 6.8f, -1, {{5.02f, -25, 0}, {5.4f, -26, 5, 60}, {5.9f, -26, 5, 60}, {6.35f, -25, 0}}, 5); p.dash(.25f); p.dash(.45f); p.dash(.65f);
-        p.route(7.5f, 11.97f, 1, {{7.88f, 25, 1}, {8.4f, 25, 11}, {8.95f, 0, 12}, {10.2f, 0, 12}, {11.05f, 25, 10}, {11.6f, 25, 1}}); p.dash(.2f); p.cubes(.34f); p.dash(.5f, 0, 3); p.ramp(.6f, 0, 3.6f); p.dash(.8f);
+        // Paths: a bridge past the bridges, one inside the last bends that opens after the first lap, and a crack in the second wave
+        p.route(7.87f, 11.08f, 1, 1.05f); p.dash(.18f, 0, 3); p.cubes(.4f); p.ramp(.56f, 0, 3.6f); p.dash(.76f, 0, 3);
+        p.route(20.1f, 22.64f, 1, 1.05f, 0, 6); p.dash(.3f, 0, 3); p.cubes(.6f);
+        p.backdoor(4.33f, 6.49f, 1, 1.4f);
         p.road();
         // Jumps
         p.kicks(2.62f); p.kicks(3.2f, true); p.kicks(3.8f); p.kicks(4.35f, true); p.dash(17.5f, 0, 9); p.kicks(21.3f, true); p.ramp(20.4f, 0, 4.4f);
@@ -265,9 +269,9 @@ Plan plan(int id) {
     case 8:  // Toybox Boulevard. Playtime: dice, beach balls and a drawbridge, on wide roads that cross over the start
         k = {K(0, 0, 0, 0, 15).wave(9, 0, 1, .2f), K(150, 0, 0, 0, 14.5f), K(290, 15, 0, 58).bowl(4), K(250, 150, 3, 54).bowl(4), K(125, 112, 7, 50), K(62, -118, 13, 56), K(-82, -108, 11, 44), K(-130, -215, 9, 48), K(0, -272, 7, 62), K(125, -196, 5, 50),
              K(242, -262, 4, 48).bowl(3), K(172, -348, 3, 44), K(-60, -345, 1, 0).wave(-9), K(-268, -318, 0, 60).bowl(4), K(-292, -140, 0, 90), K(-268, 0, 0, 56).bowl(4), K(-140, 0, 0, 0, 14.5f).wave(-10, 0, 1, 0, .85f)};
-        // Paths: a shelf beside the long straight, and a mouse hole
-        p.route(11.3f, 12.8f, -1, {{11.55f, -25, 0}, {11.8f, -27, 4}, {12.3f, -27, 5}, {12.55f, -25, 4.2f}}); p.dash(.2f); p.cubes(.4f); p.ramp(.56f, 0, 3.6f); p.dash(.8f);
-        p.backdoor(6.5f, 7.55f, 1);
+        // Paths: a toy railway over the playground, and a loose board in the fence
+        p.route(5.37f, 7.75f, 1, 1.4f, 3); p.dash(.15f, 0, 3); p.cubes(.36f); p.chamber(.5f, 0, 3.4f); p.ramp(.7f, 0, 3.6f);
+        p.backdoor(9.38f, 11.19f, -1, 1.05f);
         p.road();
         // Jumps: the drawbridge, a row of pop-up ramps, and the rims
         p.flap(11.55f, 6, 0); p.lifts(14.55f, 4.5f, 5); p.ramp(4.78f, 0, 4.2f); p.ramp(9.45f, 0, 4.2f); p.kicks(2.5f, true); p.kicks(3.55f, true); p.kicks(13.4f, true); p.kicks(15.4f, true); p.ring(4.25f, 13);
@@ -283,9 +287,9 @@ Plan plan(int id) {
     case 9:  // Lava Cache. Two leaps over molten light with decks adrift in it, waves to ride, and hot ground that slows whoever cuts across
         k = {K(0, 0, 0, 0, 15).wave(-9, 0, 1, .2f), K(120, 0, 0, 0), K(245, 25, 4, 58), K(258, 138, 8, 46).bowl(4), K(152, 170, 10, 0).is(TF_GAP), K(125, 178.5f, 5, 0, 15), K(8, 216, 5, 52), K(-70, 128, 7, 48), K(-184, 158, 10, 46), K(-206, 262, 13, 42),
              K(-305, 262, 14, 42), K(-309, 130, 13, 0).is(TF_GAP), K(-310, 101, 7.5f, 0, 15), K(-314, -70, 7, 62).wave(0, 4, 1, .1f, .9f), K(-215, -172, 5, 58).bowl(4), K(-85, -186, 4, 54), K(22, -108, 3, 48).rough(0, 6), K(-105, -78, 1, 0), K(-238, -76, 0, 37).bowl(4), K(-238, 0, 0, 37).bowl(4), K(-130, 0, 0, 0, 14)};
-        // Paths: the crest of the wave outside the long bend, and a crack in the crust
-        p.route(14.2f, 16.7f, -1, {{14.65f, -25, 0}, {15.05f, -29, 6, 60}, {15.85f, -29, 6, 60}, {16.35f, -25, 0}}); p.dash(.22f, 0, 3); p.chamber(.4f, 0, 3.4f); p.cubes(.62f); p.dash(.75f, 0, 3);
-        p.backdoor(9.45f, 10.5f, 1, 5);
+        // Paths: a crust across the lava, and a tube through it
+        p.route(8.29f, 10.68f, 1, 1.4f); p.dash(.2f, 0, 3); p.cubes(.48f); p.dash(.72f, 0, 3);
+        p.backdoor(14.76f, 16.98f, 1, 1.4f, 5);
         p.road();
         // Jumps: a pad over the whole road before each of the two leaps, and a deck adrift in both
         p.dash(3.66f, 0, 9); p.dash(10.62f, 0, 9); p.afloat(4.52f, 3, 7, 0); p.afloat(11.52f, 3, 7, 2); p.kicks(2.5f, true); p.kicks(13.92f, true); p.kicks(18.6f, true); p.ramp(17.55f, 0, 4.2f); p.ramp(1.4f, 0, 4.4f);
@@ -296,16 +300,16 @@ Plan plan(int id) {
         // Items
         p.cubes(.62f); p.cubes(3.35f); p.cubes(6.2f); p.cubes(8.6f); p.cubes(12.55f); p.cubes(15.45f); p.cubes(18.4f); p.charge(8.4f, 5); p.chamber(20.82f, 0, 3.6f);
         // Hazards: hot ground, sparks that jump out of it, and what lives in there
-        p.sludge(5.75f, 6, 4, 16); p.sludge(7.3f, -6, 4, 14); p.sludge(17.2f, 6, 4, 16); p.sludge(13.5f, -5, 4, 14); p.corrupt(6.65f, 0, 5, 7, 4.4f, 0); p.corrupt(14.62f, 4, 5, 7, 4.4f, 2).in(6); p.worm(17.35f, 6, 7.5f, 0); p.ball(8.52f, 6, 6, 0); p.ball(1.72f, 6, 6.4f, 1).in(6);
+        p.sludge(5.75f, 6, 4, 16); p.sludge(7.3f, -6, 4, 14); p.sludge(17.2f, 6, 4, 16); p.sludge(13.5f, -5, 4, 14); p.corrupt(6.65f, 0, 5, 7, 4.4f, 0); p.corrupt(14.62f, 4, 5, 7, 4.4f, 2).in(6); p.worm(17.35f, 4.5f, 7.5f, 0); p.ball(8.52f, 6, 6, 0); p.ball(1.72f, 6, 6.4f, 1).in(6);
         // In between, so that there is always something to go for
         p.kicks(.45f); p.kicks(5.35f); p.kicks(7.68f, true); p.kicks(12.95f);
         break;
     case 10:  // Tilt Table. A pinball machine from the inside: flippers that throw you, bowls that swallow you, and balls everywhere
         k = {K(0, 0, 0, 0, 15).wave(8, 0, 1, .2f), K(120, 0, 0, 0), K(252, 8, 0, 56).bowl(5), K(232, 134, 5, 54).bowl(5), K(108, 92, 9, 42), K(38, 192, 12, 48), K(162, 252, 14, 48).bowl(4), K(112, 348, 15, 46).bowl(4), K(-62, 312, 14, 90), K(-212, 346, 12, 50).bowl(2.5f), K(-272, 222, 9, 54).bowl(2.5f), K(-130, 172, 6, 48), K(-152, 78, 4, 40),
              K(-290, 96, 2, 40).bowl(4), K(-306, 0, 0, 40).bowl(4), K(-170, 0, 0, 0, 14).wave(-11, 0, 1, 0, .82f)};
-        // Paths: the rail that the ball comes in on, and the drain
-        p.route(7.22f, 9.75f, -1, {{7.6f, -25, 1}, {8.05f, -28, 9}, {8.85f, -28, 9}, {9.35f, -25, 1}}); p.dash(.2f); p.ramp(.36f, 0, 3.6f); p.cubes(.52f); p.dash(.62f, 0, 3); p.dash(.8f);
-        p.backdoor(11.45f, 12.55f, -1);
+        // Paths: the plunger lane, and a drain that leads somewhere after all
+        p.route(3.11f, 5.99f, -1, 1.05f); p.chamber(.2f, 0, 3.4f); p.cubes(.48f); p.ramp(.66f, 0, 3.6f);
+        p.backdoor(10.54f, 12.55f, -1, 1.4f);
         p.road();
         // Jumps: flippers over half the road and more, and the rims of the bowls
         p.flap(.66f, 5, 0); p.flap(8.42f, 5, 2); p.flap(15.35f, 5, 1); p.kicks(1.9f); p.kicks(2.5f, true); p.kicks(3.2f, true); p.kicks(6.5f, true); p.kicks(8.92f, true); p.kicks(10.2f); p.kicks(13.5f, true); p.ramp(10.62f, 0, 4.2f); p.ring(7.42f, -12);
@@ -320,9 +324,9 @@ Plan plan(int id) {
         break;
     case 11:  // Titan Yard. The arena of the giants: hammers, presses and ramps that shoot up out of the ground, between feet as large as houses
         k = {K(0, 0, 0, 0, 15).wave(-9, 0, 1, .2f), K(150, 0, 0, 0), K(293, -12, 0, 60).bowl(4), K(280, -160, 4, 60).bowl(4), K(128, -148, 9, 50), K(86, 62, 14, 100), K(149, 178, 13, 50).rough(0, 6), K(49, 268, 10, 56).bowl(4), K(-58, 186, 8, 54), K(-165, 266, 6, 52), K(-282, 228, 4, 50), K(-226, 104, 3, 46), K(-310, 60, 1, 38), K(-299, 0, 0, 34), K(-169, 0, 0, 0, 14.5f).wave(12, 0, 1, 0, .82f)};
-        // Paths: the giants' balcony, and a way between somebody's feet
-        p.route(6.25f, 7.8f, -1, {{6.55f, -25, 1}, {6.85f, -29, 7}, {7.15f, -29, 7}, {7.5f, -25, 1}}); p.chamber(.24f, 0, 3.4f); p.cubes(.48f); p.ramp(.62f, 0, 3.6f); p.dash(.8f, 0, 3);
-        p.backdoor(9.5f, 10.55f, 1, 6);
+        // Paths: along a giant's arm, and between his feet
+        p.route(10.78f, 14.15f, 1, 1.05f); p.dash(.2f, 0, 3); p.cubes(.42f); p.ramp(.58f, 0, 3.6f); p.dash(.78f, 0, 3);
+        p.backdoor(2.35f, 3.6f, -1, 1.05f, 6);
         p.road();
         // Jumps: ramps on pistons, three beside each other, and one after another
         p.lifts(3.55f, 4.6f, 5); p.lifts(14.3f, 4.6f, 5); p.ramp(5.62f, 0, 4.2f); p.ramp(8.42f, 0, 4.2f); p.kicks(2.3f, true); p.kicks(2.75f); p.kicks(7, true); p.kicks(12.5f, true); p.ring(4.12f, 13);
@@ -338,9 +342,9 @@ Plan plan(int id) {
     case 12:  // Cloud Save. Islands in the air: three leaps between them, decks that drift in between, and hardly a wall anywhere
         k = {K(0, 0, 0, 0, 15).wave(8, 0, 1, .15f), K(99, 0, 0, 0), K(142, 0, 4, 0).is(TF_GAP), K(168, 0, -1, 0, 15), K(280, 18, 2, 56), K(261, 144, 7, 52), K(153, 118, 11, 46), K(114, 222, 15, 46), K(45, 222, 17, 0).is(TF_GAP), K(19, 222, 12, 0, 15), K(-84, 222, 13, 50).is(TF_OPEN_L), K(-96, 118, 16, 46), K(50, 84, 19, 54), K(79, -112, 21, 52).is(TF_OPEN_L | TF_OPEN_R), K(-17, -126, 21, 0), K(-47, -130, 21, 0).is(TF_GAP), K(-74, -134, 15.5f, 0, 15),
              K(-186, -152, 13, 50).bowl(4), K(-165, -264, 10, 46), K(-277, -278, 7, 52).is(TF_OPEN_L), K(-298, -130, 3, 120), K(-282, 0, 0, 54), K(-155, 0, 0, 0, 14).wave(-12, 0, 1, 0, .82f)};
-        // Paths: a rainbow round the outside of the first bend, and a gap in the clouds
-        p.route(4.2f, 5.8f, -1, {{4.55f, -25, 0}, {4.88f, -29, 6, 60}, {5.15f, -29, 6, 60}, {5.5f, -25, 0}}); p.chamber(.3f, 0, 3.4f); p.cubes(.55f); p.dash(.68f, 0, 3);
-        p.backdoor(10.35f, 11.55f, 1);
+        // Paths: a rainbow across the first bend, and a gap in the clouds
+        p.route(3.31f, 5.73f, 1, 1.4f); p.chamber(.22f, 0, 3.4f); p.cubes(.52f); p.dash(.72f, 0, 3);
+        p.backdoor(9.36f, 11.43f, 1, 1.4f);
         p.road();
         // Jumps: a pad over the whole road before each leap, and a deck adrift in every one of them
         p.dash(1.55f, 0, 9); p.dash(7.62f, 0, 9); p.dash(14.4f, 0, 9); p.afloat(2.52f, 3, 7, 0); p.afloat(8.52f, 3, 7, 2); p.afloat(15.52f, 3, 7, 4); p.kicks(4.5f, true); p.kicks(17.4f, true); p.kicks(21.4f, true); p.ramp(18.5f, 0, 4.2f);
@@ -357,9 +361,9 @@ Plan plan(int id) {
         break;
     case 13:  // Gear Grinder. Clockwork: the road runs round one cog after another, and every hand of the clock is out to get you
         k = {K(0, 0, 0, 0, 15).wave(-8, 0, 1, .2f), K(115, 0, 0, 0), K(267, 0, 1, 62).bowl(4), K(269, 134, 5, 62).bowl(4), K(152, 138, 9, 58), K(99, -132, 15, 54), K(-27, -88, 16, 50), K(-58, -204, 14, 46).bowl(4), K(73, -254, 11, 50), K(19, -348, 9, 42), K(-113, -292, 7, 60), K(-214, -344, 6, 44), K(-278, -232, 5, 46), K(-170, -178, 4, 42), K(-196, -92, 3, 36), K(-285, -88, 2, 38), K(-289, 0, 0, 42).bowl(4), K(-159, 0, 0, 0, 14).wave(13, 0, 1, 0, .82f)};
-        // Paths: the rim of the first cog, and a gap in the teeth
-        p.route(1.55f, 3.78f, -1, {{1.95f, -25, 1}, {2.4f, -29, 8}, {3, -29, 8}, {3.4f, -25, 1}}); p.dash(.2f, 0, 3); p.cubes(.33f); p.chamber(.46f, 0, 3.4f); p.ramp(.64f, 0, 3.6f); p.dash(.8f, 0, 3);
-        p.backdoor(8.42f, 9.55f, -1, 6);
+        // Paths: along the great hand, and a gap in the teeth
+        p.route(11.97f, 15.12f, 1, 1.05f); p.dash(.2f, 0, 3); p.cubes(.4f); p.chamber(.54f, 0, 3.4f); p.dash(.78f, 0, 3);
+        p.backdoor(7.5f, 9.43f, -1, 1.4f, 6);
         p.road();
         // Jumps
         p.kicks(2.4f, true); p.kicks(3.2f, true); p.kicks(6.75f, true); p.kicks(16.4f, true); p.ramp(5.5f, 0, 4.2f); p.ramp(9.62f, 0, 4.2f); p.lifts(17.32f, 4.6f, 5); p.lift(13.5f, 0, 4.6f, 0); p.ring(4.2f, 11); p.ring(4.75f, -11);
@@ -377,8 +381,8 @@ Plan plan(int id) {
     case 14:  // Wireframe Woods. A level that nobody has finished: bare edges, trees without leaves, a road that rides up the wall, and hills like a drawing
         k = {K(0, 0, 0, 0, 14).wave(8, 0, 1, .2f), K(98, 0, 1, 0), K(208, -28, 4, 50), K(217, -134, 9, 46), K(312, -192, 12, 46), K(254, -294, 14, 48), K(114, -232, 15, 60).is(TF_OPEN_L | TF_OPEN_R), K(9, -292, 16, 54).is(TF_OPEN_L), K(-84, -192, 18, 50), K(-189, -264, 18, 50), K(-295, -168, 16, 56).roll(56).is(TF_MAG), K(-245, -52, 14, 0).roll(0).wave(0, 4, 1, .1f, .9f), K(-172, 114, 9, 50), K(-56, 160, 8, 46), K(-101, 264, 6, 48), K(-245, 232, 4, 56).bowl(4), K(-301, 100, 2, 90), K(-290, 0, 0, 50).bowl(4), K(-159, 0, 0, 0, 14).wave(-14, 0, 1, 0, .82f)};
         // Paths: a treetop walk, and a way through the undergrowth
-        p.route(12.55f, 14.85f, -1, {{12.95f, -25, 1}, {13.4f, -28, 8}, {14.05f, -28, 8}, {14.42f, -25, 5}}, 5); p.dash(.2f, 0, 3); p.cubes(.36f); p.chamber(.46f, 0, 3.4f); p.dash(.75f, 0, 3);
-        p.backdoor(4.4f, 5.5f, -1);
+        p.route(12.25f, 14.62f, 1, 1.4f); p.dash(.2f, 0, 3); p.cubes(.42f); p.ramp(.6f, 0, 3.4f); p.dash(.78f, 0, 3);
+        p.backdoor(3.46f, 5.38f, -1, 1.4f);
         p.road();
         // Jumps: logs that rock, stumps that rise, and the rims
         p.tilt(18.4f, 7.5f); p.lifts(16.4f, 4.4f, 5); p.kicks(2.45f, true); p.kicks(5.15f, true); p.kicks(15, true); p.kicks(17.3f, true); p.ramp(3.55f, 0, 4.2f); p.ramp(8.5f, 0, 4.2f); p.flap(11.95f, 6, 0).in(7);
@@ -387,16 +391,16 @@ Plan plan(int id) {
         // Items
         p.cubes(.62f); p.cubes(3.35f); p.cubes(5.65f); p.cubes(8.3f); p.cubes(11.3f); p.cubes(13.5f); p.cubes(15.65f); p.cubes(17.5f); p.charge(12.45f, 5); p.chamber(18.75f, 0, 3.4f);
         // Hazards: things that swing from the trees, bugs, and ground that is not there yet
-        p.hammer(1.45f, 5.2f, 0); p.hammer(14.32f, 5.2f, 0); p.worm(5.62f, 6, 7.5f, 0).in(6); p.ball(9.5f, 6, 6.5f, 1); p.corrupt(3.3f, 5, 5, 7, 4.4f, 0); p.corrupt(8.62f, -5, 5, 7, 4.4f, 1).in(6); p.corrupt(15.6f, 4, 5, 7, 4.4f, 2); p.die(12.42f, 6.5f, 6, 0); p.popup(16.72f, 4, 0).in(5);
+        p.hammer(1.45f, 5.2f, 0); p.hammer(14.32f, 5.2f, 0); p.worm(5.62f, 4.5f, 7.5f, 0).in(6); p.ball(9.5f, 6, 6.5f, 1); p.corrupt(3.3f, 5, 5, 7, 4.4f, 0); p.corrupt(8.62f, -5, 5, 7, 4.4f, 1).in(6); p.corrupt(15.6f, 4, 5, 7, 4.4f, 2); p.die(12.42f, 6.5f, 6, 0); p.popup(16.72f, 4, 0).in(5);
         // In between, so that there is always something to go for
         p.kicks(.45f); p.kicks(3.82f); p.kicks(13.6f, true); p.kicks(16.1f);
         break;
     case 15:  // Unbeatable. The last level, which nobody is supposed to finish: walls, a loop, a road on its back, a leap, and all that the others had
         k = {K(0, 0, 0, 0, 14).wave(-8, 0, 1, .2f), K(116, 0, 0, 0), K(237, -8, 2, 56).roll(-52).is(TF_MAG), K(286, -130, 6, 62).roll(-58).is(TF_MAG), K(205, -232, 9, 50).roll(-12), K(106, -234, 10, 0, 12).loop(29, 30), K(-39, -262, 11, 0), K(-166, -256, 13, 50).bowl(4), K(-158, -140, 18, 46).roll(20).is(TF_MAG), K(-8, -135, 22, 0).roll(180).is(TF_MAG), K(37, -134, 22, 0).roll(180).is(TF_MAG), K(147, -132, 17, 40).roll(372), K(137, 112, 19, 54), K(48, 114, 18, 0).is(TF_GAP), K(19, 115, 13.5f, 0, 15),
              K(-95, 118, 12, 50), K(-124, 244, 8, 52).bowl(2.5f), K(-280, 236, 4, 54).bowl(2.5f), K(-318, 110, 1, 110), K(-295, 0, 0, 52).bowl(4), K(-154, 0, 0, 0, 14).wave(0, 3, 1, 0, .75f)};
-        // Paths: a wall outside the last great bend, and a way behind the loop
-        p.route(15.6f, 17.75f, -1, {{15.95f, -25, 0}, {16.25f, -29, 6, 60}, {16.9f, -29, 6, 60}, {17.35f, -25, 0}}); p.dash(.2f, 0, 3); p.dash(.38f, 0, 3); p.cubes(.52f); p.dash(.68f, 0, 3);
-        p.backdoor(6.55f, 7.5f, -1, 6);
+        // Paths: a bridge over the last great bend, and a way that is not on the map
+        p.route(15.24f, 17.63f, 1, 1.05f, 7); p.dash(.14f, 0, 3); p.cubes(.34f); p.chamber(.48f, 0, 3.4f); p.dash(.72f, 0, 3);
+        p.backdoor(18.25f, 19.61f, 1, 1.05f, 6);
         p.road();
         // Jumps: the leap, with a deck adrift in it, and whatever moves
         p.dash(12.62f, 0, 9); p.afloat(13.52f, 3, 7, 0); p.flap(6.42f, 5.5f, 0); p.lifts(20.3f, 4.6f, 5); p.lift(11.42f, 0, 4.6f, 0); p.kicks(7.1f, true); p.kicks(16.5f, true); p.kicks(17.3f, true); p.kicks(19.3f, true); p.ramp(18.45f, 0, 4.2f);
@@ -428,7 +432,7 @@ V3 Track::normal(const Sample& k, float lat) const {
 void Track::build(int which, bool flip) {
     id = which;
     mirror = flip;
-    const Plan pl = plan(id);
+    Plan pl = plan(id);
     const int N = int(pl.k.size());
     const float side = flip ? -1.f : 1.f;
     const float D = float(M_PI) / 180;
@@ -444,6 +448,16 @@ void Track::build(int which, bool flip) {
         e[i].turn = pl.k[i].ring > 0 ? 0 : atan2f(cross(e[i].f0, e[i].f1).z, dot(e[i].f0, e[i].f1));
         e[i].cut = pl.k[i].bend * M * tanf(fabsf(e[i].turn) / 2);  // where its arc begins and ends
     }
+    // Tight corners open up as far as there is straight left on both sides of them: nobody should have to brake
+    for (int pass = 0; pass < 8; pass++)
+        for (int i = 0; i < N; i++) {
+            Knot& k = pl.k[i];
+            const int a = (i + N - 1) % N, b = (i + 1) % N;
+            if (k.bend <= 0 || k.bend >= EASY || k.flags & TF_MAG || pl.k[a].flags & (TF_MAG | TF_GAP) || fabsf(e[i].turn) < .1f) continue;
+            const float room = fminf(len(e[i].in - e[a].out) - e[a].cut, len(e[b].in - e[i].out) - e[b].cut) - 1200;
+            const float next = fminf(k.bend + 1, EASY), cut = next * M * tanf(fabsf(e[i].turn) / 2);
+            if (cut <= room) { k.bend = next; e[i].cut = cut; }
+        }
     struct Dot { V3 p; float knot; };
     std::vector<Dot> way;
     for (int i = 0; i < N; i++) {  // from the middle of one corner to the middle of the next
@@ -463,7 +477,7 @@ void Track::build(int which, bool flip) {
                 p = e[i].out + e[i].f1 * (e[i].cut + s - a0);
                 if (const Knot& w = pl.k[i]; w.sway != 0) {
                     const float x = clampf(((s - a0) / straight - w.start) / (w.stop - w.start), 0, 1);
-                    p += cross(e[i].f1, V3(0, 0, 1)) * (w.sway * side * M * sinf(2 * float(M_PI) * w.waves * x) * smooth(clampf(fminf(x, 1 - x) * 4 * w.waves, 0, 1)));
+                    p += cross(e[i].f1, V3(0, 0, 1)) * (w.sway * .8f * side * M * sinf(2 * float(M_PI) * w.waves * x) * smooth(clampf(fminf(x, 1 - x) * 4 * w.waves, 0, 1)));
                 }
             }
             else p = arc(e[j], e[j].in - e[j].f0 * e[j].cut, e[j].f0, r1, s - a0 - straight, 1);
@@ -472,7 +486,7 @@ void Track::build(int which, bool flip) {
     }
     // Then smoother: a bend begins little by little
     const int W = int(way.size());
-    for (int pass = 0; pass < 2; pass++) {
+    for (int pass = 0; pass < 3; pass++) {
         std::vector<Dot> from = way;
         for (int i = 0; i < W; i++) {
             V3 sum;
@@ -618,7 +632,8 @@ void Track::build(int which, bool flip) {
                 d -= length * floorf(d / length + .5f);
                 float& wide = c.side * int(side) < 0 ? k.outL : k.outR;
                 wide *= smooth(clampf((fabsf(d) - 1300 - c.half * 200) / 900, 0, 1));
-                if (c.node.empty() && wrapS(k.s - place(c.from)) < wrapS(place(c.to) - place(c.from))) wide = 0;  // a backdoor needs the room itself
+                k.bowl *= smooth(clampf((fabsf(d) - 1500) / 2600, 0, 1));  // nor a rim to climb over
+                if (fmaxf(d * (s == place(c.from) ? 1.f : -1.f), 0) < 5200 && d * (s == place(c.from) ? 1.f : -1.f) > 0) wide = 0;  // they need the room themselves until they are well away
             }
     // The outside of a bend curls up into a bank, unless something else needs the ground there
     {
@@ -637,10 +652,7 @@ void Track::build(int which, bool flip) {
         for (const Way& c : pl.c) {
             const int s = c.side * int(side);
             const float from = place(c.from), to = place(c.to);
-            if (c.node.empty()) { level(from - 800, from + 3600, s); level(to - 3600, to + 800, s); continue; }
-            level(from - 800, from + wrapS(place(c.node.front().at) - from) + 700, s); level(to - wrapS(to - place(c.node.back().at)) - 700, to + 800, s);
-            for (size_t j = 1; j < c.node.size(); j++)  // and where it passes over the edge
-                if (const Node &a = c.node[j - 1], &b = c.node[j]; (fabsf(a.lat) < 20) != (fabsf(b.lat) < 20)) { const float at = place(a.at); level(at, at + wrapS(place(b.at) - at), s); }
+            level(from - 800, from + (c.route ? 5600 : 3600), s); level(to - (c.route ? 5600 : 3600), to + 800, s);
         }
         for (const Put& f : pl.f)
             if (f.way < 0 && (f.kind == FT_RAMP || f.kind == FT_CHAMBER || f.kind == FT_CHARGE || f.kind == FT_SLUDGE || f.kind == FT_BELT || f.kind == FT_KICK)) level(place(f.at), place(f.at) + f.len * M, 0);
@@ -665,51 +677,35 @@ void Track::build(int which, bool flip) {
     for (const Way& c : pl.c) {
         Cut o;
         o.from = place(c.from); o.to = place(c.to); o.side = int8_t(c.side * int(side)); o.laps = uint8_t(c.laps);
-        o.route = !c.node.empty();
+        o.route = c.route;
         o.half = c.half * M;
         const Sample a = at(o.from), b = at(o.to);
         const float out = o.side;
         std::vector<V3> p;
         std::vector<int> near;
         std::vector<float> roll;
-        if (!o.route) {  // a backdoor goes straight through whatever is between
-            const float slant = .42f, merge = .36f;  // radians between the two ways: it eases out of the road and back into it
-            const V3 p0 = surface(a, out * (a.half - o.half - Cut::WIDE - 60)), p1 = surface(b, out * (b.half - o.half - Cut::WIDE - 60));
-            const float far = len(p1 - p0) * 1.05f;
+        {
+            const float slant = o.route ? .36f : .42f, merge = o.route ? .32f : .36f;  // radians between the two ways: it eases out of the road and back into it
+            const float inside = o.half + (o.route ? 190 : Cut::WIDE + 60);
+            const V3 p0 = surface(a, out * (a.half - inside)), p1 = surface(b, out * (b.half - inside));
+            const float far = len(p1 - p0) * c.far;
             const V3 m0 = (a.f * cosf(slant) + a.r * (out * sinf(slant))) * far, m1 = (b.f * cosf(merge) - b.r * (out * sinf(merge))) * far;
             for (int i = 0; i <= 400; i++) {
                 const float t = i / 400.f, t2 = t * t, t3 = t2 * t;
                 p.push_back(p0 * (2 * t3 - 3 * t2 + 1) + m0 * (t3 - 2 * t2 + t) + p1 * (3 * t2 - 2 * t3) + m1 * (t3 - t2));
-                roll.push_back(0);
+                p.back().z += c.up * M * smooth(clampf(fminf(t, 1 - t) * 3.2f, 0, 1));
+            }
+            for (int i = 0; i <= 400; i++) {  // it leans into its own bends, but never at its ends
+                const V3 u = flat(p[std::min(i + 12, 400)] - p[i]), v = flat(p[i] - p[std::max(i - 12, 0)]);
+                const float bend = i < 12 || i > 388 ? 0 : cross(norm(v), norm(u)).z / (len(u + v) * .5f);
+                roll.push_back(clampf(bend * 900, -.2f, .2f) * smooth(clampf((fminf(i, 400 - i) - 60) / 120.f, 0, 1)));
             }
             near.resize(p.size());
             for (int e = 0; e < 2; e++)  // the road beside it, followed from both ends
                 for (int i = 0, last = wrap(int((e ? o.to : o.from) / length * n())); i <= 200; i++) near[e ? 400 - i : i] = last = locate(p[e ? 400 - i : i], last).i;
-        } else {  // a route follows the road, at its own distance from it
-            struct Stop { float s, lat, up, roll; };
-            std::vector<Stop> stop{{0, out * (a.half - o.half - 70), 0, 0}};
-            const float all = wrapS(o.to - o.from);
-            for (const Node& q : c.node) stop.push_back({wrapS(place(q.at) - o.from), q.lat * side * M, q.up * M, q.roll * side * D});
-            stop.push_back({all, out * (b.half - o.half - 70), 0, 0});
-            const int S = int(all / 60);
-            size_t j = 0;
-            for (int i = 0; i <= S; i++) {
-                const float s = all * i / S;
-                while (j + 2 < stop.size() && stop[j + 1].s < s) j++;
-                const Stop &x = stop[j], &y = stop[j + 1];
-                const float t = (s - x.s) / (y.s - x.s), q = smooth(t), soft = lerpf(t, q, .75f);
-                const Sample k = at(o.from + s);
-                p.push_back(k.pos + norm(cross(V3(0, 0, 1), k.f)) * lerpf(x.lat, y.lat, soft) + V3(0, 0, lerpf(x.up, y.up, q)));
-                near.push_back(wrap(int(k.s / length * n())));
-                roll.push_back(lerpf(x.roll, y.roll, q));
-            }
-            for (int pass = 0; pass < 60; pass++) {
-                const std::vector<V3> was = p;
-                for (int i = 2; i + 2 <= S; i++) p[i] = (was[i - 2] + was[i - 1] + was[i] + was[i + 1] + was[i + 2]) * .2f;
-            }
         }
         open(o, p, near, roll);
-        if (o.route) { const float road = o.to - o.from; o.quick = clampf(o.length / (road < 0 ? road + length : road) * 1.05f, 1, 1.4f); }
+        o.quick = clampf((o.out - o.in) * o.step() / wrapS(o.to - o.from) / (o.route ? .6f : .55f), o.route ? 1.f : 1.2f, 1.4f);
         cuts.push_back(std::move(o));
     }
     auto spot = [&](int way, float at) {  // on a route: from where it has left the road to where it meets it again
@@ -758,6 +754,15 @@ void Track::build(int which, bool flip) {
         if (m >= 24) high(FT_DASH, i + m / 2, 200, 360, 400);  // the bank itself is the point, so only a long one has a pad
         if (n++ % 3 != 2) high(FT_KICK, i + m - 3, 170, 500, 260);
     }
+    // Nothing stands in front of a way in or out
+    features.erase(std::remove_if(features.begin(), features.end(), [&](const Feature& f) {
+        if (f.way >= 0 || (f.kind != FT_KICK && f.kind != FT_RAMP && f.kind != FT_CHARGE && f.kind != FT_CHAMBER)) return false;
+        for (const Cut& c : cuts) for (const auto& m : c.mouth) {
+            const float from = wrapS(f.s - wrap(m.first) * length / count + 1500), all = m.cols() * length / count + 2100;
+            if (from < all || from > length - f.len) if (f.lat * c.side + f.w > at(f.s).half - 520) return true;
+        }
+        return false;
+    }), features.end());
     // Boost pads are a treat: one in a bend at most, and well apart elsewhere. Those over the whole road carry cars over a jump
     {
         std::stable_sort(features.begin(), features.end(), [](const Feature& a, const Feature& b) { return a.way != b.way ? a.way < b.way : a.s < b.s; });
@@ -776,6 +781,34 @@ void Track::build(int which, bool flip) {
             kept.push_back(f);
         }
         features = std::move(kept);
+    }
+    // And nowhere is there nothing to do for long: the widest stretches with nothing on them get something, in turn
+    {
+        std::vector<float> has;
+        for (const Feature& f : features) if (f.way < 0 && f.kind != FT_SLUDGE) has.push_back(f.s + f.len * .5f);
+        for (const Cube& c : cubes) if (c.way < 0) has.push_back(c.s);
+        for (const Risk& z : pl.z) if (z.way < 0 && z.kind != HZ_RING) has.push_back(place(z.at));
+        for (const Sample& k : sample) if (k.flags & (TF_GAP | TF_MAG)) has.push_back(k.s);
+        std::sort(has.begin(), has.end());
+        for (size_t i = 0, turn = id; i < has.size(); i++) {
+            const float next = i + 1 < has.size() ? has[i + 1] : has[0] + length, room = next - has[i];
+            const int many = int(room / 5200);  // so many fit in between
+            for (int j = 1; j <= many; j++) {
+                const Sample k = at(wrapS(has[i] + room * j / (many + 1)));
+                bool clear = k.u.z > .8f;
+                for (int e = -9; e <= 14; e++) clear &= !(sample[wrap(int(k.s / length * count) + e)].flags & (TF_DOOR_L | TF_DOOR_R | TF_GAP | TF_MAG));
+                if (!clear) continue;
+                bool winds = false;
+                for (int e = -8; e <= 22; e++) winds |= fabsf(bends[wrap(int(k.s / length * count) + e)]) > 1 / 9000.f;
+                const bool curls = k.bowl > 100 || fabsf(k.rim) > 60 || k.outL > 1 || k.outR > 1;
+                const auto put = [&](FeatureKind kind, float lat, float w, float len, float h) { features.push_back({kind, k.s, lat * side, w, len, h}); };
+                if (curls || turn % 3 == 0) for (float x : {-1.f, 1.f}) { if (curls || turn % 2 == (x > 0) || k.flags == 0) put(FT_KICK, x * (k.half - 260), 170, 500, 0); }
+                else if (winds) put(FT_DASH, 0, 300, 360, 0);
+                else if (turn % 3 == 1) put(FT_RAMP, turn & 1 ? 300.f : -300.f, 380, 900, 200);
+                else put(FT_CHARGE, turn & 1 ? -500.f : 500.f, 260, 1000, 0);
+                turn++;
+            }
+        }
     }
     for (const Risk& z : pl.z) {
         Hazard o{z.kind, spot(z.way, z.at), z.lat * side * M, z.w * M, z.len * M, z.h * M, z.period, z.phase};
@@ -822,17 +855,20 @@ void Track::open(Cut& c, const std::vector<V3>& p, const std::vector<int>& near,
         k.pos = lerp(p[j], p[j + 1], clampf((s - run) / len(p[j + 1] - p[j]), 0, 1));
         k.half = c.half;
         mark[i] = near[j];
-        const float t = i / float(N - 1);
         const V3 f = norm(p[j + 1] - p[j]), r0 = norm(cross(V3(0, 0, 1), f));
-        k.u = c.route ? cross(f, r0) * cosf(roll[j]) + r0 * sinf(roll[j]) : norm(lerp(a.u, b.u, smooth(t)));
-        if (fabsf(roll[j]) > .4f) k.flags |= TF_MAG;
+        k.u = cross(f, r0) * cosf(roll[j]) + r0 * sinf(roll[j]);
         // Where it still runs over the road it lies just beneath it
         const Place q = locate(k.pos, mark[i]);
         const Sample main = at(q.s);
         const float beyond = q.lat * out - main.half, end = fminf(s, c.length - s);
-        const float on = (1 - smooth(clampf(beyond / (c.route ? 1700 : 700), 0, 1))) * (c.route ? 1 - smooth((end - 4200) / 1400) : 1);
+        const float on = (1 - smooth(clampf(beyond / (c.route ? 1700 : 700), 0, 1))) * (1 - smooth(clampf((end - 4200) / 1400, 0, 1)));
         k.pos += main.u * ((q.up + 4) * -on);
         k.u = norm(lerp(k.u, main.u, on));
+    }
+    for (int pass = 0; pass < 5; pass++) {  // it turns onto its own slope little by little
+        std::vector<V3> was(N);
+        for (int i = 0; i < N; i++) was[i] = c.sample[i].u;
+        for (int i = 0; i < N; i++) { V3 sum; for (int j = -3; j <= 3; j++) sum += was[std::clamp(i + j, 0, N - 1)]; c.sample[i].u = norm(sum); }
     }
     auto edge = [&](int i, float e, bool start, float& s) {  // how far beyond the road's edge one rim of it is
         const Sample& k = c.sample[i];

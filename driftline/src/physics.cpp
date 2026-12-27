@@ -14,22 +14,22 @@
 namespace rs = RocketSim;
 
 //                                  top   accel  grip  drift
-const Stats STATS[NUM_BODIES] = {{1.00f, 1.00f, 1.00f, 1.00f},   // Extra Life
-                                 {1.03f, 0.88f, 0.94f, 1.02f},   // Final Boss
-                                 {1.02f, 0.92f, 1.04f, 0.96f},   // Egg Hunter
-                                 {0.99f, 1.06f, 1.03f, 1.00f},   // Level Six
-                                 {1.04f, 0.84f, 0.90f, 1.00f},   // Gatecrasher
-                                 {1.01f, 0.96f, 0.98f, 1.05f},   // Disc Jockey
-                                 {1.02f, 1.02f, 0.92f, 1.06f},   // Glowdillo
-                                 {0.98f, 1.14f, 1.08f, 0.98f},   // Third Key
-                                 {1.00f, 1.05f, 0.98f, 1.08f},   // Insert Coin
-                                 {1.03f, 0.94f, 0.96f, 1.08f},   // Glitchzilla
-                                 {1.02f, 1.08f, 0.88f, 1.08f},   // Solo Queue
-                                 {0.99f, 1.08f, 1.02f, 1.03f},   // Side Quest
-                                 {1.05f, 0.80f, 0.92f, 1.01f},   // Lag Spike
-                                 {0.98f, 0.98f, 1.10f, 1.02f},   // Steam Punk'd
-                                 {1.00f, 1.02f, 0.96f, 1.08f},   // Beta Build
-                                 {0.97f, 1.14f, 1.10f, 0.97f}};  // Rage Quit
+const Stats STATS[NUM_BODIES] = {{0.999f, 1.00f, 1.00f, 1.00f},   // Extra Life
+                                 {1.018f, 0.86f, 0.94f, 1.06f},   // Final Boss
+                                 {1.005f, 0.93f, 1.08f, 0.95f},   // Egg Hunter
+                                 {1.000f, 1.08f, 1.04f, 0.98f},   // Level Six
+                                 {1.011f, 0.82f, 0.92f, 1.04f},   // Gatecrasher
+                                 {1.007f, 0.96f, 0.97f, 1.14f},   // Disc Jockey
+                                 {1.007f, 1.03f, 0.91f, 1.12f},   // Glowdillo
+                                 {0.996f, 1.16f, 1.08f, 0.94f},   // Third Key
+                                 {1.002f, 1.06f, 0.97f, 1.08f},   // Insert Coin
+                                 {1.005f, 0.92f, 0.95f, 1.16f},   // Glitchzilla
+                                 {0.995f, 1.12f, 0.88f, 1.15f},   // Solo Queue
+                                 {0.999f, 1.10f, 1.04f, 1.00f},   // Side Quest
+                                 {1.009f, 0.80f, 0.93f, 1.03f},   // Lag Spike
+                                 {1.007f, 0.95f, 1.12f, 1.02f},   // Steam Punk'd
+                                 {1.005f, 1.02f, 0.95f, 1.10f},   // Beta Build
+                                 {0.997f, 1.18f, 1.10f, 0.90f}};  // Rage Quit
 
 namespace {
 constexpr float G = 650, HOP = 130, DT = TICK_DT, STUN = 1.5f, THROWN = 1.9f, BACK = 1.5f, MAX_RISE = 650, DRY = 5;

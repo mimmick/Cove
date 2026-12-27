@@ -456,7 +456,13 @@ void Game::springs() {
 }
 
 void Game::emit(V3 p, V3 v, float size, float life, uint32_t c) {
-    parts[partNext] = {p, v, size, life, life, c, {}};
+    // Voxels are thin on the ground and see-through, so that they never hide a car: about one in four of what is asked for
+    if ((partDue += .26f) < 1) return;
+    partDue -= 1;
+    spark(p, v, size, life, (c & 0xffffff) | uint32_t((c >> 24) * .42f) << 24, {});
+}
+void Game::spark(V3 p, V3 v, float size, float life, uint32_t c, V3 dash) {
+    parts[partNext] = {p, v, size, life, life, c, dash};
     partNext = (partNext + 1) % MAX_PARTICLES;
 }
 void Game::burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c) {
@@ -636,8 +642,7 @@ void Game::events(const RaceEvents& e) {
             const V3 away = norm(c->pos - f.at), back = norm(c->vel) * -1;
             for (int k = 0; k < (hard ? 34 : 20); k++) {
                 const V3 d = away * (120 + 260 * fabsf(rnd())) + back * (260 * rnd() + 60) + up * (170 + 300 * rnd()) + V3(rnd(), rnd(), rnd()) * 240;
-                emit(f.at, c->vel * .93f + d, 3.2f, .28f + .2f * fabsf(rnd()), rgba(k % 3 == 0 ? C_WHITE : k % 3 == 1 ? 0xffd890 : glow));
-                parts[(partNext + MAX_PARTICLES - 1) % MAX_PARTICLES].dash = d * .055f;
+                spark(f.at, c->vel * .93f + d, 3.2f, .28f + .2f * fabsf(rnd()), rgba(k % 3 == 0 ? C_WHITE : k % 3 == 1 ? 0xffd890 : glow), d * .055f);
             }
             jolt(f.car, hard ? .5f : .16f);
             break;
@@ -707,12 +712,20 @@ void Game::sound() {
             if (c.drift && c.onGround) { e.drift = 1; e.tier = std::max(e.tier, int(c.tier)); }
         }
     audio::engine(e);
-    if (mode == M_MENU || phase == P_LOADING) { audio::score(0, 0, 0, 0, 0); return; }
-    const Theme& th = THEMES[trackId];
+    audio::Score m;  // the menus have a song, every track has its own, and one plays under the results
+    if (mode == M_MENU || phase == P_LOADING) { audio::score(m); return; }
     int lap = 0;
-    for (int p = 0; p < numPlayers; p++) lap = std::max(lap, race.racer[players[p].car].done ? 0 : int(race.racer[players[p].car].lap));
-    const bool paused = screen != SC_NONE;
-    audio::score(th.key, th.score, race.running && phase == P_RACE ? 1 : .12f, lap == LAPS ? 1 : 0, paused ? .8f : 0);
+    for (int p = 0; p < numPlayers; p++) {
+        const Racer& r = race.racer[players[p].car];
+        lap = std::max(lap, r.done ? 0 : int(r.lap));
+        if (r.place == 1 && race.cars > 1) m.front = 1;
+    }
+    m.song = phase == P_OVER ? 1 : 2 + trackId;
+    m.racing = race.running && phase == P_RACE ? 1 : .12f;
+    m.urgent = lap == LAPS ? 1 : 0;
+    m.heat = fmaxf(e.boost, e.drift * .33f * float(e.tier));
+    m.muffled = screen != SC_NONE ? .8f : 0;
+    audio::score(m);
 }
 
 // Cameras ----------------------------------------------------------------------

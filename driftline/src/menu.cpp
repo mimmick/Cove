@@ -713,7 +713,7 @@ void Game::setupDraw() {
     text(1212, 402, 24, DIM, b < FIRST_CYCLE ? "Car" : b < FIRST_ODD ? "Light cycle" : "One of a kind", 2);
     static const char* const NAMES[4] = {"Top speed", "Acceleration", "Grip", "Drift boost"};
     const Stats& st = STATS[b];
-    const float val[4] = {(st.top - .95f) / .1f, (st.accel - .75f) / .45f, (st.grip - .82f) / .3f, (st.drift - .92f) / .18f};
+    const float val[4] = {(st.top - .985f) / .035f, (st.accel - .75f) / .45f, (st.grip - .82f) / .32f, (st.drift - .85f) / .33f};
     for (int i = 0; i < 4; i++) {
         const float y = 470 + i * 50.f;
         text(1010, y - 20, 22, DIM, NAMES[i]);

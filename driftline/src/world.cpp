@@ -269,6 +269,50 @@ void obox(MeshBuilder& b, const Frame& k, V3 lo, V3 hi, uint32_t col, uint32_t t
     for (int i = 0; i < 6; i++) if (i != 4 || foot) { auto& q = f[i]; b.quad(P(q[0]), P(q[1]), P(q[2]), P(q[3]), (P(q[0]) + P(q[2])) * .5f - c, i == 5 && top ? top : col); }
 }
 uint32_t lit(uint32_t c) { return rgba(c, GLOW); }
+// A cross section of a hull that lies along x: half its width at the floor, at the waist and at the roof, and how high each is.
+// Hulls made of these have leaning sides and pointed ends, for fewer corners than boxes would take
+struct Rib { float x, z0, w0, z1, w1, z2, w2; };
+Rib between(const Rib& a, const Rib& c, float u) { return {lerpf(a.x, c.x, u), lerpf(a.z0, c.z0, u), lerpf(a.w0, c.w0, u), lerpf(a.z1, c.z1, u), lerpf(a.w1, c.w1, u), lerpf(a.z2, c.z2, u), lerpf(a.w2, c.w2, u)}; }
+// Bands of the sides from u0 to u1 along, and from v0 to v1 up them: 0 the floor, 1 the waist, 2 the roof
+void band(MeshBuilder& b, const Rib& a, const Rib& c, float u0, float u1, float v0, float v1, uint32_t col, float y = 0) {
+    const Rib p = between(a, c, u0), q = between(a, c, u1);
+    for (float e : {-1.f, 1.f}) {
+        auto P = [&](const Rib& r, float v) { return v < 1 ? V3(r.x, y + e * (lerpf(r.w0, r.w1, v) + 1.5f), lerpf(r.z0, r.z1, v)) : V3(r.x, y + e * (lerpf(r.w1, r.w2, v - 1) + 1.5f), lerpf(r.z1, r.z2, v - 1) + 1); };
+        b.quad(P(p, v0), P(q, v0), P(q, v1), P(p, v1), {0, e, v0 >= 1 ? .4f : 0}, col);
+    }
+}
+struct Paint { uint32_t low, high, roof, front, back; };
+void loft(MeshBuilder& b, std::initializer_list<Rib> ribs, const Paint& c, uint32_t glass = 0, float y = 0) {  // glass: the roof of the last stretch
+    const Rib* r = ribs.begin();
+    const int n = int(ribs.size());
+    for (int j = 0; j + 1 < n; j++) {
+        const Rib &p = r[j], &q = r[j + 1];
+        for (float e : {-1.f, 1.f}) {
+            b.quad({p.x, y + e * p.w0, p.z0}, {q.x, y + e * q.w0, q.z0}, {q.x, y + e * q.w1, q.z1}, {p.x, y + e * p.w1, p.z1}, {0, e, -.2f}, c.low);
+            b.quad({p.x, y + e * p.w1, p.z1}, {q.x, y + e * q.w1, q.z1}, {q.x, y + e * q.w2, q.z2}, {p.x, y + e * p.w2, p.z2}, {(p.w1 - q.w1) / (q.x - p.x), e, .4f}, c.high);
+        }
+        b.quad({p.x, y - p.w2, p.z2}, {q.x, y - q.w2, q.z2}, {q.x, y + q.w2, q.z2}, {p.x, y + p.w2, p.z2}, {(p.z2 - q.z2) / (q.x - p.x), 0, 1}, glass && j == n - 2 ? glass : c.roof);
+    }
+    for (int j : {0, n - 1}) {
+        const Rib& p = r[j];
+        const V3 out{j ? 1.f : -1.f, 0, 0};
+        b.quad({p.x, y - p.w0, p.z0}, {p.x, y + p.w0, p.z0}, {p.x, y + p.w1, p.z1}, {p.x, y - p.w1, p.z1}, out, j ? c.front : c.back);
+        b.quad({p.x, y - p.w1, p.z1}, {p.x, y + p.w1, p.z1}, {p.x, y + p.w2, p.z2}, {p.x, y - p.w2, p.z2}, out, j ? c.front : c.back);
+    }
+}
+// A limb or a trunk: square sections one above the other, each with half its depth and its width
+struct Slab { float z, x, y; };
+void stack(MeshBuilder& b, float x, float y, std::initializer_list<Slab> q, uint32_t side, uint32_t top, bool lid = true) {
+    const Slab* s = q.begin();
+    const int n = int(q.size());
+    for (int j = 0; j + 1 < n; j++) for (float e : {-1.f, 1.f}) {
+        const Slab &p = s[j], &r = s[j + 1];
+        b.quad({x + e * p.x, y - p.y, p.z}, {x + e * p.x, y + p.y, p.z}, {x + e * r.x, y + r.y, r.z}, {x + e * r.x, y - r.y, r.z}, {e, 0, (p.x - r.x) / (r.z - p.z)}, j & 1 ? top : side);
+        b.quad({x - p.x, y + e * p.y, p.z}, {x + p.x, y + e * p.y, p.z}, {x + r.x, y + e * r.y, r.z}, {x - r.x, y + e * r.y, r.z}, {0, e, (p.y - r.y) / (r.z - p.z)}, j & 1 ? top : side);
+    }
+    const Slab& p = s[n - 1];
+    if (lid) b.quad({x - p.x, y - p.y, p.z}, {x + p.x, y - p.y, p.z}, {x + p.x, y + p.y, p.z}, {x - p.x, y + p.y, p.z}, {0, 0, 1}, top);
+}
 struct Rnd {
     uint32_t s;
     float operator()() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return float(s & 0xffff) / 65535.f; }
@@ -821,16 +865,24 @@ struct Builder {
                 }
             }
         }
-        // A board at the far end of the way in, turned to whoever comes, with an arrow as big as a car
-        const Sample& e = t.sample[t.wrap(c.mouth[0].last)];
-        const float side = c.side, y = side * (e.half + (side < 0 ? e.outL : e.outR) + 40);
-        const V3 foot = P(e, y, Track::height(e, side * e.half)) + e.f * 170.f, z = e.u;  // clear of the opening
-        const float high = c.route ? 420 : 610;             // a backdoor leaves the road at so small an angle that its cars pass under the board
+        // A board where the two ways have parted, between them, turned to whoever comes, with an arrow as big as a car
+        const float side = c.side;
+        int gore = c.mouth[0].last;
+        auto stand = [&](const Sample& e) { return P(e, side * (e.half + (side < 0 ? e.outL : e.outR) + 330), Track::height(e, side * e.half)); };
+        for (; gore < c.mouth[0].last + 40; gore++) {
+            const V3 at = stand(t.sample[t.wrap(gore)]) + w.origin;
+            float room = 1e9f;
+            for (const Sample& k : c.sample) room = fminf(room, len(flat(k.pos - at)) - k.half);
+            if (room > 400) break;
+        }
+        const Sample& e = t.sample[t.wrap(gore)];
+        const V3 foot = stand(e), z = e.u;
+        const float high = 420;
         const V3 in = norm(e.f * -1.f + e.r * (side * -.35f)), x = cross(z, in * -1.f);
         const Frame g{foot, in * -1.f, x, z};
-        obox(b, g, {-10, -26, -60}, {10, 26, high - 180}, rgba(0x241e54));
-        board(foot + z * high, x, z, in, 420, 190, light);
-        for (int j = 0; j < 2; j++) arrow(foot + z * high + in * 6.f + x * ((j - .5f) * 330 * side), x * side, z, in, 150, j ? 0xffffff : light);
+        obox(b, g, {-10, -26, -60}, {10, 26, high + 60}, rgba(0x241e54));
+        board(foot + z * high + in * 28.f, x, z, in, 330, 170, light);
+        for (int j = 0; j < 2; j++) arrow(foot + z * high + in * 34.f + x * ((j - .5f) * 270 * side), x * side, z, in, 130, j ? 0xffffff : light);
     }
 
     // Presses hang from a beam on two posts beside the road
@@ -878,82 +930,77 @@ struct Builder {
         const float L = BUILDS[look].len / BIG, W = BUILDS[look].w / BIG, H = BUILDS[look].h / BIG, apart = BUILDS[look].apart / BIG;
         auto deck = [](float x) { return DECKS[0].top(x * BIG) / BIG; };
         const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
-        const uint32_t hull = rgba(0x2a245c), pale = rgba(0x3a3278), dark = rgba(0x1a1640), steel = rgba(0x4a4488);
-        const uint32_t amber = lit(0xffa81f), lime = lit(0x9dff2e), white = lit(0xf2fcff), red = lit(0xff2a3c), blue = lit(0x2fb4ff);
+        // Their paint takes on some of the light of the place
+        auto tint = [&](uint32_t c) { return rgba(mix(c, th.cold, .16f)); };
+        const uint32_t hull = tint(0x332c6c), pale = tint(0x4b4392), dark = tint(0x1a1640), steel = tint(0x5a549c);
+        const uint32_t amber = lit(0xffa81f), lime = lit(0x9dff2e), white = lit(0xf2fcff), red = lit(0xff2a3c), blue = lit(0x2fb4ff), pink = lit(0xff4fa8), glass = lit(mix(0x2fb4ff, 0x0a1030, .55f));
+        const Paint body{dark, hull, pale, dark, dark};
         b.out.clear();
         b.begin(1);
-        auto side = [&](float e, float x0, float z0, float x1, float z1, uint32_t c, float y) { b.quad({x0, e * y, z0}, {x1, e * y, z0}, {x1, e * y, z1}, {x0, e * y, z1}, {0, e, 0}, c); };
         auto face = [&](float x, float y0, float z0, float y1, float z1, uint32_t c) { b.quad({x, y0, z0}, {x, y1, z0}, {x, y1, z1}, {x, y0, z1}, {x < 0 ? -1.f : 1.f, 0, 0}, c); };
-        auto rails = [&](float l) { for (float e : {-1.f, 1.f}) obox(b, f, {-l, e * W * .62f - 9, 6}, {l, e * W * .62f + 9, 20}, blue, 0, false); };
-        auto tail = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(-x - 1.5f, fminf(e * W * .3f, e * W * .92f), z0, fmaxf(e * W * .3f, e * W * .92f), z1, red); b.layer = 0; };
-        auto lamps = [&](float x, float z0, float z1) { b.layer = 1; for (float e : {-1.f, 1.f}) face(x + 1.5f, fminf(e * W * .35f, e * W * .92f), z0, fmaxf(e * W * .35f, e * W * .92f), z1, white); b.layer = 0; };
-        auto hitch = [&] { obox(b, f, {L - 4, -12, 44}, {apart - L + 4, 12, 62}, steel); };
-        if (look != LK_RAMP && look < LK_ROLLER) rails(L * .95f);
-        if (look == LK_TRAIN && !tow) {
-            obox(b, f, {-L, -W, 26}, {L * .55f, W, H}, hull, pale);
-            // The nose slopes back
-            b.quad({L, -W, 26}, {L, W, 26}, {L, W, 80}, {L, -W, 80}, {1, 0, 0}, dark);
-            b.quad({L, -W, 80}, {L, W, 80}, {L * .55f, W, H}, {L * .55f, -W, H}, {1, 0, 1}, pale);
-            for (float e : {-1.f, 1.f}) { b.quad({L * .55f, e * W, 26}, {L, e * W, 26}, {L, e * W, 80}, {L * .55f, e * W, H}, {0, e, 0}, hull); }
-            obox(b, f, {-L * .75f, -W * .45f, H}, {-L * .1f, W * .45f, H + 22}, dark, amber, false);
-            b.layer = 1;
-            for (float e : {-1.f, 1.f}) { side(e, -L, 66, L * .9f, 78, lime, W + 1); for (int j = 0; j < 4; j++) side(e, -L * .85f + j * 44, 100, -L * .85f + j * 44 + 24, H - 26, amber, W + 1); }
+        auto pair = [&](float x, float y0, float z0, float y1, float z1, uint32_t c) { b.layer = 1; for (float e : {-1.f, 1.f}) face(x, fminf(e * y0, e * y1), z0, fmaxf(e * y0, e * y1), z1, c); b.layer = 0; };
+        auto stripe = [&](const Rib& p, const Rib& q, float u0, float u1, float v0, float v1, uint32_t c) { b.layer = 1; band(b, p, q, u0, u1, v0, v1, c); b.layer = 0; };
+        if (look == LK_TRAIN && !tow) {  // a bullet with a long nose
+            const Rib r[4] = {{-L, 14, W * .8f, 70, W, H - 8, W * .66f}, {L * .15f, 14, W * .8f, 70, W, H, W * .66f}, {L * .62f, 14, W * .78f, 64, W * .92f, H * .74f, W * .5f}, {L, 22, W * .42f, 42, W * .5f, 58, W * .3f}};
+            loft(b, {r[0], r[1], r[2], r[3]}, body);
+            b.layer = 1;  // the windscreen
+            b.quad({L * .18f, -W * .56f, H + .5f}, {L * .18f, W * .56f, H + .5f}, {L * .6f, W * .42f, H * .74f + 4}, {L * .6f, -W * .42f, H * .74f + 4}, {1, 0, 1}, glass);
             b.layer = 0;
-            lamps(L, 40, 66); tail(L, 40, 70);
+            stripe(r[0], r[1], 0, 1, .82f, 1, lime); stripe(r[1], r[2], 0, 1, .82f, 1, lime); stripe(r[2], r[3], 0, .9f, .8f, 1, lime);
+            stripe(r[0], r[1], .06f, .98f, 1.35f, 1.7f, amber);
+            stripe(r[0], r[1], 0, 1, 0, .16f, blue);
+            pair(L + 1.5f, W * .12f, 27, W * .44f, 42, white); pair(-L - 1.5f, W * .3f, 44, W * .84f, 62, red);
         } else if (look == LK_TRAIN) {  // a flat wagon with cells of data on it
-            obox(b, f, {-L, -W, 26}, {L, W, 58}, hull, dark);
-            for (int j = 0; j < 3; j++)
-                for (float e : {-1.f, 1.f}) {
-                    const float x = -L + 12 + j * (2 * L - 12) / 3, y = e * W * .5f, q = (2 * L - 12) / 3 - 14, high = 58 + (j == 1 ? H - 58 : (H - 58) * .8f);
-                    obox(b, f, {x, y - W * .42f, 58}, {x + q, y + W * .42f, high}, j == 1 ? lit(0xff7a1a) : lit(0x2fb4ff), white, false);
-                    b.layer = 1;
-                    side(e, x + 10, 74, x + q - 10, high - 16, rgba(0x1a1640), W * .92f + 1);
-                    b.layer = 0;
-                }
-            b.layer = 1;
-            for (float e : {-1.f, 1.f}) side(e, -L, 34, L, 48, lime, W + 1);
-            b.layer = 0;
-            tail(L, 32, 54); hitch();
-        } else if (look == LK_RIG && !tow) {
-            obox(b, f, {-L, -W * .8f, 26}, {L, W * .8f, 70}, dark);
-            obox(b, f, {-L * .1f, -W, 60}, {L * .92f, W, H}, hull, pale);
-            for (float e : {-1.f, 1.f}) {
-                obox(b, f, {-L * .7f, e * W * .72f - 14, 70}, {-L * .5f, e * W * .72f + 14, H + 40}, steel, lit(0xff7a1a), false);  // exhausts
-                b.layer = 1;
-                side(e, 0, 76, L * .86f, 88, amber, W + 1); side(e, 0, H - 24, L * .86f, H - 12, amber, W + 1);
-                b.layer = 0;
+            const Rib r[2] = {{-L, 14, W * .8f, 46, W, 58, W * .94f}, {L, 14, W * .8f, 46, W, 58, W * .94f}};
+            loft(b, {r[0], r[1]}, {dark, hull, dark, dark, dark});
+            for (int j = 0; j < 3; j++) {
+                const float x = -L + 10 + j * (2 * L - 8) / 3, q = (2 * L - 8) / 3 - 12, high = j == 1 ? H : 58 + (H - 58) * .8f;
+                const Rib c0{x, 58, W * .84f, 80, W * .9f, high, W * .7f}, c1{x + q, 58, W * .84f, 80, W * .9f, high, W * .7f};
+                loft(b, {c0, c1}, {dark, j == 1 ? lit(0xff7a1a) : blue, white, dark, dark});
+                stripe(c0, c1, .16f, .84f, 1.2f, 1.8f, dark);
             }
+            stripe(r[0], r[1], 0, 1, .5f, .9f, lime);
+            pair(-L - 1.5f, W * .3f, 32, W * .84f, 46, red);
+            b.quad({L, -12, 50}, {apart - L, -12, 50}, {apart - L, 12, 50}, {L, 12, 50}, {0, 0, 1}, steel);
+        } else if (look == LK_RIG && !tow) {  // a cab over a long low frame
+            const Rib f0{-L, 14, W * .6f, 56, W * .72f, 72, W * .6f}, f1{-L * .06f, 14, W * .6f, 56, W * .72f, 72, W * .6f};
+            loft(b, {f0, f1}, body);
+            const Rib r[3] = {{-L * .1f, 20, W * .9f, 86, W, H, W * .8f}, {L * .42f, 20, W * .9f, 86, W, H - 6, W * .78f}, {L * .96f, 20, W * .8f, 80, W * .88f, 124, W * .72f}};
+            loft(b, {r[0], r[1], r[2]}, body, glass);
+            for (float e : {-1.f, 1.f}) obox(b, f, {-L * .32f, e * W * .6f - 10, 72}, {-L * .2f, e * W * .6f + 10, H + 40}, steel, lit(0xff7a1a), false);  // exhausts
+            stripe(r[0], r[1], 0, 1, .8f, 1, amber); stripe(r[1], r[2], 0, 1, .8f, 1, amber); stripe(r[0], r[1], .2f, .9f, 1.45f, 1.8f, glass);
+            stripe(f0, f1, 0, .9f, 0, .25f, blue);
             b.layer = 1;
-            for (int j = 0; j < 5; j++) face(L * .92f + 1.5f, -W * .8f, 84 + j * 24.f, W * .8f, 96 + j * 24.f, j & 1 ? amber : white);
+            for (int j = 0; j < 3; j++) face(r[2].x + 1.5f, -W * .5f, 50 + j * 22.f, W * .5f, 61 + j * 22.f, j == 1 ? white : amber);
             b.layer = 0;
-            lamps(L, 36, 62);
+            pair(r[2].x + 1.5f, W * .56f, 46, W * .8f, 74, white); pair(-L - 1.5f, W * .3f, 38, W * .66f, 54, red);
         } else if (look == LK_RIG) {  // a tank with something bright in it
-            obox(b, f, {-L, -W * .8f, 26}, {L, W * .8f, 56}, dark);
-            const int N = 10;
-            const float R = (H - 56) * .5f, c = 56 + R;
+            const Rib f0{-L, 14, W * .7f, 40, W * .8f, 54, W * .7f}, f1{L, 14, W * .7f, 40, W * .8f, 54, W * .7f};
+            loft(b, {f0, f1}, body);
+            const int N = 8;
+            const float R = (H - 52) * .5f, c = 52 + R, k = W / R;
+            static constexpr float X[4] = {-1, -.66f, .66f, 1}, S[4] = {.58f, 1, 1, .58f};
+            auto Q = [&](int i, int j) { const float a = 2 * float(M_PI) * (j + .5f) / N; return V3(X[i] * L, cosf(a) * R * S[i] * k, c + sinf(a) * R * S[i]); };
             for (int j = 0; j < N; j++) {
-                const float a0 = 2 * float(M_PI) * j / N, a1 = 2 * float(M_PI) * (j + 1) / N, k = W / R;
-                auto Q = [&](float x, float a, float r) { return V3(x, cosf(a) * R * r * k, c + sinf(a) * R * r); };
-                const V3 o(0, cosf(a0) + cosf(a1), sinf(a0) + sinf(a1));
-                static constexpr float X[6] = {-1, -.62f, -.5f, .5f, .62f, 1};
-                for (int i = 0; i < 5; i++) b.quad(Q(X[i] * L, a0, 1), Q(X[i + 1] * L, a0, 1), Q(X[i + 1] * L, a1, 1), Q(X[i] * L, a1, 1), o, i == 2 ? lit(j & 1 ? 0x7be01e : 0x9dff2e) : i & 1 ? steel : hull);
-                for (float e : {-1.f, 1.f}) b.tri({e * L, 0, c}, Q(e * L, a0, 1), Q(e * L, a1, 1), {e, 0, 0}, j & 1 ? pale : hull);
+                const V3 o = V3(0, Q(1, j).y + Q(1, j + 1).y, Q(1, j).z + Q(1, j + 1).z - 2 * c);
+                for (int i = 0; i < 3; i++) if (o.z > -R || i != 1) b.quad(Q(i, j), Q(i + 1, j), Q(i + 1, j + 1), Q(i, j + 1), o + V3((i - 1) * R, 0, 0), i == 1 ? hull : steel);
+                if (fabsf(o.z) < R) { b.layer = 1; const V3 u = norm(o) * 1.5f; auto at = [&](float x, int q) { return V3(x * L, Q(1, q).y, Q(1, q).z) + u; }; b.quad(at(-.52f, j), at(.52f, j), at(.52f, j + 1), at(-.52f, j + 1), o, lime); b.layer = 0; }  // a window
             }
-            tail(L, 30, 52); hitch();
+            for (int i : {0, 3}) for (int j = 0; j < 3; j++) b.quad(Q(i, j), Q(i, j + 1), Q(i, 6 - j), Q(i, 7 - j), {i ? 1.f : -1.f, 0, 0}, pale);
+            stripe(f0, f1, 0, 1, .55f, .95f, amber); stripe(f0, f1, 0, 1, 0, .25f, blue);
+            pair(-L - 1.5f, W * .3f, 28, W * .7f, 40, red);
             b.layer = 1;
-            b.quad({-L - 1.5f, 0, c - 44}, {-L - 1.5f, 44, c}, {-L - 1.5f, 0, c + 44}, {-L - 1.5f, -44, c}, {-1, 0, 0}, amber);
+            b.quad({-L - 1.5f, 0, c - 38}, {-L - 1.5f, 38, c}, {-L - 1.5f, 0, c + 38}, {-L - 1.5f, -38, c}, {-1, 0, 0}, amber);
             b.layer = 0;
+            b.quad({L, -12, 48}, {apart - L, -12, 48}, {apart - L, 12, 48}, {L, 12, 48}, {0, 0, 1}, steel);
         } else if (look == LK_RAMP) {
             const float X[4] = {DECKS[0].x[0] / BIG, DECKS[0].x[1] / BIG, DECKS[0].x[2] / BIG, DECKS[0].x[3] / BIG};
             for (int j = 0; j < 3; j++) {
                 const float x0 = X[j], x1 = X[j + 1], z0 = j ? deck(x0) : 2, z1 = DECKS[0].z[j + 1] / BIG;
                 b.quad({x0, -W, z0}, {x1, -W, z1}, {x1, W, z1}, {x0, W, z0}, {0, 0, 1}, j == 1 ? pale : hull);
-                for (float e : {-1.f, 1.f}) b.quad({x0, e * W, j ? 22.f : 1.f}, {x1, e * W, 22}, {x1, e * W, z1}, {x0, e * W, z0}, {0, e, 0}, dark);
+                for (float e : {-1.f, 1.f}) b.quad({x0, e * W * .86f, j ? 16.f : 1.f}, {x1, e * W * .86f, 16}, {x1, e * W, z1}, {x0, e * W, z0}, {0, e, -.2f}, dark);
                 b.layer = 1;
-                for (float e : {-1.f, 1.f}) {
-                    b.quad({x0, e * (W - 16), z0}, {x1, e * (W - 16), z1}, {x1, e * W, z1}, {x0, e * W, z0}, {0, 0, 1}, j ? blue : lime);
-                    b.quad({x0, e * (W + 1), fmaxf(z0 - 12, 1)}, {x1, e * (W + 1), z1 - 12}, {x1, e * (W + 1), z1}, {x0, e * (W + 1), z0}, {0, e, 0}, j ? blue : lime);
-                }
+                for (float e : {-1.f, 1.f}) b.quad({x0, e * (W - 16), z0}, {x1, e * (W - 16), z1}, {x1, e * W, z1}, {x0, e * W, z0}, {0, 0, 1}, j ? blue : lime);
                 b.layer = 0;
             }
             b.layer = 2;
@@ -962,61 +1009,58 @@ struct Builder {
                 auto on = [&](float x, float y) { return V3(x, y, deck(x)); };
                 for (float e : {-1.f, 1.f}) b.quad(on(x + 46, 0), on(x + 78, 0), on(x + 26, e * 105), on(x - 6, e * 105), {0, 0, 1}, j & 1 ? white : amber);
             }
-            b.layer = 1;
-            for (float e : {-1.f, 1.f}) for (int j = 0; j < 5; j++) side(e, -40 + j * 78.f, 36, 4 + j * 78.f, 84, j & 1 ? amber : lit(0xff7a1a), W + 1);
             b.layer = 0;
-            face(L, -W, 22, W, DECKS[0].z[3] / BIG, hull);
-            for (float e : {-1.f, 1.f}) obox(b, f, {-L * .3f, e * W * .7f - 12, 6}, {L * .96f, e * W * .7f + 12, 22}, blue, 0, false);
-            lamps(L, 40, 74);
+            const float top = DECKS[0].z[2] / BIG, nose = DECKS[0].z[3] / BIG;
+            const Rib s0{X[1], 16, W * .86f, top * .55f, W * .94f, top, W}, s1{X[2], 16, W * .86f, top * .55f, W * .94f, top, W};
+            stripe(s0, s1, 0, 1, 0, .3f, blue);
+            for (int j = 0; j < 4; j++) stripe(s0, s1, .04f + .25f * j, .18f + .25f * j, .75f, 1.4f, j & 1 ? amber : lit(0xff7a1a));
+            b.quad({L, -W * .86f, 16}, {L, W * .86f, 16}, {L, W, nose}, {L, -W, nose}, {1, 0, 0}, hull);
+            pair(L + 1.5f, W * .4f, 40, W * .82f, 66, white);
             b.layer = 1;
-            for (int j = 0; j < 7; j++) b.quad({L + 1.5f, -W + 14 + j * 52.f, 100}, {L + 1.5f, -W + 40 + j * 52.f, 100}, {L + 1.5f, -W + 58 + j * 52.f, 136}, {L + 1.5f, -W + 32 + j * 52.f, 136}, {1, 0, 0}, amber);
+            face(L + 1.5f, -W * .9f, nose - 26, W * .9f, nose - 10, amber);
             b.layer = 0;
-        } else if (look == LK_SERVER) {  // a rack as high as a house
-            obox(b, f, {-L, -W, 26}, {L, W, 64}, dark);
-            for (int j = 0; j < 4; j++) {
-                const float z0 = 64 + j * (H - 64) / 4, z1 = z0 + (H - 64) / 4 - 10, in = j == 3 ? 24 : 0;
-                obox(b, f, {-L + in, -W + in, z0}, {L - in, W - in, z1}, j & 1 ? hull : pale, j == 3 ? pale : dark, false);
-                b.layer = 1;
-                for (float e : {-1.f, 1.f}) for (int i = 0; i < 6; i++) if ((i * 5 + j * 3) % 7) side(e, -L + 34 + i * 64, z0 + 14, -L + 74 + i * 64, z0 + 30, (i + j) % 3 == 0 ? amber : (i + j) % 3 == 1 ? lime : blue, W - in + 1);
-                for (float e : {-1.f, 1.f}) for (int i = 0; i < 3; i++) face(e * (L - in + 1.5f), -W + 34 + i * 72.f, z0 + 14, -W + 84 + i * 72.f, z0 + 30, (i + j) & 1 ? amber : e < 0 ? red : white);
-                b.layer = 0;
-                obox(b, f, {-L + 30, -W + 30, z1}, {L - 30, W - 30, z1 + 10}, lime, 0, false);
-            }
-            obox(b, f, {-L * .5f, -8, H}, {-L * .5f + 16, 8, H + 110}, steel, red, false);
-            lamps(L, 32, 58); tail(L, 32, 58);
+        } else if (look == LK_SERVER) {  // a rack as high as a house, that leans into the wind
+            const Rib f0{-L, 14, W * .86f, 44, W, 64, W * .94f}, f1{L, 14, W * .8f, 40, W * .9f, 60, W * .8f};
+            loft(b, {f0, f1}, body);
+            const Rib r[3] = {{-L * .94f, 62, W * .88f, H * .5f, W * .94f, H, W * .66f}, {L * .5f, 62, W * .88f, H * .5f, W * .94f, H, W * .66f}, {L * .93f, 62, W * .74f, H * .42f, W * .74f, H * .66f, W * .5f}};
+            loft(b, {r[0], r[1], r[2]}, {hull, pale, dark, dark, dark}, glass);
+            for (int j = 0; j < 4; j++)  // rows of lamps
+                for (int i = 0; i < 3; i++) {
+                    const float u = .05f + .1f * float((j * 5 + i) % 3) + .3f * i, v = (j < 2 ? .22f + .4f * j : 1.12f + .42f * (j - 2));
+                    stripe(r[0], r[1], u, u + (i + j) % 3 * .06f + .1f, v, v + .17f, (i + j) % 3 == 0 ? amber : (i + j) % 3 == 1 ? lime : blue);
+                }
+            stripe(f0, f1, 0, 1, .55f, 1, pink); stripe(f0, f1, 0, 1, 0, .25f, blue);
+            b.layer = 1;
+            for (int j = 0; j < 3; j++) face(-L * .94f - 1.5f, -W * .6f, 90 + j * 56.f, W * .6f, 110 + j * 56.f, j & 1 ? amber : red);
+            b.layer = 0;
+            for (float e : {-1.f, 1.f}) b.quad({-L * .7f, e * 2, H}, {-L * .55f, e * 2, H}, {-L * .72f, e * 2, H + 100}, {-L * .76f, e * 2, H + 100}, {0, e, 0}, pink);  // a fin
+            pair(L + 1.5f, W * .3f, 24, W * .78f, 42, white); pair(-L - 1.5f, W * .3f, 30, W * .84f, 46, red);
         } else if (look == LK_ROLLER) {  // a tyre as high as a house, about its own middle. It rolls, see render.cpp
             const int N = 14;
             const float R = L;
+            auto Q = [&](int j, float r, float y) { const float a = 2 * float(M_PI) * j / N; return V3(cosf(a) * r, y, sinf(a) * r); };
             for (int j = 0; j < N; j++) {
-                const float a0 = 2 * float(M_PI) * j / N, a1 = 2 * float(M_PI) * (j + 1) / N, am = (a0 + a1) / 2;
-                auto Q = [&](float a, float r, float y) { return V3(cosf(a) * r, y, sinf(a) * r); };
-                b.quad(Q(a0, R, -W * .5f), Q(a1, R, -W * .5f), Q(a1, R, W * .5f), Q(a0, R, W * .5f), Q(am, 1, 0), j & 1 ? hull : dark);
+                const V3 am = Q(j, 1, 0) + Q(j + 1, 1, 0);
+                b.quad(Q(j, R, -W * .52f), Q(j + 1, R, -W * .52f), Q(j + 1, R, W * .52f), Q(j, R, W * .52f), am, j & 1 ? pale : dark);
                 for (float e : {-1.f, 1.f}) {
-                    b.quad(Q(a0, R, e * W * .5f), Q(a1, R, e * W * .5f), Q(a1, R * .82f, e * W), Q(a0, R * .82f, e * W), Q(am, 1, e), j & 1 ? lit(j % 4 == 1 ? 0xffa81f : 0xff4fa8) : pale);
-                    b.quad(Q(a0, R * .82f, e * W), Q(a1, R * .82f, e * W), Q(a1, R * .45f, e * W * .7f), Q(a0, R * .45f, e * W * .7f), {0, e, 0}, hull);
-                    b.tri(Q(a0, R * .45f, e * W * .7f), Q(a1, R * .45f, e * W * .7f), {0, e * W * 1.05f, 0}, {0, e, 0}, j % 7 ? blue : white);
+                    b.quad(Q(j, R, e * W * .52f), Q(j + 1, R, e * W * .52f), Q(j + 1, R * .74f, e * W), Q(j, R * .74f, e * W), am + V3(0, e * 1.6f, 0), j & 1 ? hull : lit(j % 4 ? 0xffa81f : 0xff4fa8));
+                    b.tri(Q(j, R * .74f, e * W), Q(j + 1, R * .74f, e * W), {0, e * W * .55f, 0}, {0, e, 0}, j % 7 == 0 ? white : j & 1 ? dark : blue);
                 }
             }
         } else if (look == LK_STRIDER) {  // a cabin on two rows of stilts
-            obox(b, f, {-L, -W, 190}, {L * .8f, W, H}, hull, pale);
-            b.quad({L * .8f, -W, 190}, {L * .8f, W, 190}, {L, W * .8f, 240}, {L, -W * .8f, 240}, {1, 0, -1}, dark);
-            b.quad({L * .8f, -W, H}, {L * .8f, W, H}, {L, W * .8f, 240}, {L, -W * .8f, 240}, {1, 0, 1}, pale);
+            const Rib r[4] = {{-L, 206, W * .7f, 236, W * .9f, H - 14, W * .62f}, {-L * .8f, 188, W * .84f, 236, W, H, W * .72f}, {L * .55f, 188, W * .84f, 236, W, H, W * .72f}, {L, 206, W * .6f, 226, W * .7f, 250, W * .5f}};
+            loft(b, {r[0], r[1], r[2], r[3]}, body, glass);
+            b.quad({-L * .8f, -W * .84f, 188}, {L * .55f, -W * .84f, 188}, {L * .55f, W * .84f, 188}, {-L * .8f, W * .84f, 188}, {0, 0, -1}, dark);
             for (float e : {-1.f, 1.f}) {
-                b.tri({L * .8f, e * W, 190}, {L * .8f, e * W, H}, {L, e * W * .8f, 240}, {0, e, 0}, hull);
-                for (float x : {-L * .82f, L * .5f}) {
-                    obox(b, f, {x - 26, e * (W - 36) - 26, 40}, {x + 26, e * (W - 36) + 26, 196}, steel, 0, false);
-                    obox(b, f, {x - 58, e * (W - 40) - 40, 4}, {x + 58, e * (W - 40) + 40, 44}, dark, amber, false);
-                }
+                for (float x : {-L * .66f, L * .46f}) stack(b, x, e * (W - 40), {{3, 58, 38}, {42, 26, 20}, {210, 24, 30}}, amber, steel, false);
                 b.layer = 1;
-                side(e, -L * .9f, 206, L * .7f, 222, lime, W + 1);
-                for (int j = 0; j < 4; j++) side(e, -L * .84f + j * L * .4f, 246, -L * .84f + j * L * .4f + 44, H - 26, j & 1 ? blue : amber, W + 1);
-                b.quad({-L * .9f, e * LEGROOM / BIG, 189}, {L * .7f, e * LEGROOM / BIG, 189}, {L * .7f, e * (LEGROOM / BIG - 18), 189}, {-L * .9f, e * (LEGROOM / BIG - 18), 189}, {0, 0, -1}, lime);  // how wide the way through is
+                b.quad({-L * .78f, e * LEGROOM / BIG, 187}, {L * .5f, e * LEGROOM / BIG, 187}, {L * .5f, e * (LEGROOM / BIG - 18), 187}, {-L * .78f, e * (LEGROOM / BIG - 18), 187}, {0, 0, -1}, lime);  // how wide the way through is
+                b.quad({-L - 2, 0, 232}, {-L - 2, 0, 254}, {-L - 2, e * 60, 284}, {-L - 2, e * 60, 262}, {-1, 0, 0}, lime);  // an arrow: under here
                 b.layer = 0;
             }
-            b.layer = 1;
-            face(-L - 1.5f, -W * .8f, 214, W * .8f, 236, red);
-            for (float e : {-1.f, 1.f}) b.quad({-L - 2, 0, 262}, {-L - 2, 0, 284}, {-L - 2, e * 60, 314}, {-L - 2, e * 60, 292}, {-1, 0, 0}, lime);  // an arrow: under here
-            b.layer = 0;
+            stripe(r[1], r[2], 0, 1, .74f, 1, lime); stripe(r[2], r[3], 0, 1, .7f, 1, lime);
+            for (int j = 0; j < 3; j++) stripe(r[1], r[2], .06f + .32f * j, .28f + .32f * j, 1.3f, 1.78f, j & 1 ? blue : amber);
+            pair(-L - 1.5f, W * .3f, 212, W * .74f, 228, red); pair(L + 1.5f, W * .2f, 212, W * .6f, 226, white);
         } else if (look == LK_SWARM) {  // a dart with two fins
             const V3 nose(L, 0, 30), tail(-L, 0, 34), top(-L * .3f, 0, H);
             for (float e : {-1.f, 1.f}) {
@@ -1029,13 +1073,11 @@ struct Builder {
                 b.layer = 0;
             }
         } else {  // a small one, with a beam that holds what it brings
-            obox(b, f, {-L, -W, 26}, {L * .6f, W, H}, hull, pale);
-            b.quad({L * .6f, -W, H}, {L * .6f, W, H}, {L, W * .8f, 60}, {L, -W * .8f, 60}, {1, 0, 1}, pale);
-            b.quad({L, -W * .8f, 26}, {L, W * .8f, 26}, {L, W * .8f, 60}, {L, -W * .8f, 60}, {1, 0, 0}, dark);
-            for (float e : {-1.f, 1.f}) { b.quad({L * .6f, e * W, 26}, {L, e * W * .8f, 26}, {L, e * W * .8f, 60}, {L * .6f, e * W, H}, {0, e, 0}, hull); b.layer = 1; side(e, -L, 56, L * .55f, 68, amber, W + 1); side(e, -L * .7f, 82, L * .2f, H - 14, lit(0xff4fa8), W + 1); b.layer = 0; }
-            lamps(L, 34, 54); tail(L, 34, 60);
+            const Rib r[3] = {{-L, 14, W * .8f, 52, W, H - 26, W * .66f}, {L * .1f, 14, W * .8f, 52, W, H, W * .6f}, {L, 14, W * .6f, 44, W * .74f, 60, W * .5f}};
+            loft(b, {r[0], r[1], r[2]}, body, glass);
+            stripe(r[0], r[1], 0, 1, .74f, 1, amber); stripe(r[1], r[2], 0, 1, .74f, 1, amber); stripe(r[0], r[1], .15f, .95f, 1.35f, 1.8f, pink); stripe(r[0], r[1], 0, 1, 0, .2f, blue);
+            pair(L + 1.5f, W * .2f, 26, W * .6f, 42, white); pair(-L - 1.5f, W * .3f, 32, W * .84f, 50, red);
             for (float e : {-1.f, 1.f}) b.quad({-L, e * 26 - 4, 84}, {-L, e * 26 + 4, 84}, {-350, e * 8 + 3, 84}, {-350, e * 8 - 3, 84}, {0, 0, 1}, white);
-            obox(b, f, {-L - 16, -36, 70}, {-L, 36, 98}, amber);
         }
         return w.pack.add(b, b.end());
     }
@@ -1044,7 +1086,7 @@ struct Builder {
         const Frame f{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
         b.begin(1);
         if (z.kind == HZ_ROTOR) {  // a hub, and three arms with a weight at the end of each
-            const int N = 10;
+            const int N = 8;
             auto Q = [&](int j, float r, float h) { const float a = 2 * float(M_PI) * j / N; return V3(cosf(a) * r, sinf(a) * r, h); };
             const float R = z.len, H = z.h;
             for (int j = 0; j < N; j++) {
@@ -1064,8 +1106,8 @@ struct Builder {
                 b.quad(g.at(R * .7f, -9, H - 12), g.at(z.w - 112, -9, H - 12), g.at(z.w - 112, 9, H - 12), g.at(R * .7f, 9, H - 12), {0, 0, 1}, lit(0xff4fa8));
                 for (float e : {-1.f, 1.f}) {
                     const float q = e * (A * .8f + 1.5f);
-                    for (int i = 0; i < 5; i++) {  // warning stripes along it
-                        const float x0 = R + 20 + (z.w - R - 160) * i / 5, x1 = x0 + (z.w - R - 160) * .11f;
+                    for (int i = 0; i < 3; i++) {  // warning stripes along it
+                        const float x0 = R + 20 + (z.w - R - 160) * i / 3, x1 = x0 + (z.w - R - 160) * .18f;
                         b.quad(g.at(x0, q, 34), g.at(x1, q, 34), g.at(x1 + 24, q, H - 22), g.at(x0 + 24, q, H - 22), y * e, lit(i & 1 ? 0xffd21f : 0xff7a1a));
                     }
                     b.quad(g.at(z.w - 100, e * (A * 1.5f + 1.5f), 40), g.at(z.w - 10, e * (A * 1.5f + 1.5f), 40), g.at(z.w - 10, e * (A * 1.5f + 1.5f), H - 12), g.at(z.w - 100, e * (A * 1.5f + 1.5f), H - 12), y * e, lit(0xff3a4a));
@@ -1367,12 +1409,13 @@ struct Builder {
                 if (!roof(k, 700)) continue;
                 board(o, x, k.u, in, 330, 130, light);
                 for (int e = 0; e < 3; e++) arrow(o + x * (e * 200.f - 200) + in * 5.f, x, k.u, in, 100, (e + j) % 3 == 2 ? 0xffffff : light);
-                // On two posts, on arms that the wall carries
-                for (float e : {-240.f, 240.f}) {
-                    const Frame g{P(k, 0, h) + k.f * e, k.f, k.r, k.u};
-                    const float post = lat + s * 34 + (e < 0 ? 0 : 0);
-                    obox(b, g, {-12, fminf(post - 12, post + 12), 30}, {12, fmaxf(post - 12, post + 12), 300}, rgba(0x241e54), 0, false);
-                    obox(b, g, {-9, fminf(lat - s * 80, post), 40}, {9, fmaxf(lat - s * 80, post), 60}, rgba(0x241e54));
+                // On two posts behind it, on arms that the wall carries
+                for (float e : {-220.f, 220.f}) {
+                    const V3 foot = o + x * e - in * 30.f - k.u * 262.f;
+                    const Frame g{foot, x, cross(k.u, x), k.u};
+                    obox(b, g, {-11, -11, 30}, {11, 11, 330}, rgba(0x241e54), 0, false);
+                    const float to = 76 + s * dot(foot - P(k, lat, h), k.r);  // as far as the wall
+                    obox(b, {foot - k.r * (s * to * .5f), k.f, k.r, k.u}, {-9, -to * .5f, 40}, {9, to * .5f, 60}, rgba(0x241e54));
                 }
             }
             // Arrows on the road that lead over to the outside, from where to turn in
@@ -1399,7 +1442,7 @@ struct Builder {
                 obox(b, f, {-29, e * Y - 7, 40}, {29, e * Y + 7, H - 60}, lit(light));
             }
             obox(b, f, {-22, -Y - 40, H - 40}, {22, Y + 40, H}, rgba(CONCRETE));
-            const V3 o = f.at(-30, 0, H - 250), x = f.r, z = f.u, in = -f.f;
+            const V3 o = f.at(-40, 0, H - 250), x = f.r, z = f.u, in = -f.f;
             board(o, x, z, in, 560, 235, light);
             const float d = q.side;
             b.layer = 2;
@@ -1652,36 +1695,40 @@ struct Builder {
         const uint32_t hull = rgba(mix(0x2a245c, th.cold, .15f)), pale = rgba(0x4a4488), dark = rgba(0x1a1640), a = lit(left), c = lit(right), e0 = lit(th.accent), white = lit(0xf2fcff);
         b.out.clear();
         b.begin(1);
-        auto wheel = [&](V3 o, V3 x, V3 y, V3 axis, float r0, float r1, float thick, int N, uint32_t face, uint32_t rim) {  // a ring with depth
-            for (int j = 0; j < N; j++) {
-                const float a0 = 2 * float(M_PI) * j / N, a1 = 2 * float(M_PI) * (j + 1) / N;
-                auto Q = [&](float an, float r, float d) { return o + x * (cosf(an) * r) + y * (sinf(an) * r) + axis * d; };
-                const V3 out = x * cosf((a0 + a1) / 2) + y * sinf((a0 + a1) / 2);
-                for (float s : {-1.f, 1.f}) b.quad(Q(a0, r0, s * thick), Q(a1, r0, s * thick), Q(a1, r1, s * thick), Q(a0, r1, s * thick), axis * s, face);
-                b.quad(Q(a0, r1, -thick), Q(a1, r1, -thick), Q(a1, r1, thick), Q(a0, r1, thick), out, rim);
-                if (r0 > 0) b.quad(Q(a0, r0, -thick), Q(a1, r0, -thick), Q(a1, r0, thick), Q(a0, r0, thick), -out, rim);
-            }
-        };
+        auto stack = [&](float x, float y, std::initializer_list<Slab> q, uint32_t side, uint32_t top) { ::stack(b, x, y, q, side, top); };
         switch (kind) {
         case PR_DRONE:  // four rotors round one eye
-            obox(b, f, {-80, -80, -34}, {80, 80, 34}, hull, pale);
-            obox(b, f, {80, -44, -24}, {112, 44, 20}, dark);
-            b.layer = 1; b.quad({113, -26, -14}, {113, 26, -14}, {113, 26, 12}, {113, -26, 12}, {1, 0, 0}, lit(0xff3a4a)); b.layer = 0;
+            loft(b, {{-96, -24, 40, 4, 62, 26, 34}, {10, -34, 66, 0, 92, 40, 50}, {112, -20, 34, -2, 48, 16, 26}}, {dark, hull, pale, dark, dark}, e0);
+            b.layer = 1; b.quad({113.5f, -26, -14}, {113.5f, 26, -14}, {113.5f, 26, 6}, {113.5f, -26, 6}, {1, 0, 0}, lit(0xff3a4a)); b.layer = 0;
             for (float x : {-1.f, 1.f}) for (float y : {-1.f, 1.f}) {
-                obox(b, {{x * 70, y * 70, 0}, norm(V3(x, y, 0)), norm(V3(-y, x, 0)), {0, 0, 1}}, {0, -10, -8}, {120, 10, 8}, pale);
-                wheel({x * 170, y * 170, 14}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 62, 84, 9, 10, x > 0 ? a : c, dark);
+                const V3 o(x * 170, y * 170, 14), w = norm(V3(-y, x, 0)) * 13, d = norm(V3(x, y, 0)) * 74, root(x * 30, y * 50, 8);
+                for (float s : {-1.f, 1.f}) {
+                    b.quad(root - w, root + w, o - d + w, o - d - w, {0, 0, s}, pale);
+                    for (int j = 0; j < 6; j++) {
+                        auto Q = [&](int i, float r) { const float an = 1.0472f * float(i); return o + V3(cosf(an) * r, sinf(an) * r, 0); };
+                        b.quad(Q(j, 58), Q(j + 1, 58), Q(j + 1, 88), Q(j, 88), {0, 0, s}, x > 0 ? a : c);
+                    }
+                }
             }
             break;
         case PR_HAULER: {  // a freighter: a long spine with containers under it, and a bridge at the bow
-            obox(b, f, {-900, -70, 60}, {760, 70, 170}, hull, pale);
-            for (int j = 0; j < 5; j++) for (float s : {-1.f, 1.f}) obox(b, f, {-800 + j * 290.f, fminf(s * 80, s * 290), -120}, {-540 + j * 290.f, fmaxf(s * 80, s * 290), 110}, (j + (s > 0)) % 3 ? hull : rgba(mix(0x3a3278, th.accent, .25f)), pale);
-            obox(b, f, {640, -210, -60}, {980, 210, 230}, pale, hull);
+            const uint32_t cargo = rgba(mix(0x3a3278, th.accent, .25f));
+            loft(b, {{-1040, 20, 130, 80, 230, 170, 110}, {-820, 40, 90, 90, 150, 190, 90}, {640, 40, 90, 90, 150, 190, 90}}, {dark, hull, pale, dark, dark});
+            const Rib r[3] = {{600, -60, 170, 70, 240, 240, 150}, {800, -70, 170, 60, 240, 230, 150}, {1060, -10, 60, 30, 90, 70, 50}};
+            loft(b, {r[0], r[1], r[2]}, {dark, hull, pale, dark, dark}, white);
             b.layer = 1;
-            b.quad({981, -180, 110}, {981, 180, 110}, {981, 180, 180}, {981, -180, 180}, {1, 0, 0}, white);
-            for (float s : {-1.f, 1.f}) { b.quad({-880, s * 291, -10}, {620, s * 291, -10}, {620, s * 291, 14}, {-880, s * 291, 14}, {0, s, 0}, s < 0 ? a : c); b.quad({660, s * 211, 100}, {940, s * 211, 100}, {940, s * 211, 150}, {660, s * 211, 150}, {0, s, 0}, e0); }
-            for (int j = 0; j < 5; j++) b.quad({-770 + j * 290.f, -270, -121}, {-570 + j * 290.f, -270, -121}, {-570 + j * 290.f, 270, -121}, {-770 + j * 290.f, 270, -121}, {0, 0, -1}, lit(mix(th.accent, CONCRETE, j & 1 ? .3f : .6f)));
+            band(b, r[0], r[1], 0, 1, .7f, 1, e0); band(b, r[1], r[2], 0, 1, .7f, 1, e0);
+            for (float s : {-1.f, 1.f}) b.quad({-1041.5f, s * 130 - 60, 60}, {-1041.5f, s * 130 + 60, 60}, {-1041.5f, s * 110 + 50, 120}, {-1041.5f, s * 110 - 50, 120}, {-1, 0, 0}, lit(0x9fe8ff));
             b.layer = 0;
-            for (float s : {-1.f, 1.f}) { obox(b, f, {-1060, s * 170 - 70, 20}, {-860, s * 170 + 70, 160}, dark); b.layer = 1; b.quad({-1061, s * 170 - 54, 36}, {-1061, s * 170 + 54, 36}, {-1061, s * 170 + 54, 144}, {-1061, s * 170 - 54, 144}, {-1, 0, 0}, lit(0x9fe8ff)); b.layer = 0; }
+            for (int j = 0; j < 4; j++) {
+                const float x = -790 + j * 340.f;
+                const Rib p{x, -120, 230, -60, 280, 60, 280}, q{x + 300, -120, 230, -60, 280, 60, 280};
+                loft(b, {p, q}, {dark, j % 3 ? hull : cargo, pale, dark, dark});
+                b.layer = 1;
+                band(b, p, q, .06f, .94f, 1.4f, 1.6f, j & 1 ? c : a);
+                b.quad({x + 30, -180, -121}, {x + 270, -180, -121}, {x + 270, 180, -121}, {x + 30, 180, -121}, {0, 0, -1}, lit(mix(th.accent, CONCRETE, j & 1 ? .3f : .6f)));
+                b.layer = 0;
+            }
             break;
         }
         case PR_RAY: {  // a glider that beats its wings: its height is drawn in and out
@@ -1698,7 +1745,7 @@ struct Builder {
             break;
         }
         case PR_SHARD:  // a cube that has come apart, and turns
-            for (int j = 0; j < 8; j++) {
+            for (int j = 1; j < 7; j++) {
                 const V3 d(j & 1 ? 1 : -1, j & 2 ? 1 : -1, j & 4 ? 1 : -1);
                 const float gap = 130 + 40.f * (j * 5 % 3), s = 84 + 14.f * (j * 3 % 4);
                 obox(b, {d * gap, f.f, f.r, f.u}, {-s, -s, -s}, {s, s, s}, j % 3 ? hull : dark, j % 3 == 0 ? e0 : pale);
@@ -1707,45 +1754,61 @@ struct Builder {
             break;
         case PR_ROBOT:  // a giant of the works. It stands with its feet at 0
             for (float s : {-1.f, 1.f}) {
-                obox(b, f, {-150, s * 210 - 110, 0}, {210, s * 210 + 110, 90}, dark, pale);
-                obox(b, f, {-60, s * 210 - 60, 90}, {60, s * 210 + 60, 460}, hull);
-                obox(b, f, {-80, s * 210 - 80, 430}, {90, s * 210 + 80, 530}, pale, dark);
-                obox(b, f, {-66, s * 190 - 66, 530}, {66, s * 190 + 66, 860}, hull);
-                b.layer = 1; b.quad({92, s * 210 - 50, 455}, {92, s * 210 + 50, 455}, {92, s * 210 + 50, 505}, {92, s * 210 - 50, 505}, {1, 0, 0}, s < 0 ? a : c); b.layer = 0;
+                stack(30, s * 210, {{0, 190, 116}, {60, 180, 106}, {120, 70, 62}}, dark, pale);
+                stack(0, s * 206, {{110, 62, 56}, {400, 84, 74}, {500, 96, 84}, {560, 66, 66}, {860, 86, 82}}, hull, pale);
+                b.layer = 1; b.quad({93, s * 206 - 50, 412}, {93, s * 206 + 50, 412}, {98, s * 206 + 56, 492}, {98, s * 206 - 56, 492}, {1, 0, 0}, s < 0 ? a : c); b.layer = 0;
             }
-            obox(b, f, {-130, -300, 840}, {130, 300, 990}, dark, pale);
-            obox(b, f, {-90, -150, 990}, {90, 150, 1080}, pale);
-            obox(b, f, {-190, -390, 1080}, {190, 390, 1560}, hull, pale);
-            obox(b, f, {-120, -140, 1560}, {150, 140, 1790}, pale, hull);
-            obox(b, f, {-14, 100, 1790}, {14, 128, 1990}, dark, lit(0xff3a4a));
-            wheel({192, 0, 1320}, {0, 1, 0}, {0, 0, 1}, {1, 0, 0}, 84, 124, 8, 12, e0, white);
+            stack(0, 0, {{830, 120, 270}, {940, 140, 310}, {1010, 90, 160}, {1090, 100, 180}}, dark, pale);
+            stack(0, 0, {{1070, 120, 210}, {1380, 200, 400}, {1500, 180, 390}, {1580, 100, 200}}, hull, pale);
+            stack(20, 0, {{1580, 80, 80}, {1660, 130, 140}, {1740, 125, 132}, {1810, 80, 90}}, pale, hull);
             b.layer = 1;
-            b.quad({151, -110, 1650}, {151, 110, 1650}, {151, 110, 1712}, {151, -110, 1712}, {1, 0, 0}, white);
-            for (float s : {-1.f, 1.f}) { b.quad({191, s * 370, 1110}, {191, s * 330, 1110}, {191, s * 330, 1530}, {191, s * 370, 1530}, {1, 0, 0}, s < 0 ? a : c); b.quad({-191, s * 370, 1110}, {-191, s * 330, 1110}, {-191, s * 330, 1530}, {-191, s * 370, 1530}, {-1, 0, 0}, s < 0 ? a : c); }
+            b.quad({152, -118, 1668}, {152, 118, 1668}, {147, 112, 1728}, {147, -112, 1728}, {1, 0, 0}, white);
+            for (float s : {-1.f, 1.f}) {  // light down its sides, and a ring of it on the chest
+                for (float q : {-1.f, 1.f}) b.quad({q * 136, s * 150, 1100}, {q * 136, s * 190, 1100}, {q * 201, s * 350, 1380}, {q * 201, s * 300, 1380}, {q, 0, -.2f}, s < 0 ? a : c);
+                b.quad({202, s * 90, 1390}, {202, s * 120, 1390}, {184, s * 90, 1490}, {184, s * 64, 1490}, {1, 0, .2f}, e0);
+            }
+            b.quad({202, -120, 1384}, {202, 120, 1384}, {198, 116, 1408}, {198, -116, 1408}, {1, 0, .2f}, e0);
+            b.tri({-10, 96, 1800}, {14, 112, 1800}, {0, 128, 1990}, {0, 1, 0}, lit(0xff3a4a)); b.tri({-10, 96, 1800}, {14, 112, 1800}, {0, 128, 1990}, {0, -1, 0}, lit(0xff3a4a));
             b.layer = 0;
             break;
         case PR_ARMS:  // its arms, about the axis through both shoulders
-            obox(b, f, {-70, -400, -70}, {70, 400, 70}, dark);
-            for (float s : {-1.f, 1.f}) {
-                obox(b, f, {-100, s * 480 - 90, -110}, {100, s * 480 + 90, 110}, pale, s < 0 ? a : c);
-                obox(b, f, {-56, s * 490 - 56, -480}, {56, s * 490 + 56, -100}, hull);
+                        for (float s : {-1.f, 1.f}) {
+                stack(0, s * 480, {{-130, 60, 60}, {-20, 116, 100}, {110, 84, 76}}, pale, s < 0 ? a : c);
+                stack(0, s * 490, {{-480, 50, 50}, {-100, 66, 66}}, hull, hull);
                 obox(b, f, {-70, s * 490 - 70, -560}, {400, s * 490 + 70, -440}, pale, hull);
                 obox(b, f, {400, s * 490 - 30, -600}, {560, s * 490 + 30, -400}, s < 0 ? a : c);  // a baton of light in each hand
             }
             break;
         case PR_GEAR: {  // it turns about x
             const int N = 12;
-            const V3 X(1, 0, 0), Y(0, 1, 0), Z(0, 0, 1);
-            wheel({0, 0, 0}, Y, Z, X, 520, 800, 90, 24, hull, dark);
-            wheel({0, 0, 0}, Y, Z, X, 60, 190, 130, 10, pale, e0);
+            const V3 X(1, 0, 0);
+            auto Q = [&](float an, float r, float x) { return V3(x, cosf(an) * r, sinf(an) * r); };
+            const float step = 2 * float(M_PI) / N;
             for (int j = 0; j < N; j++) {
-                const float an = 2 * float(M_PI) * j / N;
-                const Frame g{{0, 0, 0}, X, Y * cosf(an) + Z * sinf(an), Z * cosf(an) - Y * sinf(an)};
-                obox(b, g, {-90, 790, -95}, {90, 960, 95}, j & 1 ? pale : hull, 0);
-                if (j % 3 == 0) obox(b, g, {-50, 180, -46}, {50, 530, 46}, pale);
-                b.layer = 1;
-                for (float s : {-1.f, 1.f}) b.quad(g.at(s * 92, 600, -60), g.at(s * 92, 600, 60), g.at(s * 92, 720, 60), g.at(s * 92, 720, -60), X * s, j & 1 ? a : c);
-                b.layer = 0;
+                const float a0 = step * j, a1 = a0 + step, u0 = a0 + step * .2f, u1 = a1 - step * .2f, v0 = a0 + step * .32f, v1 = a1 - step * .32f;
+                const V3 out = Q(a0 + step * .5f, 1, 0);
+                const uint32_t body = j & 1 ? pale : hull;
+                for (float s : {-1.f, 1.f}) {
+                    b.quad(Q(a0, 540, s * 90), Q(a1, 540, s * 90), Q(a1, 800, s * 90), Q(a0, 800, s * 90), X * s, hull);
+                    b.quad(Q(u0, 770, s * 90), Q(u1, 770, s * 90), Q(v1, 965, s * 70), Q(v0, 965, s * 70), X * s, body);
+                    if (j % 2 == (s > 0)) { b.layer = 1; b.quad(Q(a0 + .06f, 600, s * 92), Q(a1 - .06f, 600, s * 92), Q(a1 - .06f, 690, s * 92), Q(a0 + .06f, 690, s * 92), X * s, j & 2 ? a : c); b.layer = 0; }
+                }
+                b.quad(Q(a0, 800, -90), Q(a1, 800, -90), Q(a1, 800, 90), Q(a0, 800, 90), out, dark);
+                b.quad(Q(a0, 540, -90), Q(a1, 540, -90), Q(a1, 540, 90), Q(a0, 540, 90), -out, dark);
+                b.quad(Q(v0, 965, -70), Q(v1, 965, -70), Q(v1, 965, 70), Q(v0, 965, 70), out, body);
+                b.quad(Q(u0, 780, -90), Q(v0, 965, -70), Q(v0, 965, 70), Q(u0, 780, 90), Q(a0 - .6f, 1, 0), dark);
+                b.quad(Q(u1, 780, -90), Q(v1, 965, -70), Q(v1, 965, 70), Q(u1, 780, 90), Q(a1 + .6f, 1, 0), dark);
+            }
+            for (int j = 0; j < 6; j++) {
+                const float a0 = 1.0472f * float(j), a1 = a0 + 1.0472f;
+                for (float s : {-1.f, 1.f}) b.tri({s * 150, 0, 0}, Q(a0, 190, s * 110), Q(a1, 190, s * 110), X * s, j & 1 ? pale : e0);
+                b.quad(Q(a0, 190, -110), Q(a1, 190, -110), Q(a1, 190, 110), Q(a0, 190, 110), Q(a0 + .52f, 1, 0), dark);
+                if (j & 1) continue;
+                const V3 w = Q(a0 + 1.5708f, 56, 0);
+                for (float s : {-1.f, 1.f}) {  // a spoke
+                    b.quad(Q(a0, 160, s * 60) - w, Q(a0, 160, s * 60) + w, Q(a0, 570, s * 60) + w, Q(a0, 570, s * 60) - w, X * s, pale);
+                    b.quad(Q(a0, 160, -60) + w * s, Q(a0, 160, 60) + w * s, Q(a0, 570, 60) + w * s, Q(a0, 570, -60) + w * s, w * s, hull);
+                }
             }
             break;
         }

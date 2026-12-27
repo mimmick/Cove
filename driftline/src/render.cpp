@@ -551,6 +551,15 @@ void lightPane(V3 a, V3 ua, V3 b, V3 ub, float low, float high, uint32_t rgb, fl
     dquad(a + ua * low, b + ub * low, b + ub * high, a + ua * high, rgba(rgb, int(bottom * ka)), rgba(rgb, int(bottom * kb)), rgba(rgb, int(top * kb)), rgba(rgb, int(top * ka)));
 }
 // A flat ring between two fractions of an ellipse
+// A warning sign that turns to face the eye: a triangle with a rim and an exclamation mark
+void warning(V3 at, V3 up, float z, uint32_t rim, uint32_t face, uint32_t mark, int alpha, const Camera& cam) {
+    const V3 x = norm(cross(at - cam.pos, up)), n = norm(cam.pos - at) * 3;
+    auto P = [&](float a, float b, int layer) { return at + x * (a * z) + up * (b * z) + n * float(layer); };
+    auto three = [&](float k, int layer, uint32_t c) { dtri(P(0, 1.1f * k, layer), P(-1 * k, -.62f * k, layer), P(k, -.62f * k, layer), rgba(c, alpha)); };
+    three(1.16f, 0, C_INK); three(1, 1, rim); three(.74f, 2, face);
+    dquad(P(-.11f, .5f, 3), P(.11f, .5f, 3), P(.06f, -.1f, 3), P(-.06f, -.1f, 3), rgba(mark, alpha));
+    dquad(P(-.09f, -.2f, 3), P(.09f, -.2f, 3), P(.09f, -.37f, 3), P(-.09f, -.37f, 3), rgba(mark, alpha));
+}
 void band(V3 o, V3 ax, V3 ay, float in, float out, int n, uint32_t c) {
     if (!room(2 * n, 6 * n)) return;
     const float cs = cosf(2 * float(M_PI) / n), sn = sinf(2 * float(M_PI) / n);
@@ -1433,7 +1442,10 @@ void gfx::scene(const Scene& sc) {
                 }
                 break;
             case HZ_WORM: glow(low, d.rot.f * 170, d.rot.r * 170, 8, 0x5dff6a, 80); break;
-            case HZ_TROJAN: glow(low, d.rot.f * 95, d.rot.r * 95, 8, beat % 7 ? boxHue(sc.time, int(n)) : 0xff3a4a, 90); break;
+            case HZ_TROJAN:
+                glow(low, d.rot.f * 95, d.rot.r * 95, 8, beat % 7 ? boxHue(sc.time, int(n)) : 0xff3a4a, 90);
+                warning(d.pos + d.rot.u * (186 + 8 * sinf(sc.time * 3 + n)), d.rot.u, clampf(away * .02f, 42, 80), 0xff2a3c, C_YELLOW, C_INK, int(245 * arrive(away, sc.views > 1 ? 4500 : 7000)), cam);
+                break;
             case HZ_POPUP:  // its slot lights up before it comes
                 if (d.h < 0) { const float on = beat & 1 ? 1 : .35f; glow(low, d.rot.f * 210, d.rot.r * (z.w * 1.25f), 12, 0xff3a4a, int(230 * on)); }
                 for (float e : {-1.f, 1.f}) { const V3 p = low + d.rot.f * (e * 30), w = d.rot.r * z.w, h = d.rot.f * 5; dquad(p - w - h, p + w - h, p + w + h, p - w + h, rgba(0xff3a4a, d.h ? 255 : 110)); }
@@ -1476,6 +1488,10 @@ void gfx::scene(const Scene& sc) {
                     }
                 }
                 glow(t.surface(k, z.lat) + k.u * 9, k.f * (z.len * .75f), k.r * (z.w * 1.3f), 10, 0x5dff6a, int(90 * fmaxf(d.h, 0)));
+                // Its sign: small and dark while it sleeps, yellow and blinking for the last second before it breaks up, red while it is broken
+                const bool on = d.h > .05f, soon = !on && race.danger(z, s.clock + 1.1f).h > 0, lit = soon && fmodf(s.clock * 5, 1) < .6f;
+                const float size = clampf(away * .026f, 62, 120) * (on ? 1.15f + .06f * sinf(s.clock * 14) : soon ? 1.05f : .8f);
+                warning(t.surface(k, z.lat) + k.u * (190 + size * .7f), k.u, size, on ? 0xffffff : soon ? C_YELLOW : 0x6a6494, on ? 0xe8182c : lit ? C_YELLOW : 0x1c1838, on ? 0xffffff : lit ? C_INK : soon ? C_YELLOW : 0x6a6494, int((on || soon ? 250 : 150) * arrive(away, sc.views > 1 ? 4500 : 7000)), cam);
                 break;
             }
             default: break;
@@ -1542,14 +1558,15 @@ void gfx::scene(const Scene& sc) {
             continue;
         }
         if (q.boom) {
-            // The cone of air round a car that breaks through, in cubes: three rings, each wider and further back than the last.
+            // The cone of air round a car that breaks through, as rings and a few cubes: three rings, each wider and further back than the last.
             // Every cube keeps to a grid, so the cone grows in steps
             const float k = q.t / Shock::LIFE, go = 1 - (1 - k) * (1 - k) * (1 - k), cell = q.size * .05f;
             const V3 x = norm(cross(V3(0, 0, 1), q.n)), y = cross(q.n, x);
             for (int ring = 0; ring < 3; ring++) {
-                const int n = 16 + ring * 6;
+                const int n = 4 + ring * 2;
                 const float r = 40 + q.size * go * (.45f + .3f * ring), back = q.size * (ring * .32f * (.4f + go) - .1f), z = cell * (1.1f - .12f * ring) * fminf(1, (1 - k) * 1.8f);
-                const uint32_t c = rgba(ring == 0 ? C_WHITE : ring == 1 ? mix(q.color, 0xffffff, .45f) : q.color, int(255 * fminf(1, (1 - k) * 2.2f)));
+                const uint32_t c = rgba(ring == 0 ? C_WHITE : ring == 1 ? mix(q.color, 0xffffff, .45f) : q.color, int(120 * fminf(1, (1 - k) * 2.2f)));
+                band(q.at - q.n * back, x * r, y * r, 1 - .1f * (1 - k), 1, 12, rgba(q.color, int(90 * (1 - k))));
                 for (int j = 0; j < n; j++) {
                     const float w = (j + .5f * (ring & 1)) * 2 * float(M_PI) / n, loose = r * (1 + .10f * float((j * 7 + ring * 3) % 5 - 2) * k);
                     cube(q.at - q.n * back + x * (floorf(cosf(w) * loose / cell + .5f) * cell) + y * (floorf(sinf(w) * loose / cell + .5f) * cell), z, c, cam);

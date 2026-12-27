@@ -97,6 +97,10 @@ public:
     float dataWait[Track::MAX_DATA] = {};  // and each module
     float lure[64] = {};          // and each trojan
     Bot bots[MAX_CARS];
+    // The bots drive in two or three packs, the first of them the smallest, some seconds apart. Dealt out for every race
+    static constexpr int PACKS = 3;
+    struct Pack { int size = 0; float gap = 0, at = 0; } pack[PACKS];  // gap: seconds behind the one ahead. at: where its middle is
+    int packs = 0, odd = 0;       // odd: turns the packs' choice of ways
     // The rivals adapt to the player, by a little: from -1 for somebody who has trouble keeping up to 1 for somebody who
     // is always far in front. What earlier races told, and what this one does
     float level = 0, mood = 0;
@@ -135,6 +139,9 @@ private:
     void places();
     void read();                  // how the best of the players is doing
     void field();                 // who drives how well
+    void split();                 // who drives in which pack
+    void herd();                  // where the packs are
+    float rein(int i, float& off) const;  // how much faster or slower a bot has to go to stay in its place
     ItemKind draw(int i, uint8_t& n);  // and how many of it
     // Bots race round the players, by a little: from 0 to 1 for how far one is behind the best of them, and down
     // to -1 for how far ahead. Within sight of each other everybody drives as they are

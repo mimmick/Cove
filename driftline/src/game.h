@@ -88,6 +88,7 @@ private:
     void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
     void shock(V3 at, V3 n, float size, uint32_t color);
     void emit(V3 p, V3 v, float size, float life, uint32_t c);
+    void spark(V3 p, V3 v, float size, float life, uint32_t c, V3 dash);
     void over();
     void camera(Player& p, const Snapshot& s, float dt);
     void flight(Camera& cam, float t) const;       // over the track, for the menu and before a race
@@ -137,6 +138,7 @@ private:
     Trail trails[MAX_CARS];
     Particle parts[MAX_PARTICLES] = {};
     int partNext = 0;
+    float partDue = 0;             // what is owed of the next voxel, see emit
     Shock shocks[MAX_SHOCKS];
     int shockNext = 0;
     Sway sway[MAX_CARS];

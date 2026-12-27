@@ -171,8 +171,6 @@ struct Theme {
     uint32_t accent;
     uint8_t sky;              // 0 eclipse, 1 gate of light, 2 both, 3 a burning eclipse overhead
     uint8_t city;             // how much is built round the track, 0 to 3
-    int8_t key;               // for the music: semitones from A, and which progressions
-    uint8_t score;
 };
 struct TrackInfo { const char* name; const char* about; int stars; };
 extern const TrackInfo TRACKS[NUM_TRACKS];

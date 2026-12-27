@@ -1,6 +1,8 @@
 // Writes the music and every effect to WAV files, to listen to and to measure.
 #include "../src/audio.h"
+#include "../src/songs.h"
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <vector>
 static void wav(const char* f, const std::vector<float>& a) {
@@ -24,12 +26,27 @@ int main() {
     for (int s = 0; s < SFX_TOTAL; s++) { audio::play(Sfx(s)); go(1.1f); }
     wav("/tmp/shots/effects.wav", a);
     audio::volumes({.8f, .55f, 1, .65f});
-    a.clear(); audio::score(0, 0, 0, 0, 0); go(20); level("menu music");
-    const clock_t t = clock();
-    audio::score(3, 1, 1, 0, 0); audio::engine({.7f, 1, 0, 0, 0, 0, true}); go(24);
-    audio::engine({.8f, 1, 0, 1, 0, 2, true}); go(2); audio::play(SFX_KICK); audio::engine({1, 1, 1, 0, 0, 0, true}); go(3); audio::engine({1, 1, 1, 0, 1, 0, true}); go(2); audio::engine({.8f, 1, 0, 0, 0, 0, true});
-    audio::play(SFX_FINAL); audio::score(3, 1, 1, 1, 0); go(16);
-    printf("ok   costs %.1f%% of one core here\n", double(clock() - t) / CLOCKS_PER_SEC / 47 * 100);
-    level("race music");
+    std::vector<float> all;
+    float quiet = 9, loud = 0;
+    for (int s = 0; s < NUM_SONGS; s++) {  // each from the start to the last lap, with a boost on the way
+        for (const char* p : {SONGS[s].chords[0], SONGS[s].chords[1]}) if (strlen(p) != 16) printf("FAIL chords of %s\n", SONGS[s].name);
+        for (const char* p : SONGS[s].riff) if (strlen(p) != 32) printf("FAIL riff of %s\n", SONGS[s].name);
+        audio::Score c;
+        c.song = s;
+        a.clear();
+        audio::score(c); go(1);
+        a.clear();
+        const clock_t t = clock();
+        c.racing = 1; audio::score(c); go(40);
+        c.heat = 1; audio::score(c); go(3); c.heat = 0; c.front = 1; audio::score(c); go(12); c.urgent = 1; audio::score(c); go(15);
+        const float cost = float(clock() - t) / CLOCKS_PER_SEC / 70 * 100;
+        level(SONGS[s].name);
+        float sum = 0; for (float x : a) sum += x * x;
+        quiet = fminf(quiet, sqrtf(sum / a.size())); loud = fmaxf(loud, sqrtf(sum / a.size()));
+        if (cost > 3) printf("FAIL costs %.1f%% of one core\n", cost);
+        all.insert(all.end(), a.begin(), a.end());
+    }
+    printf("%s the loudest song is %.1f times the quietest\n", loud > quiet * 1.6f ? "FAIL" : "ok  ", loud / quiet);
+    a.clear(); all.swap(a);
     wav("/tmp/shots/music.wav", a);
 }

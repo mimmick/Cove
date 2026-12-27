@@ -85,6 +85,17 @@ int main(int argc, char** argv) {
             g.numPlayers = n; g.screen = SC_NONE; g.mode = M_MENU; g.start(M_SINGLE, 0); run(.1f);
             g.race.clock = -.5f; run(1);
         };
+        // Nobody meets their double
+        int twice = 0;
+        for (int r = 0; r < 60; r++) {
+            const int n = 1 + r % 4;
+            g.rng = 77 + r * 7919;
+            for (int p = 0; p < n; p++) { g.players[p] = Player(); g.players[p].in = true; g.players[p].body = uint8_t((r * 5 + p * 3) % NUM_BODIES); g.players[p].colour = uint8_t((r * 3 + p * 5) % NUM_COLOURS); }
+            cfg.v[S_BODY] = r % NUM_BODIES; cfg.v[S_COLOUR] = r % NUM_COLOURS;
+            g.numPlayers = n; g.leg = 0; g.screen = SC_NONE; g.mode = M_MENU; g.start(M_SINGLE, 0);
+            for (int a = 0; a < MAX_CARS; a++) for (int b = a + 1; b < MAX_CARS; b++) twice += (g.bodies[a] == g.bodies[b]) + (g.colours[a] == g.colours[b]);
+        }
+        check(!twice, "no two cars of a race share a vehicle or a colour (%d do)", twice);
         // Alone, with two gamepads
         race(0, 1); forget();
         axis(RT, 1, 11); axis(LX, .8f, 11); in();

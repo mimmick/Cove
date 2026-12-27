@@ -72,6 +72,7 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
         order[racer[i].place] = i;
         if (trial && i < n) { racer[i].item = IT_SURGE; racer[i].count = 3; }
     }
+    split();
     for (Shot& s : shots) s = Shot();
     for (float& w : cubeWait) w = 0;
     for (float& w : dataWait) w = 0;
@@ -98,6 +99,57 @@ void Race::field() {
     if (n > 4 && fit() > .8f) change(G_RIVAL, G_ACE);
     if (n > 4 && fit() < -.4f) change(G_RIVAL, G_FAIR);
     if (n > 4 && fit() < -.8f) change(G_ACE, G_RIVAL);
+}
+
+void Race::split() {
+    int who[MAX_CARS], n = 0;
+    float good[MAX_CARS];
+    for (int i = 0; i < cars; i++) if (!racer[i].human) { who[n++] = i; good[i] = bots[i].grade + float(rnd() % 100) * .013f; }
+    std::sort(who, who + n, [&](int a, int b) { return good[a] > good[b]; });
+    odd = int(rnd() % 10);
+    packs = n < 5 || trial ? 0 : n > 8 && rnd() % 10 < 7 ? 3 : 2;
+    for (Pack& p : pack) p = Pack();
+    if (!packs) return;
+    pack[0].size = packs == 3 ? 2 + int(rnd() % 3) : std::min(n / 2 - 1, 3 + int(rnd() % 3));
+    pack[1].size = packs == 3 ? (n - pack[0].size) / 2 : n - pack[0].size;
+    pack[2].size = n - pack[0].size - pack[1].size;
+    for (int j = 1; j < packs; j++) pack[j].gap = 4 + float(rnd() % 100) * .025f;
+    for (int i = 0; i < n; i++) bots[who[i]].pack = uint8_t(i < pack[0].size ? 0 : i < pack[0].size + pack[1].size ? 1 : 2);
+}
+
+void Race::herd() {
+    float at[PACKS][MAX_CARS];
+    int n[PACKS] = {};
+    for (int i = 0; i < cars; i++) if (!racer[i].human && !racer[i].done) { const int p = bots[i].pack; at[p][n[p]++] = physics::kart(i).progress; }
+    for (int p = 0; p < packs; p++) if (n[p]) { std::nth_element(at[p], at[p] + n[p] / 2, at[p] + n[p]); pack[p].at = at[p][n[p] / 2]; }
+    // Whoever has lost their own pack for good joins the one they are closest to, as long as the first stays the smallest
+    if (clock < 25 || ticks % 64) return;
+    for (int i = 0; i < cars; i++) {
+        Bot& b = bots[i];
+        if (racer[i].human || racer[i].done || b.away > 0) continue;
+        const float x = physics::kart(i).progress;
+        for (int to : {b.pack - 1, b.pack + 1})
+            if (to >= 0 && to < packs && fabsf(x - pack[to].at) < fabsf(x - pack[b.pack].at) * .8f && pack[b.pack].size > 2 && (to > 0 || (pack[0].size < 5 && pack[0].size + 1 < pack[1].size))) {
+                pack[b.pack].size--; pack[to].size++; b.pack = uint8_t(to); b.away = 6;
+                break;
+            }
+    }
+}
+
+float Race::rein(int i, float& off) const {
+    const Bot& b = bots[i];
+    if (!packs || racer[i].human) return 0;
+    const float second = CLASS_BASE[speedClass] * 1.12f * tempo;  // about how far a car gets in one
+    // Its place among its own: not too far in front of their middle, nor behind it
+    const float mine = (pack[b.pack].at - physics::kart(i).progress) / second, off0 = mine > .7f ? mine - .7f : mine < -.7f ? mine + .7f : 0;
+    float by = clampf(off0 * .09f, -.16f, .2f);
+    // And the place of its pack: the gap opens over the first half minute, as they sort themselves out
+    if (b.pack > 0) {
+        off *= .25f;  // whoever is in front of them sets their speed, and not so much the player
+        const float open = smooth(clampf((clock - 5) / 32, 0, 1)), late = (pack[b.pack - 1].at - pack[b.pack].at) / second - (pack[b.pack].gap + 2.1f) * open;
+        by += clampf(late * .05f, -.18f, .14f);
+    }
+    return by;
 }
 
 void Race::read() {
@@ -724,6 +776,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             else if (held > REV_SOME) { k.free = lerpf(.2f, .8f, (held - REV_SOME) / (REV_BEST - REV_SOME)); ev.add(FX_START, i, k.pos); }
         }
     }
+    if (ticks % 8 == 0) herd();
     for (int i = 0; i < cars; i++) {
         Racer& r = racer[i];
         Kart& k = physics::kart(i);
@@ -736,15 +789,18 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             // by enough to give the race away: least of all the aces, on Hard, or in the last lap
             static constexpr float EASE[3] = {1.5f, 1.2f, .7f};  // it is meant to be fun first: a player who falls back soon has company again
             const Bot& b = bots[i];
-            const float off = slack(i);
+            float off = slack(i);
+            const float held = rein(i, off);
             // Everybody has better and worse moments, so that places keep changing hands
             const float swing = .009f * sinf(clock * 2 * float(M_PI) / (34 + 2.5f * i) + i * 1.9f);
-            k.pace = EVEN[skill] * (b.pace() + swing) * (1 + fit() * (fit() > 0 ? .028f : .055f)) + off * (off > 0 ? .014f + .008f * b.grade : (.145f - .012f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .8f : 1));
+            k.pace = EVEN[skill] * (lerpf(b.pace(), .985f, packs ? .55f : 0) + swing) * (1 + held) * (1 + fit() * (fit() > 0 ? .028f : .055f)) + off * (off > 0 ? .014f + .008f * b.grade : (.145f - .012f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .8f : 1));
+            bots[i].held = held;
+            bots[i].away -= realDt;
             // And now and then a push down a straight
             nudge[i] -= realDt;
-            if (off > .5f && nudge[i] <= 0 && running && k.onGround && !k.drift && k.free <= 0 && k.slow <= 0 && k.spin <= 0 && k.at.cut < 0 && fabsf(track.road(k.at, 600).bend) < 1 / 5000.f) {
+            if ((off > .5f || held > .08f) && nudge[i] <= 0 && running && k.onGround && !k.drift && k.free <= 0 && k.slow <= 0 && k.spin <= 0 && k.at.cut < 0 && fabsf(track.road(k.at, 600).bend) < 1 / 5000.f) {
                 k.free = .7f;
-                nudge[i] = 9 + float(rnd() % 400) * .01f;
+                nudge[i] = (held > .08f ? 4 : 9) + float(rnd() % 400) * .01f;
             }
         }
         if (!running) {

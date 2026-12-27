@@ -57,7 +57,7 @@ void Bot::think(const Race& r, int me) {
     door = -1;
     // A route is as good as the road, so everybody takes one now and then. A backdoor is for those who dare
     if (k.at.cut < 0)
-        for (size_t c = 0; c < t.cuts.size(); c++) { if (!t.cuts[c].open(r.phase)) continue; const float d = Race::distance(t, k.at.s, t.cuts[c].from); if (d > -350 && d < 3200 && (t.cuts[c].route ? (me * 7 + self.lap * 5 + int(c) * 3) % 10 < 4 : dare)) door = int(c); }
+        for (size_t c = 0; c < t.cuts.size(); c++) { if (!t.cuts[c].open(r.phase) || (only > -2 && only != int(c))) continue; const float d = Race::distance(t, k.at.s, t.cuts[c].from); if (d > -350 && d < 3200 && (only == int(c) || (t.cuts[c].route ? ((r.packs ? pack * 3 + self.lap * 5 : me * 7 + self.lap * 5) + int(c) * 3 + r.odd) % 10 < 5 : r.packs ? skill > 0 && (pack * 7 + self.lap * 3 + int(c) + r.odd) % 10 < (pack ? 3 : 4) : dare))) door = int(c); }
     const bool back = k.at.cut >= 0, wide = back && t.cuts[k.at.cut].route;
     auto way = [&](float d) { return t.road(k.at, d, door); };
     const float reach = 380 + speed * .33f;
@@ -250,6 +250,13 @@ void Bot::think(const Race& r, int me) {
         else if (back || road.half <= c.half + 1) aim = 0;
         else if (Race::distance(t, k.at.s, c.from) < (c.route ? 2600 : 1700) && Race::distance(t, k.at.s, c.from) > 0) aim = c.side * (road.half - c.half - 100);
     }
+    // The wall is missing where another way begins or ends, and the corner between the two is no place to be
+    if (!back && door < 0)
+        for (float d = 0; d < 1500; d += 300) {
+            const uint8_t f = way(d).flags;
+            if (f & TF_DOOR_L) aim = fmaxf(aim, 420 - road.half);
+            if (f & TF_DOOR_R) aim = fminf(aim, road.half - 420);
+        }
     const float rim = road.half - (road.flags & (TF_OPEN_L | TF_OPEN_R) ? (back ? 170 : 330) : 120);
     // A slide runs wide of its line, so it keeps well clear of sludge on the inside
     to = cutting ? aim : clampf(aim, in.outL > 100 && !back ? -road.half * .3f : -rim, in.outR > 100 && !back ? road.half * .3f : rim);
@@ -266,6 +273,7 @@ void Bot::think(const Race& r, int me) {
     const float use = (skill == 0 ? 55 : skill == 1 ? 35 : 22) * (self.lap >= LAPS ? fminf(1, nature.thrift) : nature.thrift);
     const bool gap = way(700).flags & TF_GAP || way(0).flags & TF_GAP;
     if (cutting || (k.rough && k.boost > 3)) { boosting = k.boost > 1; return; }
+    if (held < -.05f && !gap) { boosting = false; return; }  // it waits for the others
     if (!boosting) boosting = (k.boost > use && (!open || fabsf(bend) < 1 / 8000.f) && fabsf(bend) < 1 / 3500.f && k.onGround && k.free <= 0) || (gap && k.boost > 5);
     else if (k.boost <= 1 || (fabsf(bend) > 1 / 2000.f && !gap)) boosting = false;
 }

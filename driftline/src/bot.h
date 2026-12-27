@@ -25,7 +25,10 @@ struct Bot {
     float form = 0;               // a little better or worse than others of its grade today
     float pace() const { static const float P[4] = {.83f, .925f, .98f, 1.045f}; return P[grade] + form; }
     bool dare = false, cutting = false;
+    uint8_t pack = 0;             // which one it drives in, see Race::Pack
+    float held = 0, away = 0;     // how much its pack holds it back (below 0) or drives it on, and seconds until it may change to another
     int door = -1;                // the backdoor it is heading for
+    int only = -2;                // for tests: the one it always takes, or -1 for none of them
     float side = 0, sway = 0, waves = 0, phase = 0;  // its own way round this lap: to which side of the line, and how it winds
     int lapSeen = -1;
     void deal(int temper, int difficulty);  // temper: one of TEMPERS
