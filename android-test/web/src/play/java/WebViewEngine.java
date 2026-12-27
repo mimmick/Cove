@@ -23,6 +23,8 @@ final class WebViewEngine extends Engine {
     private WebChromeClient.CustomViewCallback leave;
     // Asked for from WebView's own threads.
     private volatile String top="";
+    // The site that was last pressed. It may start its next video by itself, but the next site may not.
+    private volatile String pressed="";
     private String warned="";
     private boolean closed,resume,pinch;
     WebViewEngine(BrowserActivity owner){super(owner);shield=Shield.get(owner);shield.prepare(()->{});}
@@ -55,7 +57,8 @@ final class WebViewEngine extends Engine {
         s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setGeolocationEnabled(false);
         // New windows open in this page after a press, and never without one.
         s.setSupportMultipleWindows(true);s.setJavaScriptCanOpenWindowsAutomatically(false);
-        s.setMediaPlaybackRequiresUserGesture(true);
+        // session.js decides which videos may start by themselves.
+        s.setMediaPlaybackRequiresUserGesture(false);
         browserName(s);
         // Embedded players need their own cookies.
         CookieManager.getInstance().setAcceptThirdPartyCookies(web,true);
@@ -107,6 +110,7 @@ final class WebViewEngine extends Engine {
 
     private final class Bridge {
         @JavascriptInterface public String page(String url){return shield.page(url,top.isEmpty()?url:top);}
+        @JavascriptInterface public boolean pressed(){return !pressed.isEmpty()&&pressed.equals(Shield.host(top));}
         @JavascriptInterface public String named(String query){return shield.named(query);}
     }
     private final class PageLine implements Line {
@@ -117,6 +121,8 @@ final class WebViewEngine extends Engine {
         @SuppressLint("RequiresFeature")
         @Override public void send(JSONObject message){
             if(lines.get(id)!=this)throw new IllegalStateException("Closed");
+            // A press on Play, whichever button it was.
+            if(message.optString("op").matches("play|toggle"))pressed=Shield.host(top);
             try{reply.postMessage(new JSONObject().put("id",id).put("m",message).toString());}catch(JSONException impossible){}
         }
         @Override public void close(){lines.remove(id);}
@@ -200,8 +206,6 @@ final class WebViewEngine extends Engine {
         }
         @Override public void doUpdateVisitedHistory(WebView v,String url,boolean again){
             if(closed)return;
-            // A press lets this site start its next video by itself, but not the next site.
-            if(!Shield.host(url).equals(Shield.host(a.url)))web.getSettings().setMediaPlaybackRequiresUserGesture(true);
             if(url.startsWith("http"))top=url;
             a.back=a.active&&v.canGoBack();a.forward=v.canGoForward();
             a.located(url);
@@ -291,7 +295,7 @@ final class WebViewEngine extends Engine {
     // Pinching to zoom also makes WebView wait for a second tap. Only a finger needs it.
     private void pinch(boolean on){
         if(web==null)return;
-        web.getSettings().setMediaPlaybackRequiresUserGesture(false);
+        pressed=Shield.host(top);
         if(pinch!=on){pinch=on;web.getSettings().setBuiltInZoomControls(on);}
     }
     @Override void finger(){pinch(true);}

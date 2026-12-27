@@ -48,8 +48,24 @@
  }
  const kinds=['playing','pause','seeked','ratechange','durationchange','ended','emptied','volumechange'];
  for(const type of kinds)document.addEventListener(type,changed,true);
+ // Sound waits for a press, and one press is enough for the whole site, as in the GitHub version.
+ // Android's own rule wants a new press for every video, and going full screen uses a press up.
+ const pressed=()=>!!navigator.userActivation?.hasBeenActive||native.pressed();
+ const loud=v=>!v.muted&&v.volume>0;
+ const quiet=new WeakSet();
+ for(const type of ['loadstart','loadedmetadata'])document.addEventListener(type,e=>{
+  const v=e.target;
+  if(v instanceof HTMLMediaElement&&v.autoplay&&loud(v)&&!pressed())v.autoplay=false
+ },true);
+ document.addEventListener('play',e=>{if(e.target instanceof HTMLMediaElement&&!loud(e.target)&&!pressed())quiet.add(e.target)},true);
+ document.addEventListener('volumechange',e=>{
+  const v=e.target;
+  if(!quiet.has(v)||!loud(v))return;
+  quiet.delete(v);if(!pressed())v.pause()
+ },true);
  // Some players never put their audio element in the page.
  HTMLMediaElement.prototype.play=new Proxy(HTMLMediaElement.prototype.play,{apply(f,v,args){
+  if(v instanceof HTMLMediaElement&&loud(v)&&!pressed())return Promise.reject(new DOMException("play() failed because the user didn't interact with the document first.",'NotAllowedError'));
   if(v instanceof HTMLMediaElement&&!v.isConnected&&!known.has(v)){known.add(v);for(const type of kinds)v.addEventListener(type,e=>{if(!v.isConnected)changed(e)})}
   return Reflect.apply(f,v,args)
  }});

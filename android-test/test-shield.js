@@ -3,7 +3,7 @@ const {chromium}=require('playwright'),fs=require('fs'),assert=require('assert')
 const read=f=>fs.readFileSync(__dirname+'/web/src/'+f,'utf8')+'\n';
 const script=info=>`(()=>{
  const said=window.top.said=window.top.said||[];
- window.B={page:()=>${JSON.stringify(JSON.stringify(info))},named:q=>{const v=JSON.parse(q);return (v.classes.includes('banner')?'.banner{display:none!important}':'')+(v.ids.includes('promo')?'#promo{display:none!important}':'')}};
+ window.B={pressed:()=>${info.pressed!==false}||!!window.top.pressed,page:()=>${JSON.stringify(JSON.stringify(info))},named:q=>{const v=JSON.parse(q);return (v.classes.includes('banner')?'.banner{display:none!important}':'')+(v.ids.includes('promo')?'#promo{display:none!important}':'')}};
  window.L={postMessage(t){const m=JSON.parse(t);said.push(m);(window.top.lines=window.top.lines||{})[m.name||m.id]=[this,m.id]}};
  const SHIELD='B',LINE='L';
  ${read('play/assets/page/bridge.js')+read('play/assets/page/shield.js')+read('play/assets/page/session.js')+read('main/assets/player/clues.js')+read('main/assets/player/media.js')}
@@ -116,6 +116,17 @@ const base={css:'.ad{display:none!important}\n:bad(x){display:none!important}\n.
   await p.evaluate(()=>document.querySelector('#m').play());await p.waitForTimeout(100);assert.deepEqual(await said(p),[]);
   await p.evaluate(()=>{window.kept=new Audio('a.wav');return kept.play()});await p.waitForTimeout(150);
   assert((await said(p)).some(m=>m.t==='play'))
+ });
+ // Sound waits for one press anywhere on the site. Muted video does not.
+ await page('<audio src=a.wav autoplay id=a></audio><audio src=a.wav id=b></audio><audio src=a.wav muted autoplay id=c></audio>',{pressed:false},async p=>{
+  await p.waitForTimeout(400);
+  // Through CDP, because evaluate() counts as a press.
+  const cdp=await p.context().newCDPSession(p),ask=async e=>(await cdp.send('Runtime.evaluate',{expression:e,awaitPromise:true})).result.value;
+  assert.equal(await ask('b.play().then(()=>"plays",e=>e.name)'),'NotAllowedError');
+  const going=()=>ask("Array.from(document.querySelectorAll('audio'),v=>!v.paused).join()");
+  assert.equal(await going(),'false,false,true');
+  await ask('c.muted=false');await p.waitForTimeout(200);assert.equal(await going(),'false,false,false');
+  await ask('window.pressed=1');assert.equal(await ask('b.play().then(()=>"plays",e=>e.name)'),'plays')
  });
  // Dropdowns go to Cove, and the answer reaches the site.
  await page('<label for=s>Season</label><select id=s><option>One<option selected>Two<optgroup label=g disabled><option>Three</optgroup></select><select id=m multiple size=3><option selected>a<option>b<option>c</select>',{},async p=>{
