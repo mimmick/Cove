@@ -2,7 +2,8 @@
 #include <atomic>
 
 // Two parts. Effects and the engine run at the full rate and go through a light bit crusher.
-// The music, the crowd and the reverb run at half the rate, which halves their cost.
+// The music, the crowd and the reverb run at half the rate, which halves their cost. Each part
+// makes a short block before the next one starts, so that what it works with stays in registers.
 namespace {
 struct Cmd { Sfx s; float g; };
 Cmd ring[32];
@@ -12,11 +13,22 @@ std::atomic<bool> aMusic{true};
 std::atomic<float> vMaster{.8f}, vEngine{.6f}, vSfx{1}, vMusic{.6f}, vCrowd{.7f};
 
 struct Voice { Sfx s; float g, t, ph, lp; bool on; } voice[10];
-uint32_t seed = 1;
-float noise() { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return int32_t(seed) * (1.f / 2147483648.f); }
+typedef uint32_t U4 __attribute__((vector_size(16)));
+typedef int32_t I4 __attribute__((vector_size(16)));
+typedef float F4 __attribute__((vector_size(16)));
+constexpr float UNIT = 1.f / 2147483648.f;
+constexpr int BLOCK = 32;  // samples at half the rate
+
+struct Noise {  // everything that hisses has its own
+    uint32_t x;
+    float next() { x ^= x << 13; x ^= x >> 17; x ^= x << 5; return int32_t(x) * UNIT; }
+} fizz{1};
+float noise() { return fizz.next(); }
+// floorf is a call into the maths library on 32-bit ARM, and there are several for every sample
+inline float down(float x) { const float i = float(int(x)); return i > x ? i - 1 : i; }
 // Parabolic sine, x in turns
-float osc(float x) { x -= floorf(x); x = x * 2 - 1; return -4 * x * (1 - fabsf(x)); }
-float saw(float x) { x -= floorf(x); return x * 2 - 1; }
+float osc(float x) { x -= down(x); x = x * 2 - 1; return -4 * x * (1 - fabsf(x)); }
+float saw(float x) { x -= down(x); return x * 2 - 1; }
 
 // One sample of a voice. Returns false when it has finished.
 bool run(Voice& v, float dt, float& out) {
@@ -65,10 +77,10 @@ bool run(Voice& v, float dt, float& out) {
     case SFX_LAND: len = .9f; f = 50 + 330 * t * t; s = low(saw(v.ph) + saw(v.ph * 1.5f), .05f + .2f * t) * .3f * end() * fminf(1, t * 20) + osc(t * 52) * .7f * fall(7) * end(); break;
     case SFX_SLICE: {  // a blade leaving its sheath, heard through a cheap converter: few samples a second, few steps
         len = .42f;
-        const float q = floorf(t * 11000) / 11000, n = noise(), air = n - low(n, .35f);
+        const float q = down(t * 11000) / 11000, n = noise(), air = n - low(n, .35f);
         const float ring = osc(q * (2300 + 2100 * q) + osc(q * 1730) * .35f) + osc(q * (3650 + 2600 * q)) * .7f;
         s = (air * .13f * fall(9) + ring * .055f * end()) * fminf(1, t * 45) * end();
-        s = floorf(s * 90 + .5f) / 90;
+        s = down(s * 90 + .5f) / 90;
         break;
     }
     case SFX_PINCH:  // squeezed, then let go: a whip crack that dives into a deep, buzzing boom
@@ -131,7 +143,7 @@ bool run(Voice& v, float dt, float& out) {
         break;
     case SFX_BOOMER: {  // picked up: the charge climbs in steps, over a growl
         len = .95f;
-        const float q = floorf(t * 14) / 14;
+        const float q = down(t * 14) / 14;
         f = 82 + 330 * q;
         s = low(saw(v.ph) + saw(v.ph * 1.012f) + saw(v.ph * .5f), .07f + .3f * t) * .34f * fminf(1, t * 25) * fminf(1, (len - t) * 7) + osc(t * (41 + 20 * t)) * .4f * end();
         break;
@@ -170,7 +182,7 @@ bool run(Voice& v, float dt, float& out) {
 struct Osc {  // a sawtooth that costs one addition
     uint32_t p = 0, d = 0;
     void hz(float f, float dt) { d = uint32_t(f * dt * 4294967296.f); }
-    float next() { p += d; return int32_t(p) * (1.f / 2147483648.f); }
+    float next() { p += d; return int32_t(p) * UNIT; }
 };
 struct Band {  // a band-pass filter: k is 2 sin(pi f / rate)
     float l = 0, b = 0;
@@ -179,6 +191,7 @@ struct Band {  // a band-pass filter: k is 2 sin(pi f / rate)
 
 // The score. Every layer comes and goes on its own, section by section, so that it keeps
 // changing: a slow pad, an arpeggio with an echo, an airy lead, a pulsing bass and a soft tick.
+int16_t echo[12000];
 struct Music {
     static constexpr float BPM = 100;
     Osc pad[4], low[2], arp[2], lead[3];
@@ -188,9 +201,9 @@ struct Music {
     uint32_t dice = 5;
     float l1 = 0, l2 = 0, a1 = 0, a2 = 0, arpEnv = 0, bassEnv = 0, b1 = 0, tickEnv = 0, leadEnv = 0, leadTo = 0, leadHz = 440, leadNow = 440, vib = 0, air = 0, out1 = 0, out2 = 0, cut = 1;
     int leadLeft = 0, tone = 2;
-    int16_t echo[12000] = {};
     int head = 0, gap = 10800;
     Band breath;
+    Noise hush{77};
 
     static float hz(float semis) { return 55 * exp2f(semis / 12); }
     int roll(int n) { dice = dice * 1664525 + 1013904223; return int(dice >> 16) % n; }
@@ -229,8 +242,8 @@ struct Music {
             leadHz = hz(c[tone & 3] + (tone > 3 ? 48 : 36));
         } else if (leadLeft == 2) leadTo = 0;
     }
-    void tune(float dt, float tension, float floating) {  // every 32 samples
-        const float d = dt * 32;
+    void tune(float dt, float tension, float floating) {  // every block
+        const float d = dt * BLOCK;
         tense += (tension - tense) * d * .7f;
         drift += (floating - drift) * d * (floating > drift ? .9f : 4);
         step += d * BPM / 15;
@@ -255,46 +268,57 @@ struct Music {
         if (gap > 11999) gap = 11999;
     }
     static float soft(float saw) { return saw * (1 - fabsf(saw)) * 4; }  // a sine-like wave from a saw
-    float next() {
-        // Pad and drone
-        const float deep = low[0].next() * .7f + low[1].next();
-        l1 += ((deep * .9f + (pad[0].next() * 1.4f + pad[1].next() + pad[2].next() + pad[3].next()) * .42f) - l1) * wob;
-        l2 += (l1 - l2) * (wob * 2);
-        float dry = l2 * .21f * gain[0], send = 0;
-        // Bass: the drone again, plucked in eighths
-        bassEnv *= .99976f;
-        b1 += (deep - b1) * (.02f + .10f * bassEnv * bassEnv);
-        dry += b1 * bassEnv * .13f * gain[3];
-        // Arpeggio
-        arpEnv *= .99965f;
-        const float open = .03f + .26f * arpEnv * arpEnv;
-        a1 += (arp[0].next() + arp[1].next() - a1) * open;
-        a2 += (a1 - a2) * (open * 1.5f);
-        const float ar = a2 * arpEnv * .2f * gain[1];
-        dry += ar; send += ar * .8f;
-        // Lead: soft waves and a breath of noise at the same pitch
-        const float n = noise();
-        const float le = (soft(lead[0].next()) + soft(lead[1].next()) + soft(lead[2].next()) * .5f + breath.next(n, air, .12f) * .5f) * leadEnv * .07f * gain[2];
-        dry += le * .7f; send += le;
-        tickEnv *= .9975f;
-        out2 += (n - out2) * .6f;
-        dry += (n - out2) * tickEnv * .02f * gain[4];
-        // Echo, a dotted eighth later
-        const float e = echo[(head - gap + 12000) % 12000] * (1 / 32768.f);
-        echo[head] = int16_t(clampf(send * 2 + e * .5f, -1, 1) * 32767);
-        if (++head == 12000) head = 0;
-        dry += e * .33f;
-        out1 += (dry - out1) * cut;
-        return out1;
+    void block(float* out, int n) {
+        // A layer that cannot be heard costs nothing
+        const bool bass = gain[3] > .001f, arps = gain[1] > .001f, sings = gain[2] > .001f, ticks = gain[4] > .001f;
+        float send[BLOCK] = {};
+        for (int i = 0; i < n; i++) {  // pad and drone
+            const float deep = low[0].next() * .7f + low[1].next();
+            l1 += ((deep * .9f + (pad[0].next() * 1.4f + pad[1].next() + pad[2].next() + pad[3].next()) * .42f) - l1) * wob;
+            l2 += (l1 - l2) * (wob * 2);
+            out[i] = l2 * .21f * gain[0];
+            if (!bass) continue;
+            bassEnv *= .99976f;  // the drone again, plucked in eighths
+            b1 += (deep - b1) * (.02f + .10f * bassEnv * bassEnv);
+            out[i] += b1 * bassEnv * .13f * gain[3];
+        }
+        if (arps) for (int i = 0; i < n; i++) {
+            arpEnv *= .99965f;
+            const float open = .03f + .26f * arpEnv * arpEnv;
+            a1 += (arp[0].next() + arp[1].next() - a1) * open;
+            a2 += (a1 - a2) * (open * 1.5f);
+            const float ar = a2 * arpEnv * .2f * gain[1];
+            out[i] += ar; send[i] += ar * .8f;
+        }
+        if (sings) for (int i = 0; i < n; i++) {  // soft waves and a breath of noise at the same pitch
+            const float le = (soft(lead[0].next()) + soft(lead[1].next()) + soft(lead[2].next()) * .5f + breath.next(hush.next(), air, .12f) * .5f) * leadEnv * .07f * gain[2];
+            out[i] += le * .7f; send[i] += le;
+        }
+        if (ticks) for (int i = 0; i < n; i++) {
+            const float x = hush.next();
+            tickEnv *= .9975f;
+            out2 += (x - out2) * .6f;
+            out[i] += (x - out2) * tickEnv * .02f * gain[4];
+        }
+        int from = head >= gap ? head - gap : head - gap + 12000;
+        for (int i = 0; i < n; i++) {  // echo, a dotted eighth later
+            const float e = echo[from] * (1 / 32768.f);
+            echo[head] = int16_t(clampf(send[i] * 2 + e * .5f, -1, 1) * 32767);
+            if (++head == 12000) head = 0;
+            if (++from == 12000) from = 0;
+            out1 += (out[i] + e * .33f - out1) * cut;
+            out[i] = out1;
+        }
     }
 } music;
 
 // A few voices and a lot of noise, both shaped into a vowel. Reactions move the pitch, the vowel and the level.
 struct Crowd {
-    Osc o[8];
+    U4 at[2] = {}, by[2] = {};  // eight sawtooths, four at a time
     float want[8] = {}, pitch[8] = {}, clap = 0, clapWant = 0, clapHit = 0;
     float level = 0, base = 0, heat = 0, vowel = 0, bend = 1, bendWant = 1, hold = 0, l = 0, swell = 0, voiced = 0, n1 = 0;
     Band a, b, hiss;
+    Noise breath{99};
     void react(Sfx s, float g) {
         if (s == SFX_CHEER) { heat = fmaxf(heat, 1.15f * g); hold = 2.8f * g; vowel = 1; bend = .8f; bendWant = 1.25f; clapWant = fmaxf(clapWant, g); }
         else if (s == SFX_OOH) { heat = fmaxf(heat, .62f * g); hold = .25f; vowel = 0; bend = 1.25f; bendWant = .72f; }
@@ -302,70 +326,113 @@ struct Crowd {
         else { heat = fmaxf(heat, .5f * g); hold = .5f; vowel = .9f; bendWant = 1.1f; clapWant = fmaxf(clapWant, g); }
     }
     float k1 = 0, k2 = 0;
-    void tune(float dt, float full) {  // every 32 samples
-        const float step = dt * 32;
+    void tune(float dt, float full) {  // every block
+        const float step = dt * BLOCK;
         base += (full - base) * step * 1.2f;
         if (hold > 0) hold -= step;
         else { heat -= heat * step * 1.1f; bendWant += (1 - bendWant) * step * .8f; vowel += (.35f - vowel) * step * .6f; }
         clapWant -= clapWant * step * .45f;
         clap += (clapWant - clap) * step * 2;
         bend += (bendWant - bend) * step * 3;
-        swell += (noise() * .5f - swell) * step * .9f;  // the murmur is never quite steady
+        swell += (breath.next() * .5f - swell) * step * .9f;  // the murmur is never quite steady
         const float to = base * (.3f + swell * .5f + heat);
         level += (to - level) * step * (to > level ? 9 : 2.5f);
         voiced += (heat - voiced) * step * 6;
         for (int i = 0; i < 8; i++) {
-            if ((seed >> i & 63) == 0) want[i] = 1 + noise() * .13f;
+            if ((breath.x >> i & 63) == 0) want[i] = 1 + breath.next() * .13f;
             pitch[i] += (want[i] - pitch[i]) * step * 4;
-            static const float at[8] = {118, 137, 156, 183, 214, 247, 281, 322};
-            o[i].hz(at[i] * pitch[i] * bend, dt);
+            static const float HZ[8] = {118, 137, 156, 183, 214, 247, 281, 322};
+            by[i / 4][i % 4] = uint32_t(HZ[i] * pitch[i] * bend * dt * 4294967296.f);
         }
         const float w = 2 * float(M_PI) * dt;
         k1 = w * lerpf(420, 820, vowel) * lerpf(1, bend, .4f);
         k2 = w * lerpf(900, 1350, vowel);
     }
-    float next() {
-        float v = 0;
-        for (Osc& x : o) v += x.next();
-        const float n = noise();
-        n1 += (n - n1) * .5f;
-        const float x = v * .055f * (.25f + voiced) + n1 * .9f;
-        float s = a.next(x, k1, .5f) + b.next(x, k2, .45f) * .6f + hiss.next(n, .62f, .9f) * .12f * voiced;
-        s *= level;
-        if (clap > .02f) {  // hands: short bursts at random
-            if ((seed >> 9 & 1023) < uint32_t(clap * 22)) clapHit = .5f + .5f * fabsf(n);
-            clapHit *= .987f;
-            s += (n - n1) * clapHit * clap * base * .22f;
+    void block(float* out, int n) {
+        const float song = .055f * (.25f + voiced);
+        for (int i = 0; i < n; i++) {
+            at[0] += by[0]; at[1] += by[1];
+            const F4 f = __builtin_convertvector((I4)at[0], F4) + __builtin_convertvector((I4)at[1], F4);
+            const float x = breath.next();
+            n1 += (x - n1) * .5f;
+            const float in = (f[0] + f[1] + f[2] + f[3]) * UNIT * song + n1 * .9f;
+            out[i] = a.next(in, k1, .5f) + b.next(in, k2, .45f) * .6f;
+            if (voiced > .002f) out[i] += hiss.next(x, .62f, .9f) * .12f * voiced;
+            out[i] *= level;
+            if (clap > .02f) {  // hands: short bursts at random
+                if ((breath.x >> 9 & 1023) < uint32_t(clap * 22)) clapHit = .5f + .5f * fabsf(x);
+                clapHit *= .987f;
+                out[i] += (x - n1) * clapHit * clap * base * .22f;
+            }
         }
-        return s;
     }
 } crowd;
 
 // A hall: four combs that lose their treble, then two all-pass filters
 struct Hall {
     static constexpr int C[4] = {971, 1049, 1129, 1201}, A[2] = {302, 240};
-    float comb[4][1201], all[2][302], lp[4];
+    float comb[4][1201], all[2][302];
+    F4 lp;
     int ci[4], ai[2];
-    float next(float x) {
-        float y = 0;
-        for (int i = 0; i < 4; i++) {
-            float& d = comb[i][ci[i]];
-            y += d;
-            lp[i] += (d - lp[i]) * .55f;
-            d = x + lp[i] * .8f;
-            if (++ci[i] == C[i]) ci[i] = 0;
+    void block(const float* in, float* out, int n) {
+        for (int i = 0; i < n;) {  // the four combs side by side, up to where one of them starts again
+            int run = n - i;
+            for (int k = 0; k < 4; k++) if (C[k] - ci[k] < run) run = C[k] - ci[k];
+            float *a = comb[0] + ci[0], *b = comb[1] + ci[1], *c = comb[2] + ci[2], *d = comb[3] + ci[3];
+            for (const int to = i + run; i < to; i++) {
+                const F4 was = {*a, *b, *c, *d};
+                lp += (was - lp) * .55f;
+                const F4 now = lp * .8f + in[i];
+                *a++ = now[0]; *b++ = now[1]; *c++ = now[2]; *d++ = now[3];
+                out[i] = (was[0] + was[1] + was[2] + was[3]) * .25f;
+            }
+            for (int k = 0; k < 4; k++) if ((ci[k] += run) == C[k]) ci[k] = 0;
         }
-        y *= .25f;
-        for (int i = 0; i < 2; i++) {
-            float& d = all[i][ai[i]];
-            const float was = d;
-            d = y + was * .5f;
-            y = was - y * .5f;
-            if (++ai[i] == A[i]) ai[i] = 0;
-        }
-        return y + 1e-9f;
+        for (int k = 0; k < 2; k++)
+            for (int i = 0; i < n; i++) {
+                float& d = all[k][ai[k]];
+                const float was = d;
+                d = out[i] + was * .5f;
+                out[i] = was - out[i] * .5f;
+                if (++ai[k] == A[k]) ai[k] = 0;
+            }
     }
 } hall;
+
+// The hum of the car climbs with speed, with a beat between two saws
+struct Engine {
+    // All start at the bottom of their wave: where their overtones meet, it is this that makes them add up
+    Osc a{1u << 31}, b{1u << 31}, c{1u << 31}, half{1u << 31}, three{1u << 31};
+    float sp = 0, th = 0, bo = 0, on = 0, l1 = 0, l2 = 0, lb = 0;
+    Noise jet{55};
+    void block(float* out, int n, float dt, float speed, float throttle, float boost, float active, float vol) {
+        const float on1 = on + (active - on) * (.0005f * n), bo1 = bo + (boost - bo) * (.002f * n);
+        const float up = (on1 - on) / n, more = (bo1 - bo) / n;
+        if (on1 > .001f && vol > 0) {
+            sp += (speed - sp) * (.0004f * n); th += (throttle - th) * (.0008f * n);
+            const float hz = 46 + 128 * sp + 14 * th, open = .03f + .07f * th + .06f * sp, loud = .13f + .13f * th;
+            a.hz(hz, dt); b.hz(hz * 1.01f, dt); c.hz(hz * 1.5f, dt); half.hz(hz * .5f, dt); three.hz(hz * 3, dt);
+            for (int i = 0; i < n; i++) {
+                on += up; bo += more;
+                l1 += (a.next() + b.next() * .7f + c.next() * .5f - l1) * open;
+                l2 += (l1 - l2) * .2f;
+                const float w = half.next();
+                float x = l2 * loud - w * (1 - fabsf(w)) * .2f;
+                const float t = three.next();
+                if (bo > .01f) { lb += (jet.next() + t * .25f - lb) * .16f; x += lb * .5f * bo; }
+                out[i] += x * on * vol;
+            }
+        }
+        on = on1; bo = bo1;
+    }
+} motor;
+
+// What carries over from block to block
+struct {
+    float tune, held, send, wet0, wet1;
+    int hold, left, quiet;  // quiet: how long nothing has gone into the hall
+    bool second;            // the next sample is the second of a pair
+} mix;
 }  // namespace
 
 void audio::play(Sfx s, float g) {
@@ -392,44 +459,63 @@ void audio::render(float* out, int n, int rate) {
     }
     rd.store(r, std::memory_order_release);
 
-    static float ph = 0, sp = 0, th = 0, bo = 0, ac = 0, lp1 = 0, lp2 = 0, blp = 0;
-    static float tune = 0, held = 0, send = 0, wet0 = 0, wet1 = 0;
-    static int hold = 0, half = 0, slow = 0;
-    const float dt = 1.f / rate, tsp = aSpeed, tth = aThrottle, tbo = aBoost, tac = aActive;
-    const float m = vMaster * .8f, ve = vEngine, vs = vSfx, vm = aMusic ? vMusic.load() : 0.f, vc = vCrowd, full = aCrowd, tense = aTension;
+    const float dt = 1.f / rate, speed = aSpeed, throttle = aThrottle, boost = aBoost, active = aActive;
+    const float m = vMaster * .8f, ve = vEngine, vs = vSfx, vm = aMusic ? vMusic.load() : 0.f, vc = vCrowd, full = vc > 0 ? aCrowd.load() : 0.f;
     const int crush = rate > 32000 ? 3 : 2;  // samples per step
-    for (int i = 0; i < n; i++) {
-        float s = 0;
-        for (Voice& v : voice) if (v.on) v.on = run(v, dt, s);
-        s *= vs;
-        send += s * .5f;
-        ac += (tac - ac) * .0005f;
-        if (ac > .001f && ve > 0) {  // a hum that climbs with speed, with a beat between two saws
-            sp += (tsp - sp) * .0004f; th += (tth - th) * .0008f; bo += (tbo - bo) * .002f;
-            ph += (46 + 128 * sp + 14 * th) * dt;
-            if (ph > 200) ph -= 200;
-            lp1 += (saw(ph) + saw(ph * 1.01f) * .7f + saw(ph * 1.5f) * .5f - lp1) * (.03f + .07f * th + .06f * sp);
-            lp2 += (lp1 - lp2) * .2f;
-            float x = lp2 * (.13f + .13f * th) + osc(ph * .5f) * .05f;
-            if (bo > .01f) { blp += (noise() + saw(ph * 3) * .25f - blp) * .16f; x += blp * .5f * bo; }
-            s += x * ac * ve;
+    while (n > 0) {
+        if (!mix.second && !mix.left) {
+            mix.left = BLOCK;
+            music.tune(dt * 2, aTension, aFloat);
+            crowd.tune(dt * 2, full);
         }
-        if (++hold >= crush) { hold = 0; held = roundf(s * 72) * (1 / 72.f); }  // fewer steps in time and in level
-        s += (held - s) * .5f;
+        const int len = n < mix.left * 2 + mix.second ? n : mix.left * 2 + mix.second, first = mix.second, slow = (len - first + 1) / 2;
+        float s[BLOCK * 2 + 1] = {}, wet[BLOCK], in[BLOCK], more[BLOCK];
+        bool loud = false;
+        for (Voice& v : voice) {
+            if (!v.on) continue;
+            loud = true;
+            for (int i = 0; i < len && v.on; i++) v.on = run(v, dt, s[i]);
+        }
+        if (loud) for (int i = 0; i < len; i++) s[i] *= vs;
 
-        if ((half ^= 1)) {
-            if (slow++ % 32 == 0) {
-                music.tune(dt * 2, tense, aFloat);
-                crowd.tune(dt * 2, vc > 0 ? full : 0);
-            }
-            tune += (vm - tune) * .0002f;  // about a quarter of a second
-            const float mu = tune > .001f ? music.next() * tune : 0, cr = crowd.base > .001f || crowd.level > .001f ? crowd.next() * vc : 0;
-            wet0 = wet1;
-            wet1 = mu + cr + hall.next(send * .55f + cr * .3f + mu * .25f) * .75f;
-            send = 0;
-            s += (wet0 + wet1) * .5f;
-        } else s += wet1;
-        s *= m;
-        out[i] = s / (1 + fabsf(s) * .35f);  // soft limit
+        // At half the rate: the music, the crowd, and the hall that hears both and the effects
+        if (first) mix.send += s[0];
+        for (int j = 0; j < slow; j++) {
+            const int i = first + j * 2;
+            in[j] = (mix.send + s[i]) * .275f;
+            mix.send = i + 1 < len ? s[i + 1] : 0;
+        }
+        const float was = mix.tune;
+        mix.tune += (vm - was) * (.0002f * slow);  // about a quarter of a second
+        const bool plays = mix.tune > .001f, cheers = crowd.base > .001f || crowd.level > .001f;
+        for (int j = 0; j < slow; j++) wet[j] = 0;
+        if (plays) {
+            music.block(more, slow);
+            for (int j = 0; j < slow; j++) { const float x = more[j] * mix.tune; wet[j] = x; in[j] += x * .25f; }
+        }
+        if (cheers) {
+            crowd.block(more, slow);
+            for (int j = 0; j < slow; j++) { const float x = more[j] * vc; wet[j] += x; in[j] += x * .3f; }
+        }
+        mix.quiet = plays || cheers || loud ? 0 : mix.quiet < rate * 2 ? mix.quiet + slow : mix.quiet;
+        const bool rings = mix.quiet < rate * 2;  // two seconds or more, by when it has died away
+        if (rings) {
+            hall.block(in, more, slow);
+            for (int j = 0; j < slow; j++) wet[j] += more[j] * .75f;
+        }
+
+        motor.block(s, len, dt, speed, throttle, boost, active, ve);
+        for (int i = 0, j = 0; i < len; i++) {
+            float x = s[i];
+            if (++mix.hold >= crush) { mix.hold = 0; mix.held = down(x * 72 + .5f) * (1 / 72.f); }  // fewer steps in time and in level
+            x += (mix.held - x) * .5f;
+            if (!mix.second) { mix.wet0 = mix.wet1; mix.wet1 = wet[j++]; x += (mix.wet0 + mix.wet1) * .5f; }
+            else x += mix.wet1;
+            mix.second = !mix.second;
+            x *= m;
+            out[i] = x / (1 + fabsf(x) * .35f);  // soft limit
+        }
+        mix.left -= slow;
+        out += len; n -= len;
     }
 }

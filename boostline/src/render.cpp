@@ -34,7 +34,18 @@ int ndv = 0, ndi = 0, nuv = 0;
 
 GLuint p3, p2, ibStatic, vbStatic, ibLand, vbLand, vbDyn, ibDyn, vbUi, ibQuad, font;
 struct BallProgram { GLuint p; GLint mvp, eye, hue, phase; } pBall[2];  // the ball, and the plainer one of the Boomers
-GLint uMvp, uL, uK, uTint, uOver, uScale;
+GLint uMvp, uL, uScale;
+// Values that every model needs, sent only when they differ from what the chip has already
+struct Told {
+    GLint at;
+    float is[4];
+    void find(GLuint p, const char* name) { at = glGetUniformLocation(p, name); is[0] = NAN; }
+    void set(float a, float b, float c, float d) {
+        if (is[0] == a && is[1] == b && is[2] == c && is[3] == d) return;
+        is[0] = a; is[1] = b; is[2] = c; is[3] = d;
+        glUniform4f(at, a, b, c, d);
+    }
+} uK, uTint, uOver;
 struct Mesh { int first, count, ink, part, parts, edge; };  // the outline has `ink` corners of its own, from `edge` on
 // The arena and the city come in parts, in the order they are drawn in, so that those out of the picture can be left out
 struct Piece { int first, count; V3 mid; float reach; };
@@ -962,21 +973,21 @@ bool seen(V3 p, float radius) {
     const float z = dot(d, view.f);
     return z > -radius && fabsf(dot(d, view.r)) < z * view.tx + radius * view.ex && fabsf(dot(d, view.u)) < z * view.ty + radius * view.ey;
 }
-void rgb3(GLint u, uint32_t c, float a) { glUniform4f(u, (c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, a); }
+void rgb3(Told& u, uint32_t c, float a) { u.set((c >> 16 & 255) / 255.f, (c >> 8 & 255) / 255.f, (c & 255) / 255.f, a); }
 
 void draw(const Mesh& m, V3 pos, const Basis& r, float scale, uint32_t tint, float outline = 0, float ambient = .62f, float sun = .5f, uint32_t ink = C_INK) {
     M4 mvp = mul(viewProj, model(pos, r, scale));
     glUniformMatrix4fv(uMvp, 1, GL_FALSE, mvp.m);
     if (outline > 0) {
-        glUniform4f(uK, 1, 0, outline / scale, 0);
+        uK.set(1, 0, outline / scale, 0);
         rgb3(uOver, ink, 1);
         glCullFace(GL_FRONT);
         glDrawElements(GL_TRIANGLES, m.ink, GL_UNSIGNED_SHORT, (void*)(size_t(m.edge) * 2));
         glCullFace(GL_BACK);
         rgb3(uOver, 0, 0);
     }
-    glUniform3f(uL, dot(SUN, r.f), dot(SUN, r.r), dot(SUN, r.u));
-    glUniform4f(uK, ambient, sun, 0, 0);
+    if (sun) glUniform3f(uL, dot(SUN, r.f), dot(SUN, r.r), dot(SUN, r.u));
+    uK.set(ambient, sun, 0, 0);
     rgb3(uTint, tint, 1);
     if (!m.parts) { glDrawElements(GL_TRIANGLES, m.count, GL_UNSIGNED_SHORT, (void*)(size_t(m.first) * 2)); return; }
     // A gap this short costs less to draw than another call does. No part's place is turned, only moved and scaled
@@ -1616,7 +1627,7 @@ void drawDynamic(int first, int count) {
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(DV), (void*)0);
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(DV), (void*)12);
     glUniformMatrix4fv(uMvp, 1, GL_FALSE, viewProj.m);
-    glUniform4f(uK, 1, 0, 0, 1);
+    uK.set(1, 0, 0, 1);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
     glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_SHORT, (void*)(size_t(first) * 2));
@@ -1728,9 +1739,9 @@ bool gfx::init(int hdr) {
     }
     uMvp = glGetUniformLocation(p3, "mvp");
     uL = glGetUniformLocation(p3, "L");
-    uK = glGetUniformLocation(p3, "k");
-    uTint = glGetUniformLocation(p3, "tint");
-    uOver = glGetUniformLocation(p3, "over");
+    uK.find(p3, "k");
+    uTint.find(p3, "tint");
+    uOver.find(p3, "over");
     uScale = glGetUniformLocation(p2, "scale");
 
     GLuint b[8];
@@ -2118,7 +2129,16 @@ float gfx::text(float x, float y, float size, uint32_t c, const char* str, int a
     return w;
 }
 void gfx::arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t c) {
-    int n = int(ceilf(fabsf(to - from) / .12f));
+    int n = int(ceilf(fabsf(to - from) / fmaxf(.12f, .7f / sqrtf(r1))));
+    if (!r0 && to - from > 6.28f) {  // a full disc is cut into bands from side to side: half as many as there are slices
+        n = (n + 1) / 2;
+        for (int i = 0; i < n; i++) {
+            const float a = float(M_PI) * i / n, b = float(M_PI) * (i + 1) / n, x0 = r1 * cosf(a), y0 = r1 * sinf(a), x1 = r1 * cosf(b), y1 = r1 * sinf(b);
+            const V3 p[4] = {{cx + x0, cy + y0, 0}, {cx + x1, cy + y1, 0}, {cx + x0, cy - y0, 0}, {cx + x1, cy - y1, 0}};
+            uiQuad(p, SOLID, 8, c);
+        }
+        return;
+    }
     for (int i = 0; i < n; i++) {
         float a = lerpf(from, to, float(i) / n), b = lerpf(from, to, float(i + 1) / n);
         const V3 p[4] = {{cx + cosf(a) * r0, cy + sinf(a) * r0, 0}, {cx + cosf(b) * r0, cy + sinf(b) * r0, 0},
