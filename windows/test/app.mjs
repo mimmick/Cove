@@ -23,8 +23,8 @@ const wav=(()=>{const n=8000*1500,b=Buffer.alloc(44+n,128);b.write('RIFF',0);b.w
 const server=http.createServer((q,r)=>{
  const u=new URL(q.url,'http://x');
  const html={
-  '/':page('Test home',`<h1>Test home</h1><div class="adsbygoogle ad-banner" id="ad">advert</div><a href="/second" id="next">next</a> <a href="/third" target="_blank" id="popup">new window</a><iframe src="http://localhost:${server.address().port}/frame" width=400 height=120></iframe>`),
-  '/frame':page('Frame','<div class="adsbygoogle" id="ad">advert</div><p>frame</p>'),'/second':page('Second','<h1>Second</h1>'),'/third':page('Third','<h1>Third</h1>'),
+  '/':page('Test home',`<h1>Test home</h1><div class="adsbygoogle-wrapper" id="ad">advert</div><a href="/second" id="next">next</a> <a href="/third" target="_blank" id="popup">new window</a><iframe src="http://localhost:${server.address().port}/frame" width=400 height=120></iframe>`),
+  '/frame':page('Frame','<div class="adsbygoogle-wrapper" id="ad">advert</div><p>frame</p>'),'/second':page('Second','<h1>Second</h1>'),'/third':page('Third','<h1>Third</h1>'),
   '/watch':page('Test Show Season 2 Episode 3 - Site',`<h1>Test Show</h1><video id=v src="/long.wav" controls style="width:600px;height:300px;background:#246"></video><button id=play onclick="navigator.mediaSession.metadata=new MediaMetadata({title:'Test Show S2 E3'});v.play()">Play</button><button id=big onclick="v.requestFullscreen()">Full</button>`)}[u.pathname];
  if(html){r.setHeader('content-type','text/html');r.end(html);return}
  if(u.pathname==='/long.wav'){

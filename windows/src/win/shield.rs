@@ -198,7 +198,7 @@ impl Shield {
             if known || !self.works(url) || self.ask(|e| coveblock::check(e, url, url, "document")).flatten().is_none() {
                 return Answer::Pass;
             }
-            return Answer::file("text/html; charset=utf-8", text("warning.html").replace("{site}", &host(url)));
+            return Answer::file("text/html; charset=utf-8", text("player/warning.html").replace("{site}", &host(url)));
         }
         if !self.works(top) {
             return Answer::Pass;

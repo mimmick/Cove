@@ -8,10 +8,12 @@ function Shot($name) {
   $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $s.Width, $s.Height
   [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save((Join-Path $shots "$name.png"))
 }
+# Waits for the program itself, and not for an app that it leaves open.
+function Finish($file, $arguments) { $p = Start-Process $file $arguments -PassThru; $null = $p.Handle; if (!$p.WaitForExit(120000)) { Shot "stuck"; throw "FAILED $file did not finish" }; $p.ExitCode }
 function Must($ok, $what) { if ($ok) { "ok     $what" } else { throw "FAILED $what" } }
 foreach ($app in "Cove", "CovePlayer") {
   $setup = Get-Item "$out\$app-Windows-*-setup.exe"
-  (Start-Process $setup "/VERYSILENT /NORESTART" -Wait -PassThru).ExitCode | ForEach-Object { Must ($_ -eq 0) "$app installs" }
+  Must ((Finish $setup "/VERYSILENT /NORESTART") -eq 0) "$app installs"
   $path = (Get-ItemProperty "HKCU:\Software\Cove\$app").Path
   Must (Test-Path $path) "$app is at $path"
   Start-Process $path; Start-Sleep 8
@@ -19,11 +21,11 @@ foreach ($app in "Cove", "CovePlayer") {
   Shot "installed-$app"
   # Installing over the running app closes it and opens it again.
   $old = (Get-Process $app).Id
-  Start-Process $setup "/SILENT /NORESTART /CLOSEAPPLICATIONS /RELAUNCH" -Wait; Start-Sleep 5
+  Must ((Finish $setup "/SILENT /NORESTART /CLOSEAPPLICATIONS /RELAUNCH") -eq 0) "$app installs again"; Start-Sleep 5
   $new = Get-Process $app -ErrorAction SilentlyContinue
   Must ($new -and $new.Id -ne $old) "$app updates itself while it runs"
   Stop-Process -Name $app -Force; Start-Sleep 1
-  Start-Process (Join-Path (Split-Path $path) "unins000.exe") "/VERYSILENT" -Wait; Start-Sleep 3
+  $null = Finish (Join-Path (Split-Path $path) "unins000.exe") "/VERYSILENT"; Start-Sleep 5
   Must (!(Test-Path $path) -and !(Test-Path "HKCU:\Software\Cove\$app")) "$app uninstalls"
 }
 # The Store signs packages itself. Here a throwaway certificate stands in for it.

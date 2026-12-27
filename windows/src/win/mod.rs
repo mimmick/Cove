@@ -24,6 +24,11 @@ static BOX: std::sync::OnceLock<Assets> = std::sync::OnceLock::new();
 /// Runs one of the two apps with the files that belong to it.
 pub fn begin(assets: Assets, title: &str, app: fn() -> windows::core::Result<()>) {
     let _ = BOX.set(assets);
+    // An experimental version that stops by itself leaves a note that can be sent along with a report.
+    let named = title.to_owned();
+    std::panic::set_hook(Box::new(move |p| {
+        let _ = std::fs::write(data("").join("crash.txt"), format!("{named} {} for Windows\n{p}\n", crate::VERSION));
+    }));
     unsafe {
         let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
         // Gives the taskbar button and the Start menu shortcut the same identity. A package has its own.
