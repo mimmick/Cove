@@ -120,8 +120,9 @@ void buildArena(ArenaMesh& out, bool fine) {
     }
     rows.push_back({0, RAMP + 36, S_WALL});
     rows.push_back({0, GOAL_Z, S_WALL});
-    for (int i = 0; i <= RSEG; i++) {
-        float t = float(M_PI) / 2 * i / RSEG;
+    const int TSEG = fine ? RSEG : 2;  // of the curve under the ceiling, as in the lights and plates on it
+    for (int i = 0; i <= TSEG; i++) {
+        float t = float(M_PI) / 2 * i / TSEG;
         rows.push_back({RAMP_TOP * (1 - cosf(t)), H - RAMP_TOP + RAMP_TOP * sinf(t), S_TOP});
     }
 
