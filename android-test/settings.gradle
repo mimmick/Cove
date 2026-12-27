@@ -1,5 +1,5 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { google(); mavenCentral(); maven { url "https://maven.mozilla.org/maven2/" } } }
+dependencyResolutionManagement { repositories { google(); mavenCentral(); exclusiveContent { forRepository { maven { url = "https://maven.mozilla.org/maven2/" } }; filter { includeGroup "org.mozilla.geckoview" } } } }
 rootProject.name='CoveTest'
 include ':web'
 include ':app'

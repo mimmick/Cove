@@ -13,19 +13,12 @@ import android.view.inputmethod.*;
 import android.widget.*;
 import java.util.List;
 import tv.cove.input.*;
-import org.mozilla.geckoview.*;
 
 public final class BrowserActivity extends Activity {
-    static final String ID="uBlock0@raymondhill.net";
-    static final String XPI="https://addons.mozilla.org/firefox/downloads/file/5316374/ublock_origin-1.77.4.xpi";
-    static final String HOME="https://fmhy.net/";
     boolean centered;
     float density;
-    GeckoView page;
-    GeckoSession session;
-    WebExtensionController extensions;
-    WebExtension blocker;
-    GeckoRuntime runtime;
+    Engine engine;
+    View page;
     boolean playing,foreground,mouseIdle=true;
     FrameLayout surface;
     // The mouse and the remote cursor each hide on their own timer. Using one never wakes or hides the other.
@@ -66,7 +59,7 @@ public final class BrowserActivity extends Activity {
     PlayerUpdater updates;
     Button address,shield;
     private EpisodeChange episodeChange=new EpisodeChange();
-    MediaSession activeMedia;
+    Engine.Media activeMedia;
     private int confirmedSteps;
     boolean declined;
     final EpisodeCheck check=new EpisodeCheck(this);
@@ -224,10 +217,9 @@ public final class BrowserActivity extends Activity {
         }
     };
     boolean fastSearch;
-    boolean playerReady,extensionReady;
     String url="";
     Viewing viewing=new Viewing();
-    boolean back,full,busy,active;
+    boolean back,full,active;
     int dp(float n){return Math.round(density*n);}
     boolean mouse;
     GradientDrawable pane(int top,int bottom,int border){
@@ -287,8 +279,8 @@ public final class BrowserActivity extends Activity {
     }
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        // Gecko loads on its own threads. Start it before building the toolbar.
-        runtime=GeckoRuntime.getDefault(getApplicationContext());
+        // The engine loads on its own threads. Start it before building the toolbar.
+        engine=Edition.engine(this);
         if(state!=null&&state.containsKey("launchMode"))setIntent((android.content.Intent)state.getParcelable("launchMode"));
         sourceMode(getIntent());
         shortcut=shortcutUrl(getIntent());
@@ -315,25 +307,19 @@ public final class BrowserActivity extends Activity {
         toolbar.setVisibility(View.INVISIBLE);
         toolbar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
         icon(R.drawable.nav_back,"Previous page",true,()->{
-            if(back){stopMotion();session.goBack();centered=false;browse();}
+            if(back){stopMotion();engine.back();centered=false;browse();}
             else message("No previous page");
         });
-        home=icon(R.drawable.nav_home,shortcut==null?"Home":"Return to "+shortcutName,true,()->{if(sourceStart!=null)open(sourceStart);else open(shortcut==null?HOME:shortcut);});
-        if(shortcut==null)home.setOnLongClickListener(v->{
-            boolean blank=getPreferences(0).getBoolean("blank",false);
-            Popup.inputs(new AlertDialog.Builder(this).setTitle("Open on startup")
-                .setSingleChoiceItems(new String[]{"FMHY","Local start page"},blank?1:0,(d,i)->{
-                    getPreferences(0).edit().putBoolean("blank",i==1).apply();d.dismiss();
-                }).show());return true;
-        });
-        icon(R.drawable.nav_reload,"Reload",true,()->{if(active){session.reload();browse();}});
+        home=icon(R.drawable.nav_home,shortcut==null?"Home":"Return to "+shortcutName,true,()->{if(sourceStart!=null)open(sourceStart);else if(shortcut!=null)open(shortcut);else openHome();});
+        if(shortcut==null)home.setOnLongClickListener(v->{chooseHome();return true;});
+        icon(R.drawable.nav_reload,"Reload",true,()->{if(active){engine.reload();browse();}});
         address=button(shortcut==null?"Search or enter a website":shortcutName,1,this::edit);
         address.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
         if(shortcut!=null){
             address.setOnClickListener(null);address.setClickable(false);address.setFocusable(false);
             address.setContentDescription(shortcutName);
         }
-        shield=button("uBlock · Checking",0,this::options);
+        shield=button(Edition.BLOCKER+" · Checking",0,()->engine.options());
         updates=new PlayerUpdater(this);
         if(shortcut==null){
             button("Updates",0,updates::check).setContentDescription("Check for browser updates");
@@ -341,7 +327,7 @@ public final class BrowserActivity extends Activity {
         }
         icon(R.drawable.nav_site,"Site options",false,()->menu.open());
         icon(R.drawable.nav_power,"Exit browser",false,this::finish);
-        page=new GeckoView(this);stage.addView(page,-1,-1);
+        page=engine.view();stage.addView(page,-1,-1);
         welcome=new TextView(this);welcome.setGravity(Gravity.CENTER);
         welcome.setBackgroundColor(0xff101e32);welcome.setTextColor(0xffefe8ff);
         welcome.setTextSize(19);welcome.setText("Cove Player Browser\n\nPress OK to search or enter a website.\nMove to the top edge and press OK on the arrow for the toolbar.\nHold an arrow at the edge to scroll.");
@@ -383,97 +369,51 @@ public final class BrowserActivity extends Activity {
             pointer.bounds(page.getWidth(),page.getHeight());
             if(pointer.visible())moved(0,0);
         });
-        // D-pad clicks are single taps. Avoid delaying them for double-tap zoom.
-        runtime.getSettings().setDoubleTapZoomingEnabled(false);
-        session=new GeckoSession(new GeckoSessionSettings.Builder().suspendMediaWhenInactive(true).build());
-        session.setMediaSessionDelegate(new MediaSession.Delegate(){
-            // Page video reports are more exact and take priority while they last.
-            void state(boolean value){
-                if(videos.live())return;
-                noteProgress();clock.run(value,SystemClock.elapsedRealtime());playState(value);paintStatus();
-            }
-            public void onMetadata(GeckoSession s,MediaSession m,MediaSession.Metadata meta){noteProgress();viewing.metadata(meta.title,meta.album);checkEpisode();paintStatus();}
-            public void onPositionState(GeckoSession s,MediaSession m,MediaSession.PositionState pos){
-                if(videos.live()||videos.seen&&pos.duration<90||!(pos.position>=0)||Double.isInfinite(pos.position))return;
-                playPosition(pos.position,pos.duration,pos.playbackRate,playing);paintStatus();
-            }
-            public void onPlay(GeckoSession s,MediaSession m){activeMedia=m;state(true);checkEpisode();}
-            public void onPause(GeckoSession s,MediaSession m){state(false);}
-            public void onStop(GeckoSession s,MediaSession m){
-                if(videos.live())return;
-                state(false);viewing.stop();if(!videos.seen)clock.clear();
-            }
-            public void onDeactivated(GeckoSession s,MediaSession m){state(false);}
-        });
-        session.setNavigationDelegate(new GeckoSession.NavigationDelegate(){
-            public void onLocationChange(GeckoSession s,String uri,List<GeckoSession.PermissionDelegate.ContentPermission> perms,Boolean gesture){
-                noteProgress();
-                if(!url.equals(uri))episodeChange.moved();
-                if(episodeChange.nearEnd>=0){episodeChange.changed=true;checkEpisode();}
-                if(url.equals(uri))return;
-                url=uri==null?"":uri;
-                viewing.location(url);checkEpisode();
-                if(bar.visible())refreshAddress();
-            }
-            public void onCanGoBack(GeckoSession s,boolean allowed){back=allowed;}
-            public void onCanGoForward(GeckoSession s,boolean allowed){forward=allowed;}
-            public GeckoResult<AllowOrDeny> onLoadRequest(GeckoSession s,LoadRequest r){
-                if(r.target==TARGET_WINDOW_NEW){
-                    if(r.hasUserGesture && Address.web(r.uri))page.post(()->s.loadUri(r.uri));
-                    return GeckoResult.fromValue(AllowOrDeny.DENY);
-                }
-                return null;
-            }
-        });
-        session.setContentDelegate(new GeckoSession.ContentDelegate(){
-            public void onTitleChange(GeckoSession s,String title){viewing.page=Viewing.clean(title);checkEpisode();}
-            public void onFullScreen(GeckoSession s,boolean enabled){
-                stopMotion();menu.cancel();
-                full=enabled;hideOverlay();
-                if(enabled){
-                    page.requestFocus();pointer.setVisible(true);
-                    getWindow().getDecorView().setSystemUiVisibility(5894);
-                    hideCursors();
-                }else{
-                    getWindow().getDecorView().setSystemUiVisibility(0);
-                    page.post(()->{if(!full&&active)browse();});
-                }
-                keepAwake();
-            }
-            public void onCrash(GeckoSession s){message("Page stopped. Reopen Cove Browser.");finish();}
-        });
-        session.setProgressDelegate(new GeckoSession.ProgressDelegate(){
-            public void onPageStop(GeckoSession s,boolean ok){if(!ok&&active)message("Page could not load. Check the address or connection.");}
-        });
-        session.open(runtime);page.setSession(session);
-        extensions=runtime.getWebExtensionController();
-        extensions.setPromptDelegate(new WebExtensionController.PromptDelegate(){
-            public GeckoResult<WebExtension.PermissionPromptResponse> onInstallPromptRequest(WebExtension e,String[] permissions,String[] origins,String[] data){
-                return GeckoResult.fromValue(new WebExtension.PermissionPromptResponse(busy&&ID.equals(e.id),false,false));
-            }
-        });
-        extensions.setExtensionProcessDelegate(new WebExtensionController.ExtensionProcessDelegate(){
-            public void onDisabledProcessSpawning(){failed();}
-        });
-        busy=true;
-        // Both checks run locally and independently. Hold the homepage until both finish.
-        loadExtensions();
-        extensions.ensureBuiltIn("resource://android/assets/player/","player@cove.browser").accept(ext->{
-            if(isDestroyed()||isFinishing())return;
-            session.getWebExtensionController().setMessageDelegate(ext,menu,"coveplayer");
-            session.getWebExtensionController().setMessageDelegate(ext,videos,"covemedia");
-            playerReady=true;startupReady();
-        },error->{message("Lite feeds unavailable.");playerReady=true;startupReady();});
+        engine.start();
     }
-    void loadExtensions(){
-        if(isDestroyed()||isFinishing())return;
-        extensions.list().accept(list->{
-            if(isFinishing()||isDestroyed())return;
-            WebExtension found=null;
-            for(WebExtension e:list)if(ID.equals(e.id)){found=e;break;}
-            status(found);extensionReady=true;startupReady();
-        },err->failed());
+    // The engine reports what the page does here.
+    void located(String uri){
+        noteProgress();
+        if(!url.equals(uri))episodeChange.moved();
+        if(episodeChange.nearEnd>=0){episodeChange.changed=true;checkEpisode();}
+        if(url.equals(uri))return;
+        url=uri==null?"":uri;
+        viewing.location(url);checkEpisode();
+        if(bar.visible())refreshAddress();
     }
+    void titled(String title){viewing.page=Viewing.clean(title);checkEpisode();}
+    void fullScreen(boolean enabled){
+        stopMotion();menu.cancel();
+        full=enabled;hideOverlay();
+        if(enabled){
+            page.requestFocus();pointer.setVisible(true);
+            getWindow().getDecorView().setSystemUiVisibility(5894);
+            hideCursors();
+        }else{
+            getWindow().getDecorView().setSystemUiVisibility(0);
+            page.post(()->{if(!full&&active)browse();});
+        }
+        keepAwake();
+    }
+    void crashed(){message("Page stopped. Reopen Cove Browser.");finish();}
+    void unloaded(){if(active)message("Page could not load. Check the address or connection.");}
+    // Page video reports are more exact and take priority over these while they last.
+    private void mediaState(boolean value){
+        if(videos.live())return;
+        noteProgress();clock.run(value,SystemClock.elapsedRealtime());playState(value);paintStatus();
+    }
+    void mediaNamed(String title,String album){noteProgress();viewing.metadata(title,album);checkEpisode();paintStatus();}
+    void mediaPosition(double position,double duration,double rate){
+        if(videos.live()||videos.seen&&duration<90||!(position>=0)||Double.isInfinite(position))return;
+        playPosition(position,duration,rate,playing);paintStatus();
+    }
+    void mediaPlay(Engine.Media m){activeMedia=m;mediaState(true);checkEpisode();}
+    void mediaPause(){mediaState(false);}
+    void mediaStop(){
+        if(videos.live())return;
+        mediaState(false);viewing.stop();if(!videos.seen)clock.clear();
+    }
+    boolean gone(){return isFinishing()||isDestroyed();}
     String sourceId,sourceStart;
     void sourceMode(android.content.Intent intent){
         sourceId=sourceTarget(intent);
@@ -537,7 +477,7 @@ public final class BrowserActivity extends Activity {
         visit=intent.getStringExtra("coveVisit");elapsed=0;
         sourceMode(intent);
         setIntent(intent);shortcut=value;shortcutName=value==null?null:intent.getStringExtra("label");
-        // A fresh GeckoSession separates history while retaining the shared browser profile.
+        // A fresh engine session separates history while retaining the shared browser profile.
         recreate();
     }
     void pin(){
@@ -556,15 +496,68 @@ public final class BrowserActivity extends Activity {
                 try{startActivityForResult(i,6124);}catch(RuntimeException ex){message("Update Cove TV to 0.7.0 to save websites.");}
             }).show());
     }
-    void startupReady(){
-        if(!playerReady||!extensionReady||isFinishing()||isDestroyed()||active)return;
-        if(blocker==null&&!getPreferences(0).getBoolean("asked",false))options();
-        else if(blocker==null||blocker.metaData.enabled)startHome();
+    /** The person's own homepage, else this version's. Empty for the local start page. */
+    private String homepage(){
+        String own=getPreferences(0).getString("homepage","");
+        return own.isEmpty()?Edition.HOME:own;
+    }
+    private void openHome(){
+        String to=homepage();
+        if(!to.isEmpty())open(to);
+        else if(active)startPage();
+        else{hideOverlay();edit();}
+    }
+    /** Leaves the page for Cove's own first screen. */
+    private void startPage(){
+        stopMotion();pendingStart=active=centered=false;hideOverlay();pointer.setVisible(false);
+        welcome.setVisibility(View.VISIBLE);engine.load("about:blank");page.requestFocus();
+    }
+    private void chooseHome(){
+        android.content.SharedPreferences p=getPreferences(0);
+        String own=p.getString("homepage","");
+        boolean named=!Edition.HOME.isEmpty();
+        List<String> rows=new java.util.ArrayList<>();
+        if(named)rows.add(Edition.HOME_NAME);
+        rows.add("Local start page");rows.add(own.isEmpty()?"My own homepage…":"My own homepage  ·  "+android.net.Uri.parse(own).getHost());
+        int local=named?1:0,now=p.getBoolean("blank",!named)?local:own.isEmpty()?0:local+1;
+        Popup.inputs(new AlertDialog.Builder(this).setTitle("Open on startup")
+            .setSingleChoiceItems(rows.toArray(new String[0]),now,(d,i)->{
+                d.dismiss();
+                if(i>local){ownHome();return;}
+                p.edit().putBoolean("blank",i==local).remove("homepage").apply();
+            }).show());
+    }
+    private void ownHome(){
+        EditText entry=new EditText(this);entry.setSingleLine();
+        entry.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        entry.setImeOptions(EditorInfo.IME_ACTION_DONE|EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        glass(entry);entry.setMinHeight(dp(50));entry.setHintTextColor(0xff66868d);entry.setHint("Website address");
+        String own=getPreferences(0).getString("homepage","");
+        entry.setText(own.isEmpty()&&Address.web(url)?url:own);entry.selectAll();
+        AlertDialog dialog=Popup.inputs(new AlertDialog.Builder(this).setTitle("My own homepage").setView(entry)
+            .setPositiveButton("Save",null).setNegativeButton("Cancel",null).create());
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.show();entry.requestFocus();
+        entry.setOnClickListener(v->showKeyboard(entry));
+        View save=dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        save.setOnClickListener(v->{
+            String to=Address.resolve(entry.getText().toString());
+            if(to==null||to.startsWith(Address.LITE)){entry.setError("Enter a website address");return;}
+            getPreferences(0).edit().putString("homepage",to).putBoolean("blank",false).apply();
+            dialog.dismiss();message("Cove Player opens this page from now on");
+        });
+        entry.setOnEditorActionListener((v,i,k)->{
+            if(k!=null&&k.getAction()!=KeyEvent.ACTION_DOWN)return true;
+            save.performClick();return true;
+        });
     }
     void startHome(){
-        if(sourceId!=null||shortcut!=null||!getPreferences(0).getBoolean("blank",false))
-            page.post(()->{if(!active&&!isFinishing()&&!isDestroyed()&&hasWindowFocus()){String destination=sourceStart!=null?sourceStart:shortcut;open(destination==null?HOME:destination);}
-                else if(!active&&!isFinishing()&&!isDestroyed())pendingStart=true;});
+        String home=homepage(),to=sourceStart!=null?sourceStart:shortcut!=null?shortcut:home;
+        if(to.isEmpty()||sourceId==null&&shortcut==null&&getPreferences(0).getBoolean("blank",false))return;
+        page.post(()->{
+            if(active||gone())return;
+            if(hasWindowFocus())open(to);else pendingStart=true;
+        });
     }
     boolean pendingStart;
     @Override public void onWindowFocusChanged(boolean focus){
@@ -573,47 +566,7 @@ public final class BrowserActivity extends Activity {
         else if(bar.visible())armBar();
         else if(pendingStart){pendingStart=false;if(!active)startHome();}
     }
-    void status(WebExtension e){
-        busy=false;blocker=e;
-        shield.setText(e==null?"uBlock · Install":e.metaData.enabled?"uBlock · On":"uBlock · Off");
-    }
-    void failed(){
-        busy=false;shield.setText("uBlock · Check");
-        message("Could not verify uBlock Origin. Protection is not confirmed.");
-    }
     void message(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
-    void options(){
-        if(busy){message("Checking uBlock Origin…");return;}
-        if(blocker!=null){
-            Popup.inputs(new AlertDialog.Builder(this).setTitle("uBlock Origin "+blocker.metaData.version)
-              .setItems(new String[]{"Open dashboard","Check for extension updates",blocker.metaData.enabled?"Disable blocking":"Enable blocking","Close"},(d,i)->{
-                  if(i==0){
-                      if(blocker.metaData.enabled && blocker.metaData.baseUrl.startsWith("moz-extension:"))open(blocker.metaData.baseUrl+"dashboard.html");
-                      else message("Enable uBlock Origin first.");
-                  }
-                  if(i==2){
-                      busy=true;
-                      int who=WebExtensionController.EnableSource.USER;
-                      (blocker.metaData.enabled?extensions.disable(blocker,who):extensions.enable(blocker,who))
-                        .accept(e->{status(e);if(active&&Address.web(url))session.reload();},err->{status(blocker);message("Could not change protection");});
-                  }
-                  if(i==1){
-                      busy=true;shield.setText("Updating…");
-                      extensions.update(blocker).accept(e->{status(e==null?blocker:e);message(e==null?"Already up to date":"uBlock Origin updated");},err->{status(blocker);message("Update failed");});
-                  }
-              }).show());return;
-        }
-        getPreferences(0).edit().putBoolean("asked",true).apply();
-        Popup.inputs(new AlertDialog.Builder(this).setTitle("Install uBlock Origin?")
-          .setMessage("Download Raymond Hill’s signed extension from Mozilla (about 6 MB). It can read and change data on all sites, see tabs and navigation, block requests, change privacy settings and store filter lists. Lists update periodically. Applies only to Cove Browser.")
-          .setNegativeButton("Not now",(d,i)->startHome()).setPositiveButton("Install",(d,i)->{
-              busy=true;shield.setText("Installing…");
-              extensions.install(XPI).accept(e->{
-                  if(e==null||!ID.equals(e.id)){failed();return;}
-                  status(e);if(active)session.reload();else if(e.metaData.enabled)startHome();
-              },err->{status(null);message("Install failed. Select uBlock to retry.");});
-          }).show());
-    }
     void edit(){
         if(shortcut!=null){controls();return;}
         if(full)return;
@@ -656,7 +609,7 @@ public final class BrowserActivity extends Activity {
     }
     void open(String uri){
         pendingStart=false;active=true;centered=false;hideOverlay();
-        welcome.setVisibility(View.GONE);session.loadUri(uri);
+        welcome.setVisibility(View.GONE);engine.load(uri);
         if(page.getWidth()>0)browse();else page.post(this::browse);
     }
     void browse(){
@@ -672,7 +625,7 @@ public final class BrowserActivity extends Activity {
     }
     void refreshAddress(){
         if(shortcut!=null)return;
-        String display=Address.web(url)?url:url.startsWith("moz-extension:")?"uBlock Origin settings":"Search or enter a website";
+        String own=engine.ownPage(url),display=own!=null?own:active&&Address.web(url)?url:"Search or enter a website";
         if(!TextUtils.equals(display,address.getText()))address.setText(display);
     }
     void armBar(){
@@ -709,12 +662,12 @@ public final class BrowserActivity extends Activity {
     }
     @Override public void onBackPressed(){
         switch(bar.backAction(full)){
-            case EXIT_VIDEO: stopMotion();session.exitFullScreen();break;
+            case EXIT_VIDEO: stopMotion();engine.exitFullScreen();break;
             case OPEN: controls();break;
             case CLOSE: closeBar();break;
         }
     }
-    private boolean forward;
+    boolean forward;
     boolean scrollMode;
     void cancelHold(){oks.clear();toolbar.removeCallbacks(holdOk);}
     final Runnable holdOk=()->{
@@ -729,11 +682,11 @@ public final class BrowserActivity extends Activity {
     private void history(boolean next){
         if(!active||full)return;
         if(next?!forward:!back){message(next?"No next page":"No previous page");return;}
-        stopMotion();if(next)session.goForward();else session.goBack();centered=false;browse();
+        stopMotion();if(next)engine.forward();else engine.back();centered=false;browse();
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
         touched=!e.isFromSource(InputDevice.SOURCE_MOUSE);
-        if(!touched)activity(true);
+        if(touched)engine.finger();else activity(true);
         if(bar.visible())armBar();
         return touched&&pulled(e)||super.dispatchTouchEvent(e);
     }
@@ -797,7 +750,7 @@ public final class BrowserActivity extends Activity {
     /** Play, pause and skip, for the media buttons of any remote, keyboard or headset. False when nothing here can answer. */
     private boolean media(String op,int seconds){
         if(videos.live())return videos.command(op,seconds);
-        MediaSession m=activeMedia;
+        Engine.Media m=activeMedia;
         if(m==null||!m.isActive())return false;
         if(seconds>0)m.seekForward();else if(seconds<0)m.seekBackward();
         else if(op.equals("toggle")?playing:op.equals("pause"))m.pause();else m.play();
@@ -876,32 +829,10 @@ public final class BrowserActivity extends Activity {
         if(strip.row.isShown())strip.aim();
         scrollPage(scrollX,scrollY);
     }
-    // Send wheel movement to Gecko's scrolling thread. scrollBy waits for page scripts, which
-    // stutters while a site loads or plays video.
     private void scrollPage(float x,float y){
-        if(x==0&&y==0)return;
-        PanZoomController scroller=session.getPanZoomController();
-        float unit=scroller.getScrollFactor();
-        if(unit<=0)return;
-        MotionEvent.PointerProperties id=new MotionEvent.PointerProperties();
-        id.id=0;id.toolType=MotionEvent.TOOL_TYPE_MOUSE;
-        MotionEvent.PointerCoords at=new MotionEvent.PointerCoords();
-        at.x=pointer.getX()+pointer.getWidth()/2f;at.y=pointer.getY()+pointer.getHeight()/2f;
-        // Gecko reads a positive horizontal axis as left, the opposite of vertical.
-        at.setAxisValue(MotionEvent.AXIS_HSCROLL,-x/unit);at.setAxisValue(MotionEvent.AXIS_VSCROLL,-y/unit);
-        long now=SystemClock.uptimeMillis();
-        MotionEvent e=MotionEvent.obtain(now,now,MotionEvent.ACTION_SCROLL,1,new MotionEvent.PointerProperties[]{id},
-            new MotionEvent.PointerCoords[]{at},0,0,1,1,0,0,InputDevice.SOURCE_MOUSE,0);
-        scroller.onMotionEvent(e);e.recycle();
+        if(x!=0||y!=0)engine.scroll(x,y,pointer.getX()+pointer.getWidth()/2f,pointer.getY()+pointer.getHeight()/2f);
     }
-    void click(){
-        long now=SystemClock.uptimeMillis();
-        float x=pointer.getX()+pointer.getWidth()/2f,y=pointer.getY()+pointer.getHeight()/2f;
-        for(int action:new int[]{MotionEvent.ACTION_DOWN,MotionEvent.ACTION_UP}){
-            MotionEvent e=MotionEvent.obtain(now,now,action,x,y,0);
-            e.setSource(InputDevice.SOURCE_TOUCHSCREEN);page.onTouchEvent(e);e.recycle();
-        }
-    }
+    void click(){engine.click(pointer.getX()+pointer.getWidth()/2f,pointer.getY()+pointer.getHeight()/2f);}
     @Override public boolean dispatchKeyEvent(KeyEvent pressed){
         KeyEvent e=PadLayout.event(pressed);
         int k=e.getKeyCode(),by=e.getDeviceId();boolean down=e.getAction()==KeyEvent.ACTION_DOWN;
@@ -941,7 +872,7 @@ public final class BrowserActivity extends Activity {
                 return true;
             }
             if(k==KeyEvent.KEYCODE_F5||k==KeyEvent.KEYCODE_BUTTON_X||(e.isCtrlPressed()&&k==KeyEvent.KEYCODE_R)){
-                if(firstPress&&active){stopMotion();session.reload();browse();}return true;
+                if(firstPress&&active){stopMotion();engine.reload();browse();}return true;
             }
             if(e.isAltPressed()&&k==KeyEvent.KEYCODE_MOVE_HOME){if(firstPress)home.performClick();return true;}
         }
@@ -1034,13 +965,12 @@ public final class BrowserActivity extends Activity {
                 .putExtra("visit",visit).putExtra("elapsed",clock.known()&&played?Math.max(1,position()):viewing.watched()>0?viewing.watched():elapsed).putExtra("timedPlayback",clock.known()&&played||viewing.watched()>0).putExtra("manualS",strip.manual?strip.s:0).putExtra("manualE",strip.manual?strip.n:0).putExtra("confirmedSteps",confirmedSteps).putExtra("declined",declined).putExtra("answer",check.answer()));
         }catch(RuntimeException ignored){}
     }
-    @Override protected void onPause(){cancelHold();noteProgress();saveLate();{if(sourceId==null&&!declined&&!strip.manual&&!check.quiet)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursors();keepAwake();session.setPriorityHint(GeckoSession.PRIORITY_DEFAULT);session.setActive(false);super.onPause();}
-    @Override protected void onResume(){super.onResume();if(visit!=null)started=SystemClock.elapsedRealtime();session.setPriorityHint(GeckoSession.PRIORITY_HIGH);session.setActive(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
+    @Override protected void onPause(){cancelHold();noteProgress();saveLate();{if(sourceId==null&&!declined&&!strip.manual&&!check.quiet)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursors();keepAwake();engine.active(false);super.onPause();}
+    @Override protected void onResume(){super.onResume();if(visit!=null)started=SystemClock.elapsedRealtime();engine.active(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
     @Override protected void onDestroy(){
-        toolbar.removeCallbacks(askEpisode);check.close();prompt.close();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(mouseTimer);session.setMediaSessionDelegate(null);
-        extensions.setPromptDelegate(null);extensions.setExtensionProcessDelegate(null);
+        toolbar.removeCallbacks(askEpisode);check.close();prompt.close();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(mouseTimer);
         getSystemService(InputManager.class).unregisterInputDeviceListener(devices);
-        pointer.close();page.releaseSession();session.close();super.onDestroy();
+        pointer.close();engine.close();super.onDestroy();
     }
 }
 

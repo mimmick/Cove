@@ -1,16 +1,29 @@
 plugins { id 'com.android.application' version '9.2.1' }
+
+// -Pemulator adds x86 builds, for testing on an emulator only.
+def emulator = providers.gradleProperty('emulator').present
+// Google Play makes one download for each device from a bundle, so a bundle is not split here.
+def bundling = gradle.startParameter.taskNames.any { it.toLowerCase().contains('bundle') }
+
 android {
     // Input handling shared by the launcher and the player.
     sourceSets { main { java.srcDir '../input' } }
-    splits { abi { enable true; reset(); include "armeabi-v7a", "arm64-v8a"; universalApk false } }
+    splits { abi { enable !bundling; reset(); include "armeabi-v7a", "arm64-v8a"; if (emulator) include "x86", "x86_64"; universalApk false } }
     namespace 'tv.cove.browser'
     compileSdk { version = release(37) { minorApiLevel = 2 } }
     defaultConfig {
         applicationId 'tv.cove.player'
         minSdk 26
         targetSdk 35
-        versionCode 37
-        versionName '1.12.4'
+        versionCode 38
+        versionName '1.13.0'
+    }
+    // Two versions of one app: the same remote, controller, episode and list code around two web engines.
+    // Both keep the app ID and key, because Cove looks for them.
+    flavorDimensions = ['store']
+    productFlavors {
+        github { dimension 'store' }
+        play { dimension 'store' }
     }
     // GeckoView supplies its own keep rules.
     buildTypes { release {
@@ -19,5 +32,48 @@ android {
         proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
     } }
 }
-dependencies { implementation 'androidx.core:core:1.19.1'
-    implementation 'org.mozilla.geckoview:geckoview:162.0.20261214154921' }
+dependencies {
+    githubImplementation 'androidx.core:core:1.19.1'
+    githubImplementation 'org.mozilla.geckoview:geckoview:162.0.20261214154921'
+    playImplementation 'androidx.webkit:webkit:1.18.0'
+}
+
+// Build the ad blocker for the Google Play version.
+abstract class RustLibrary extends DefaultTask {
+    @InputFiles @PathSensitive(PathSensitivity.RELATIVE) abstract ConfigurableFileCollection getSources()
+    @Internal abstract DirectoryProperty getCrate()
+    @Internal abstract DirectoryProperty getNdk()
+    @Internal abstract DirectoryProperty getWork()
+    @Input abstract ListProperty<String> getAbis()
+    @OutputDirectory abstract DirectoryProperty getOutput()
+    @Inject abstract ExecOperations getExec()
+    @TaskAction void build() {
+        def host = System.getProperty('os.name').toLowerCase().contains('mac') ? 'darwin-x86_64' : 'linux-x86_64'
+        def targets = ['armeabi-v7a': ['armv7-linux-androideabi', 'armv7a-linux-androideabi', ' -C target-feature=+neon'],
+                       'arm64-v8a': ['aarch64-linux-android', 'aarch64-linux-android', ''],
+                       'x86': ['i686-linux-android', 'i686-linux-android', ''],
+                       'x86_64': ['x86_64-linux-android', 'x86_64-linux-android', '']]
+        abis.get().each { abi ->
+            def (target, clang, flags) = targets[abi]
+            def key = target.replace('-','_').toUpperCase()
+            exec.exec {
+                workingDir crate.get().asFile
+                commandLine 'cargo','build','--release','--lib','--locked','--target',target,'--target-dir',work.get().asFile
+                environment "CARGO_TARGET_${key}_LINKER", ndk.file("toolchains/llvm/prebuilt/${host}/bin/${clang}26-clang").get().asFile.path
+                environment "CARGO_TARGET_${key}_RUSTFLAGS", '-C link-arg=-Wl,-z,max-page-size=16384' + flags
+            }
+            def dir = new File(output.get().asFile, abi); dir.mkdirs()
+            new File(dir,'libcoveblock.so').bytes = new File(work.get().asFile,"${target}/release/libcoveblock.so").bytes
+        }
+    }
+}
+def rust = tasks.register('buildBlocker', RustLibrary) {
+    crate = file('src/play/rust')
+    sources.from(fileTree('src/play/rust') { exclude 'target/**' })
+    ndk = androidComponents.sdkComponents.ndkDirectory
+    work = layout.buildDirectory.dir('rust')
+    abis = emulator ? ['armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'] : ['armeabi-v7a', 'arm64-v8a']
+}
+androidComponents.onVariants(androidComponents.selector().withFlavor('store', 'play')) { variant ->
+    variant.sources.jniLibs.addGeneratedSourceDirectory(rust) { it.output }
+}

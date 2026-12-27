@@ -1,0 +1,186 @@
+OPEN SOURCE NOTICES
+Ad blocking engine: adblock-rust 0.14.0 by Brave Software and contributors, Mozilla Public License 2.0, unchanged. Source https://github.com/brave/adblock-rust and https://crates.io/crates/adblock/0.14.0
+Mozilla Public License https://mozilla.org/MPL/2.0/
+Filter lists: EasyList and EasyPrivacy by The EasyList authors (https://easylist.to/), used under Creative Commons Attribution-ShareAlike 3.0 or later, unchanged. The lists are in this app as they were published. https://creativecommons.org/licenses/by-sa/3.0/
+URLhaus list by abuse.ch and malware-filter, CC0. It is downloaded, not included. https://gitlab.com/malware-filter/urlhaus-filter
+uBlock Origin's filters by Raymond Hill and contributors, GPLv3. They are not included. The app downloads them from https://github.com/uBlockOrigin/uAssets only if you add them.
+Cove Player is not made or endorsed by any of these projects.
+AndroidX and Kotlin are licensed under Apache 2.0. https://www.apache.org/licenses/LICENSE-2.0
+
+Rust libraries used by the ad blocking engine:
+adblock 0.14.0  MPL-2.0  https://github.com/brave/adblock-rust/
+addr 0.15.6  MIT/Apache-2.0  https://github.com/addr-rs/addr
+aho-corasick 1.1.5  Unlicense OR MIT  https://github.com/BurntSushi/aho-corasick
+arrayvec 0.7.9  MIT OR Apache-2.0  https://github.com/bluss/arrayvec
+base64 0.22.1  MIT OR Apache-2.0  https://github.com/marshallpierce/rust-base64
+base64 0.23.1  MIT OR Apache-2.0  https://github.com/marshallpierce/rust-base64
+bitflags 2.13.2  MIT OR Apache-2.0  https://github.com/bitflags/bitflags
+bytes 1.12.2  MIT  https://github.com/tokio-rs/bytes
+cesu8 1.1.0  Apache-2.0/MIT  https://github.com/emk/cesu8-rs
+cfg-if 1.0.5  MIT OR Apache-2.0  https://github.com/rust-lang/cfg-if
+combine 4.6.10  MIT  https://github.com/Marwes/combine
+cssparser 0.35.0  MPL-2.0  https://github.com/servo/rust-cssparser
+derive_more 2.1.1  MIT  https://github.com/JelteF/derive_more
+dtoa 1.0.11  MIT OR Apache-2.0  https://github.com/dtolnay/dtoa
+dtoa-short 0.3.5  MPL-2.0  https://github.com/upsuper/dtoa-short
+either 1.19.0  MIT OR Apache-2.0  https://github.com/rayon-rs/either
+flatbuffers 25.12.19  Apache-2.0  https://github.com/google/flatbuffers
+icu_collections 2.4.0  Unicode-3.0  https://github.com/unicode-org/icu4x
+icu_locale_core 2.4.0  Unicode-3.0  https://github.com/unicode-org/icu4x
+icu_normalizer 2.4.0  Unicode-3.0  https://github.com/unicode-org/icu4x
+icu_normalizer_data 2.4.0  Unicode-3.0  https://github.com/unicode-org/icu4x
+icu_properties 2.4.0  Unicode-3.0  https://github.com/unicode-org/icu4x
+icu_properties_data 2.4.0  Unicode-3.0  https://github.com/unicode-org/icu4x
+icu_provider 2.4.0  Unicode-3.0  https://github.com/unicode-org/icu4x
+idna 1.1.0  MIT OR Apache-2.0  https://github.com/servo/rust-url/
+idna_adapter 1.2.2  Apache-2.0 OR MIT  https://github.com/hsivonen/idna_adapter
+itertools 0.14.0  MIT OR Apache-2.0  https://github.com/rust-itertools/itertools
+itoa 1.0.19  MIT OR Apache-2.0  https://github.com/dtolnay/itoa
+jni 0.21.1  MIT/Apache-2.0  https://github.com/jni-rs/jni-rs
+jni-sys 0.3.1  MIT OR Apache-2.0  https://github.com/jni-rs/jni-sys
+jni-sys 0.4.1  MIT OR Apache-2.0  https://github.com/jni-rs/jni-sys
+litemap 0.8.3  Unicode-3.0  https://github.com/unicode-org/icu4x
+log 0.4.35  MIT OR Apache-2.0  https://github.com/rust-lang/log
+memchr 2.8.4  Unlicense OR MIT  https://github.com/BurntSushi/memchr
+new_debug_unreachable 1.0.6  MIT  https://github.com/mbrubeck/rust-debug-unreachable
+percent-encoding 2.3.2  MIT OR Apache-2.0  https://github.com/servo/rust-url/
+phf 0.11.3  MIT  https://github.com/rust-phf/rust-phf
+phf_generator 0.11.3  MIT  https://github.com/rust-phf/rust-phf
+phf_shared 0.11.3  MIT  https://github.com/rust-phf/rust-phf
+potential_utf 0.1.6  Unicode-3.0  https://github.com/unicode-org/icu4x
+precomputed-hash 0.1.1  MIT  https://github.com/emilio/precomputed-hash
+psl 2.1.284  MIT/Apache-2.0  https://github.com/addr-rs/psl
+psl-types 2.0.11  MIT/Apache-2.0  https://github.com/addr-rs/psl-types
+quote 1.0.47  MIT OR Apache-2.0  https://github.com/dtolnay/quote
+rand 0.8.8  MIT OR Apache-2.0  https://github.com/rust-random/rand
+rand_core 0.6.4  MIT OR Apache-2.0  https://github.com/rust-random/rand
+regex 1.13.2  MIT OR Apache-2.0  https://github.com/rust-lang/regex
+regex-automata 0.4.19  MIT OR Apache-2.0  https://github.com/rust-lang/regex
+regex-syntax 0.8.12  MIT OR Apache-2.0  https://github.com/rust-lang/regex
+rustc-hash 2.1.5  Apache-2.0 OR MIT  https://github.com/rust-lang/rustc-hash
+seahash 4.1.0  MIT  https://gitlab.redox-os.org/redox-os/seahash
+selectors 0.32.0  MPL-2.0  https://github.com/servo/stylo
+serde 1.0.230  MIT OR Apache-2.0  https://github.com/serde-rs/serde
+serde_core 1.0.230  MIT OR Apache-2.0  https://github.com/serde-rs/serde
+serde_json 1.0.157  MIT OR Apache-2.0  https://github.com/serde-rs/json
+servo_arc 0.4.3  MIT OR Apache-2.0  https://github.com/servo/stylo
+siphasher 1.0.6  MIT OR Apache-2.0  https://github.com/jedisct1/rust-siphash
+smallvec 1.16.7  MIT OR Apache-2.0  https://github.com/smallvec/smallvec
+stable_deref_trait 1.2.1  MIT OR Apache-2.0  https://github.com/storyyeller/stable_deref_trait
+syn 2.0.119  MIT OR Apache-2.0  https://github.com/dtolnay/syn
+syn 3.0.10  MIT OR Apache-2.0  https://github.com/dtolnay/syn
+synstructure 0.14.0  MIT  https://github.com/mystor/synstructure
+thiserror 1.0.69  MIT OR Apache-2.0  https://github.com/dtolnay/thiserror
+tinystr 0.8.5  Unicode-3.0  https://github.com/unicode-org/icu4x
+unicode-ident 1.0.27  (MIT OR Apache-2.0) AND Unicode-3.0  https://github.com/dtolnay/unicode-ident
+utf8_iter 1.1.0  Apache-2.0 OR MIT  https://github.com/hsivonen/utf8_iter
+utf_types 1.0.0  Apache-2.0 OR MIT  https://github.com/hsivonen/utf_types
+writeable 0.6.4  Unicode-3.0  https://github.com/unicode-org/icu4x
+yoke 0.8.4  Unicode-3.0  https://github.com/unicode-org/icu4x
+zerofrom 0.1.8  Unicode-3.0  https://github.com/unicode-org/icu4x
+zerotrie 0.2.5  Unicode-3.0  https://github.com/unicode-org/icu4x
+zerovec 0.11.9  Unicode-3.0  https://github.com/unicode-org/icu4x
+zmij 1.0.23  MIT  https://github.com/dtolnay/zmij
+
+Copyright notices in those libraries:
+addr: Copyright (c) 2016 Rushmore Mushambi
+aho-corasick: Copyright (c) 2015 Andrew Gallant
+arrayvec: Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
+base64: Copyright (c) 2015 Alice Maz; Copyright (c) 2025 Alice Maz, Marshall Pierce
+bitflags: Copyright (c) 2014 The Rust Project Developers
+bytes: Copyright (c) 2018 Carl Lerche
+cesu8: Copyright (C) 2000-2010 Julian Seward.  All rights; Copyright (C) 2002-2014 Jason Evans; Copyright (C) 2007-2012 Mozilla Foundation.; Copyright (C) 2008-2010 Tachyon Technologies.; Copyright (C) 2009-2014 Facebook, Inc.; Copyright (C) 2012-2014 Free Software Foundation, Inc.; Copyright (c) 2003-2013 University of Illinois at; Copyright (c) 2008, Natacha Porté; Copyright (c) 2009-2014 by the contributors listed in; Copyright (c) 2011, Vicent Martí; Copyright (c) 2013, Devin Torres and the Hoedown authors
+cfg-if: Copyright (c) 2014 Alex Crichton
+combine: Copyright (c) 2015 Markus Westerlind
+derive_more: Copyright (c) 2016 Jelte Fennema
+either: Copyright (c) 2015
+icu_collections: Copyright © 2020-2024 Unicode, Inc.
+icu_locale_core: Copyright © 2020-2024 Unicode, Inc.
+icu_normalizer: Copyright © 2020-2024 Unicode, Inc.
+icu_normalizer_data: Copyright © 2020-2024 Unicode, Inc.
+icu_properties: Copyright © 2020-2024 Unicode, Inc.
+icu_properties_data: Copyright © 2020-2024 Unicode, Inc.
+icu_provider: Copyright © 2020-2024 Unicode, Inc.
+idna: Copyright (c) 2013-2025 The rust-url developers
+idna_adapter: Copyright (c) The rust-url developers
+itertools: Copyright (c) 2015
+jni: Copyright (c) 2016 Prevoty, Inc. and jni-rs contributors
+jni-sys: Copyright (c) 2015 The rust-jni-sys Developers
+litemap: Copyright © 2020-2024 Unicode, Inc.
+log: Copyright (c) 2014 The Rust Project Developers
+memchr: Copyright (c) 2015 Andrew Gallant
+new_debug_unreachable: Copyright (c) 2015 Jonathan Reem
+percent-encoding: Copyright (c) 2013-2025 The rust-url developers
+phf: Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
+phf_generator: Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
+phf_shared: Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
+potential_utf: Copyright © 2020-2024 Unicode, Inc.
+precomputed-hash: Copyright (c) 2017 Emilio Cobos Álvarez
+psl: Copyright (c) 2016 Rushmore Mushambi
+psl-types: Copyright (c) 2021 Rushmore Mushambi
+rand: Copyright (c) 2014 The Rust Project Developers; Copyright 2018 Developers of the Rand project
+rand_core: Copyright (c) 2014 The Rust Project Developers; Copyright 2018 Developers of the Rand project
+regex: Copyright (c) 2014 The Rust Project Developers
+regex-automata: Copyright (c) 2014 The Rust Project Developers
+regex-syntax: Copyright (c) 2014 The Rust Project Developers
+smallvec: Copyright (c) 2018 The Servo Project Developers
+stable_deref_trait: Copyright (c) 2017 Robert Grosse
+synstructure: Copyright 2016 Nika Layzell
+tinystr: Copyright © 2020-2024 Unicode, Inc.
+unicode-ident: Copyright © 1991-2023 Unicode, Inc.
+writeable: Copyright © 2020-2024 Unicode, Inc.
+yoke: Copyright © 2020-2024 Unicode, Inc.
+zerofrom: Copyright © 2020-2024 Unicode, Inc.
+zerotrie: Copyright © 2020-2024 Unicode, Inc.
+zerovec: Copyright © 2020-2024 Unicode, Inc.
+
+MIT License
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+Unicode License V3
+COPYRIGHT AND PERMISSION NOTICE
+
+Copyright © 2020-2024 Unicode, Inc.
+
+NOTICE TO USER: Carefully read the following legal agreement. BY
+DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of data files and any associated documentation (the "Data Files") or
+software and any associated documentation (the "Software") to deal in the
+Data Files or Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, and/or sell
+copies of the Data Files or Software, and to permit persons to whom the
+Data Files or Software are furnished to do so, provided that either (a)
+this copyright and permission notice appear with all copies of the Data
+Files or Software, or (b) this copyright and permission notice appear in
+associated Documentation.
+
+THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+THIRD PARTY RIGHTS.
+
+IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+FILES OR SOFTWARE.
+
+Except as contained in this notice, the name of a copyright holder shall
+not be used in advertising or otherwise to promote the sale, use or other
+dealings in these Data Files or Software without prior written
+authorization of the copyright holder.
+
+SPDX-License-Identifier: Unicode-3.0
+
+—
+
+Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
+ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.

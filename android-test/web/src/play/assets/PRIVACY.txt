@@ -1,0 +1,7 @@
+PRIVACY
+Cove Player has no accounts, no adverts and no usage reports. The developer receives nothing from it.
+Websites you open receive what any browser sends them. Searches go to DuckDuckGo.
+Android System WebView shows the pages. Google's Safe Browsing may check addresses for dangerous sites.
+Cookies, site data and settings stay on this TV. Clear them in Android's settings for this app.
+What is playing, and which episode, is worked out on this TV and shared only with the Cove TV app on this TV, if it is installed.
+The ad blocker works on this TV. About every four days it downloads the lists you use from easylist.to and malware-filter.gitlab.io, and from ublockorigin.github.io if you added uBlock's filters. Those requests say nothing about the pages you visit.

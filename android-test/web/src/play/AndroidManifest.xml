@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <!-- A browser opens http pages too. Mozilla's engine does so without asking Android. -->
+ <application android:usesCleartextTraffic="true">
+  <!-- WebView sends usage reports to Google unless an app opts out. -->
+  <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true"/>
+ </application>
+</manifest>

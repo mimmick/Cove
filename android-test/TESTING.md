@@ -1,6 +1,17 @@
 # Cove Android test builds
 
-These are reconstructed sources. The launcher also needs Rust with the armv7-linux-androideabi and aarch64-linux-android targets. Run Gradle 9.4.1 with Java 21 from this directory. The launcher restores gallery JPEGs from the verified 0.9.36 release during the build. Run bash test-controls.sh and gradle assembleRelease. CI produces unsigned artifacts only.
+These are reconstructed sources. The launcher and the Google Play player also need Rust with the armv7-linux-androideabi and aarch64-linux-android targets. Run Gradle 9.4.1 with Java 21 from this directory. The launcher restores gallery JPEGs from the verified 0.9.36 release during the build. Run bash test-controls.sh and gradle assembleRelease. CI produces unsigned artifacts only.
+
+## Two versions of Cove Player
+
+`web/` builds the player twice from the same controls, menus, controller and episode code:
+
+- `github` uses GeckoView and uBlock Origin. Its homepage is FMHY and it updates itself from this repository. Release files are named CovePlayer-X.Y.Z-ABI.apk, because both updaters look for exactly that.
+- `play` uses Android System WebView and the ad blocker in `web/src/play` (Rust, tested by `cargo test` there). It starts on a local page, has no updater or installer and opens Google Play for updates. Release files are named CovePlayer-Play-X.Y.Z-ABI.apk. `gradle :web:bundlePlayRelease` makes the bundle that Google Play wants.
+
+Only `Engine`, `Edition` and `PlayerUpdater` differ between them. Put anything a person can see or press in `web/src/main`, so both get it. They share one app ID and key, which Cove TV checks, so installing one replaces the other. Raise versionCode for both at once.
+
+Repeat every player check below on both. `node test-shield.js` checks the page scripts of the `play` version, and `-Pemulator` adds x86 builds for an emulator.
 
 ## Checking the TV
 

@@ -21,10 +21,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.4.1'
-      - name: Add Rust targets for the launcher data library
+      - name: Add Rust targets for the native libraries
         run: rustup target add armv7-linux-androideabi aarch64-linux-android
       - name: Verify Rust data library
         working-directory: android-test/app/src/main/rust
+        run: cargo test --release --locked
+      - name: Verify ad blocker of the Google Play player
+        working-directory: android-test/web/src/play/rust
         run: cargo test --release --locked
       - name: Verify input, timing and episode controls
         working-directory: android-test
@@ -32,19 +35,22 @@ jobs:
       - name: Compile unsigned APKs
         working-directory: android-test
         run: gradle --no-daemon assembleRelease
-      - name: Verify launcher gallery and browser native libraries
+      - name: Verify launcher gallery and the native libraries of both players
         working-directory: android-test
         run: |
           set -eu
           unzip -tq app/build/outputs/apk/release/*.apk 'assets/art/carina.jpg' 'lib/armeabi-v7a/libcovedata.so' 'lib/arm64-v8a/libcovedata.so'
           for abi in armeabi-v7a arm64-v8a; do
-            apk=$(find web/build/outputs/apk/release -name "*$abi*.apk" | head -1)
+            apk=$(find web/build/outputs/apk/github/release -name "*$abi*.apk" | head -1)
             unzip -tq "$apk" "lib/$abi/libxul.so"
+            play=$(find web/build/outputs/apk/play/release -name "*$abi*.apk" | head -1)
+            unzip -tq "$play" "lib/$abi/libcoveblock.so" assets/lists/easylist.txt
+            if unzip -Z1 "$play" | grep -q libxul; then exit 1; fi
             if unzip -Z1 "$apk" | grep -q libcovecc; then exit 1; fi
           done
       - uses: actions/upload-artifact@v4
         with:
           name: Cove-unsigned
-          path: android-test/**/outputs/apk/release/*.apk
+          path: android-test/**/outputs/apk/**/release/*.apk
           if-no-files-found: error
           retention-days: 3

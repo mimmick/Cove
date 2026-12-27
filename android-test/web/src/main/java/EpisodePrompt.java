@@ -9,7 +9,6 @@ import android.view.*;
 import android.view.inputmethod.*;
 import android.widget.*;
 import org.json.JSONObject;
-import org.mozilla.geckoview.MediaSession;
 
 // Every question about what is playing. Playback pauses while one is open and resumes when it closes.
 final class EpisodePrompt {
@@ -53,7 +52,7 @@ final class EpisodePrompt {
         detail.setPadding(0,0,0,a.dp(14));panel.addView(detail);
     }
     private void create(){
-        MediaSession media=a.activeMedia!=null&&a.activeMedia.isActive()?a.activeMedia:null;
+        Engine.Media media=a.activeMedia!=null&&a.activeMedia.isActive()?a.activeMedia:null;
         a.stopMotion();if(media!=null)media.pause();else a.videos.command("pause");
         dialog=new Dialog(a,android.R.style.Theme_Material_Dialog_NoActionBar){
             private void input(){if(countdown!=null&&countdown.counting())countdown.restart();}
