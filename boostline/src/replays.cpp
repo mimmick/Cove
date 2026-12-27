@@ -84,6 +84,7 @@ void Game::replayCut(int k) {
     }
     replayAt = c.from;
     replay.at(replayAt, cur);
+    replay.tired(replayAt, cur.bumpers);
     prev = cur;
     replayFrame = int(replayAt / Replay::DT);
 }
@@ -121,6 +122,7 @@ void Game::replayTick() {
         return;
     }
     replay.at(replayAt, cur);
+    for (float& r : cur.bumpers.rest) r = fmaxf(0, r - TICK_DT * c.speed);
     physics::layWalls(cur);
     leaveTrails();
     if (tickCount % BallTail::TICKS == 0) {
@@ -142,7 +144,7 @@ void Game::replayTick() {
             if (f.hit) { hot = flash[f.by] = {1, color}; ripple(n * -91, -n, color, true); }
             for (int k = 0; k < 8; k++) emit(cur.ballPos - n * 80, V3(rnd(), rnd(), rnd()) * 600, 14, .3f, rgba(color));
         }
-        if (f.bumper >= 0) { bumped[f.bumper] = 1; audio::play(SFX_BUMPER, loudness(cur.ballPos)); }
+        if (f.bumper >= 0) { bumped[f.bumper] = 1; cur.bumpers.rest[f.bumper] = arcade::TIRED_TIME; audio::play(SFX_BUMPER, loudness(cur.ballPos)); }
         for (int i = 0; i < cur.numCars; i++)
             if (f.demoed >> i & 1) {
                 audio::play(SFX_DEMO, loudness(cur.cars[i].pos));

@@ -6,11 +6,11 @@
 namespace arcade {
 constexpr int WALL_BUMPERS = 10, BUMPERS = 16, BOOMERS = 2, TARGETS = 3;
 
-// Flat discs of light that only the ball runs into. Each side wall has five, which fire it at a backboard: one near the ceiling
+// Flat discs of light that only the ball runs into. Each side wall has five, which fire it at a target on a backboard: one near the ceiling
 // in the middle, and on either side of that a high one and a low one by the corner. Six on the floor, two on
-// the halfway line and one in front of each corner boost, are a quarter bigger and send it up to just below the ceiling.
-constexpr float BUMPER_R = 230, BUMPER_RIM = 1.13f, BUMPER_RISE = 22, LIFT_SIZE = 1.25f, LIFT_RISE = 6;  // the rim is a share of the radius
-constexpr float BUMPER_BOOST = 1.8f, BALL_TOP = 6000, BALL_R = 91.25f;
+// the halfway line and one by each corner, send it up to just below the ceiling.
+constexpr float BUMPER_R = 230, BUMPER_RIM = 1.13f, BUMPER_RISE = 22, WALL_SIZE = .9f, LIFT_SIZE = .875f, LIFT_RISE = 6;  // the rim is a share of the radius
+constexpr float BUMPER_BOOST = 1.2f, BALL_TOP = 6000, BALL_R = 91.25f;
 constexpr float LIFT_TOP = field::H - 3 * BALL_R;  // where the middle of the ball turns: one ball short of touching
 constexpr float LIFT_KEEP = .5f, LIFT_DRIFT = 450;  // the share of its way along the floor that it keeps, and the least it moves by
 inline V3 bumperPos(int i) {
@@ -28,7 +28,14 @@ inline V3 bumperNormal(int i) {
     const float y = bumperPos(i).y, s = i & 1 ? -1.f : 1.f;  // beyond the middle third the walls lean in
     return fabsf(y) < field::FLAT ? V3(s, 0, 0) : V3(s * field::SIDE_C, y > 0 ? -field::SIDE_S : field::SIDE_S, 0);
 }
-inline float bumperSize(int i) { return i < WALL_BUMPERS ? 1 : LIFT_SIZE; }
+// One that has just been hit is tired for a while: it still works, but it is smaller and has another colour, until it cools down
+constexpr float TIRED_TIME = 15, TIRED_SIZE = .8f, TIRED_IN = .2f, TIRED_OUT = 3;  // seconds in all, its size, and how long it takes to get there and back
+struct Bumpers {
+    float rest[BUMPERS] = {};  // seconds until each one is itself again
+    uint8_t aim[WALL_BUMPERS] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};  // the target that each one shoots at next
+};
+inline float tired(float rest) { return rest <= 0 ? 0 : fminf(1, fminf((TIRED_TIME - rest) / TIRED_IN, rest / TIRED_OUT)); }  // 0 to 1
+inline float bumperSize(int i, float rest = 0) { return (i < WALL_BUMPERS ? WALL_SIZE : LIFT_SIZE) * (1 - (1 - TIRED_SIZE) * tired(rest)); }
 inline float bumperRise(int i) { return i < WALL_BUMPERS ? BUMPER_RISE : LIFT_RISE; }
 // Bumpers and targets work without a touch: once the middle of the ball is over them, or over the eighth more that REACH adds all
 // round, with less than its own height between the two
@@ -78,6 +85,10 @@ constexpr float DANGER_TIME = 6, DANGER_LEAST = 700, PARRY = .35f;  // seconds, 
 constexpr float KEEP_X = 1500, KEEP_DEPTH = 2400, KEEP_Z = 1500, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
 // Whether a car at p is in it. Any part over the painted line counts, which is KEEP_TOUCH from the car's middle
 inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) { return p.x < KEEP_X + over && p.x > -KEEP_X - over && p.z < KEEP_Z + over && (team ? p.y : -p.y) > field::Y - KEEP_DEPTH - over; }
+// A team pinch: two cars of a team hit the ball at once from different sides. It leaves faster, and its way is bent by a share of
+// what is missing towards the nearest inside corner of the other goal
+constexpr float SQUEEZE_BOOST = 1.2f, SQUEEZE_AIM = .3f, SQUEEZE_SPREAD = .55f /* cosine of the least angle between them */, SQUEEZE_CLOSE = 500 /* the least speed at which they close */;
+constexpr int SQUEEZE_LATE = 14;  // ticks between the two touches
 constexpr float NUDGE = 40, NUDGE_MOST = 160;  // uu/s each second that a bot may push itself sideways while it boosts in the air: NUDGE on Rookie and as much again
                                                // with every level, up to 15% of what boost gives, and less the nearer it is to the way the car faces
 constexpr float HOME_REFILL = 8;  // boost a second in a car's own half, while it is not using any
@@ -85,8 +96,8 @@ constexpr float GROW = 1.35f;  // how much bigger a car is while it has a Boomer
 constexpr float AURA_POWER = 1.3f;
 
 // The bumper that a ball at p moving by v sets off within `seconds`, or -1. One that has just been sent off is too fast to do it again
-int bumperAt(V3 p, V3 v, float seconds);
-// The same, and v becomes its way out. Off a wall: 80% faster, in an arc that meets the backboard halfway between the crossbar
-// and the top of the wall, at the end the ball was heading for. Off the floor: up to LIFT_TOP, with half of its old way, so that it comes down somewhere else.
-int bumperShot(V3 p, V3& v, float seconds);
+int bumperAt(V3 p, V3 v, float seconds, const Bumpers& b);
+// The same, and v becomes its way out. Off a wall: 20% faster, or just fast enough if that is not, in an arc that meets the target it
+// aims at, on the backboard that the ball was heading for. Off the floor: up to LIFT_TOP, with half of its old way, so that it comes down somewhere else.
+int bumperShot(V3 p, V3& v, float seconds, const Bumpers& b);
 }

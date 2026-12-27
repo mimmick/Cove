@@ -168,7 +168,7 @@ void buildArena(ArenaMesh& out, bool fine) {
     }
 }
 
-int arcade::bumperAt(V3 p, V3 v, float seconds) {
+int arcade::bumperAt(V3 p, V3 v, float seconds, const Bumpers& b) {
     static const struct Discs {  // worked out once: the bots follow the ball through here some 70 steps at a time
         V3 up[BUMPERS], at[BUMPERS];
         Discs() { for (int i = 0; i < BUMPERS; i++) { up[i] = bumperNormal(i); at[i] = bumperPos(i); } }
@@ -178,15 +178,15 @@ int arcade::bumperAt(V3 p, V3 v, float seconds) {
     for (int i = side ? 0 : WALL_BUMPERS; i < (low ? BUMPERS : WALL_BUMPERS); i++) {
         const bool wall = i < WALL_BUMPERS;
         const V3 d = p - discs.at[i];
-        const float up = dot(d, discs.up[i]), into = -dot(v, discs.up[i]), r = BUMPER_R * BUMPER_RIM * REACH * bumperSize(i);
+        const float up = dot(d, discs.up[i]), into = -dot(v, discs.up[i]), r = BUMPER_R * BUMPER_RIM * REACH * bumperSize(i, b.rest[i]);
         if (into > (wall ? -500 : -1000) && up < bumperRise(i) + CLOSE + fmaxf(0, into) * seconds && dot(d, d) - up * up < r * r) return i;
     }
     return -1;
 }
 
-int arcade::bumperShot(V3 p, V3& v, float seconds) {
+int arcade::bumperShot(V3 p, V3& v, float seconds, const Bumpers& b) {
     constexpr float G = 650, DRAG = .0305f;
-    const int i = bumperAt(p, v, seconds);
+    const int i = bumperAt(p, v, seconds, b);
     if (i < 0) return i;
     if (i >= WALL_BUMPERS) {
         const V3 along(v.x, v.y, 0);
@@ -201,15 +201,18 @@ int arcade::bumperShot(V3 p, V3& v, float seconds) {
     }
     // For the end that the ball is heading for. A slow one that meets an outer bumper goes for the near end: the other is too far
     const float by = bumperPos(i).y, end = copysignf(1, fabsf(v.y) > (fabsf(by) > FLAT ? 600 : 60) ? v.y : by ? by : p.y);
-    const V3 to = V3(0, end * (Y - BALL_R), (GOAL_Z + H) / 2) - p;
+    const int team = end < 0;
+    const V3 to = targetPos(team, b.aim[i]) + targetNormal(team, b.aim[i]) * BALL_R - p;
     // The flight takes T seconds, with gravity and the ball's drag. A longer flight starts slower, so halving finds the
-    // one with the right speed. The longest allowed still clears the ceiling, and lifts a slow ball all the way there.
+    // one with the right speed. The longest allowed still clears the ceiling, and is the slowest that gets there.
     const float speed = fminf(len(v) * BUMPER_BOOST, BALL_TOP);
-    float lo = .3f, hi = 2.4f;
+    float lo = .3f, hi = fminf(4, sqrtf(2 * len(to) / G));
     auto shot = [&](float T) {
         const float reach = (1 - expf(-DRAG * T)) / DRAG;
         return V3(to.x / reach, to.y / reach, (to.z + G * (T - reach) / DRAG) / reach);
     };
+    const float rise = sqrtf(2 * G * fmaxf(H - 1.5f * BALL_R - fmaxf(p.z, p.z + to.z), 50));  // how fast it may go up
+    for (int k = 0; k < 14 && shot(hi).z > rise; k++) hi *= .93f;
     for (int k = 0; k < 14; k++) { const float T = (lo + hi) / 2; (len(shot(T)) > speed ? lo : hi) = T; }
     v = shot(hi);
     return i;

@@ -29,9 +29,11 @@ public:
     const Frame& frame(int i) const { return ring[(head - n + i + 2 * FRAMES) % FRAMES]; }
     // The game as it was t seconds into the recording. Teams and bodies stay as they are in o
     void at(float t, Snapshot& o) const;
+    void tired(float t, arcade::Bumpers& o) const;  // how long the bumpers still had to rest then
     float lastTouch(int car, float before) const;  // when that car last touched the ball, or -1
 private:
     void write(const Snapshot& s);
     Frame ring[FRAMES], pending = {};
+    arcade::Bumpers last;  // as they were at the end
     int n = 0, head = 0, wait = 0;
 };

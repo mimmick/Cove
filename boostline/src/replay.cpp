@@ -53,6 +53,7 @@ void Replay::write(const Snapshot& s) {
     o.boomers = s.boomers;
     o.targets[0] = s.targets[0];
     o.targets[1] = s.targets[1];
+    last = s.bumpers;
     for (int i = 0; i < s.numCars; i++) {
         const CarView& c = s.cars[i];
         Car& k = o.cars[i];
@@ -113,6 +114,19 @@ void Replay::at(float t, Snapshot& o) const {
         v.reboot = m.is & REBOOT ? 1 : 0;
         v.keeper = m.is & KEEPER;
     }
+}
+
+void Replay::tired(float t, arcade::Bumpers& o) const {
+    bool later[arcade::BUMPERS] = {};
+    for (int i = 0; i < arcade::BUMPERS; i++) o.rest[i] = last.rest[i];
+    for (int i = n - 1; i >= 0; i--) {  // the newest first. One that is hit later was fresh before, as far as the recording knows
+        const int k = frame(i).bumper;
+        if (k < 0 || (later[k] && o.rest[k] > 0)) continue;
+        later[k] = true;
+        o.rest[k] = i * DT <= t ? arcade::TIRED_TIME - (t - i * DT) : 0;
+    }
+    for (int i = 0; i < arcade::BUMPERS; i++)
+        if (!later[i] && o.rest[i] > 0 && (o.rest[i] += length() - t) > arcade::TIRED_TIME) o.rest[i] = 0;
 }
 
 float Replay::lastTouch(int car, float before) const {

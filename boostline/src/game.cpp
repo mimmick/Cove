@@ -638,12 +638,25 @@ void Game::special(const TickEvents& e) {
         if (e.hit || boom || aura) {
             const uint32_t color = boom ? C_BOOMER : e.hit ? C_HIT[e.hit] : C_RESET;
             hot = flash[by] = {1, color};
-            if (e.hit) audio::play(Sfx(SFX_RED + e.hit - 1), near(by));
+            if (e.hit == HIT_TEAM) {
+                hot = {1, color};
+                flash[e.partner] = {1, color};
+                audio::play(SFX_PINCH, fmaxf(near(by), near(e.partner)));
+                audio::play(SFX_GOLD, fmaxf(near(by), near(e.partner)));
+                for (int i : {by, e.partner}) {
+                    cheer(i, "TEAM PINCH", color);
+                    award(i, points::SQUEEZE, "TEAM PINCH");
+                    for (Player& p : players) if (p.car == i) p.shake = fmaxf(p.shake, .6f);
+                }
+                ring(cur.cars[e.partner].pos, cur.cars[e.partner].vel * .9f, {0, 0, 1}, 12, 430, color, 7);
+                ring(b, cur.ballVel * .25f, norm(cur.ballVel), 20, 1100, color);
+                if (phase == P_LIVE) crowd(SFX_CHEER, .7f, 0);
+            } else if (e.hit) audio::play(Sfx(SFX_RED + e.hit - 1), near(by));
             if (aura) audio::play(SFX_AURA, near(by));
             const V3 n = norm(b - c.pos);
             ripple(n * -91, -n, color, true);
             ring(b, cur.ballVel * .3f, n, 14, boom ? 1300 : 750, color);
-            ring(c.pos, c.vel * .9f, c.rot.u, 12, 430, color, 7);  // and off the car
+            ring(c.pos, c.vel * .9f, {0, 0, 1}, 12, 430, color, 7);  // and off the car
             if (boom) {
                 audio::play(SFX_BOOM, fmaxf(near(by), .5f));
                 ring(b, cur.ballVel * .15f, n, 18, 700, C_WHITE);
@@ -669,11 +682,11 @@ void Game::special(const TickEvents& e) {
             audio::play(SFX_BOOMER, near(i));
             flash[i] = {1, C_BOOMER};
             cheer(i, "BOOMER!", C_BOOMER);
-            ring(c.pos, c.vel, c.rot.u, 20, 700, C_BOOMER);
+            ring(c.pos, c.vel, {0, 0, 1}, 20, 700, C_BOOMER);
             if (mode == M_MATCH) feedAdd(i, -1, "BOOMER");
         }
         if (e.down >> i & 1) { audio::play(SFX_DOWN, near(i)); cheer(i, "REBOOTING", C_FAULT); }
-        if (e.up >> i & 1) { audio::play(SFX_UP, near(i)); cheer(i, "BOOST ONLINE", NEON[c.team]); flash[i] = {1, NEON[c.team]}; ring(c.pos, c.vel, c.rot.u, 14, 500, NEON[c.team]); }
+        if (e.up >> i & 1) { audio::play(SFX_UP, near(i)); cheer(i, "BOOST ONLINE", NEON[c.team]); flash[i] = {1, NEON[c.team]}; ring(c.pos, c.vel, {0, 0, 1}, 14, 500, NEON[c.team]); }
     }
     if (e.bumper >= 0) {
         const V3 at = bumperPos(e.bumper), n = bumperNormal(e.bumper);
@@ -696,7 +709,7 @@ void Game::special(const TickEvents& e) {
     for (int i = 0; i < cur.numCars; i++)  // who has just become the goalkeeper
         if (cur.cars[i].keeper && !prev.cars[i].keeper && phase == P_LIVE) {
             if (playerOf(i) >= 0) audio::play(SFX_CATCH, .5f);
-            ring(cur.cars[i].pos, cur.cars[i].vel, cur.cars[i].rot.u, 18, 520, C_KEEP);
+            ring(cur.cars[i].pos, cur.cars[i].vel, {0, 0, 1}, 18, 520, C_KEEP);
         }
     for (int i : {e.caught, e.flung, e.dropped}) if (i >= 0 && playerOf(i) >= 0) players[playerOf(i)].blend = 1;  // the view turns gently
     if (e.caught >= 0) {
@@ -728,7 +741,7 @@ void Game::special(const TickEvents& e) {
             flash[i] = hot = {1, C_WHITE};
             ripple(n * -91, -n, C_WHITE, true);
             ring(b - n * 91, {}, n, 26, 1300, C_WHITE, 15);
-            ring(cur.cars[i].pos, cur.cars[i].vel, cur.cars[i].rot.u, 16, 700, NEON[cur.cars[i].team]);
+            ring(cur.cars[i].pos, cur.cars[i].vel, {0, 0, 1}, 16, 700, NEON[cur.cars[i].team]);
             for (Player& p : players) p.shake = fmaxf(p.shake, .7f * loud(b));
             crowd(SFX_CHEER, .9f, 0);
             if (mode == M_MATCH) { feedAdd(i, -1, "PARRY"); award(i, points::PARRY, "PARRY"); }
@@ -754,7 +767,7 @@ void Game::special(const TickEvents& e) {
             cheer(by, WORD[got - 1], C_TARGET);
             if (mode == M_MATCH) { tally[by].targets++; award(by, points::TARGET, "TARGET"); if (e.overload >= 0) award(by, points::ALL_TARGETS, "ALL TARGETS"); }
             flash[by] = {1, C_TARGET};
-            ring(cur.cars[by].pos, cur.cars[by].vel, cur.cars[by].rot.u, 14, 450, C_TARGET);
+            ring(cur.cars[by].pos, cur.cars[by].vel, {0, 0, 1}, 14, 450, C_TARGET);
         }
         if (e.overload >= 0) {
             audio::play(SFX_OVERLOAD);
@@ -940,14 +953,14 @@ void Game::hud(const Snapshot& s, const Player& p) {
             gfx::quad(q, rgba(NEON[me.team], int(150 * k * (1 - k) * 4 * .8f)));
         }
     }
-    // Boost: ten arrows from the left, each a tenth of the tank, the first two red. The number is above them
-    const float ax = 52, ay = H - 92, step = fminf(56, (W - 430) / 10.4f), aw = step - 8, notch = step * .4f, tall = 48;
+    // Boost, in the bottom right: ten arrows from the right, each a tenth of the tank, the first two red. The number is above them
+    const float ax = W - 52, ay = H - 70, step = 31, aw = step - 5, notch = step * .4f, tall = 26;
     float b = me.boost / MAX_BOOST;
     const bool blink = fmodf(time * 6, 1) < .5f, off = me.reboot > 0, fills = !off && charging(me);
     if (off) b = 1 - me.reboot / arcade::REBOOT;  // they show how far the reboot has come
     auto arrow = [&](int i, float from, float to, uint32_t c) {
-        const float x0 = ax + i * step + aw * from, x1 = ax + i * step + aw * to, y1 = ay + tall / 2;
-        const V3 up[4] = {{x0, ay, 0}, {x1, ay, 0}, {x0 + notch, y1, 0}, {x1 + notch, y1, 0}}, down[4] = {{x0 + notch, y1, 0}, {x1 + notch, y1, 0}, {x0, ay + tall, 0}, {x1, ay + tall, 0}};
+        const float x1 = ax - i * step - aw * from, x0 = ax - i * step - aw * to, y1 = ay + tall / 2;
+        const V3 up[4] = {{x0, ay, 0}, {x1, ay, 0}, {x0 - notch, y1, 0}, {x1 - notch, y1, 0}}, down[4] = {{x0 - notch, y1, 0}, {x1 - notch, y1, 0}, {x0, ay + tall, 0}, {x1, ay + tall, 0}};
         gfx::quad(up, c);
         gfx::quad(down, c);
     };
@@ -962,45 +975,35 @@ void Game::hud(const Snapshot& s, const Player& p) {
     if (off) snprintf(t, sizeof t, "%.1f", me.reboot); else snprintf(t, sizeof t, "%d", int(me.boost + .5f));
     const char* const word = off ? "REBOOT" : me.overload ? "OVERLOAD" : me.keeper ? "KEEPER" : fills ? "CHARGING" : "BOOST";
     const uint32_t tone = me.overload || off ? rgba(C_FAULT, blink ? 255 : 150) : rgba(me.keeper ? C_KEEP : fills ? C_CHARGE : C_YELLOW);
-    gfx::text(ax + 3, ay - 77, 76, ink, t);
-    float nx = ax + gfx::text(ax, ay - 80, 76, rgba(off ? 0xc9c4ec : C_WHITE), t) + 14;
-    gfx::text(nx + 2, ay - 38, 30, ink, word);
-    nx += gfx::text(nx, ay - 40, 30, tone, word) + 16;
-    if (me.supersonic) { gfx::text(nx + 2, ay - 38, 30, ink, "SUPERSONIC"); gfx::text(nx, ay - 40, 30, rgba(C_WHITE), "SUPERSONIC"); }
-    // In the other corner: the camera, the flip, the points and a Boomer. The score of a match lies under them, unless the screen is shared
-    const float rx = W - 338, ry = H - (mode == M_MATCH && numPlayers == 1 ? 142 : 76);
-    auto chip = [&](int col, int row, uint32_t c, const char* what) {
-        const float x = rx + col * 146, y = ry - row * 38;
+    float nx = ax + 2;
+    auto label = [&](float size, uint32_t c, const char* what) {  // from the right to the left, all on one line
+        const float y = ay - 6 - size * .92f;
+        gfx::text(nx + 2, y + 2, size, ink, what, 2);
+        gfx::text(nx, y, size, c, what, 2);
+        nx -= gfx::textWidth(size, what) + 9;
+    };
+    label(44, rgba(off ? 0xc9c4ec : C_WHITE), t);
+    label(22, tone, word);
+    if (me.supersonic) label(22, rgba(C_WHITE), "SUPERSONIC");
+    auto chip = [&](float x, float y, uint32_t c, const char* what) {
         gfx::rect(x, y, 134, 32, rgba(C_INK, 215), -8);
         gfx::text(x + 63, y + 3, 24, c, what, 1);
-        return x;
     };
-    chip(0, 0, p.ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), p.ballCam ? "BALL CAM" : "CAR CAM");
+    chip(midX - 63, 12, p.ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), p.ballCam ? "BALL CAM" : "CAR CAM");
     if (!me.demoed) {  // what the car can still do in the air
         const bool gift = resets >> p.car & 1;
         const uint32_t c = gift ? rgba(C_RESET) : rgba(NEON[me.team]);
-        const float x = chip(1, 0, me.canFlip ? c : rgba(0x7f7ba6), gift ? "FLIP RESET" : me.canFlip ? "FLIP READY" : "FLIP USED");
-        if (me.canFlip && !me.onGround) gfx::rect(x - 8, ry + 29, 134 * me.flipLeft, 4, c, -1);
+        const float x = midX - 63, y = H - 44;
+        chip(x, y, me.canFlip ? c : rgba(0x7f7ba6), gift ? "FLIP RESET" : me.canFlip ? "FLIP READY" : "FLIP USED");
+        if (me.canFlip && !me.onGround) gfx::rect(x - 8, y + 29, 134 * me.flipLeft, 4, c, -1);
     }
 
-    // Arrow towards the ball when it is out of view
-    if (!p.ballCam && phase == P_LIVE) {
-        V3 d = s.ballPos - cam.pos;
-        float z = dot(d, cam.rot.f), x = dot(d, cam.rot.r);
-        if (z < 0 || fabsf(x) > z * tanf(cam.fov * float(M_PI) / 360) * .95f) {
-            float e = x > 0 ? W - 74 : 74;
-            for (int i = 0; i < 2; i++) {
-                float o = (x > 0 ? 1 : -1) * i * 18.f;
-                gfx::rect(e + o - 6, midY - 20, 12, 22, rgba(C_YELLOW), x > 0 ? -12.f : 12.f);
-                gfx::rect(e + o - 6 + (x > 0 ? -12 : 12), midY + 2, 12, 22, rgba(C_YELLOW), x > 0 ? 12.f : -12.f);
-            }
-        }
-    }
     const float left = fminf(me.boomer, arcade::BOOMER_TIME);
     if (left > 0 && (left > arcade::BOOMER_WARN || fmodf(left * 5, 1) > .4f)) {
         snprintf(t, sizeof t, "BOOMER  %.0f", ceilf(left));
-        const float x = chip(1, 1, rgba(C_BOOMER), t);
-        gfx::rect(x - 8, ry - 9, 134 * left / arcade::BOOMER_TIME, 4, rgba(C_BOOMER), -1);
+        const float x = ax - 126, y = ay - 88;
+        chip(x, y, rgba(C_BOOMER), t);
+        gfx::rect(x - 8, y + 29, 134 * left / arcade::BOOMER_TIME, 4, rgba(C_BOOMER), -1);
     }
     if (s.holder == p.car) {  // the ball sticks to this car
         gfx::rect(midX - 150, H - 236, 300, 32, rgba(C_INK, 215), -8);
@@ -1013,35 +1016,36 @@ void Game::hud(const Snapshot& s, const Player& p) {
         gfx::text(midX + 3, y + 3, size, rgba(C_INK, a), p.cheer, 1);
         gfx::text(midX, y, size, rgba(p.cheerColor, a), p.cheer, 1);
     }
-    if (mode == M_MATCH) {  // what they have earned
+    if (mode == M_MATCH) {  // what they have earned, in the top left, under the score where that is in this view
+        const bool under = p.x + p.y == 0;  // the score keeps its size when the views get smaller
+        const float x = under ? 52 * p.W / p.w : 52, y = under ? 108 * p.H / p.h : 24;
         snprintf(t, sizeof t, "%d PTS", tally[p.car].points);
-        chip(0, 1, rgba(C_WHITE), t);
+        chip(x, y, rgba(C_WHITE), t);
         for (int i = 0; i < 3; i++) {
             const Player::Award& a = p.awards[i];
             if (a.t <= 0) continue;
             const int fade = int(255 * fminf(1, a.t * 3));
-            const float y = ry - 78 - i * 36.f + 14 * clampf((a.t - 2.1f) * 5, 0, 1);
+            const float at = y + 38 + i * 36.f - 14 * clampf((a.t - 2.1f) * 5, 0, 1);
             snprintf(t, sizeof t, "+%d  %s", a.points, a.what);
-            const float w = gfx::textWidth(26, t);
-            gfx::rect(W - 66 - w, y, w + 24, 32, rgba(C_INK, fade * 200 / 255), -8);
-            gfx::text(W - 56, y + 2, 26, rgba(C_YELLOW, fade), t, 2);
+            gfx::rect(x, at, gfx::textWidth(26, t) + 24, 32, rgba(C_INK, fade * 200 / 255), -8);
+            gfx::text(x + 9, at + 2, 26, rgba(C_YELLOW, fade), t);
         }
     }
     if (me.demoed) gfx::text(midX, H * .58f, 40, rgba(C_WHITE), "DEMOLISHED", 1);
     if (numPlayers > 1) {  // whose view this is
         const int n = int(&p - players);
-        gfx::rect(52, H - 216, 58, 36, rgba(C_INK, 215), -8);
-        gfx::rect(44, H - 180, 58, 4, rgba(PLAYER_COLOR[n]), -1);
+        gfx::rect(52, H - 80, 58, 36, rgba(C_INK, 215), -8);
+        gfx::rect(44, H - 44, 58, 4, rgba(PLAYER_COLOR[n]), -1);
         snprintf(t, sizeof t, "P%d", n + 1);
-        gfx::text(77, H - 214, 30, rgba(PLAYER_COLOR[n]), t, 1);
+        gfx::text(77, H - 78, 30, rgba(PLAYER_COLOR[n]), t, 1);
     }
 }
 
 void Game::board() {
     char t[80];
     if (mode == M_MATCH) {
-        // The score and the time: in the corner, or at the top where the screen is shared
-        const float x = numPlayers > 1 ? 497 : 942, y = numPlayers > 1 ? 24 : 618;
+        // The score and the time, in the top left
+        const float x = 52, y = 36;
         gfx::rect(x, y, 286, 66, rgba(C_INK, 225));
         for (int k = 0; k < 2; k++) {
             const float at = x + k * 226;
@@ -1088,25 +1092,22 @@ void Game::board() {
         gfx::rect(640 - w / 2 - 12, 158, w, 4, rgba(C_YELLOW), -1);
         if (w > 400) gfx::text(634, 118, 34, rgba(C_YELLOW), note, 1);
     }
-    // Who did what, newest at the top
+    // Who did what, on the left and below the middle, newest at the top
     for (int i = 0; i < 4; i++) {
         const Feed& f = feed[i];
         if (f.t <= 0) continue;
-        const float in = 1 - clampf((f.t - 4.85f) / .15f, 0, 1), y = 44 + i * 40;
+        const float in = 1 - clampf((f.t - 4.85f) / .15f, 0, 1), y = 440 + i * 32;
         const int a = int(255 * fminf(1, f.t * 3));
-        float x = 1236 + 60 * (1 - in);
-        auto name = [&](int who, int team) {
-            x -= gfx::textWidth(26, names[who]);
-            gfx::text(x, y + 3, 26, rgba(NEON[team], a), names[who]);
-        };
-        const float pill = gfx::textWidth(22, f.what) + 22;
-        const float w = pill + (f.by >= 0 ? gfx::textWidth(26, names[f.by]) + 12 : 0) + (f.on >= 0 ? gfx::textWidth(26, names[f.on]) + 12 : 0);
-        gfx::rect(x - w - 14, y, w + 28, 34, rgba(C_INK, a * 210 / 255), -8);
-        if (f.on >= 0) { name(f.on, f.onTeam); x -= 12; }
-        gfx::rect(x - pill, y + 4, pill, 26, f.on >= 0 ? rgba(0xff4d6d, a) : rgba(C_YELLOW, a), -5);
-        gfx::text(x - pill / 2 - 3, y + 5, 22, rgba(f.on >= 0 ? C_WHITE : C_INK, a), f.what, 1);
-        x -= pill + 12;
+        const float pill = gfx::textWidth(18, f.what) + 18;
+        const float w = pill + (f.by >= 0 ? gfx::textWidth(21, names[f.by]) + 10 : 0) + (f.on >= 0 ? gfx::textWidth(21, names[f.on]) + 10 : 0);
+        float x = 66 - 60 * (1 - in);
+        gfx::rect(x - 12, y, w + 22, 28, rgba(C_INK, a * 210 / 255), -6);
+        auto name = [&](int who, int team) { x += gfx::text(x, y + 3, 21, rgba(NEON[team], a), names[who]) + 10; };
         if (f.by >= 0) name(f.by, f.byTeam);
+        gfx::rect(x, y + 3, pill, 22, f.on >= 0 ? rgba(0xff4d6d, a) : rgba(C_YELLOW, a), -5);
+        gfx::text(x + pill / 2 - 3, y + 4, 18, rgba(f.on >= 0 ? C_WHITE : C_INK, a), f.what, 1);
+        x += pill + 10;
+        if (f.on >= 0) name(f.on, f.onTeam);
     }
     const float mid = numPlayers > 1 ? 360 : 250;  // on the seam between the views, clear of every car
     if (phase == P_COUNTDOWN) {
@@ -1223,6 +1224,13 @@ void Game::world() {
         gfx::area(p.x, p.y, p.w, p.h, p.W, p.H);
         sc.cam = p.cam;
         sc.car = p.car;
+        {  // whether the ball is out of this view
+            const V3 d = sc.s.ballPos - p.cam.pos;
+            const float z = dot(d, p.cam.rot.f), wide = tanf(p.cam.fov * float(M_PI) / 360) * .95f;
+            const bool lost = phase == P_LIVE && cur.holder != p.car && !cur.cars[p.car].demoed && (z < 0 || fabsf(dot(d, p.cam.rot.r)) > z * wide || fabsf(dot(d, p.cam.rot.u)) > z * wide / p.cam.aspect);
+            if (!frozen) p.seek = clampf(p.seek + (lost ? 6 : -6) * frameDt, 0, 1);
+            sc.seek = p.seek;
+        }
         gfx::scene(sc);
         if (screen != SC_RESULT) hud(sc.s, p);
     }

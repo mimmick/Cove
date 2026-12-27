@@ -14,6 +14,8 @@ struct BallPath {
     static constexpr float SOON = 1;
     V3 soon[MAX_CARS];
     float going[MAX_CARS] = {};
+    float tempo = 1400;  // how fast the ball has been over the last few seconds
+    int rush = 0;        // 1 when that is slow, so somebody had better do something, -1 when it is hectic and time to calm it down
     // Where car i will be in t seconds, for a bot of `team`: the other side's bots do not tell it, so it only sees how they move
     V3 where(const Snapshot& s, const Bot* bots, int team, int i, float t) const;
 };
@@ -52,6 +54,7 @@ struct Bot {
     Role role = FIRST;
     bool human = false;           // only there so that the bots know
     int dodge = 0, stuck = 0, reverse = 0, air = 0, flip = 0;
+    V3 stuckAt;                   // where it has been for `stuck` ticks
     float dodgePitch = 0, dodgeYaw = 0, aim = 0, flipSide = 0;
     int hop = 0;                  // ticks into a jump over a light wall
     bool alert = true;            // whether it is watching for them
@@ -67,6 +70,12 @@ struct Bot {
     int8_t opener = -1;           // who goes for the kickoff: the nearest, or the left one of two ("left goes")
     Ruse ruse = R_NONE;
     uint8_t ruseLeft = 0;         // looks until it gives up on that last man
+    int8_t squeeze = -1;          // the team-mate it is about to pinch the ball with, or -1
+    V3 squeezeAt;                 // where the ball should be then
+    float squeezeSide = 1;        // from which side of the shot it comes
+    int squeezeIn = 0;            // and in how many ticks they both have to be there
+    uint8_t squeezeRest = 0;      // looks until it asks somebody again
+    uint8_t tap = 0, tapRest = 0;  // looks left to go for a double tap, and until it thinks of one again
     uint8_t raid = 0, raidRest = 0;  // looks left to steal a boost or take one of them out, and until it may again
     bool home = false, last = false;  // on its way back after its go, and the one who stays back
     bool guard = false;           // whether it defends, which all of them do better
@@ -86,6 +95,7 @@ struct Bot {
     int recover = 0;              // ticks left to slide out of an awkward landing
     int dash = 0;                 // ticks into a wave dash
     bool down = true;             // on its wheels a tick ago
+    float airHigh = 250;          // how high on the goal line, or on the wall above it, a flight sends the ball
     V3 airTarget, airWay, lastF, lastR;  // where it meets the ball, and which way it hits it
     V3 aimAt;                     // what it steers for, which act() keeps up with on every tick
     float gain = 0;               // and how hard
@@ -100,7 +110,7 @@ struct Bot {
     void act(const Snapshot& s, int me);  // every tick
     void fresh(const Snapshot& s, int me);  // after a tick that gave it a flip reset: uses it at once
     // After a tick in which it has hit the ball: turns the ball's new way a little towards the intended one, by up to 10 degrees
-    // on Legend and less below, and twice that for a pass to a person. Its speed stays what the hit made it
+    // on Legend and less below, and twice that for a pass to a person, a double tap or a shot at a bumper. Its speed stays what the hit made it
     void finish(Snapshot& s, const TickEvents& ev, float level);
 private:
     void play(const Snapshot& s, int me);
@@ -109,6 +119,8 @@ private:
     void puff(float share);
     float ease(const CarView& c) const;
     bool takeOff(const CarView& c, Flight f, V3 at, V3 way, float T);
+    // Whether a car can go through p in T seconds in the direction `in`, for a team pinch
+    static bool inTime(const CarView& k, V3 p, V3 in, float T);
     bool wallAhead(const Snapshot& s, int me) const;
     bool save(const Snapshot& s, const BallPath& path, const CarView& c, V3& to, float& in);
 };

@@ -13,7 +13,7 @@ void predictBall(const Snapshot& s, BallPath& o) {
     for (int i = 0; i < BallPath::N * 2; i++) {
         v.z -= 650 * dt;
         v = v * (1 - .03f * dt);
-        arcade::bumperShot(p, v, dt);
+        arcade::bumperShot(p, v, dt, s.bumpers);
         p += v * dt;
         if (p.z < 93) { p.z = 93; v.z = v.z < -90 ? -v.z * .6f : 0; v.x *= .97f; v.y *= .97f; }
         if (p.z > H - 93) { p.z = H - 93; v.z = -fabsf(v.z) * .6f; }
@@ -89,6 +89,9 @@ static V3 drive(const CarView& k, const V3* to, float throttle) {
     return p;
 }
 void sharePlans(const Snapshot& s, BallPath& path, const Bot* bots) {
+    // Half of the time lies between 1100 and 1600. Beyond that the bots play against it, until it is back in the middle
+    if (s.holder < 0 && len(s.ballVel) > 20) path.tempo += (len(s.ballVel) - path.tempo) * (1 / 180.f);
+    if (path.tempo > 1650) path.rush = -1; else if (path.tempo < 1150) path.rush = 1; else if (path.tempo > 1300 && path.tempo < 1450) path.rush = 0;
     for (int i = 0; i < s.numCars; i++) {
         const CarView& k = s.cars[i];
         if (!bots[i].human) {
@@ -280,6 +283,18 @@ bool Bot::save(const Snapshot& s, const BallPath& path, const CarView& c, V3& to
     return false;
 }
 
+static float squeezeRun(float far) { return clampf(far * .4f - 100, 0, 500); }  // how far before the ball it lines up
+
+static V3 squeezeWay(V3 to, float side) { return norm(to + V3(-to.y, to.x, 0) * (side * .9f)); }
+
+bool Bot::inTime(const CarView& k, V3 p, V3 in, float T) {
+    const float run = squeezeRun(len(flat(p - k.pos)));
+    const V3 d = flat(p - in * run - k.pos), way = norm(d);
+    const float turn = fabsf(atan2f(dot(d, k.rot.r), dot(d, k.rot.f))), bend = acosf(clampf(dot(way, in), -1, 1));
+    const float pace = (len(d) + run - 165) / fmaxf(T - turn * .3f - bend * .1f, .1f);
+    return !k.demoed && k.onGround && k.pos.z < 60 && run > 40 && bend < 1.1f && turn < .5f + T * .8f && pace > 450 && pace < fminf(k.boost > 25 ? 2100 : 1400, dot(k.vel, k.rot.f) + 900 * T);
+}
+
 void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots) {
     const CarView& c = s.cars[me];
     // Everyone defends half a level better than they attack
@@ -294,7 +309,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const int k = std::clamp(int(x), 0, BOT_SKILLS - 2);
         return t[k] + (t[k + 1] - t[k]) * (x - k);
     };
-    if (c.demoed) { dodge = air = reverse = flip = hop = kick = parry = again = dash = recover = raid = 0; out = CarInput(); return; }
+    if (c.demoed) { dodge = air = reverse = flip = hop = kick = parry = again = dash = recover = raid = tap = 0; squeeze = -1; out = CarInput(); return; }
     const float side = c.team == 0 ? 1.f : -1.f;  // direction of attack along Y
     const V3 goal(0, side * (Y + 100), 0), own(0, -side * Y, 0);
     auto rnd = [&] { rng = rng * 1664525 + 1013904223; return float(rng >> 16) / 32768.f - 1; };
@@ -302,6 +317,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if (gave) gave--;
     if (raid) raid--;
     if (raidRest) raidRest--;
+    if (tap) tap--;
+    if (tapRest) tapRest--;
+    if (squeezeRest) squeezeRest--;
     if (pass >= 0 && len(s.ballVel - lastBall) > 260 && len(s.ballPos - c.pos) < 400) { gave = GAVE; pass = -1; }
     if (len(s.ballVel - lastBall) > 260) { nerve = uint8_t((rng >> 9) % 100); style = uint8_t((rng >> 20) % 100); }
     lastBall = s.ballVel;
@@ -322,9 +340,15 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     }
     // A goalkeeper with the ball in its hands: a moment to look, then a flip that throws it up the field to where nobody is
     if (s.holder == me) {
+        if (kick) return;
         air = hop = kick = reverse = flip = 0;
         if (dodge) return;
         out.throttle = c.onGround ? clampf(-dot(c.vel, c.rot.f) / 400, -1, 1) : 0;  // stop: outside the box it would lose it
+        if (c.onGround && c.rot.u.z < .8f) {  // off a wall first, as a flip along it could only go up or down
+            kick = lastJump ? 1 : 14;  // let go of the button first
+            lastJump = !lastJump;
+            return;
+        }
         if (!c.onGround) { out.pitch = clampf(-c.rot.f.z * 1.6f, -1, 1); out.roll = clampf(c.rot.r.z * 2.2f, -1, 1); }  // level first
         if (s.hold > arcade::HOLD_TIME - (skill >= 2 ? .5f : 1.1f) || !c.canFlip) return;
         V3 best(0, side, 0);
@@ -381,7 +405,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         if (bots[i].raid) return t + 4;
         if (kickoff) return len(flat(k.pos)) / 1500 - (i == opener ? .6f : 0) + i * .001f;
         const float ahead = (k.pos.y - s.ballPos.y) * side;
-        t += clampf(ahead / 900, 0, 1.2f);
+        t += clampf(ahead / 900, 0, 1.7f);
         if (skill && !danger) {
             // Out of boost it is somebody else's turn, and so it is when one is in the best place there is: behind the ball, facing it and their goal
             if (!bots[i].human && k.boost < 25 && t > .4f) t += .35f;
@@ -446,6 +470,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     const bool chased = skill > 0 && !kickoff && (danger || (s.ballVel.y * side < -600 && ball.y * side < 1500));
     if (chased) step = std::clamp(int(mine / BallPath::DT), step, BallPath::N - 1);
     const V3 meet = path.p[step];
+    // The others take their places for where the ball is about to be, so that they turn back before it is past them
+    const V3 next = role != FIRST && !kickoff && skill ? flat(path.p[7]) : ball;
+    const float nextY = next.y * side;
     const float ballY = ball.y * side, ahead = (c.pos.y - ball.y) * side;  // ballY: -Y is our own goal line
     const float bx = ball.x > 0 ? 1.f : -1.f;
     V3 target;
@@ -455,7 +482,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     float pace = -1;         // the speed to keep while shadowing
 
     // The post away from the ball, where the last one back can see all of it and whoever comes across
-    const float backPost = -clampf(ball.x * .6f, -780, 780);
+    const float backPost = -clampf(next.x * .6f, -780, 780);
     // ---- What to do
     // An opponent has the ball and is coming: stay with it, between the ball and our goal, until a touch gets away from them
     // or the goal is near. With somebody behind to cover, this car can afford to go in sooner.
@@ -465,9 +492,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     static constexpr float RAID[BOT_SKILLS] = {10, 25, 35, 45};
     if (went && role != FIRST && !raidRest && cover && !kickoff && !danger && ballY > 0 && c.onGround) {
         raidRest = 200;
-        if ((rng >> 11) % 100 < by(RAID)) raid = 75;
+        if ((rng >> 11) % 100 < by(RAID) * (path.rush ? 1.7f : 1)) raid = 75;
     }
     if (raid && (danger || !cover || ballY < -1500)) raid = 0;
+    const bool rush = path.rush > 0 && skill, calm = path.rush < 0 && skill;
+    bool dribble = false;  // roll it along with soft touches while there is time for that, until a pass or a shot is on
     bool shadow = false;
     float loose = 9999;  // how far the ball is from the one on it
     if (role == FIRST && !kickoff && !danger && skill > 0 && ballY < 1800 && s.holder < 0) {
@@ -482,6 +511,44 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         // Already facing it, on the line to our goal: meeting them head on beats backing off
         if (ahead < -300 && dot(norm(ball - flat(c.pos)), c.rot.f) > .5f) shadow = false;
     }
+    // A team pinch: with a team-mate who can come in from the other side at the same moment, both agree on the time
+    static constexpr float SQUEEZES[BOT_SKILLS] = {0, 30, 75, 100};
+    if (squeeze < 0 && skill && mates && !kickoff && !danger && !dodge && !flip && s.holder < 0) {
+        for (int j = 0; j < s.numCars; j++) if (j != me && !bots[j].human && bots[j].squeeze == me) { squeeze = int8_t(j); squeezeIn = bots[j].squeezeIn; squeezeSide = -bots[j].squeezeSide; squeezeAt = bots[j].squeezeAt; }
+        if (squeeze < 0 && role == FIRST && !squeezeRest && ballY > (mates > 1 ? -3500 : -1500)) {
+            for (int i = 4; i < 26 && squeeze < 0; i++) {
+                const V3 p = path.p[i], to = norm(flat(goal - p));
+                const float T = (i + 1) * BallPath::DT;
+                if (p.z > 165 || T > theirs + .15f) continue;
+                for (float side : {-1.f, 1.f}) {
+                    if (squeeze >= 0 || !inTime(c, p, squeezeWay(to, side), T)) continue;
+                    for (int k = 0; k < s.numCars; k++) {
+                        if (k == me || s.cars[k].team != c.team || bots[k].human || bots[k].dodge || bots[k].flip || (bots[k].last && ballY < 0) || bots[k].squeeze >= 0 || !inTime(s.cars[k], p, squeezeWay(to, -side), T)) continue;
+                        squeeze = int8_t(k); squeezeIn = int(T * TICK_HZ); squeezeSide = side; squeezeAt = p;
+                        break;
+                    }
+                }
+            }
+            if (squeeze >= 0 && (rng >> 12) % 100 >= by(SQUEEZES)) { squeeze = -1; squeezeRest = 60; }
+        }
+        // A player who is on the way to it does not have to know: it comes in from the other side as they get there
+        for (int j = 0; j < s.numCars && squeeze < 0 && role != FIRST && !(last && ballY < 0) && !squeezeRest; j++) {
+            const float T = path.reach[j] - .2f;  // people get there sooner than that
+            if (j == me || !bots[j].human || s.cars[j].team != c.team || path.going[j] < .4f || T < .4f || T > 2.5f) continue;
+            const V3 p = path.p[int(T / BallPath::DT)], to = norm(flat(goal - p)), way = norm(flat(p - s.cars[j].pos));
+            const float side = to.x * way.y - to.y * way.x > 0 ? -1.f : 1.f;
+            if (p.z > 165 || dot(way, to) < .1f || dot(way, squeezeWay(to, side)) > .5f || !inTime(c, p, squeezeWay(to, side), T)) continue;
+            squeeze = int8_t(j); squeezeIn = int(T * TICK_HZ); squeezeSide = side; squeezeAt = p;
+            if ((rng >> 12) % 100 >= by(SQUEEZES)) { squeeze = -1; squeezeRest = 60; }
+        }
+    }
+    if (squeeze >= 0 && bots[squeeze].human) {  // their pace is the one that counts
+        const float T = fmaxf(path.reach[squeeze] - .2f, 0);
+        squeezeIn = int(T * TICK_HZ);
+        squeezeAt = path.p[std::clamp(int(T / BallPath::DT), 0, BallPath::N - 1)];
+        if (path.going[squeeze] < .3f || squeezeAt.z > 200 || path.reach[squeeze] > 3) squeeze = -1;
+    }
+    if (squeeze >= 0 && (danger || squeezeIn < -10 || s.holder >= 0 || s.cars[squeeze].demoed || !c.onGround)) { squeeze = -1; squeezeRest = 30; }
     const Bot* faker = kickoff && opener >= 0 && bots[opener].ruse ? &bots[opener] : nullptr;
     if (ruse == R_MISS) {
         const V3 aside(-spot.y, spot.x, 0), gap = ball - flat(c.pos);
@@ -511,16 +578,20 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         V3 at = goal;
         if (meet.y * side > Y - 2144 && fabsf(meet.x) > 1700 && mates) at = V3(0, side * (Y - 1744), 0);
         // When the others are overcommitted, with one of three or none at all left between the ball and their goal, a wall
-        // bumper up ahead puts it on their backboard faster than any of them can get back
+        // bumper up ahead puts it on their backboard faster than any of them can get back. Out of its own half, with the boost
+        // to follow it up, it takes one with two of three back, too
         int back = 0, all = 0;
         for (int i = 0; i < s.numCars; i++) if (s.cars[i].team != c.team) { all++; back += !s.cars[i].demoed && (s.cars[i].pos.y - meet.y) * side > 500; }
         viaBumper = false;
-        if (skill && back <= all / 3 && !danger && !kickoff && meet.y * side < 1000)
+        float lift = 0;
+        const bool dash = (skill >= 2 || rush) && meet.y * side < 0 && c.boost > (rush ? 35 : 60);
+        if (skill && back <= all / 3 + dash + rush && !danger && !kickoff && meet.y * side < 1000)
             for (int i = 0; i < arcade::WALL_BUMPERS; i++) {
                 const V3 b = flat(arcade::bumperPos(i)), way = b - flat(meet);
-                if (arcade::bumperPos(i).z > 600 || way.y * side < 500 || len(way) > 4600 || dot(norm(way), norm(flat(meet - c.pos))) < .2f) continue;
+                if (arcade::bumperPos(i).z > (dash ? 1000 : 600) || way.y * side < 500 || len(way) > 4600 || dot(norm(way), norm(flat(meet - c.pos))) < (back > all / 3 ? .6f : .2f)) continue;
                 if (!viaBumper || len(way) < len(at - flat(meet))) at = b;
                 viaBumper = true;
+                lift = arcade::bumperPos(i).z;
             }
         // Or a pass, to a team-mate who is better placed for a shot
         const int8_t before = pass;
@@ -530,7 +601,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             const V3 from = flat(meet), run = norm(from - flat(c.pos));
             const float turn = cosf(fminf(TURN + len(from - flat(c.pos)) * TURN_ON, TURN_MOST));  // the nearer it is, the less it can still come round for it
             static constexpr float KEEN[BOT_SKILLS] = {-1, .18f, .25f, .28f};
-            float best = chance(s, c.team, from) - by(KEEN);
+            float best = chance(s, c.team, from) - by(KEEN) - (calm ? .12f : 0);
             for (int i = 0; i < s.numCars; i++) {
                 const CarView& k = s.cars[i];
                 if (i == me || k.team != c.team || k.demoed) continue;
@@ -547,9 +618,10 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             }
         }
         // The ball keeps some of the way it was going, so the push has to make up for that
+        dribble = calm && pass < 0 && !viaBumper && !danger && !kickoff && !chased && theirs > mine + (cover ? -.1f : .1f) && meet.y * side < Y - 2700 && path.p[step].z < 230;
         const V3 shot = norm(norm(flat(at - meet)) * 1900 - flat(path.v[step]) * clampf(level * .5f - .2f, 0, .8f));
         shotWay = shot;
-        intent = pass < 0 && !viaBumper && at.y == goal.y ? V3(0, side * Y, 330) : at;
+        intent = pass < 0 && !viaBumper && at.y == goal.y ? V3(0, side * Y, air && airHigh > 1000 ? 1450 : 330) : at + V3(0, 0, lift);
         static constexpr float ASTRAY[BOT_SKILLS] = {110, 90, 65, 5};
         if ((rng >> 20) % 10 == 0) aim = rnd() * fmaxf(by(ASTRAY), 0);
         const V3 lateral(-shot.y, shot.x, 0), to = flat(meet - c.pos);
@@ -563,6 +635,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             target = meet;  // no time to go round it
         } else if (along < 0) target = meet - shot * 715 - lateral * copysignf(460, across);  // wrong side: loop round
         else target += -shot * clampf(d * (pass < 0 ? .33f : .45f) - 195, 0, pass < 0 ? 900 : 1200);  // line up before arriving
+        if (dribble) pace = clampf(dot(s.ballVel, shot) + 220 + fmaxf(d - 250, 0) * 1.1f, 500, 2000);
         if (fabsf(target.y) > Y - 100 && fabsf(target.x) > 700) target.y = copysignf(Y - 100, target.y);
     } else if (shadow) {
         // They get there first: stay between the ball and our goal and wait for the touch
@@ -576,14 +649,14 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             if (fabsf(target.y) > Y - 80) target.y = copysignf(Y - 80, target.y);
         } else wait = true;
     } else if (role == SECOND) {
-        if (ballY > Y - 3544) target = V3(-bx * 350, side * fminf(ballY - 2350, Y - 3844), 0);     // edge of the box, for the pass
-        else if (last && ballY < 0) target = V3(backPost, -side * fminf(Y - 400, 3000 - ballY), 0);
-        else if (ballY < 3544 - Y) target = V3(-bx * 500, -side * (Y - 2100), 0);              // where a clearance goes, as somebody has the far post
-        else target = V3(last ? backPost * clampf(1.2f - ballY / 3000, 0, 1) : ball.x * .4f, ball.y - side * 2350, 0);
+        if (nextY > Y - 3544) target = V3(-bx * 350, side * fminf(nextY - 2350, Y - 3844), 0);     // edge of the box, for the pass
+        else if (last && nextY < 0) target = V3(backPost, -side * fminf(Y - 400, 3000 - nextY), 0);
+        else if (nextY < 3544 - Y) target = V3(-bx * 500, -side * (Y - 2100), 0);              // where a clearance goes, as somebody has the far post
+        else target = V3(last ? backPost * clampf(1.2f - nextY / 3000, 0, 1) : next.x * .4f, next.y - side * 2700, 0);
         // While its own side has the ball: wherever around it a pass can come through and a shot can follow
         float ours = 99;
         for (int i = 0; i < s.numCars; i++) if (s.cars[i].team == c.team && !s.cars[i].demoed) ours = fminf(ours, path.reach[i]);
-        if (skill && ours < theirs - .3f && !danger && ballY > (last ? -1000 : -4200)) {
+        if (skill && ours < theirs - (calm ? .2f : .5f) && !danger && ballY > (last ? -1000 : -4200)) {
             const V3 from = flat(path.p[std::clamp(int(ours / BallPath::DT), 0, 12)]);
             const bool covered = mates > 1;
             int on = -1;  // who has it, and roughly which way they will send it
@@ -594,7 +667,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             for (int k = 0; k < 15; k++) {
                 static constexpr float OUT[5] = {-2600, -1500, 0, 1500, 2600}, ON[3] = {-900, -1600, -2300};
                 V3 p = k ? V3(from.x + OUT[k % 5], from.y + side * ON[k / 5], 0) : spot;
-                if (!covered) p.y = side * fminf(p.y * side, from.y * side - 600);  // nobody behind: not past the ball
+                if (!covered) p.y = side * fminf(p.y * side, from.y * side - 1300);  // nobody behind: not past the ball
                 const float d = len(p - from);
                 if (fabsf(p.x) > halfWidth(p.y) - 550 || fabsf(p.y) > Y - 900 || d < 1100 || d > 4600) continue;
                 const V3 to = p + V3(0, side * clampf(RUN * d / PASS_SPEED, 350, 1800), 0);  // where it would run onto the ball
@@ -614,9 +687,12 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 wait = false;
             }
     } else {
-        target = V3(backPost, side * fmaxf(ballY - 4100, -(Y - 400)), 0);
+        target = V3(backPost, side * fmaxf(nextY - 4500, -(Y - 400)), 0);
         wait = true;
     }
+    // Caught on the wrong side of the ball, or about to be: back as fast as it can, boosting through the turn already
+    const float past = fmaxf(ahead, (c.pos.y - next.y) * side);
+    const bool late = skill && role != FIRST && !kickoff && !raid && past > -600 && ballY > 1500 - Y && s.holder < 0, race = late && c.boost > 25;
     if (raid) {
         float best = cover > 1 || mates == 1 ? 2600 : 1900;  // further with another one on the way
         V3 to;
@@ -633,6 +709,35 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             if (k.team != c.team && !k.demoed && k.pos.z < 150 && d < best) { best = d; to = at; }
         }
         if (len(to) > 1) { target = to; wait = false; pace = -1; } else raid = 0;
+    }
+    // A double tap: the ball is about to come back off their backboard, high up. With boost to spare it drives to where that will be, as
+    // fast as it takes, and flies up to knock it in
+    static constexpr float TAPS[BOT_SKILLS] = {0, 35, 80, 100};
+    int tapAt = -1;
+    if (skill && role == FIRST && !kickoff && !danger && s.holder < 0 && c.onGround && !dodge && !flip && c.boost > 40) {
+        int back = -1;
+        for (int i = 0; i < BallPath::N - 1 && back < 0; i++)
+            if (path.p[i].y * side > Y - 700 && path.p[i].z > GOAL_Z - 150 && (i ? path.v[i - 1] : s.ballVel).y * side > 200 && path.v[i].y * side < 0) back = i;
+        float best = 9;
+        for (int i = std::max(back, 3); back >= 0 && i < BallPath::N; i++) {
+            const V3 p = path.p[i];
+            const float T = (i + 1) * BallPath::DT, d = len(flat(p - c.pos));
+            if (p.z < 280 || p.z > 1500 || (goal.y - p.y) * side < 260) continue;
+            const float need = d / fmaxf(T - .15f, .1f), turn = fabsf(atan2f(dot(p - c.pos, c.rot.r), dot(p - c.pos, c.rot.f)));
+            if (need > (c.boost > 70 ? 2150 : 1900) || turn > 1.2f + T * .3f) continue;
+            const float worth = fabsf(p.z - 650) / 900 + fabsf((goal.y - p.y) * side - 900) / 1800 + T * .25f + fabsf(p.x) / 2500;
+            if (worth < best) { best = worth; tapAt = i; }
+        }
+        if (tapAt >= 0 && !tap && !tapRest) { if ((rng >> 10) % 100 < by(TAPS)) tap = 120; else tapRest = 90; }
+    }
+    if (tapAt < 0 || !tap) tapAt = -1;
+    else {
+        const V3 p = path.p[tapAt], at = meetAt(F_HIT, p, norm(goal + V3(0, 0, 250) - p), side);
+        const float T = (tapAt + 1) * BallPath::DT;
+        target = flat(at);
+        intent = V3(0, side * Y, 330);
+        pace = clampf(len(flat(target - c.pos)) / T, 500, 2300);
+        challenge = shadow = wait = false;
     }
     // A goalkeeper with a shot coming catches it: straight into its way, with no flip
     static constexpr float INSTINCT[BOT_SKILLS] = {25, 60, 85, 100};
@@ -674,7 +779,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     V3 contact;
     float left = 9, off = 0, close = 0;  // seconds to it, how far off the middle, and how fast they meet
     bool straight = false;
-    if (challenge && !grab && c.onGround && speed > 450 && (kickoff ? style < .6f * by(TRICKS) : style < by(TRICKS))) {
+    if (challenge && !grab && !dribble && c.onGround && speed > 450 && (kickoff ? style < .6f * by(TRICKS) : style < by(TRICKS))) {
         left = .5f;
         for (int k = 0; k < 4; k++) {
             const float f = clampf(left / BallPath::DT - 1, 0, BallPath::N - 2);
@@ -688,11 +793,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                    dot(to, shotWay) > (danger ? .2f : viaBumper ? .96f : ballY < 0 ? .2f : .3f);
         if (straight) target = contact;
     }
-    if (!challenge && !kickoff && !shadow && !ruse && !raid) {
+    if (!challenge && !kickoff && !shadow && !ruse && !raid && tapAt < 0) {
         // Coming back past the ball: swing out on the far side, clear of team-mates and the play
-        if (ahead > -270 && ballY > 2144 - Y) {
+        if (past > -270 && ballY > 2144 - Y) {
             const float lane = skill == 0 ? 0 : -bx * clampf(1300 + fabsf(ball.x) * .35f, 1300, 2400);
-            target = V3(lane, ball.y - side * 1100, 0);
+            target = V3(lane, next.y - side * 1300, 0);
             wait = false;
         }
         target.y = clampf(target.y, -(Y - 60), Y - 60);
@@ -739,6 +844,37 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     // ---- Driving
     if (flip || again) return;
     if (dash) return;
+    if (squeeze >= 0) {  // to the ball at the agreed moment, from its own side
+        auto when = [&](float T) {
+            const float f = clampf(T / BallPath::DT - 1, 0, BallPath::N - 2);
+            const int i = int(f);
+            return T < BallPath::DT ? s.ballPos + s.ballVel * fmaxf(T, 0) : lerp(path.p[i], path.p[i + 1], f - i);
+        };
+        if (len(when(squeezeIn * TICK_DT) - squeezeAt) > 300) { squeeze = -1; squeezeRest = 20; return; }  // somebody else hit it
+        float most = 0;  // the least time this one needs
+        for (int k : {me, int(squeeze)}) {  // both wait for the later one
+            const CarView& w = s.cars[k];
+            const float left = len(flat(squeezeAt - w.pos)) - 165, v = fmaxf(len(w.vel), 500), top = w.boost > 5 ? 2200 : 1410;
+            const float gainT = fmaxf(top - v, 0) / 1100, gone = (v + top) * .5f * gainT;
+            const float need = left <= gone ? left / ((v + top) * .5f) : gainT + (left - gone) / top;
+            if (k == me) most = need;
+            squeezeIn = std::clamp(int(need * TICK_HZ), squeezeIn, squeezeIn + 12);
+        }
+        const float T = fmaxf(squeezeIn * TICK_DT, .02f);
+        const V3 p = squeezeAt = when(T), to = norm(flat(goal - p));
+        const V3 mineTo = flat(p - c.pos), in = squeezeWay(to, squeezeSide);
+        const float far = len(mineTo);
+        const V3 d = flat(p) - in * squeezeRun(far) - flat(c.pos);
+        const float ang = atan2f(dot(d, c.rot.r), dot(d, c.rot.f));
+        const bool sprint = most > T - .07f;  // hang back, then go in as fast as the other one
+        const float fast = sprint ? 2300 : fmaxf(fmaxf(far - 165, 0) / T * .7f, 400);
+        aimAt = c.pos + d;
+        gain = 5;
+        out.steer = clampf(ang * gain, -1, 1);
+        out.throttle = far < 260 ? 1 : clampf((fast - speed) / 120, -1, 1);
+        out.boost = c.boost > 0 && fabsf(ang) < .3f && !c.supersonic && sprint;
+        return;
+    }
     if (air && flight == F_SAVE && (!danger || s.holder >= 0)) air = 0;  // no longer needed
     if (!c.onGround) {
         aimAt = target;
@@ -747,7 +883,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             const int k = int(f);
             const V3 p = airLeft < BallPath::DT ? s.ballPos + (path.p[0] - s.ballPos) * fmaxf(airLeft / BallPath::DT, 0) : lerp(path.p[k], path.p[k + 1], f - k);
             if (flight == F_SAVE) airWay = norm(path.v[k]);
-            else if (flight != F_PINCH) airWay = norm(goal + V3(0, 0, 250) - p);
+            else if (flight != F_PINCH) airWay = norm(goal + V3(0, 0, airHigh) - p);
             airTarget = meetAt(flight, p, airWay, side);
         }
         // Still up there with boost to spare: on to the next place where the ball can be met
@@ -761,6 +897,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 if (burn < .1f || dot(push, push) * T * T > 900 * 900 * burn * burn || len(push) / THRUST * T * 33.3f > c.boost) continue;
                 if (dot(c.vel + push * T - path.v[i], way) < 100) continue;
                 takeOff(c, F_HIT, at, way, T);
+                airHigh = 250;
                 air = 31;  // past the jump
                 twice = false;
                 break;
@@ -768,6 +905,13 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         return;
     }
     if (air > 30) air = 0;
+    if (!kickoff) {  // in and out of a goal through the middle of its mouth, clear of the posts
+        const float end = c.pos.y + (fabsf(c.pos.y) < Y - 60 ? target.y : 0) > 0 ? 1.f : -1.f, from = c.pos.y * end - Y, to = target.y * end - Y;
+        if ((from > -60 && to < 0 && fabsf(c.pos.x) < GOAL_X + 40) || (from < 0 && to > 60)) {
+            const float across = lerpf(c.pos.x, target.x, clampf((from + 150) / (from - to), 0, 1));
+            if (fabsf(across) > GOAL_X - 170) target = {clampf(across, 230 - GOAL_X, GOAL_X - 230), end * (Y - 260), 0};
+        }
+    }
     V3 d = target - c.pos;
     float dist = len(flat(d));
     if (wait && dist < 500) { d = ball - c.pos; if (len(flat(d)) > 100) dist = fminf(dist, 500); }  // in place: turn to face the ball
@@ -796,15 +940,16 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         out.steer = clampf(-atan2f(dot(d, c.rot.r), -dot(d, c.rot.f)) * 3, -1, 1);
         out.boost = false;
     }
-    bool hurry = dist > (challenge ? by(SOON) : by(LATER));
+    bool hurry = dist > (challenge ? by(SOON) : by(LATER)) * (rush ? .6f : 1);
     if ((kickoff && role == FIRST) || ruse || raid) hurry = true;
+    if (race) hurry = true;
     if (pace >= 0 && !wait) hurry = hasten;
-    out.boost = skill > 0 && fabsf(ang) < .24f && !c.supersonic && speed < fminf(by(TOP), 2250) && c.boost > 0 && hurry && out.throttle > .5f;
+    out.boost = skill > 0 && fabsf(ang) < (race ? 1 : .24f) && !c.supersonic && speed < fminf(by(TOP), 2250) && c.boost > 0 && hurry && out.throttle > .5f;
     if (grab && c.keeper && !backwards && pace > speed + 80 && fabsf(ang) < .5f) out.boost = true;
 
     if (skill >= 2 && !kickoff && !danger && !raid) {
         // Boost is for the play: with little left, save it unless it wins the race to the ball
-        if (c.boost < (challenge ? 30 : 60) && (challenge ? theirs > mine + 1 : dist < 6000)) out.boost = false;
+        if (!race && c.boost < (challenge ? 30 : 60) && (challenge ? theirs > mine + 1 : dist < 6000)) out.boost = false;
         // Boosting on at full speed leaves a light wall. Worth it across an opponent's path, never across a team-mate's.
         if (c.supersonic && fabsf(ang) < .3f && c.boost > (skill == 3 ? 30 : 80) + (challenge ? 0 : 10)) {
             bool cut = false, block = false;
@@ -856,11 +1001,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     const V3 missed = gap + flat(s.ballVel - c.vel) * touch;
     const bool flatOut = !dodge && !air && !flip && c.canFlip && c.pos.z < 60;
     const V3 mate = pass >= 0 ? s.cars[pass].pos : goal;
-    const bool gentle = pass >= 0 && len(flat(mate - s.ballPos)) < 2600;  // near enough to just roll it to them
+    const bool gentle = dribble || pass >= 0 && len(flat(mate - s.ballPos)) < 2600;  // near enough to just roll it to them
     const bool goodHit = !gentle && dot(flat(b), flat(mate - s.ballPos)) > 0 || (danger && b.y * side > 0);
     // The easier levels dodge into the ball less often, and so does Legend when nobody is behind it
-    const float often = mates ? by(OFTEN) : fminf(by(OFTEN), 30);
-    const bool eager = kickoff || danger || (rng >> 8) % 100 < often;
+    const float often = (mates ? by(OFTEN) : fminf(by(OFTEN), 30)) * (rush ? 2.5f : 1);
+    const bool eager = kickoff || danger || (rng >> 8) % 100 < (calm && ballY < Y - 2700 ? often * .3f : often);
     // The practised ones start earlier, once the car is about to run straight into the ball
     bool soon = false;  // one of them is still to come, so no plain flip before that, unless somebody else is about to get there
     if (straight && flatOut && !gentle && fabsf(c.rot.r.z) < .05f && fabsf(off) < 65) {
@@ -896,19 +1041,13 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         dodgeYaw = sinf(bAng);
         return;
     }
-    // Front flips for speed, when out of boost with room ahead
-    if (skill >= 2 && flatOut && fabsf(ang) < .12f && fabsf(c.rot.r.z) < .05f &&
-        c.boost < 12 && dist > 2300 && speed > 1000 && speed < 1900) {
-        dodge = 1;
-        jumpFor = 8;
-        move = -1;
-        dodgePitch = -1;
-        dodgeYaw = 0;
-        return;
-    }
-    // Speed flip to the kickoff
-    if (skill == 3 && (mates || aim > 0) && flatOut && c.boost > 20 && fabsf(ang) < .12f && fabsf(c.rot.r.z) < .05f && speed > 650 && speed < 1500 &&
-        kickoff && role == FIRST && dist > 2300) {
+    // Diagonal flips: to the kickoff, and for speed when there is room ahead and nothing to do on the way. They are worth half a tank of
+    // boost, and it goes on boosting through them
+    const bool straightOn = flatOut && fabsf(ang) < .12f && fabsf(c.rot.r.z) < .05f && speed > (kickoff ? 650 : 900);
+    static constexpr float FLIPS[BOT_SKILLS] = {0, 45, 85, 100};
+    if (straightOn && (kickoff ? role == FIRST && speed < 1500 && dist > 2300 && nerve < by(FLIPS)
+                           : speed < 1750 && dist > (late ? 1800 : 3000) && (!danger || late) && !raid && !wait && out.throttle > .8f && (hurry || c.boost < 12) && s.holder != me && (role != FIRST || (mine > 1.7f && s.ballPos.z < 600)) &&
+                             len(flat(s.ballPos + s.ballVel - c.pos - c.vel)) > (late ? 900 : 1500) && (rng >> 13) % 100 < by(FLIPS))) {
         flip = 1;
         flipSide = ang > 0 ? 1.f : -1.f;
         return;
@@ -924,11 +1063,29 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             return;
         }
 
+    // ---- Up to the double tap, once it takes a good push to get there in time
+    if (tapAt >= 0 && c.canFlip && c.pos.z < 60 && !air && !hop) {
+        for (int i = std::max(tapAt - 2, 3); i < std::min(tapAt + 3, BallPath::N); i++) {
+            const V3 p = path.p[i], way = norm(goal + V3(0, 0, 250) - p), at = meetAt(F_HIT, p, way, side);
+            const float T = (i + 1) * BallPath::DT, burn = T - .38f;
+            if (burn < .1f || p.z < 280) continue;
+            const V3 a = (at - (c.pos + c.vel * T + V3(0, 0, -325 * T * T) + c.rot.u * (580 * T - 45) + V3(0, 0, p.z < 700 ? 0 : 292 * (T - .22f)))) * (2 / (burn * burn));
+            if (len(a) > 1000 || len(a) / 1060 * burn * 33.3f > c.boost || (len(a) < 420 && T > .9f)) continue;
+            takeOff(c, F_HIT, at, way, T);
+            airHigh = 250;
+            return;
+        }
+        return;
+    }
     // ---- Aerials: the soonest point in the air this car can fly to. A pinch comes first, then wheels first, then the nose
     if (skill >= 1 && flatOut && !kickoff && c.boost > (skill == 3 ? 24 : 40) && (role == FIRST || (skill == 3 && role == SECOND && (danger || cover))) && fabsf(speed) > 300) {
         // It goes for balls that it is only fairly sure to reach, too, more so the better it is
         static constexpr float BOLD[BOT_SKILLS] = {0, .5f, .8f, 1}, WINGS[BOT_SKILLS] = {0, 18, 80, 100};
         const float bold = by(BOLD);
+        // With somebody in goal and boost left for a second touch, now and then off the backboard, to follow it up
+        int inGoal = 0;
+        for (int i = 0; i < s.numCars; i++) inGoal += s.cars[i].team != c.team && !s.cars[i].demoed && s.cars[i].pos.y * side > Y - 2200;
+        airHigh = skill >= 2 && inGoal && c.boost > 90 && ballY < Y - 2500 && style % 10 < 5 ? 1500 : 250;
         for (Flight f : {F_PINCH, F_WHEELS, F_HIT}) {
             if (role != FIRST && !danger && f != F_PINCH && theirs < 1) break;
             if (climb && f != F_PINCH) continue;
@@ -939,7 +1096,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 const float T = (i + 1) * BallPath::DT;
                 if (T > arrive + (f == F_HIT ? .25f + .5f * bold : 1.5f) && !danger) break;  // the ground is quicker
                 if (theirs < T - .7f - .2f * bold && !danger) break;
-                V3 way = norm(goal + V3(0, 0, 250) - p);
+                V3 way = norm(goal + V3(0, 0, airHigh) - p);
                 if (f == F_PINCH && !wallBy(p, side, way)) continue;
                 const V3 at = meetAt(f, p, way, side), to = flat(at - c.pos);
                 if (dot(to, c.rot.f) < (f == F_PINCH ? .85f : .9f) * len(to)) continue;
@@ -957,7 +1114,6 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         }
     }
 
-    if (fabsf(speed) < 90 && !wait) { if (++stuck > 40) { stuck = 0; reverse = 110; } } else stuck = 0;
 }
 
 bool Bot::takeOff(const CarView& c, Flight f, V3 at, V3 way, float T) {
@@ -1026,8 +1182,8 @@ float Bot::ease(const CarView& c) const {
     return guard ? 1 : fmaxf(1 - .45f * len(c.vel) / 2300 - .45f * c.pos.z / 1800, .15f);
 }
 void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
-    if (ev.ballHit < 60 || ev.bumper >= 0 || ev.flung >= 0 || s.holder >= 0 || (air && flight == F_PINCH) || role != FIRST) return;
-    if (!rest) bend = clampf(2.5f + 2.5f * level, 1, 10) * (pass >= 0 && toPlayer ? 2 : 1) * ease(s.cars[ev.lastTouch]);
+    if (ev.ballHit < 60 || ev.hit == HIT_TEAM || ev.bumper >= 0 || ev.flung >= 0 || s.holder >= 0 || (air && flight == F_PINCH) || role != FIRST) return;
+    if (!rest) bend = clampf(2.5f + 2.5f * level, 1, 10) * ((pass >= 0 && toPlayer) || tap || viaBumper ? 2 : 1) * ease(s.cars[ev.lastTouch]);
     rest = TICK_HZ / 3;
     const V3 v = s.ballVel, to = intent - s.ballPos;
     const float speed = len(v), T = len(flat(to)) / fmaxf(len(flat(v)), 1);
@@ -1068,6 +1224,20 @@ void Bot::act(const Snapshot& s, int me) {
     }
     down = c.onGround;
     play(s, me);
+    // Going nowhere though it wants to: first back out of it, and if that does not help, hop off towards the middle
+    const bool still = s.holder == me || c.demoed || fabsf(out.throttle) < (c.onGround ? .3f : -1) || (len(flat(s.ballPos)) < 5 && len(s.ballVel) < 20);
+    if (still || len(c.pos - stuckAt) > 110) { stuckAt = c.pos; stuck = 0; }
+    else if (len(c.vel) < 160 && ++stuck == 32 && c.onGround) reverse = 95;
+    else if (stuck >= (c.onGround ? 120 : 40) && !dodge) {
+        stuck = -40;
+        const V3 way = norm(V3(c.pos.x * .2f, copysignf(fminf(fabsf(c.pos.y), Y - 600), c.pos.y), 0) - flat(c.pos) - norm(flat(c.rot.f)) * 500);  // and away from what its nose is against
+        air = hop = kick = reverse = flip = dash = recover = 0;
+        move = -1;
+        jumpFor = 10;
+        dodge = 1;
+        dodgePitch = -dot(c.rot.f, way);
+        dodgeYaw = dot(c.rot.r, way);
+    }
     slip = clampf(slip + (out.slide ? 5 : -2) * TICK_DT, 0, 1);
     lastF = c.rot.f;
     lastR = c.rot.r;
@@ -1075,6 +1245,7 @@ void Bot::act(const Snapshot& s, int me) {
 void Bot::play(const Snapshot& s, int me) {
     const CarView& c = s.cars[me];
     if (rest) rest--;
+    if (squeeze >= 0) squeezeIn--;
     if (parry) {
         const int t = parry++;
         out = CarInput();
@@ -1133,12 +1304,20 @@ void Bot::play(const Snapshot& s, int me) {
         const int t = flip++;
         out = CarInput();
         out.throttle = 1;
-        out.boost = true;
-        if (t <= 6) out.steer = -.35f * flipSide;
-        out.jump = (t > 6 && t < 13) || t == 16;
-        if (t == 16) { out.pitch = -1; out.yaw = .6f * flipSide; }
-        if (t > 16) out.pitch = 1;
-        if (t > 95 || (t > 40 && c.onGround)) flip = 0;
+        out.boost = !c.supersonic;  // more would only leave a light wall across everybody's way
+        // The timing is the best of ten thousand tried on the real physics. It gains 300 to 600 uu within 1.4 seconds
+        if (t <= 6) out.steer = -flipSide;
+        out.jump = (t > 6 && t <= 18) || t == 21;
+        if (t == 21) { out.pitch = -1; out.yaw = .45f * flipSide; }
+        else if (t > 22 && t < 98) { out.pitch = 1; out.roll = out.yaw = flipSide; }
+        else if (t >= 98) {  // wheels down, facing the way it goes
+            const V3 v = norm(flat(c.vel));
+            out.roll = clampf(c.rot.r.z * 2.2f, -1, 1);
+            out.pitch = clampf(-c.rot.f.z * 1.6f, -1, 1);
+            out.yaw = clampf(dot(v, c.rot.r) * 1.5f, -1, 1);
+            out.boost = !c.supersonic && c.rot.f.z < .3f && dot(v, c.rot.f) > .9f;
+        }
+        if (t > 200 || (t > 40 && c.onGround)) { flip = 0; recover = 36; }  // and a short slide if it lands at an angle
         return;
     }
     if (dodge) {

@@ -40,14 +40,15 @@ int dangerBy = -1;                       // see Snapshot
 bool dangerLain = false;                 // whether the dangerous ball was pressed against something a step ago
 float danger = 0;
 int keeperOf[2] = {-1, -1};              // the goalkeeper of each team
-struct Hold { int by = -1, rest = 0, safe = 0, team = 0; float left = 0, flip = 9; V3 at, way; } hold;  // the ball in a goalkeeper's hands: where it sits on the car
+struct Hold { int by = -1, rest = 0, safe = 0, team = 0; float left = 0, flip = 9; V3 at, way, arm; } hold;  // the ball in a goalkeeper's hands: where it sits on the car, the way it is held out in the air, and where it is now, from the car
 bool spare[MAX_CARS];                    // a goalkeeper's second flip in the air
 float grow[MAX_CARS] = {1, 1, 1, 1, 1, 1};
 float boomerBack[arcade::BOOMERS];        // seconds until each one is there again
 uint8_t targetsHit[2];
 int lastBy = -1, bumperRest = 0, targetRest = 0;  // the rests are ticks
+arcade::Bumpers bumpers;
 bool pinball = true;
-constexpr float HIT_POWER[4] = {1, 1.1f, 1.2f, 1.35f};
+constexpr float HIT_POWER[5] = {1, 1.1f, 1.2f, 1.35f, arcade::SQUEEZE_BOOST};
 constexpr float KICK = 900;               // uu/s that a jump off the ball gives it
 constexpr float HIT_WINDOW = .35f;        // seconds after the start of a flip in which it still counts as timed right
 
@@ -290,6 +291,64 @@ int pinchCheck(const V3* was) {
     p.rest = TICK_HZ / 2;
     return p.car;
 }
+// A team pinch, after a step. It waits until the ball has come free of both cars
+struct Squeeze { int age[MAX_CARS] = {99, 99, 99, 99, 99, 99}, a = -1, b = -1, wait = 0, rest = 0; V3 from[MAX_CARS], vel[MAX_CARS], push; } squeeze;
+void squeezeCheck(const V3* was, TickEvents& ev) {
+    Squeeze& q = squeeze;
+    auto& ball = arena->ball->_rigidBody;
+    const V3 at = v(ball.getWorldTransform().getOrigin() * BT_TO_UU);
+    for (int i = 0; i < numCars; i++) {
+        const auto& s = cars[i]->_internalState;
+        if (q.age[i] < 99) q.age[i]++;
+        if (!s.ballHitInfo.isValid || s.ballHitInfo.tickCountWhenHit == lastHitTick[i]) continue;
+        if (q.age[i] > 3) { q.vel[i] = was[i]; q.from[i] = norm(v(s.pos) - at); }  // how it came in
+        q.age[i] = 0;
+    }
+    if (q.rest > 0) { q.rest--; return; }
+    for (int i = 0; i < numCars && !q.wait; i++) for (int k = 0; k < numCars; k++) {
+        const auto& mate = cars[k]->_internalState;
+        if (i == k || (i < blueCars) != (k < blueCars) || q.age[i] || mate.isDemoed) continue;  // i touches it now
+        const bool both = q.age[k] <= arcade::SQUEEZE_LATE;
+        if (!both) {  // the first one knocks the ball away, so a team-mate who was about to be there counts as well
+            const V3 to = at - v(mate.pos), go = v(mate.vel);
+            const float fast = len(go), along = fast > 1 ? dot(to, go) / fast : 0;
+            if (along < 0 || along - 150 > fast * arcade::SQUEEZE_LATE * TICK_DT || len(to - go * (along / fmaxf(fast, 1))) > 110) continue;
+            q.from[k] = norm(to * -1);
+            q.vel[k] = go;
+        }
+        if (dot(q.from[i], q.from[k]) > arcade::SQUEEZE_SPREAD || dot(q.vel[k] - q.vel[i], norm(q.from[i] - q.from[k])) < arcade::SQUEEZE_CLOSE) continue;
+        q.a = i; q.b = k; q.wait = 4;
+        q.push = both ? V3() : q.vel[k] * 1.25f;  // about what its touch would have given
+        break;
+    }
+    if (!q.wait || --q.wait) return;
+    q.rest = TICK_HZ / 2;
+    const btVector3 now = ball.getLinearVelocity() * BT_TO_UU;
+    V3 way = V3(now.x(), now.y(), now.z()) + q.push;
+    const float speed = len(way), side = q.a < blueCars ? 1.f : -1.f;
+    if (speed < 300) return;
+    way = way * (1 / speed);
+    const float fast = fminf(speed * arcade::SQUEEZE_BOOST, arcade::BALL_TOP);
+    V3 best;
+    float near = -2;
+    for (float x : {-1.f, 1.f}) for (float z : {150.f, field::GOAL_Z - 160}) {  // the corner that it is nearest to already, allowing for the fall on its way there
+        V3 to = V3(x * (field::GOAL_X - 170), side * (field::Y + 60), z) - at;
+        const float T = len(to) / fast;
+        if (T < 2.5f) to.z += 325 * T * T;
+        const V3 n = norm(to);
+        if (dot(n, way) > near) { near = dot(n, way); best = n; }
+    }
+    if (near > 0) {
+        const float a = acosf(fminf(near, 1)) * arcade::SQUEEZE_AIM;
+        const V3 across = best - way * near;
+        if (len(across) > .001f) way = way * cosf(a) + norm(across) * sinf(a);
+    }
+    way = way * fast;
+    ball.setLinearVelocity(btVector3(way.x, way.y, way.z) * UU_TO_BT);
+    ev.hit = HIT_TEAM;
+    ev.lastTouch = q.a;
+    ev.partner = q.b;
+}
 // Powersliding fills the tank as drifting does in Driftline: a share of a full one each second, slowly at first
 // and then faster. Only while the car really goes sideways, and not while it burns boost.
 void slideRefill(int i, bool held) {
@@ -400,6 +459,7 @@ bool catches(TickEvents& ev) {
         hold.left = arcade::HOLD_TIME;
         hold.at = local.z < 0 || s.isFlipping ? V3(half.x + arcade::BALL_R + 5, 0, 0) + off : on + norm(local - on) * (arcade::BALL_R + 5) + off;
         hold.at.z = fmaxf(hold.at.z, 80);  // clear of the floor
+        hold.arm = d;
         apart(i, true);
         ev.caught = i;
         return true;
@@ -416,8 +476,14 @@ void holdBall(TickEvents& ev) {
     auto& ball = arena->ball->_rigidBody;
     auto send = [&](V3 to) { ball.setLinearVelocity(btVector3(to.x, to.y, to.z) * UU_TO_BT); };
     const V3 f = v(s.rotMat.forward), rt = v(s.rotMat.right), u = v(s.rotMat.up);
-    const bool tumbling = s.isFlipping || u.z < -.2f;  // then the ball stays in front instead of going round with the car
-    const V3 arm = tumbling ? hold.way * (halfBox(i).x + arcade::BALL_R + 20) : f * hold.at.x + rt * hold.at.y + u * hold.at.z;
+    // On its wheels the ball goes round with the car. In the air it floats ahead of the nose and a little lower, so that it is not in
+    // the way, and follows only where the nose goes on average: rolls, spins and flips leave it where it is
+    const bool ground = s.isOnGround && u.z > -.2f;
+    if (!s.isFlipping) hold.way = norm(hold.way + f * ((ground ? 20 : 3) * TICK_DT));
+    V3 to = ground ? f * hold.at.x + rt * hold.at.y + u * hold.at.z : hold.way * (halfBox(i).x + arcade::BALL_R + 25) - V3(0, 0, 45);
+    to.z = fmaxf(to.z, arcade::BALL_R + 4 - s.pos.z);
+    const V3 arm = hold.arm + (to - hold.arm) * ((ground ? 24 : 7) * TICK_DT), swing = (arm - hold.arm) * float(TICK_HZ);
+    hold.arm = arm;
     const V3 miss = v(s.pos) + arm - v(arena->ball->_internalState.pos);
     const bool fresh = s.isFlipping && s.flipTime < hold.flip;  // not the flip that caught it
     hold.flip = s.isFlipping ? s.flipTime : 9;
@@ -442,7 +508,7 @@ void holdBall(TickEvents& ev) {
     }
     V3 pull = miss * 40;
     if (len(pull) > 2500) pull = norm(pull) * 2500;
-    send(v(s.vel) + cross(v(s.angVel), arm) + pull + V3(0, 0, -rs::RLConst::GRAVITY_Z * TICK_DT));
+    send(v(s.vel) + swing + pull + V3(0, 0, -rs::RLConst::GRAVITY_Z * TICK_DT));
 }
 
 // Before a step: a dangerous ball takes out the opponents that it is about to touch, so that it goes on as if they were air
@@ -572,6 +638,10 @@ void overloaded(int i, TickEvents& ev) {
     cars[i]->noPickup = p.overload || p.reboot > 0;
 }
 // Lets go of the ceiling: just clear of it, where the wheels no longer reach, and on the way down
+uint8_t drawTarget() {  // which one a bumper shoots at: the middle one half of the time
+    const int k = rs::Math::RandInt(0, 4);
+    return k > 1 ? 1 : k ? 2 : 0;
+}
 void drop(int i) {
     auto& body = cars[i]->_rigidBody;
     btTransform t = body.getWorldTransform();
@@ -714,6 +784,7 @@ void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz, in
     }
     memset(targetsHit, 0, sizeof targetsHit);
     pinch = Pinch();
+    squeeze = Squeeze();
     kickoff();
 }
 
@@ -744,6 +815,8 @@ void physics::kickoff() {
     keeperOf[0] = keeperOf[1] = -1;
     lastBy = -1;
     targetRest = 0;
+    memset(bumpers.rest, 0, sizeof bumpers.rest);
+    for (uint8_t& a : bumpers.aim) a = drawTarget();
     arena->ResetToRandomKickoff();
     scored = -1;
 }
@@ -784,7 +857,7 @@ bool physics::nextBounce(V3& at, V3& normal, float& seconds) {
         const btVector3 a = btVector3(p.x, p.y, p.z) * UU_TO_BT, b = btVector3(to.x, to.y, to.z) * UU_TO_BT;
         for (int k = 0; k < 4 && pinball; k++) {  // a bumper sends the ball off before it gets to the surface under it
             const V3 q = p + (to - p) * (k / 4.f);
-            const int n = arcade::bumperAt(q, vel, DT / 4);
+            const int n = arcade::bumperAt(q, vel, DT / 4, bumpers);
             if (n < 0) continue;
             normal = arcade::bumperNormal(n);
             at = q - normal * dot(q - arcade::bumperPos(n), normal);
@@ -840,6 +913,7 @@ static void readPowers(Snapshot& o) {
     o.boomers = 0;
     for (int k = 0; k < arcade::BOOMERS; k++) if ((o.boomerIn[k] = fmaxf(0, boomerBack[k])) <= 0) o.boomers |= 1 << k;
     memcpy(o.targets, targetsHit, sizeof targetsHit);
+    o.bumpers = bumpers;
 }
 void physics::read(Snapshot& o) {
     rs::BallState b = arena->ball->GetState();
@@ -969,13 +1043,17 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     ev = TickEvents();
     if (pinball) holdBall(ev);
     V3 before = v(arena->ball->GetState().vel);
+    for (float& r : bumpers.rest) r = fmaxf(0, r - TICK_DT);
     if (bumperRest > 0) bumperRest--;
     else if (pinball && hold.by < 0) {
         const V3 at = v(arena->ball->_internalState.pos);
-        ev.bumper = arcade::bumperShot(at, before, TICK_DT);
+        ev.bumper = arcade::bumperShot(at, before, TICK_DT, bumpers);
         if (ev.bumper >= 0) {
             arena->ball->_rigidBody.setLinearVelocity(btVector3(before.x, before.y, before.z) * UU_TO_BT);
             bumperRest = 12;
+            float& rest = bumpers.rest[ev.bumper];
+            rest = rest > 0 ? arcade::TIRED_TIME - arcade::TIRED_IN : arcade::TIRED_TIME;
+            if (ev.bumper < arcade::WALL_BUMPERS) bumpers.aim[ev.bumper] = drawTarget();
         }
     }
     const V3 rest = before + V3(0, 0, rs::RLConst::GRAVITY_Z * TICK_DT);
@@ -1025,6 +1103,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     if (!held) {
         hitPower(rest, ev);
         ev.pinch = pinchCheck(was);
+        squeezeCheck(was, ev);
     }
     ev.boomed |= boomMask;
     read(o);

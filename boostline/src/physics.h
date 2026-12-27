@@ -33,14 +33,15 @@ struct Snapshot {
     uint8_t boomers = 3;       // bit set = there to be picked up
     float boomerIn[arcade::BOOMERS] = {};  // seconds until each one is back
     uint8_t targets[2] = {};   // the ones each team has hit
+    arcade::Bumpers bumpers;
 };
 struct CarInput {
     float throttle = 0, steer = 0, pitch = 0, yaw = 0, roll = 0;
     bool jump = false, boost = false, slide = false;
 };
 // Shots with a colour of their own, as in Rocket League Sideswipe: a flip into the ball with the front of the car, a jump or
-// flip that meets it with the underside, and one that meets it with the tail
-enum HitKind : uint8_t { HIT_PLAIN, HIT_RED, HIT_PURPLE, HIT_GOLD };
+// flip that meets it with the underside, and one that meets it with the tail. And one of our own, by two cars at once
+enum HitKind : uint8_t { HIT_PLAIN, HIT_RED, HIT_PURPLE, HIT_GOLD, HIT_TEAM };
 struct TickEvents {
     int goalFor = -1;         // team that just scored
     float ballHit = 0;        // speed change of the ball from a car
@@ -49,6 +50,7 @@ struct TickEvents {
     uint8_t reset = 0;        // cars that got their flip back by landing on the ball or another car
     uint8_t waved = 0;        // and those that landed a wave dash: wheels down just after a dodge
     int pinch = -1;           // the car that shot the ball out from between itself and a wall, the floor or the ceiling
+    int partner = -1;         // the team-mate that pinched the ball together with lastTouch, when hit is HIT_TEAM
     uint8_t resetBall = 0;    // those of them that landed on the ball
     V3 resetAt[MAX_CARS], resetN[MAX_CARS];  // where the wheels met it and which way it faces there
     int8_t demoBy[MAX_CARS] = {-1, -1, -1, -1, -1, -1};

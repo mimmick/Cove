@@ -22,6 +22,7 @@ struct Player {
     float steep = 0;                  // 1 while the view points far up, fading for a moment afterwards
     float yaw = 0, pitch = 0;         // where the camera is headed, before the right stick is added
     float blend = 0, run = 0, fast = 0, lookYaw = 0, lookPitch = 0, shake = 0;
+    float seek = 0;                   // 1 while the ball is out of view, with a short fade
     const char* cheer = nullptr;      // a word for what they have just done
     uint32_t cheerColor = 0;
     float cheerTime = 0;
@@ -36,7 +37,7 @@ struct Tally { int points = 0; uint8_t goals = 0, assists = 0, saves = 0, shots 
 namespace points {
 constexpr int GOAL = 100, FANCY = 20, OVERTIME = 25, TRIPLE = 25, ASSIST = 50, SHOT = 10, CENTRE = 10, CLEAR = 20, HIT = 2, SEVENTH = 20;
 constexpr int SAVE = 50, EPIC = 75, KEEPER_SAVE = 20, KEEPER_EPIC = 30;  // a goalkeeper has it easier
-constexpr int TARGET = 20, ALL_TARGETS = 25, PARRY = 20;
+constexpr int TARGET = 20, ALL_TARGETS = 25, PARRY = 20, SQUEEZE = 15;
 }
 
 struct Stats { float fps = 0, simMs = 0, frameMs = 0; int ticks = 0; };
