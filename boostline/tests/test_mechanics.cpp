@@ -254,7 +254,7 @@ static void mechanics() {
     in[0].throttle = 1; run(100);
     const float low = me.boost;
     CHECK(low > 190, "a big pad on top of 100 gives %.0f", low);
-    physics::kickoff(); run(1);
+    do { physics::kickoff(); run(1); } while (me.keeper);  // it can start in its own box
     CHECK(fabsf(me.boost - 33.33f) < 1, "a kickoff starts with %.0f", me.boost);
     testLift(1200, 300); in[0] = CarInput(); in[0].boost = true; run(140);  // away from every pad
     const float empty = me.boost;
@@ -309,6 +309,23 @@ static void mechanics() {
     lay(2300);
     const int after = cross(480);
     CHECK(!after, "the wall is gone after four seconds");
+    lay(2300);
+    CHECK(physics::wall(0).lit && !physics::wall(0).falling, "it stands until somebody runs into it");
+    cross(0);
+    CHECK(!physics::wall(0).lit && !physics::wall(0).broken == !physics::wall(0).falling, "and then all of it falls apart");
+    {   // Its length, as posts. Overloaded, a third of that
+        int posts[2];
+        for (int k = 0; k < 2; k++) {
+            physics::kickoff();
+            for (int i = 0; i < 700; i++) {
+                if (i % 200 == 0) { testSetCar(0, {0, -4000, 1000}, {0, 2300, 0}, PI / 2, 0, 0); testPower(0, false, k, 0, 0); }
+                testBoost(0, 150); in[0] = CarInput(); in[0].boost = true; run(1);
+            }
+            posts[k] = __builtin_popcountll(physics::wall(0).lit & ((1ull << LightWall::N) - 2));
+        }
+        testPower(0, false, false, 0, 0);
+        CHECK(posts[0] > 50 && posts[1] <= LightWall::SHORT && posts[1] > LightWall::SHORT / 2, "an overload makes it a third as long (%d posts instead of %d)", posts[1], posts[0]);
+    }
     lay(1200);
     const int slow = cross(0);
     CHECK(!slow, "boosting below supersonic speed leaves nothing to hit");
@@ -319,7 +336,7 @@ static void mechanics() {
     physics::newMatch(2, 0, b, .5f);
     lay(2300);
     const int mate = cross(0);
-    CHECK(!mate && !s.cars[1].demoed && s.cars[1].pos.y < -20, "a team-mate bounces off it (stopped at y %.0f)", s.cars[1].pos.y);
+    CHECK(!mate && !s.cars[1].demoed && !physics::wall(0).lit, "a team-mate bounces off it and breaks it too (at y %.0f)", s.cars[1].pos.y);
 }
 void testMagnet(bool on);
 void testPinch(bool on);
@@ -392,6 +409,7 @@ static void extras() {
         in[0].slide = held; in[0].boost = boost; in[0].steer = steer; in[0].throttle = 1;
         run(60); const float half = me.boost; bool pad = false;
         for (int i = 0; i < 60; i++) { run(1); pad |= (ev.padSmall | ev.padBig) & 1; }
+        if (!boost) CHECK(me.drifts == (held && steer != 0), "and it shows that it recharges exactly while it does");
         printf("      after half a second %.1f, after one %.1f\n", half, me.boost);
         CHECK(!pad, "and it does not sound like a boost pad");
         return me.boost;
@@ -550,16 +568,24 @@ static void pinball() {
     for (int k = 0; k < 3; k++) {
         in[0] = CarInput(); testSetCar(0, {1200, k == 1 ? 3000.f : -3000.f, k == 2 ? 1800.f : 17.f}, {}, 0, 0, 0); run(1); testBoost(0, 20); run(120); home[k] = me.boost - 20;
     }
-    CHECK(fabsf(home[0] - 8) < .2f && fabsf(home[1]) < .1f && fabsf(home[2] - 8) < .2f, "a second in its own half gives %.1f boost, in the other %.1f, in the air at home %.1f", home[0], home[1], home[2]);
-    // The little sideways push that bots get: only in the air, and only with the boost on
+    CHECK(fabsf(home[0] - HOME_REFILL) < .2f && fabsf(home[1]) < .1f && fabsf(home[2] - HOME_REFILL) < .2f, "a second in its own half gives %.1f boost, in the other %.1f, in the air at home %.1f", home[0], home[1], home[2]);
+    // The little sideways push that bots get: only in the air, and only with the boost on. It turns the car's way and never speeds it up
     float moved[3];
     for (int k = 0; k < 3; k++) {
-        in[0] = CarInput(); testSetCar(0, {0, 0, k == 2 ? 17.f : 1500.f}, {0, 500, 0}, PI / 2, 0, 0); testBoost(0, 200); run(2);
+        in[0] = CarInput(); testSetCar(0, {0, 0, k == 2 ? 17.f : 1500.f}, {0, 1400, 0}, PI / 2, 0, 0); testBoost(0, 200); run(2);
         const float x0 = me.vel.x; in[0].boost = k != 1;
         for (int i = 0; i < 60; i++) { physics::nudge(0, {900, 900, 0}); run(1); }
         moved[k] = me.vel.x - x0;
     }
-    CHECK(fabsf(moved[0] - NUDGE_MOST / 2) < 6 && fabsf(moved[1]) < 1 && fabsf(moved[2]) < 5, "half a second of boost in the air pushes a bot at most %.0f uu/s sideways, %.0f without boost, %.0f on the ground", moved[0], moved[1], moved[2]);
+    float ends[2];
+    for (int k = 0; k < 2; k++) {
+        in[0] = CarInput(); testSetCar(0, {0, 0, 1500}, {900, 900, 0}, PI / 2, 0, 0); testBoost(0, 200); run(2); in[0].boost = true;
+        for (int i = 0; i < 50; i++) { if (k) physics::nudge(0, {900, 0, 0}); run(1); }
+        ends[k] = len(me.vel);
+    }
+    const float gain = ends[1] - ends[0];
+    CHECK(gain < 1, "and it is no faster for it, even when it pushes along (%.1f uu/s)", gain);
+    CHECK(moved[0] > NUDGE_MOST * .4f && moved[0] < NUDGE_MOST / 2 + 1 && fabsf(moved[1]) < 1 && fabsf(moved[2]) < 5, "half a second of boost in the air pushes a bot at most %.0f uu/s sideways, %.0f without boost, %.0f on the ground", moved[0], moved[1], moved[2]);
     // What bots do with the drift button: taps for a tight turn, sliding out of an awkward landing, and wave dashes
     auto steer = [&](float grip, V3 from, V3 vel, float yaw, V3 to, int most, int& ticks, float& speed) {
         testSetCar(0, from, vel, yaw, 0, 0); testBoost(0, 0); run(1);
@@ -650,11 +676,14 @@ static void pinball() {
     const int off = bump(false), on = bump(true);
     CHECK(off == 0 && on == 2, "bumping an opponent with it is a demolition at any speed (%d, %d)", off, on);
     testSetCar(0, boomerPos(1), {}, 0, 0, 0); run(1);
-    const float had = me.boomer; run(300); const float full = me.boomer; run(1160); const float left = me.boomer; run(110);
-    CHECK(had > 12.9f && full > 10 && left > .5f && me.boomer == 0, "it wears off ten seconds after a rest of three");
-    // A bot's hit may come out up to ten degrees nearer to what it meant on Legend, less below, and no faster or slower
-    float bent[4] = {}, faster = 0; int away = 0;
-    for (int level = 0; level < 4; level++) for (int k = 0; k < 60; k++) {
+    const float had = me.boomer; run(120); const float full = me.boomer; run(2220); const float left = me.boomer; run(70);
+    CHECK(had > 19.9f && had <= 20 && fabsf(had - 1 - full) < .01f && left > .4f && me.boomer == 0, "it lasts twenty seconds, which start to run at once");
+    testSetCar(0, boomerPos(1), {}, 0, 0, 0); run(1); testSetCar(0, {0, 0, 17}, {}, 0, 0, 0); run(1);
+    const float gone = s.boomerIn[1]; run(16 * 120); const bool still = !(s.boomers >> 1 & 1); run(130);
+    CHECK(gone > 16.9f && still && s.boomers >> 1 & 1, "and another one hangs there 17 seconds after that");
+    // A bot's hit may come out nearer to what it meant, by more on every level, and no faster or slower
+    float bent[5] = {}, faster = 0; int away = 0;
+    for (int level = 0; level < 5; level++) for (int k = 0; k < 60; k++) {
         Bot b; b.role = FIRST; b.intent = {0, Y, k % 2 ? 330.f : 0.f};
         TickEvents hit; hit.ballHit = 900; hit.lastTouch = 0;
         Snapshot now = s; now.holder = -1; now.cars[0].vel = {}; now.cars[0].pos = {0, 0, 17}; now.ballPos = {k * 90.f - 2700, -2000, 300};
@@ -665,7 +694,7 @@ static void pinball() {
         faster = fmaxf(faster, fabsf(len(now.ballVel) - len(was)));
         away += !(k % 2) && dot(norm(flat(now.ballVel)), to) < dot(norm(flat(was)), to) - 1e-4f;
     }
-    CHECK(bent[3] < 10.1f && bent[3] > 9 && bent[2] < 7.6f && bent[1] < 5.1f && bent[0] < 2.6f && faster < 1 && !away, "a bot's hit turns by at most %.1f, %.1f, %.1f and %.1f degrees, always closer to what it meant, at the same speed", bent[0], bent[1], bent[2], bent[3]);
+    CHECK(bent[4] < 35.1f && bent[4] > 30 && bent[3] < 23.1f && bent[3] > 21 && bent[2] < 13.1f && bent[1] < 6.1f && bent[0] < 2.6f && faster < 1 && !away, "a bot's hit turns by at most %.1f, %.1f, %.1f, %.1f and %.1f degrees, always closer to what it meant, at the same speed", bent[0], bent[1], bent[2], bent[3], bent[4]);
     {   // The faster and higher it is, the less of that it gets, but for a defender
         float turned[3];
         for (int k = 0; k < 3; k++) {
@@ -679,7 +708,7 @@ static void pinball() {
         }
         CHECK(turned[1] < turned[0] * .35f && turned[2] > 9.9f, "a fast, high Legend's hit turns by %.1f degrees instead of %.1f, and a defender's by %.1f", turned[1], turned[0], turned[2]);
     }
-    {   // Twice that for a pass to a person
+    {   // Twice that for a pass to a person, up to 20
         float most[4] = {};
         for (int level = 0; level < 4; level++) for (int k = 0; k < 40; k++) {
             Bot b; b.role = FIRST; b.pass = 1; b.toPlayer = true; b.intent = {0, 2000, 0};
@@ -689,7 +718,7 @@ static void pinball() {
             for (int touch = 0; touch < 5; touch++) b.finish(now, hit, level);
             most[level] = fmaxf(most[level], acosf(fminf(1, dot(norm(was), norm(now.ballVel)))) * 180 / PI);
         }
-        CHECK(most[3] > 19 && most[3] < 20.1f && most[2] < 15.1f && most[1] < 10.1f && most[0] < 5.1f, "a pass to a player turns by at most %.1f, %.1f, %.1f and %.1f degrees", most[0], most[1], most[2], most[3]);
+        CHECK(most[3] > 21 && most[3] < 23.1f && most[2] < 20.1f && most[1] < 12.1f && most[0] < 5.1f, "a pass to a player turns by at most %.1f, %.1f, %.1f and %.1f degrees", most[0], most[1], most[2], most[3]);
     }
     {   // A bot flips within a tenth of a second of a flip reset
         physics::newMatch(1, 1, body, .5f); testSetCar(1, {-3000, 5000, 17}, {}, 0, 0, 0); in[0] = in[1] = CarInput();

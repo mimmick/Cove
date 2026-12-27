@@ -295,6 +295,11 @@ bool Bot::inTime(const CarView& k, V3 p, V3 in, float T) {
     return !k.demoed && k.onGround && k.pos.z < 60 && run > 40 && bend < 1.1f && turn < .5f + T * .8f && pace > 450 && pace < fminf(k.boost > 25 ? 2100 : 1400, dot(k.vel, k.rot.f) + 900 * T);
 }
 
+static float between(const float (&t)[BOT_SKILLS], float level) {
+    const float x = clampf(level, -.5f, BOT_SKILLS - .5f);  // a little beyond either end as well
+    const int k = std::clamp(int(x), 0, BOT_SKILLS - 2);
+    return t[k] + (t[k + 1] - t[k]) * (x - k);
+}
 void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots) {
     const CarView& c = s.cars[me];
     // Everyone defends half a level better than they attack
@@ -304,11 +309,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     strength = clampf(arcade::NUDGE * (1 + level), arcade::NUDGE, arcade::NUDGE_MOST) * ease(c);
     const int skill = std::clamp(int(level + .5f), 0, BOT_SKILLS - 1);
     // What it manages or tries, out of 100, somewhere between the tables' two nearest levels
-    auto by = [&](const float (&t)[BOT_SKILLS]) {
-        const float x = clampf(level, -.5f, BOT_SKILLS - .5f);  // a little beyond either end as well
-        const int k = std::clamp(int(x), 0, BOT_SKILLS - 2);
-        return t[k] + (t[k + 1] - t[k]) * (x - k);
-    };
+    auto by = [&](const float (&t)[BOT_SKILLS]) { return between(t, level); };
     if (c.demoed) { dodge = air = reverse = flip = hop = kick = parry = again = dash = recover = raid = tap = 0; squeeze = -1; out = CarInput(); return; }
     const float side = c.team == 0 ? 1.f : -1.f;  // direction of attack along Y
     const V3 goal(0, side * (Y + 100), 0), own(0, -side * Y, 0);
@@ -331,7 +332,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const V3 gap = s.ballPos - c.pos, rel = s.ballVel - c.vel;
         const float close = -dot(rel, norm(gap)), when = (len(gap) - 140) / fmaxf(close, 1);
         const V3 miss = gap + rel * fmaxf(when, 0);
-        static constexpr float NERVE[BOT_SKILLS] = {8, 20, 40, 65};
+        static constexpr float NERVE[BOT_SKILLS] = {8, 20, 40, 65, 85};
         if (when < .2f && when > .1f && close > 300 && len(miss) < 260 && (rng >> 14) % 100 < by(NERVE)) {
             dodge = air = flip = hop = kick = reverse = 0;
             parry = 1;
@@ -387,7 +388,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         }
         // Now and then a Spanish one. It takes a bot to wait behind, as a person would not know. The easier levels would only lose
         // the ball, and so would All-out from the sides
-        static constexpr float SPANISH[BOT_SKILLS] = {0, 0, 30, 22};
+        static constexpr float SPANISH[BOT_SKILLS] = {0, 0, 30, 22, 22};
         const bool fromSide = fabsf(c.pos.x) > 1000;
         if (opener == me && next >= 0 && !bots[next].human && level > (fromSide ? 2.5f : 1.5f) && (rng >> 12) % 100 < by(SPANISH)) { ruse = R_MISS; spot = norm(ball0 - flat(c.pos)); }
     }
@@ -445,7 +446,22 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if (role == FIRST) home = false;
     else if (went && (mineAhead > -600 || c.boost < 25 || gave)) home = true;
     else if (home && (c.pos.y * side < 1500 - Y || kickoff)) home = false;
-    if (role != FIRST && mates == 2 && !kickoff) {
+    wing = 0;
+    if (role != FIRST && mates > 2 && !kickoff) {
+        // Four or five of them: one goes, one supports, one stays back and the others take the wings. Which is which goes by how far back they are
+        int first = -1;
+        float least = 1e9f;
+        for (int i = 0; i < s.numCars; i++)
+            if (i != me && !s.cars[i].demoed && s.cars[i].team == c.team) if (const float t = order(i, path.reach[i]); t < least) { least = t; first = i; }
+        auto back = [&](int i) { const bool was = i == me ? last : bots[i].last; return (s.ballPos.y - s.cars[i].pos.y) * side + (was ? 400 : 0) - (bots[i].human ? 900 : 0); };  // nobody counts on a player to stay
+        const float mineBack = back(me);
+        int deeper = 0;
+        for (int i = 0; i < s.numCars; i++)
+            if (i != me && i != first && !s.cars[i].demoed && s.cars[i].team == c.team) { const float b = back(i); deeper += b > mineBack || (b == mineBack && i < me); }
+        last = deeper == 0;
+        wing = last ? 0 : mates - 1 - deeper;  // 1 is the closest to the ball
+        role = last ? THIRD : SECOND;
+    } else if (role != FIRST && mates == 2 && !kickoff) {
         int first = me, other = -1;
         float least = 1e9f;
         for (int i = 0; i < s.numCars; i++) {
@@ -489,7 +505,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     int cover = 0;
     for (int i = 0; i < s.numCars; i++) cover += i != me && !s.cars[i].demoed && s.cars[i].team == c.team && (ball.y - s.cars[i].pos.y) * side > 600;
     // It has had its go and somebody covers: now and then it takes a big boost of theirs that is near, or takes out one of them, before it goes back
-    static constexpr float RAID[BOT_SKILLS] = {10, 25, 35, 45};
+    static constexpr float RAID[BOT_SKILLS] = {10, 25, 35, 45, 50};
     if (went && role != FIRST && !raidRest && cover && !kickoff && !danger && ballY > 0 && c.onGround) {
         raidRest = 200;
         if ((rng >> 11) % 100 < by(RAID) * (path.rush ? 1.7f : 1)) raid = 75;
@@ -502,7 +518,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if (role == FIRST && !kickoff && !danger && skill > 0 && ballY < 1800 && s.holder < 0) {
         for (int i = 0; i < s.numCars; i++)
             if (s.cars[i].team != c.team && !s.cars[i].demoed && path.reach[i] < theirs + .1f) loose = fminf(loose, len(s.cars[i].pos - s.ballPos));
-        static constexpr float PATIENCE[BOT_SKILLS] = {9, .3f, .1f, -.05f};  // how much sooner than us they have to be there
+        static constexpr float PATIENCE[BOT_SKILLS] = {9, .3f, .1f, -.05f, -.1f};  // how much sooner than us they have to be there
         const float room = len(ball - own);
         shadow = theirs + by(PATIENCE) - (mates ? 0 : .2f) + cover * .5f < mine && room > (mates ? 1900 : 2100);
         if (ahead > -200 && theirs < mine + .5f && room > 1500) shadow = true;  // caught on the wrong side of it: get back first
@@ -512,7 +528,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         if (ahead < -300 && dot(norm(ball - flat(c.pos)), c.rot.f) > .5f) shadow = false;
     }
     // A team pinch: with a team-mate who can come in from the other side at the same moment, both agree on the time
-    static constexpr float SQUEEZES[BOT_SKILLS] = {0, 30, 75, 100};
+    static constexpr float SQUEEZES[BOT_SKILLS] = {0, 30, 75, 100, 100};
     if (squeeze < 0 && skill && mates && !kickoff && !danger && !dodge && !flip && s.holder < 0) {
         for (int j = 0; j < s.numCars; j++) if (j != me && !bots[j].human && bots[j].squeeze == me) { squeeze = int8_t(j); squeezeIn = bots[j].squeezeIn; squeezeSide = -bots[j].squeezeSide; squeezeAt = bots[j].squeezeAt; }
         if (squeeze < 0 && role == FIRST && !squeezeRest && ballY > (mates > 1 ? -3500 : -1500)) {
@@ -600,7 +616,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         else if (c.onGround && skill && mates && !viaBumper && !danger && !kickoff) {
             const V3 from = flat(meet), run = norm(from - flat(c.pos));
             const float turn = cosf(fminf(TURN + len(from - flat(c.pos)) * TURN_ON, TURN_MOST));  // the nearer it is, the less it can still come round for it
-            static constexpr float KEEN[BOT_SKILLS] = {-1, .18f, .25f, .28f};
+            static constexpr float KEEN[BOT_SKILLS] = {-1, .18f, .25f, .28f, .3f};
             float best = chance(s, c.team, from) - by(KEEN) - (calm ? .12f : 0);
             for (int i = 0; i < s.numCars; i++) {
                 const CarView& k = s.cars[i];
@@ -622,7 +638,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const V3 shot = norm(norm(flat(at - meet)) * 1900 - flat(path.v[step]) * clampf(level * .5f - .2f, 0, .8f));
         shotWay = shot;
         intent = pass < 0 && !viaBumper && at.y == goal.y ? V3(0, side * Y, air && airHigh > 1000 ? 1250 : 330) : at + V3(0, 0, lift);
-        static constexpr float ASTRAY[BOT_SKILLS] = {110, 90, 65, 5};
+        static constexpr float ASTRAY[BOT_SKILLS] = {110, 90, 65, 5, 0};
         if ((rng >> 20) % 10 == 0) aim = rnd() * fmaxf(by(ASTRAY), 0);
         const V3 lateral(-shot.y, shot.x, 0), to = flat(meet - c.pos);
         const float along = dot(to, shot), across = dot(to, lateral), d = len(to);
@@ -653,6 +669,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         else if (last && nextY < 0) target = V3(backPost, -side * fminf(Y - 400, 3000 - nextY), 0);
         else if (nextY < 3544 - Y) target = V3(-bx * 500, -side * (Y - 2100), 0);              // where a clearance goes, as somebody has the far post
         else target = V3(last ? backPost * clampf(1.2f - nextY / 3000, 0, 1) : next.x * .4f, next.y - side * 2700, 0);
+        if (wing > 1 && fabsf(nextY) < Y - 2100) {  // the wings: the far one first, then the near one, each deeper than the one before
+            const float out = wing == 2 ? -bx : bx;
+            target = V3(out * 2300, next.y - side * (1900 + 900 * (wing - 1)), 0);
+            target.y = clampf(target.y, 500 - Y, Y - 500);
+        }
         // While its own side has the ball: wherever around it a pass can come through and a shot can follow
         float ours = 99;
         for (int i = 0; i < s.numCars; i++) if (s.cars[i].team == c.team && !s.cars[i].demoed) ours = fminf(ours, path.reach[i]);
@@ -712,7 +733,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     }
     // A double tap: the ball is about to come back off their backboard, high up. With boost to spare it drives to where that will be, as
     // fast as it takes, and flies up to knock it in
-    static constexpr float TAPS[BOT_SKILLS] = {0, 35, 80, 100};
+    static constexpr float TAPS[BOT_SKILLS] = {0, 35, 80, 100, 100};
     int tapAt = -1;
     if (skill && role == FIRST && !kickoff && !danger && s.holder < 0 && c.onGround && !dodge && !flip && c.boost > 40) {
         int back = -1;
@@ -740,7 +761,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         challenge = shadow = wait = false;
     }
     // A goalkeeper with a shot coming catches it: straight into its way, with no flip
-    static constexpr float INSTINCT[BOT_SKILLS] = {25, 60, 85, 100};
+    static constexpr float INSTINCT[BOT_SKILLS] = {25, 60, 85, 100, 100};
     const bool grab = nerve < by(INSTINCT) && danger && s.holder < 0 && !kickoff && (c.keeper || (cover == 0)) && arcade::inBox(c.team, c.pos, 500);
     bool backwards = false;
     // The last one back, with the ball coming up from behind: ahead of it into the box, stop in its way there and catch it
@@ -775,7 +796,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         backwards = dot(target - c.pos, c.rot.f) < -60 && len(flat(target - c.pos)) < 900 && speed < 900;
     }
     // Heading for the ball and roughly the right way: straight through its middle, for one of the practised shots
-    static constexpr float TRICKS[BOT_SKILLS] = {8, 40, 80, 100};  // how often it would rather make a shot with a colour of its own
+    static constexpr float TRICKS[BOT_SKILLS] = {8, 40, 80, 100, 100};  // how often it would rather make a shot with a colour of its own
     V3 contact;
     float left = 9, off = 0, close = 0;  // seconds to it, how far off the middle, and how fast they meet
     bool straight = false;
@@ -919,7 +940,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     aimAt = c.pos + d;
     gain = straight ? 6 : 3.2f;
     out.steer = clampf(ang * gain, -1, 1);
-    static constexpr float PEDAL[BOT_SKILLS] = {.85f, 1, 1, 1}, TOP[BOT_SKILLS] = {0, 1850, 2250, 2250}, SOON[BOT_SKILLS] = {1500, 800, 350, 350}, LATER[BOT_SKILLS] = {2600, 2300, 1800, 1800};
+    static constexpr float PEDAL[BOT_SKILLS] = {.85f, 1, 1, 1, 1}, TOP[BOT_SKILLS] = {0, 1850, 2250, 2250, 2250}, SOON[BOT_SKILLS] = {1500, 800, 350, 350, 250}, LATER[BOT_SKILLS] = {2600, 2300, 1800, 1800, 1500};
     out.throttle = fminf(by(PEDAL), 1);
     bool hasten = false;
     if (wait) out.throttle = dist < 500 ? (fabsf(ang) > .3f ? .35f : speed > 400 ? -.2f : .1f) : clampf((dist - 200) / 900 - (speed - 900) / 1500 + .5f, -.4f, 1);
@@ -951,7 +972,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         // Boost is for the play: with little left, save it unless it wins the race to the ball
         if (!race && c.boost < (challenge ? 30 : 60) && (challenge ? theirs > mine + 1 : dist < 6000)) out.boost = false;
         // Boosting on at full speed leaves a light wall. Worth it across an opponent's path, never across a team-mate's.
-        if (c.supersonic && fabsf(ang) < .3f && c.boost > (skill == 3 ? 30 : 80) + (challenge ? 0 : 10)) {
+        if (c.supersonic && fabsf(ang) < .3f && c.boost > (skill >= 3 ? 30 : 80) + (challenge ? 0 : 10)) {
             bool cut = false, block = false;
             const V3 way = flat(c.vel) * .9f;
             for (int i = 0; i < s.numCars; i++) {
@@ -981,7 +1002,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         if (c.boost < 120 || c.pos.z > 60) return;
     }
     // Over light walls. The easier levels do not always see them.
-    static constexpr float WATCH[BOT_SKILLS] = {25, 60, 85, 100}, OFTEN[BOT_SKILLS] = {6, 9, 15, 100};
+    static constexpr float WATCH[BOT_SKILLS] = {25, 60, 85, 100, 100}, OFTEN[BOT_SKILLS] = {6, 9, 15, 100, 100};
     if ((rng >> 18) % 30 == 0) alert = (rng >> 9) % 100 < by(WATCH);
     if (alert && !hop && !dodge && !air && !flip && c.canFlip && c.rot.u.z > .9f && speed > 500 && wallAhead(s, me)) { hop = 1; return; }
 
@@ -1044,7 +1065,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     // Diagonal flips: to the kickoff, and for speed when there is room ahead and nothing to do on the way. They are worth half a tank of
     // boost, and it goes on boosting through them
     const bool straightOn = flatOut && fabsf(ang) < .12f && fabsf(c.rot.r.z) < .05f && speed > (kickoff ? 650 : 900);
-    static constexpr float FLIPS[BOT_SKILLS] = {0, 45, 85, 100};
+    static constexpr float FLIPS[BOT_SKILLS] = {0, 45, 85, 100, 100};
     if (straightOn && (kickoff ? role == FIRST && speed < 1500 && dist > 2300 && nerve < by(FLIPS)
                            : speed < 1750 && dist > (late ? 1800 : 3000) && (!danger || late) && !raid && !wait && out.throttle > .8f && (hurry || c.boost < 12) && s.holder != me && (role != FIRST || (mine > 1.7f && s.ballPos.z < 600)) &&
                              len(flat(s.ballPos + s.ballVel - c.pos - c.vel)) > (late ? 900 : 1500) && (rng >> 13) % 100 < by(FLIPS))) {
@@ -1078,9 +1099,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         return;
     }
     // ---- Aerials: the soonest point in the air this car can fly to. A pinch comes first, then wheels first, then the nose
-    if (skill >= 1 && flatOut && !kickoff && c.boost > (skill == 3 ? 24 : 40) && (role == FIRST || (skill == 3 && role == SECOND && (danger || cover))) && fabsf(speed) > 300) {
+    if (skill >= 1 && flatOut && !kickoff && c.boost > (skill >= 3 ? 24 : 40) && (role == FIRST || (skill >= 3 && role == SECOND && (danger || cover))) && fabsf(speed) > 300) {
         // It goes for balls that it is only fairly sure to reach, too, more so the better it is
-        static constexpr float BOLD[BOT_SKILLS] = {0, .5f, .8f, 1}, WINGS[BOT_SKILLS] = {0, 18, 80, 100};
+        static constexpr float BOLD[BOT_SKILLS] = {0, .5f, .8f, 1, 1.15f}, WINGS[BOT_SKILLS] = {0, 18, 80, 100, 100};
         const float bold = by(BOLD);
         // With somebody in goal and boost left for a second touch, now and then off the backboard, to follow it up
         int inGoal = 0;
@@ -1092,7 +1113,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             if (f == F_HIT ? nerve >= by(WINGS) : style >= by(TRICKS)) continue;
             for (int i = f == F_WHEELS ? 7 : 5; i < 23; i++) {
                 const V3 p = path.p[i];
-                if (p.z < (f == F_PINCH ? 200 : 310) || p.z > (skill == 3 ? 1750 : skill == 2 ? 1100 : 800)) continue;
+                if (p.z < (f == F_PINCH ? 200 : 310) || p.z > (skill >= 3 ? 1750 : skill == 2 ? 1100 : 800)) continue;
                 const float T = (i + 1) * BallPath::DT;
                 if (T > arrive + (f == F_HIT ? .25f + .5f * bold : 1.5f) && !danger) break;  // the ground is quicker
                 if (theirs < T - .7f - .2f * bold && !danger) break;
@@ -1183,7 +1204,11 @@ float Bot::ease(const CarView& c) const {
 }
 void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
     if (ev.ballHit < 60 || ev.hit == HIT_TEAM || ev.bumper >= 0 || ev.flung >= 0 || s.holder >= 0 || (air && flight == F_PINCH) || role != FIRST) return;
-    if (!rest) bend = clampf(2.5f + 2.5f * level, 1, 10) * ((pass >= 0 && toPlayer) || tap || viaBumper ? 2 : 1) * ease(s.cars[ev.lastTouch]);
+    if (!rest) {  // by how many degrees it can still correct its shot. More than anything else, this is what sets the levels apart
+        static constexpr float BEND[BOT_SKILLS] = {2.5f, 6, 13, 23, 35};
+        const float most = between(BEND, level);
+        bend = ((pass >= 0 && toPlayer) || tap || viaBumper ? fminf(2 * most, fmaxf(most, 20)) : most) * ease(s.cars[ev.lastTouch]);
+    }
     rest = TICK_HZ / 3;
     const V3 v = s.ballVel, to = intent - s.ballPos;
     const float speed = len(v), T = len(flat(to)) / fmaxf(len(flat(v)), 1);

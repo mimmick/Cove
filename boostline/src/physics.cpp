@@ -11,12 +11,13 @@ rs::Arena* arena = nullptr;
 rs::Car* cars[MAX_CARS];
 int numCars = 0, blueCars = 0, scored = -1;
 bool freeBoost = false;
-uint8_t bodyOf[MAX_CARS], demoMask = 0, boomMask = 0;
+uint8_t bodyOf[MAX_CARS];
+CarBits demoMask = 0, boomMask = 0;
 int8_t demoBy[MAX_CARS];
 bool wasJumping[MAX_CARS], wasDemoed[MAX_CARS], wasGrounded[MAX_CARS], onWheels[MAX_CARS];
 uint64_t lastHitTick[MAX_CARS];
 int sinceDodge[MAX_CARS];          // ticks since a car dodged, for telling a wave dash from a flip
-bool wasFlipped[MAX_CARS];
+bool wasFlipped[MAX_CARS], wasDoubled[MAX_CARS];
 float slideTime[MAX_CARS];         // seconds of powersliding so far
 LightWall walls[MAX_CARS];
 int wallTick = 0, safe[MAX_CARS];  // safe: ticks left in which walls cannot hurt a car that has just come back
@@ -42,7 +43,7 @@ float danger = 0;
 int keeperOf[2] = {-1, -1};              // the goalkeeper of each team
 struct Hold { int by = -1, rest = 0, safe = 0, team = 0; float left = 0, flip = 9; V3 at, way, arm; } hold;  // the ball in a goalkeeper's hands: where it sits on the car, the way it is held out in the air, and where it is now, from the car
 bool spare[MAX_CARS];                    // a goalkeeper's second flip in the air
-float grow[MAX_CARS] = {1, 1, 1, 1, 1, 1};
+float grow[MAX_CARS] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 float boomerBack[arcade::BOOMERS];        // seconds until each one is there again
 uint8_t targetsHit[2];
 int lastBy = -1, bumperRest = 0, targetRest = 0;  // the rests are ticks
@@ -292,7 +293,7 @@ int pinchCheck(const V3* was) {
     return p.car;
 }
 // A team pinch, after a step. It waits until the ball has come free of both cars
-struct Squeeze { int age[MAX_CARS] = {99, 99, 99, 99, 99, 99}, a = -1, b = -1, wait = 0, rest = 0; V3 from[MAX_CARS], vel[MAX_CARS], push; } squeeze;
+struct Squeeze { int age[MAX_CARS] = {99, 99, 99, 99, 99, 99, 99, 99, 99, 99}, a = -1, b = -1, wait = 0, rest = 0; V3 from[MAX_CARS], vel[MAX_CARS], push; } squeeze;
 void squeezeCheck(const V3* was, TickEvents& ev) {
     Squeeze& q = squeeze;
     auto& ball = arena->ball->_rigidBody;
@@ -351,15 +352,17 @@ void squeezeCheck(const V3* was, TickEvents& ev) {
 }
 // Powersliding fills the tank as drifting does in Driftline: a share of a full one each second, slowly at first
 // and then faster. Only while the car really goes sideways, and not while it burns boost.
-void slideRefill(int i, bool held) {
+bool slideRefill(int i, bool held) {
     auto& s = cars[i]->_internalState;
     const float side = fabsf(s.vel.Dot(s.rotMat.right));
-    if (!held || !s.isOnGround || s.isDemoed || s.isBoosting || side < 150 || wheelsOnBody(cars[i])) { slideTime[i] = fmaxf(0, slideTime[i] - 4 * TICK_DT); return; }
+    if (!held || !s.isOnGround || s.isDemoed || s.isBoosting || side < 150 || wheelsOnBody(cars[i])) { slideTime[i] = fmaxf(0, slideTime[i] - 4 * TICK_DT); return false; }
     slideTime[i] += TICK_DT;
     s.boost = fminf(MAX_BOOST, s.boost + (.07f + .15f * fminf(slideTime[i], 3.2f)) * MAX_BOOST * clampf(side / 500, .5f, 1) * TICK_DT);
+    return true;
 }
 
-// What the bots asked for: only across the way they boost, only in the air and only while the boost is on
+// What the bots asked for: only across the way they boost, only in the air and only while the boost is on. It bends the way they fly
+// and never makes them any faster
 V3 nudges[MAX_CARS];
 void nudged(int i) {
     const auto& s = cars[i]->_internalState;
@@ -368,7 +371,10 @@ void nudged(int i) {
     nudges[i] = V3();
     if (much < 1 || s.isOnGround || s.isDemoed || !cars[i]->controls.boost || s.boost <= 0) return;
     const V3 p = across * (fminf(1, arcade::NUDGE_MOST / much) * TICK_DT * UU_TO_BT);
-    cars[i]->_rigidBody.setLinearVelocity(cars[i]->_rigidBody.getLinearVelocity() + btVector3(p.x, p.y, p.z));
+    const btVector3 was = cars[i]->_rigidBody.getLinearVelocity();
+    btVector3 now = was + btVector3(p.x, p.y, p.z);
+    if (now.length2() > was.length2()) now *= was.length() / now.length();
+    cars[i]->_rigidBody.setLinearVelocity(now);
 }
 
 // The ceiling charges a car too, slowly, for as long as its wheels are on it and it does not burn boost
@@ -665,7 +671,7 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
         if (boomerBack[k] > 0) { boomerBack[k] -= TICK_DT; continue; }
         for (int i = 0; i < numCars; i++)
             if (!o.cars[i].demoed && len(o.cars[i].pos - arcade::boomerPos(k)) < arcade::BOOMER_REACH) {
-                power[i].boomer = arcade::BOOMER_REST + arcade::BOOMER_TIME;
+                power[i].boomer = arcade::BOOMER_TIME;
                 if (!cars[i]->noPickup) cars[i]->_internalState.boost = MAX_BOOST;
                 if (cars[i]->_internalState.isOnGround && o.cars[i].rot.u.z < -.5f) drop(i);
                 boomerBack[k] = arcade::BOOMER_BACK;
@@ -802,7 +808,13 @@ void physics::gravity(bool on) {
     arena->ball->_rigidBody.setGravity(pull);
     for (int i = 0; i < numCars; i++) cars[i]->_rigidBody.setGravity(pull);
 }
-void physics::clearWalls() { for (LightWall& w : walls) w.lit = 0; }
+void physics::clearWalls() { for (LightWall& w : walls) { w.lit = w.broken = 0; w.falling = 0; w.cut = 0; } }
+void physics::breakWall(int car) {
+    LightWall& w = walls[car];
+    w.broken = w.lit;
+    w.lit = 0;
+    w.falling = LightWall::CRUMBLE;
+}
 void physics::kickoff() {
     gravity(true);
     clearWalls();
@@ -974,6 +986,7 @@ static bool cuts(V3 a, V3 b, V3 up, float top, const CarView& c, const CarShape&
     return true;
 }
 void physics::layWalls(const Snapshot& s) {
+    for (LightWall& w : walls) if (w.falling) w.falling--;
     if (++wallTick % LightWall::TICKS) return;
     for (int i = 0; i < numCars; i++) {
         const CarView& c = s.cars[i];
@@ -982,6 +995,9 @@ void physics::layWalls(const Snapshot& s) {
         w.up[w.head] = c.rot.u;
         w.r[w.head] = c.rot.r;
         w.lit = w.lit << 1 | uint64_t(c.supersonic && c.boosting && !c.demoed) << 1;
+        w.broken <<= 1;
+        w.cut = c.overload ? uint8_t(std::min(LightWall::N - LightWall::SHORT, w.cut + 5)) : uint8_t(0);  // it draws in, and grows back as the car lays more
+        w.lit &= (2ull << (LightWall::N - w.cut)) - 1;
         w.head = (w.head + 1) % LightWall::N;
     }
 }
@@ -1012,6 +1028,8 @@ static void lightWalls(Snapshot& o, TickEvents& ev) {
                     if ((hit = cuts(a, b, w.up[from], top, c, sh)) || row <= 0) break;
                 }
                 if (!hit) continue;
+                ev.broke |= 1 << k;
+                physics::breakWall(k);
                 if (o.cars[k].team != c.team) {
                     cars[i]->Demolish();
                     c.demoed = true;
@@ -1122,13 +1140,16 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
             touched = true;
             ev.lastTouch = lastBy = i;
         }
-        if (s.isJumping && !wasJumping[i]) ev.jumped |= 1 << i;
+        if ((s.isJumping && !wasJumping[i]) || (s.hasDoubleJumped && !wasDoubled[i])) ev.jumped |= 1 << i;
+        wasDoubled[i] = s.hasDoubleJumped;
         wasJumping[i] = s.isJumping;
         float gain = s.boost - boostBefore[i];
         if (gain > 0.5f && !s.isDemoed && !wasDemoed[i]) (gain > 36.5f ? ev.padBig : ev.padSmall) |= 1 << i;
         wasDemoed[i] = s.isDemoed;
-        if (!cars[i]->noPickup) { slideRefill(i, in[i].slide); ceilingRefill(i); homeRefill(i); }
+        o.cars[i].drifts = false;
+        if (!cars[i]->noPickup) { o.cars[i].drifts = slideRefill(i, in[i].slide); ceilingRefill(i); homeRefill(i); }
         o.cars[i].boost = s.boost;
+        if (s.isFlipping && s.hasFlipped && !wasFlipped[i]) ev.flipped |= 1 << i;
         sinceDodge[i] = s.isFlipping && s.hasFlipped && !wasFlipped[i] ? 0 : sinceDodge[i] + 1;
         wasFlipped[i] = s.hasFlipped;
         if (s.isOnGround && !wasGrounded[i] && sinceDodge[i] < TICK_HZ / 4 && !s.isDemoed && !wheelsOnBody(cars[i]) && len(v(s.vel)) > 500) {

@@ -7,7 +7,8 @@
 
 constexpr int   TICK_HZ = 120;
 constexpr float TICK_DT = 1.f / TICK_HZ;
-constexpr int   MAX_CARS = 6;
+constexpr int   MAX_CARS = 10;
+using CarBits = uint16_t;  // one for each car
 constexpr int   NUM_PADS = 48;       // 8 big and 32 small on the floor, 2 on the side walls, then 6 on the ceiling
 constexpr int   NUM_BODIES = 16;     // the cars to choose from
 constexpr int   FIRST_CYCLE = 6, FIRST_ODD = 10;  // two wheels, and then whatever they came with

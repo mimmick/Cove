@@ -5,14 +5,21 @@
 // The music, the crowd and the reverb run at half the rate, which halves their cost. Each part
 // makes a short block before the next one starts, so that what it works with stays in registers.
 namespace {
-struct Cmd { Sfx s; float g; };
+struct Cmd { Sfx s; float g, pan, dull; };
 Cmd ring[32];
 std::atomic<unsigned> wr{0}, rd{0};
 std::atomic<float> aSpeed{0}, aThrottle{0}, aBoost{0}, aActive{0}, aCrowd{0}, aTension{0}, aFloat{0};
+std::atomic<float> aFar[MAX_CARS][6];  // the engines of the others, as in audio::Far
 std::atomic<bool> aMusic{true};
 std::atomic<float> vMaster{.8f}, vEngine{.6f}, vSfx{1}, vMusic{.6f}, vCrowd{.7f};
 
-struct Voice { Sfx s; float g, t, ph, lp; bool on; } voice[10];
+struct Voice { Sfx s; float g, t, ph, lp; bool on; float side, open, l; } voice[14];
+// How a sound that comes from pan is shared out, with the same power everywhere. The left ear hears mid + side, the right one mid - side
+void share(float pan, float& mid, float& side) {
+    const float a = (pan + 1) * float(M_PI) / 4, l = cosf(a), r = sinf(a);
+    mid = (l + r) * .7071f;
+    side = (l - r) * .7071f;
+}
 typedef uint32_t U4 __attribute__((vector_size(16)));
 typedef int32_t I4 __attribute__((vector_size(16)));
 typedef float F4 __attribute__((vector_size(16)));
@@ -109,10 +116,27 @@ bool run(Voice& v, float dt, float& out) {
         len = .5f; f = 330 + 1300 * t * t * 4;
         s = (bell(1.5f, .4f) * .22f + low(noise(), .3f) * .12f) * end();
         break;
-    case SFX_CLANG:  // the crossbar: a steel tube, whose tones do not belong to one another
-        len = 1.3f; f = 407;
-        s = (osc(v.ph) * .36f * fall(2.2f) + osc(v.ph * 2.756f) * .3f * fall(4) + osc(v.ph * 5.404f) * .2f * fall(8) + osc(v.ph * 8.933f) * .12f * fall(16)) * end() + low(noise(), .6f) * .4f * fall(90);
+    case SFX_CLANG: {  // the crossbar: a strike on steel wakes a horn the size of a building. It swells, growls, sags and is torn off
+        len = 2.9f;
+        const float swell = fminf(1, t * 7) * (.55f + .45f * fminf(1, t * 1.6f)), away = clampf((len - t) * .9f, 0, 1);
+        f = 55 * (1 + .07f * fall(9) - .1f * fmaxf(0, t - 1.5f) * fmaxf(0, t - 1.5f));
+        const float growl = 1 + .3f * osc(t * 23 + .4f * osc(t * 5));
+        float x = saw(v.ph) + saw(v.ph * 1.009f) + saw(v.ph * 2.004f) * .8f + saw(v.ph * 2.985f) * .6f + saw(v.ph * .5f) * .7f;
+        x = low(x * growl, .035f + .2f * swell * away * away) * 1.7f;
+        x = x / (1 + fabsf(x));  // driven until it tears
+        s = x * .6f * swell * away * away + osc(v.ph * .5f) * .35f * swell * away;
+        s += (osc(t * 407) * .24f * fall(3) + osc(t * 1122) * .18f * fall(6) + osc(t * 2199) * .1f * fall(12)) + noise() * .22f * fall(70);
         break;
+    }
+    case SFX_FLIP: len = .26f; f = 300 - 500 * t; s = low(noise(), .1f + .25f * osc(t * 1.9f)) * .5f * fminf(1, t * 40) * end() + osc(v.ph) * .1f * end(); break;
+    case SFX_SHATTER: {  // light that breaks: bits of glass at random pitches, falling, through a cheap converter
+        len = .7f;
+        const int bit = int(t * 38);
+        f = 900 + 420 * ((bit * 7) % 5) - 700 * t;
+        s = osc(v.ph + osc(v.ph * 2.76f) * .3f) * .24f * (1 - (t * 38 - bit)) * end() + low(noise(), .5f) * .3f * fall(12);
+        s = down(s * 40 + .5f) / 40;
+        break;
+    }
     case SFX_BUMPER:  // the solenoid's thump, then the bell and a spring
         len = .55f; f = 70 + 240 * fall(30);
         s = osc(v.ph) * .8f * fall(12) * end() + low(noise(), .5f) * .35f * fall(80) +
@@ -312,53 +336,75 @@ struct Music {
     }
 } music;
 
-// A few voices and a lot of noise, both shaped into a vowel. Reactions move the pitch, the vowel and the level.
+// The stands: twelve voices, each with its own pitch, breath and wobble, shaped by a throat with three resonances. Left alone they
+// chant, low and slow, in a scale with a flattened second. Reactions break the chant up: everyone goes their own way, louder and higher.
 struct Crowd {
-    U4 at[2] = {}, by[2] = {};  // eight sawtooths, four at a time
-    float want[8] = {}, pitch[8] = {}, clap = 0, clapWant = 0, clapHit = 0;
-    float level = 0, base = 0, heat = 0, vowel = 0, bend = 1, bendWant = 1, hold = 0, l = 0, swell = 0, voiced = 0, n1 = 0;
-    Band a, b, hiss;
+    static constexpr int V = 12;
+    U4 at[3] = {}, by[3] = {};  // the voices, four at a time: throat singers, men, and the ones who only join in when something happens
+    F4 amp[3] = {};
+    float want[V] = {}, pitch[V] = {}, breathe[V] = {}, clap = 0, clapWant = 0, clapHit = 0;
+    float level = 0, base = 0, heat = 0, vowel = 0, bend = 1, bendWant = 1, hold = 0, voiced = 0, n1 = 0;
+    float beat = 0, mouth = .3f, note = 1, puff = 0, env[2] = {};
+    int syllable = 0;
+    Band a, b, c;
     Noise breath{99};
     void react(Sfx s, float g) {
-        if (s == SFX_CHEER) { heat = fmaxf(heat, 1.15f * g); hold = 2.8f * g; vowel = 1; bend = .8f; bendWant = 1.25f; clapWant = fmaxf(clapWant, g); }
+        if (s == SFX_CHEER) { heat = fmaxf(heat, 1.7f * g); hold = 2.8f * g; vowel = 1; bend = .8f; bendWant = 1.25f; clapWant = fmaxf(clapWant, g); }
         else if (s == SFX_OOH) { heat = fmaxf(heat, .62f * g); hold = .25f; vowel = 0; bend = 1.25f; bendWant = .72f; }
         else if (s == SFX_GASP) { heat = fmaxf(heat, .72f * g); hold = .1f; vowel = .55f; bend = .9f; bendWant = 1.35f; }
         else { heat = fmaxf(heat, .5f * g); hold = .5f; vowel = .9f; bendWant = 1.1f; clapWant = fmaxf(clapWant, g); }
     }
-    float k1 = 0, k2 = 0;
+    float k1 = 0, k2 = 0, k3 = 0;
     void tune(float dt, float full) {  // every block
         const float step = dt * BLOCK;
         base += (full - base) * step * 1.2f;
         if (hold > 0) hold -= step;
-        else { heat -= heat * step * 1.1f; bendWant += (1 - bendWant) * step * .8f; vowel += (.35f - vowel) * step * .6f; }
+        else { heat -= heat * step * 1.1f; bendWant += (1 - bendWant) * step * .8f; }
         clapWant -= clapWant * step * .45f;
         clap += (clapWant - clap) * step * 2;
         bend += (bendWant - bend) * step * 3;
-        swell += (breath.next() * .5f - swell) * step * .9f;  // the murmur is never quite steady
-        const float to = base * (.3f + swell * .5f + heat);
-        level += (to - level) * step * (to > level ? 9 : 2.5f);
-        voiced += (heat - voiced) * step * 6;
-        for (int i = 0; i < 8; i++) {
-            if ((breath.x >> i & 63) == 0) want[i] = 1 + breath.next() * .13f;
-            pitch[i] += (want[i] - pitch[i]) * step * 4;
-            static const float HZ[8] = {118, 137, 156, 183, 214, 247, 281, 322};
-            by[i / 4][i % 4] = uint32_t(HZ[i] * pitch[i] * bend * dt * 4294967296.f);
+        voiced += (fminf(heat, 1) - voiced) * step * 6;
+        // The chant: syllables of an open or a closed vowel on one of three notes, then two beats to breathe in
+        struct Syllable { float vowel, note, loud; };
+        static const Syllable CHANT[16] = {{.15f, 1, 1}, {.9f, 1, .8f}, {.4f, 1, .7f}, {.1f, 1.0595f, 1}, {.95f, 1.0595f, .9f}, {.3f, 1, .8f}, {.05f, 1, .6f}, {0, 1, 0},
+                                           {.1f, 1, 1}, {.8f, 1.1892f, 1}, {.45f, 1.0595f, .8f}, {.9f, 1, .9f}, {.2f, 1, .8f}, {.05f, .8909f, .9f}, {.05f, .8909f, .5f}, {0, 1, 0}};
+        beat += step * (1.25f + .5f * voiced);
+        if (beat >= 1) { beat -= 1; syllable = (syllable + 1) & 15; if (CHANT[syllable].loud > 0) puff = 1; }
+        const Syllable& now = CHANT[syllable];
+        puff -= puff * fminf(1, step * 22);  // the consonant that it starts with
+        const float free = fminf(1, voiced * 1.6f);
+        mouth += (lerpf(now.vowel, vowel, free) - mouth) * fminf(1, step * 11);
+        note += (now.note - note) * step * 9;
+        for (int i = 0; i < 2; i++) {  // the men come in a moment after the singers in the front
+            const float t = beat - .07f * i, want = t < 0 ? .25f : now.loud * (t < .12f ? t / .12f : 1 - .55f * t);
+            env[i] += (want - env[i]) * fminf(1, step * 16);
         }
-        const float w = 2 * float(M_PI) * dt;
-        k1 = w * lerpf(420, 820, vowel) * lerpf(1, bend, .4f);
-        k2 = w * lerpf(900, 1350, vowel);
+        const float to = base * (.75f + .5f * heat);
+        level += (to - level) * step * (to > level ? 9 : 2.5f);
+        for (int i = 0; i < V; i++) {
+            if ((breath.next(), breath.x >> 8 & 63) == 0) want[i] = 1 + breath.next() * (.012f + .16f * free);  // together, or each for themselves
+            if ((breath.x >> 14 & 127) == 0) breathe[i] = .55f + .45f * breath.next();
+            pitch[i] += (want[i] - pitch[i]) * step * 5;
+            static const float HZ[V] = {55, 55.3f, 110, 82.4f, 109.6f, 110.5f, 164.8f, 131, 219, 248, 294, 331};
+            const float shake = 1 + .008f * osc(beat * (4 + i % 3) + i * .37f);
+            by[i / 4][i % 4] = uint32_t(HZ[i] * pitch[i] * shake * lerpf(note, bend, free) * dt * 4294967296.f);
+            const float in = i < 4 ? env[0] : i < 8 ? env[1] : 0;
+            amp[i / 4][i % 4] += ((.35f + breathe[i]) * lerpf(in, i < 4 ? .7f : 1.1f, free) * UNIT - amp[i / 4][i % 4]) * fminf(1, step * 14);
+        }
+        const float w = 2 * float(M_PI) * dt, size = lerpf(1, bend, .3f * free);  // oo, oh, ah
+        k1 = w * (290 + 440 * mouth) * size;
+        k2 = w * (760 + 360 * mouth) * size;
+        k3 = w * 2350 * size;
     }
     void block(float* out, int n) {
-        const float song = .055f * (.25f + voiced);
+        const float air = .012f + .1f * puff + .05f * voiced;
         for (int i = 0; i < n; i++) {
-            at[0] += by[0]; at[1] += by[1];
-            const F4 f = __builtin_convertvector((I4)at[0], F4) + __builtin_convertvector((I4)at[1], F4);
+            for (int q = 0; q < 3; q++) at[q] += by[q];
+            const F4 f = __builtin_convertvector((I4)at[0], F4) * amp[0] + __builtin_convertvector((I4)at[1], F4) * amp[1] + __builtin_convertvector((I4)at[2], F4) * amp[2];
             const float x = breath.next();
             n1 += (x - n1) * .5f;
-            const float in = (f[0] + f[1] + f[2] + f[3]) * UNIT * song + n1 * .9f;
-            out[i] = a.next(in, k1, .5f) + b.next(in, k2, .45f) * .6f;
-            if (voiced > .002f) out[i] += hiss.next(x, .62f, .9f) * .12f * voiced;
-            out[i] *= level;
+            const float in = (f[0] + f[1] + f[2] + f[3]) * .1f + n1 * air;
+            out[i] = (a.next(in, k1, .22f) + b.next(in, k2, .2f) * .6f + c.next(in, k3, .3f) * .28f) * level;
             if (clap > .02f) {  // hands: short bursts at random
                 if ((breath.x >> 9 & 1023) < uint32_t(clap * 22)) clapHit = .5f + .5f * fabsf(x);
                 clapHit *= .987f;
@@ -427,35 +473,94 @@ struct Engine {
     }
 } motor;
 
+// The engines of everybody else, all at once and at half the rate: two saws each and the hiss of their jets, muffled by distance
+struct Pack {
+    static constexpr int Q = (MAX_CARS + 3) / 4;
+    U4 a[Q] = {}, b[Q] = {}, da[Q] = {}, db[Q] = {};
+    F4 l1[Q] = {}, l2[Q] = {}, open[Q] = {}, jet[Q] = {}, mid[Q] = {}, side[Q] = {};
+    float hush = 0;
+    bool heard = false, on[Q] = {};
+    Noise wind{31};
+    void tune(float dt, float vol) {  // every block
+        heard = false;
+        for (bool& o : on) o = false;
+        for (int i = 0; i < MAX_CARS; i++) {
+            const int q = i / 4, k = i % 4;
+            const float speed = aFar[i][0], pitch = aFar[i][1], boost = aFar[i][2], gain = aFar[i][3] * vol, dull = aFar[i][5];
+            float m, s;
+            share(aFar[i][4], m, s);
+            mid[q][k] += (m * gain - mid[q][k]) * .1f;
+            side[q][k] += (s * gain - side[q][k]) * .1f;
+            jet[q][k] += (boost * .75f - jet[q][k]) * .06f;
+            open[q][k] = (.1f + .16f * speed) * (1 - .75f * dull);
+            if (mid[q][k] > .002f) heard = on[q] = true;
+            static const float OWN[MAX_CARS] = {1, 1.07f, .93f, 1.15f, .87f, 1.03f, .96f, 1.11f, .9f, 1.18f};  // no two alike
+            const float hz = (52 + 128 * speed) * pitch * OWN[i];
+            da[q][k] = uint32_t(hz * dt * 4294967296.f);
+            db[q][k] = uint32_t(hz * 1.505f * dt * 4294967296.f);
+        }
+    }
+    void block(float* m, float* s, int n) {
+        for (int i = 0; i < n; i++) {
+            hush += (wind.next() - hush) * .3f;
+            F4 to = {}, wide = {};
+            for (int q = 0; q < Q; q++) {
+                if (!on[q]) continue;
+                a[q] += da[q]; b[q] += db[q];
+                const F4 x = (__builtin_convertvector((I4)a[q], F4) + __builtin_convertvector((I4)b[q], F4) * .6f) * UNIT + hush * jet[q] * 3;
+                l1[q] += (x - l1[q]) * open[q];
+                l2[q] += (l1[q] - l2[q]) * (open[q] * 2);
+                to += l2[q] * mid[q]; wide += l2[q] * side[q];
+            }
+            m[i] = (to[0] + to[1] + to[2] + to[3]) * .3f;
+            s[i] = (wide[0] + wide[1] + wide[2] + wide[3]) * .3f;
+        }
+    }
+} pack;
+
 // What carries over from block to block
 struct {
-    float tune, held, send, wet0, wet1;
+    float tune, held, send, wet0, wet1, wide0, wide1;
     int hold, left, quiet;  // quiet: how long nothing has gone into the hall
     bool second;            // the next sample is the second of a pair
 } mix;
 }  // namespace
 
-void audio::play(Sfx s, float g) {
+void audio::play(Sfx s, float g, float pan, float dull) {
     unsigned w = wr.load(std::memory_order_relaxed);
     if (w - rd.load(std::memory_order_acquire) >= 32) return;
-    ring[w & 31] = {s, g};
+    ring[w & 31] = {s, g, pan, dull};
     wr.store(w + 1, std::memory_order_release);
 }
 void audio::engine(float speed, float throttle, bool boost, bool active) {
     aSpeed = speed; aThrottle = throttle; aBoost = boost; aActive = active;
 }
+void audio::others(const Far (&cars)[MAX_CARS]) {
+    for (int i = 0; i < MAX_CARS; i++) {
+        const float now[6] = {cars[i].speed, cars[i].pitch, cars[i].boost, cars[i].gain, cars[i].pan, cars[i].dull};
+        for (int k = 0; k < 6; k++) aFar[i][k].store(now[k], std::memory_order_relaxed);
+    }
+}
+void audio::quiet() { engine(0, 0, false, false); others({}); }
 void audio::scene(float c, float t, float f) { aCrowd = c; aTension = t; aFloat = f; }
 void audio::playMusic(bool on) { aMusic = on; }
 void audio::volumes(const Volumes& v) { vMaster = v.master; vEngine = v.engine; vSfx = v.sfx; vMusic = v.music; vCrowd = v.crowd; }
 
-void audio::render(float* out, int n, int rate) {
+void audio::render(float* out, int n, int rate, int channels) {
     unsigned r = rd.load(std::memory_order_relaxed), w = wr.load(std::memory_order_acquire);
     for (; r != w; r++) {
         const Cmd c = ring[r & 31];
         if (c.s >= SFX_CHEER) { crowd.react(c.s, c.g); continue; }
-        Voice* v = &voice[0];  // take a free voice, or the oldest
-        for (Voice& o : voice) { if (!o.on) { v = &o; break; } if (o.t > v->t) v = &o; }
-        *v = {c.s, c.g, 0, 0, 0, true};
+        Voice* v = nullptr;  // take a free voice, or the oldest
+        bool sounds = false;
+        for (Voice& o : voice) {
+            if (o.on && o.s == SFX_CLANG && c.s == SFX_CLANG && o.t < 1) sounds = true;  // the ball rattles about, but there is one horn
+            if (!v || (v->on && (!o.on || o.t > v->t))) v = &o;
+        }
+        if (sounds || (v->on && c.g < .2f)) continue;  // something faint does not cut another one off
+        float mid = 1, side = 0;
+        if (c.pan) share(c.pan, mid, side);
+        *v = {c.s, c.g * mid, 0, 0, 0, true, side / mid, 1 - .8f * c.dull, 0};
     }
     rd.store(r, std::memory_order_release);
 
@@ -467,16 +572,24 @@ void audio::render(float* out, int n, int rate) {
             mix.left = BLOCK;
             music.tune(dt * 2, aTension, aFloat);
             crowd.tune(dt * 2, full);
+            pack.tune(dt * 2, ve);
         }
         const int len = n < mix.left * 2 + mix.second ? n : mix.left * 2 + mix.second, first = mix.second, slow = (len - first + 1) / 2;
-        float s[BLOCK * 2 + 1] = {}, wet[BLOCK], in[BLOCK], more[BLOCK];
+        float s[BLOCK * 2 + 1] = {}, far[BLOCK * 2 + 1] = {}, wet[BLOCK], wide[BLOCK] = {}, in[BLOCK], more[BLOCK];  // far, wide: what the left ear has more of
         bool loud = false;
         for (Voice& v : voice) {
             if (!v.on) continue;
             loud = true;
-            for (int i = 0; i < len && v.on; i++) v.on = run(v, dt, s[i]);
+            if (!v.side && v.open >= 1) { for (int i = 0; i < len && v.on; i++) v.on = run(v, dt, s[i]); continue; }
+            for (int i = 0; i < len && v.on; i++) {
+                float x = 0;
+                v.on = run(v, dt, x);
+                v.l += (x - v.l) * v.open;
+                s[i] += v.l;
+                far[i] += v.l * v.side;
+            }
         }
-        if (loud) for (int i = 0; i < len; i++) s[i] *= vs;
+        if (loud) for (int i = 0; i < len; i++) { s[i] *= vs; far[i] *= vs; }
 
         // At half the rate: the music, the crowd, and the hall that hears both and the effects
         if (first) mix.send += s[0];
@@ -497,7 +610,11 @@ void audio::render(float* out, int n, int rate) {
             crowd.block(more, slow);
             for (int j = 0; j < slow; j++) { const float x = more[j] * vc; wet[j] += x; in[j] += x * .3f; }
         }
-        mix.quiet = plays || cheers || loud ? 0 : mix.quiet < rate * 2 ? mix.quiet + slow : mix.quiet;
+        if (pack.heard) {
+            pack.block(more, wide, slow);
+            for (int j = 0; j < slow; j++) { wet[j] += more[j]; in[j] += more[j] * .2f; }
+        }
+        mix.quiet = plays || cheers || loud || pack.heard ? 0 : mix.quiet < rate * 2 ? mix.quiet + slow : mix.quiet;
         const bool rings = mix.quiet < rate * 2;  // two seconds or more, by when it has died away
         if (rings) {
             hall.block(in, more, slow);
@@ -509,13 +626,19 @@ void audio::render(float* out, int n, int rate) {
             float x = s[i];
             if (++mix.hold >= crush) { mix.hold = 0; mix.held = down(x * 72 + .5f) * (1 / 72.f); }  // fewer steps in time and in level
             x += (mix.held - x) * .5f;
-            if (!mix.second) { mix.wet0 = mix.wet1; mix.wet1 = wet[j++]; x += (mix.wet0 + mix.wet1) * .5f; }
-            else x += mix.wet1;
+            float y = far[i];
+            if (!mix.second) {
+                mix.wet0 = mix.wet1; mix.wet1 = wet[j]; mix.wide0 = mix.wide1; mix.wide1 = wide[j++];
+                x += (mix.wet0 + mix.wet1) * .5f; y += (mix.wide0 + mix.wide1) * .5f;
+            } else { x += mix.wet1; y += mix.wide1; }
             mix.second = !mix.second;
-            x *= m;
-            out[i] = x / (1 + fabsf(x) * .35f);  // soft limit
+            auto limit = [&](float v) { v *= m; return v / (1 + fabsf(v) * .35f); };  // softly
+            if (channels == 1) { *out++ = limit(x); continue; }
+            *out++ = limit(x + y);
+            *out++ = limit(x - y);
+            for (int k = 2; k < channels; k++) *out++ = 0;
         }
         mix.left -= slow;
-        out += len; n -= len;
+        n -= len;
     }
 }

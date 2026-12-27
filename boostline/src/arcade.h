@@ -57,7 +57,7 @@ inline V3 padSpot(int i) {
 }
 
 // BOOMER: one hangs from the ceiling above each goal
-constexpr float BOOMER_TIME = 10, BOOMER_REST = 3 /* before that time starts to run */, BOOMER_WARN = 3, BOOMER_BACK = 15, BOOMER_POWER = 2, BOOMER_REACH = 230;
+constexpr float BOOMER_TIME = 20, BOOMER_WARN = 3, BOOMER_BACK = 17, BOOMER_POWER = 2, BOOMER_REACH = 230;
 inline V3 boomerPos(int i) { return {0, (i ? 1 : -1) * (field::Y - 640), field::H - 120}; }
 
 // Three targets on each back wall, which cover it like a turtle's shell: a plate over the crossbar, up to the ceiling, and one on
@@ -121,9 +121,9 @@ inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) { return p.z < KEEP_Z
 // what is missing towards the nearest inside corner of the other goal
 constexpr float SQUEEZE_BOOST = 1.2f, SQUEEZE_AIM = .3f, SQUEEZE_SPREAD = .55f /* cosine of the least angle between them */, SQUEEZE_CLOSE = 500 /* the least speed at which they close */;
 constexpr int SQUEEZE_LATE = 14;  // ticks between the two touches
-constexpr float NUDGE = 40, NUDGE_MOST = 160;  // uu/s each second that a bot may push itself sideways while it boosts in the air: NUDGE on Rookie and as much again
-                                               // with every level, up to 15% of what boost gives, and less the nearer it is to the way the car faces
-constexpr float HOME_REFILL = 8;  // boost a second in a car's own half, while it is not using any
+constexpr float NUDGE = 55, NUDGE_MOST = 240;  // uu/s each second that a bot may push itself sideways while it boosts in the air: NUDGE on Rookie and as much again
+                                               // with every level, up to a quarter of what boost gives. It turns the way they fly and adds no speed, and less the nearer it is to the way the car faces
+constexpr float HOME_REFILL = 14;  // boost a second in a car's own half, while it is not using any
 constexpr float GROW = 1.35f;  // how much bigger a car is while it has a Boomer
 constexpr float AURA_POWER = 1.3f;
 

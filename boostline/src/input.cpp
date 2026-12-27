@@ -152,6 +152,10 @@ bool Pad::busy() const {
     for (float a : axes) if (fabsf(a) > .4f) return true;
     return false;
 }
+bool Pad::touched() const {
+    for (float a : axes) if (fabsf(a) > .2f) return true;
+    return busy();
+}
 int Pad::navX() const {
     using namespace key;
     return (keyDown(DPAD_RIGHT) || keyDown(D) || axes[AX_LX] > .55f) - (keyDown(DPAD_LEFT) || keyDown(A) || axes[AX_LX] < -.55f);

@@ -26,10 +26,10 @@ Basis get(const int16_t (&o)[4]) {
     b.u = cross(b.f, b.r);
     return b;
 }
-enum { GROUND = 1, BOOST = 2, SONIC = 4, DEMOED = 8, FLIP = 16, AURA = 32, OVERLOAD = 64, REBOOT = 128, KEEPER = 256 };
+enum { GROUND = 1, BOOST = 2, SONIC = 4, DEMOED = 8, FLIP = 16, AURA = 32, OVERLOAD = 64, REBOOT = 128, KEEPER = 256, DRIFTS = 512, BROKE = 1024 };
 }
 
-void Replay::add(const Snapshot& s, const TickEvents& e, uint8_t ballCams) {
+void Replay::add(const Snapshot& s, const TickEvents& e, CarBits ballCams) {
     pending.ballCams = ballCams;
     if (e.lastTouch >= 0 && e.ballHit * .05f >= pending.force) {
         pending.by = int8_t(e.lastTouch);
@@ -38,12 +38,13 @@ void Replay::add(const Snapshot& s, const TickEvents& e, uint8_t ballCams) {
     }
     if (e.bumper >= 0) pending.bumper = int8_t(e.bumper);
     pending.demoed |= e.demoed;
+    for (int i = 0; i < s.numCars; i++) if (e.broke >> i & 1) pending.cars[i].is = BROKE;
     if (++wait == STEP) write(s);
 }
 
 void Replay::write(const Snapshot& s) {
-    Frame& o = ring[head];
-    o = pending;
+    Frame& o = const_cast<Frame&>(slot(head));
+    memcpy(static_cast<void*>(&o), &pending, step);
     o.pads = s.pads;
     put(o.ball, s.ballPos, PLACE);
     put(o.turn, s.ballRot);
@@ -61,10 +62,10 @@ void Replay::write(const Snapshot& s) {
         put(k.turn, c.rot);
         for (int w = 0; w < 4; w++) k.wheel[w] = int8_t(clampf(c.wheel[w] * SPRING, -127, 127));
         k.boost = uint8_t(c.boost);
-        k.boomer = uint8_t(clampf(c.boomer * 20, 0, 255));
+        k.boomer = uint8_t(clampf(c.boomer * 12, 0, 255));
         k.size = uint8_t(c.size * SIZE);
-        k.is = uint16_t(c.onGround * GROUND | c.boosting * BOOST | c.supersonic * SONIC | c.demoed * DEMOED | c.canFlip * FLIP | c.aura * AURA |
-                        c.overload * OVERLOAD | (c.reboot > 0) * REBOOT | c.keeper * KEEPER);
+        k.is = uint16_t(k.is | c.onGround * GROUND | c.boosting * BOOST | c.supersonic * SONIC | c.demoed * DEMOED | c.canFlip * FLIP | c.aura * AURA |
+                        c.overload * OVERLOAD | (c.reboot > 0) * REBOOT | c.keeper * KEEPER | c.drifts * DRIFTS);
     }
     head = (head + 1) % FRAMES;
     if (n < FRAMES) n++;
@@ -102,7 +103,7 @@ void Replay::at(float t, Snapshot& o) const {
         v.rot = lerp(get(p.turn), get(q.turn), k);
         for (int w = 0; w < 4; w++) v.wheel[w] = lerpf(p.wheel[w], q.wheel[w], k) / SPRING;
         v.boost = m.boost;
-        v.boomer = m.boomer / 20.f;
+        v.boomer = m.boomer / 12.f;
         v.size = m.size / SIZE;
         v.onGround = m.is & GROUND;
         v.boosting = m.is & BOOST;
@@ -113,6 +114,7 @@ void Replay::at(float t, Snapshot& o) const {
         v.overload = m.is & OVERLOAD;
         v.reboot = m.is & REBOOT ? 1 : 0;
         v.keeper = m.is & KEEPER;
+        v.drifts = m.is & DRIFTS;
     }
 }
 
@@ -133,4 +135,4 @@ float Replay::lastTouch(int car, float before) const {
     for (int i = std::min(n - 1, int(before / DT)); i >= 0; i--) if (frame(i).by == car) return i * DT;
     return -1;
 }
-static_assert(sizeof(Replay::Frame) == 184);
+static_assert(offsetof(Replay::Frame, cars) == 36 && sizeof(Replay::Car) == 24);

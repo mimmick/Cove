@@ -45,7 +45,8 @@ struct Told {
         is[0] = a; is[1] = b; is[2] = c; is[3] = d;
         glUniform4f(at, a, b, c, d);
     }
-} uK, uTint, uOver;
+} uK, uTint, uOver, uFlare;
+GLint uZone;
 struct Mesh { int first, count, ink, part, parts, edge; };  // the outline has `ink` corners of its own, from `edge` on
 // The arena and the city come in parts, in the order they are drawn in, so that those out of the picture can be left out
 struct Piece { int first, count; V3 mid; float reach; };
@@ -78,10 +79,11 @@ float y=max(dot(l,vec3(.2627,.678,.0593)),1e-6);l=clamp(l*(y/(y+TOE)*pow(y,-.166
 return mix(sqrt(3.*l),.17883277*log(max(12.*l-.28466892,.1))+.55991073,step(.0833333,l));}
 )";
 const char* VS3 = R"(attribute vec3 p;attribute vec4 n;attribute vec4 c;attribute vec3 o;
-uniform mat4 mvp;uniform vec3 L;uniform vec4 k;uniform vec4 tint;uniform vec4 over;varying lowp vec4 v;
+uniform mat4 mvp;uniform vec3 L;uniform vec4 k;uniform vec4 tint;uniform vec4 over;uniform vec4 flare;uniform vec2 zone;varying lowp vec4 v;
 void main(){gl_Position=mvp*vec4(p+o*k.z,1.);
 float d=max(floor(max(dot(n.xyz,L),0.)*4.+.5)*.25,n.w);
 vec3 b=mix(tint.rgb*c.rgb,c.rgb,max(c.a,k.w))*(k.x+k.y*d);
+b=mix(b,flare.rgb*(max(b.r,max(b.g,b.b))+.04),flare.a*clamp(p.y*zone.x+zone.y,0.,1.));
 v=vec4(show(mix(b,over.rgb,over.a),max(step(.996,n.w),max(k.w*.25,step(k.y,.001)*.4))),mix(1.,c.a,k.w));})";
 // The ball: threads of light adrift in a dark liquid, under a rim like a disc's. e points
 // from the surface to the eye and d to the point on the ball, both in its own frame.
@@ -1225,8 +1227,14 @@ void bindModels(GLuint vb, GLuint ib, size_t looks) {
     glVertexAttribPointer(1, 4, GL_BYTE, GL_TRUE, sizeof(Look), (void*)looks);
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Look), (void*)(looks + 4));
 }
-void bindStatic() { bindModels(vbStatic, ibStatic, looks); }
-void bindLand() { bindModels(vbLand, ibLand, landLooks); }
+Flare flare;  // for the arena alone
+void bindStatic() { bindModels(vbStatic, ibStatic, looks); uFlare.set(0, 0, 0, 0); }
+void bindLand() {
+    bindModels(vbLand, ibLand, landLooks);
+    const float k = flare.power / 255;
+    uFlare.set((flare.color >> 16 & 255) * k, (flare.color >> 8 & 255) * k, (flare.color & 255) * k, flare.much);
+    if (flare.much > 0) glUniform2f(uZone, flare.slope, flare.from);
+}
 // Whether any of a ball round p can be in the picture
 struct View { V3 pos, f, r, u; float tx, ty, ex, ey; } view;
 void look(const Camera& cam) {
@@ -1451,11 +1459,26 @@ void boostWall(const V3* p, const V3* up, const uint8_t* on, int n, float high, 
     ribbon(rim, on, n, 2, cam, 5, rgb, int(200 * k));
     ribbon(rim, on, n, 2, cam, 1.8f, C_WHITE, 255);
 }
+// What is left of one that somebody ran into: its panes sink and go out, in no order
+void brokenWall(const LightWall& w, const CarView& c, uint32_t rgb) {
+    const float left = float(w.falling) / LightWall::CRUMBLE, high = LightWall::high(c.body), row = LightWall::row(c.body);
+    const int light = int(250 * fminf(1, left * 1.4f));
+    for (uint64_t some = w.broken & w.broken >> 1 & ((1ull << (LightWall::N - 1)) - 2); some;) {
+        const int k = LightWall::next(some), i = w.at(k), j = w.at(k + 1);
+        for (int n = 0; n < (row > 0 ? 2 : 1); n++) {
+            if (((i * 11 + n * 7) & 15) > left * 20 || !seen(w.p[i], 200)) continue;
+            const float s = n ? row : -row;
+            const V3 a = w.p[i] + w.r[i] * s, b = lerp(a, w.p[j] + w.r[j] * s, .35f + .6f * left);  // gaps open between them
+            lightPane(a, w.up[i], b, w.up[j], LightWall::LOW, LightWall::LOW + (high - LightWall::LOW) * left, left > .75f ? 0xe9fbff : rgb, 1, 1, light * 2 / 3, light);
+        }
+    }
+}
 // The lasting one from boosting at supersonic speed, which cars do run into. It fades just before it goes. A light cycle
 // leaves one, and a car two that are lower, behind its rows of wheels.
 void lastingWall(const LightWall& w, const CarView& c, const Camera& cam, uint32_t rgb, bool own) {
+    if (w.falling) brokenWall(w, c, rgb);
     if (!w.lit) return;
-    constexpr int N = LightWall::N;
+    const int N = LightWall::N - w.cut;
     const float high = LightWall::high(c.body), row = LightWall::row(c.body);
     const int dim = int((own ? 135 : 205) * (row > 0 ? .8f : 1));
     const bool laying = c.supersonic && c.boosting && !c.demoed && w.lit >> 1 & 1;
@@ -1477,9 +1500,10 @@ void lastingWall(const LightWall& w, const CarView& c, const Camera& cam, uint32
 }
 
 void trail(const Trail& t, const CarView& c, const Camera& cam) {
-    constexpr int N = Trail::N + 1;
-    V3 p[N], up[N];
-    uint8_t on[N];
+    constexpr int MOST = Trail::N + 1;
+    const int N = c.overload ? MOST / 3 : MOST;
+    V3 p[MOST], up[MOST];
+    uint8_t on[MOST];
     const float wide = Trail::wide(c.body);
     const V3 now = c.pos - c.rot.f * 34 - c.rot.u * 6, side = c.rot.r * wide;
     on[0] = uint8_t((c.supersonic ? 1 : 0) | (c.boosting ? 2 : 0));
@@ -1502,7 +1526,7 @@ void trail(const Trail& t, const CarView& c, const Camera& cam) {
         for (uint8_t& k : on) k = k == 2 ? 2 : 0;       // at supersonic speed the lasting wall takes over
         for (float s : {-1.f, 1.f}) {                   // under half a second
             place(cycle ? 0 : s * LightWall::row(c.body) / wide);
-            boostWall(p, up, on, 16, cycle ? 32 : 23, cam, NEON[c.team], cycle ? 1 : .8f);
+            boostWall(p, up, on, c.overload ? 6 : 16, cycle ? 32 : 23, cam, NEON[c.team], cycle ? 1 : .8f);
             if (cycle) break;
         }
     }
@@ -2076,6 +2100,8 @@ bool gfx::init(int hdr) {
     uK.find(p3, "k");
     uTint.find(p3, "tint");
     uOver.find(p3, "over");
+    uFlare.find(p3, "flare");
+    uZone = glGetUniformLocation(p3, "zone");
     uScale = glGetUniformLocation(p2, "scale");
 
     GLuint b[8];
@@ -2197,6 +2223,7 @@ void gfx::sky(const Camera& cam) {
 
 void gfx::scene(const Scene& sc) {
     const Camera& cam = sc.cam;
+    flare = sc.flare;
     const Snapshot& s = sc.s;
     viewProj = perspective(cam);
     look(cam);
@@ -2364,7 +2391,7 @@ void gfx::scene(const Scene& sc) {
     const int nearGoal = cam.pos.y > field::Y ? 1 : cam.pos.y < -field::Y ? 0 : -1;
     const bool outside = nearGoal >= 0 || len(keepInside(cam.pos, 0) - cam.pos) > 1;
     // Without gravity the lights fail, then settle into a dim violet. The shader already mixes in a colour, so this is free.
-    auto dim = [&](uint32_t c, float k) { rgb3(uOver, c, k * sc.mood); };
+    auto dim = [&](uint32_t c, float k) { rgb3(uOver, c, k * sc.mood * (1 - .85f * sc.flare.much)); };  // after the lights of a goal
     bindLand();
     dim(0x0d0628, .5f);
     for (int i = 0; i < 2; i++) if (i != nearGoal && seen({0, i ? field::Y + 440 : -field::Y - 440, 430}, 1100)) draw(land.goals[i], {}, I, 1, 0, 0, .8f, .3f);
@@ -2415,6 +2442,7 @@ void gfx::scene(const Scene& sc) {
     draw(land.decals, {}, I, 1, 0, 0, .8f, .3f);
     dim(0, 0);
     glDepthMask(GL_FALSE);  // the curtain round a goalkeeper's box hides nothing behind it
+    uFlare.set(0, 0, 0, 0);
     drawDynamic(0, floorCorners);
     bindStatic();
     bumpers(sc);

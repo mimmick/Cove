@@ -103,6 +103,7 @@ struct Bot {
     V3 lastBall;                  // how the ball went when it last looked, to notice a touch
     uint8_t nerve = 0, style = 0; // drawn again at every touch: 0 to 99, below what a level manages it tries it
     uint32_t rng = 1;
+    int8_t wing = 0;              // with four or five in a team: which one it is of those between the first and the last
     bool lastJump = false;        // whether it held the button a tick ago, for that flip
     CarInput out;
     // A few times a second. bots is everyone's bot, so that they agree on who goes
@@ -124,4 +125,4 @@ private:
     bool wallAhead(const Snapshot& s, int me) const;
     bool save(const Snapshot& s, const BallPath& path, const CarView& c, V3& to, float& in);
 };
-constexpr int BOT_SKILLS = 4;
+constexpr int BOT_SKILLS = 5;

@@ -22,6 +22,8 @@ struct Player {
     float steep = 0;                  // 1 while the view points far up, fading for a moment afterwards
     float yaw = 0, pitch = 0;         // where the camera is headed, before the right stick is added
     float blend = 0, run = 0, fast = 0, lookYaw = 0, lookPitch = 0, shake = 0;
+    float idle = 0;                   // seconds since they touched anything, and whether a bot drives for them
+    bool away = false;
     float seek = 0;                   // 1 while the ball is out of view, with a short fade
     const char* cheer = nullptr;      // a word for what they have just done
     uint32_t cheerColor = 0;
@@ -70,9 +72,16 @@ private:
     void tick();
     void kickoff();
     void playerInput(Player& p, CarInput& c);
-    int driver(int car) const { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return autopilot ? -1 : p; return -1; }  // -1 for a bot
+    int seat(int car) const { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return p; return -1; }   // whose car it is, or -1 for a bot's
+    int driver(int car) const { const int p = seat(car); return p < 0 || autopilot || players[p].away ? -1 : p; }  // -1 while a bot drives it
+    bool allAway() const { for (int p = 0; p < numPlayers; p++) if (!players[p].away) return false; return true; }
+    void idlers();               // a bot drives for whoever has touched nothing for a while
+    static constexpr float IDLE = 10;
     void layout();
     float loud(V3 p) const;
+    audio::Place ear(V3 p) const;
+    void hear(Sfx s, V3 p, float gain) const;  // from where it is
+    void engines() const;
     void events(const TickEvents& ev);
     void burst(V3 centre, V3 carry, V3 a, V3 b, int n, float speed, float size, float life, uint32_t c);
     void crowd(Sfx what, float gain, float wait);
@@ -98,6 +107,9 @@ private:
     void leaveTrails();
     int side() const;
     float botLevel(int team) const;
+    float levelOf(int car) const;
+    static constexpr float MATES = .4f;  // how much better the bots on the side of the players are
+    void react();
     void adapt(int winner, float by);  // after a goal, and more after a match
     void nameplates(const Snapshot& s, const Player& p);
     void feedAdd(int by, int on, const char* what);
@@ -126,6 +138,7 @@ private:
 
     int64_t tickTime = 0, lastFrame = 0;
     int64_t tickCount = 0;
+    int trailTick = 0;
     float alpha = 0, frameDt = 0;
     Snapshot prev, cur;
     TickEvents ev;
@@ -145,7 +158,7 @@ private:
     int assist[2] = {-1, -1};    // who passed to them
     int64_t crowdTime = 0;
     float crowdGain = 0;         // how strongly the stands reacted last
-    uint8_t offBall = 0, offRoof = 0;  // cars in the air since a flip reset, or since they let go of the ceiling
+    CarBits offBall = 0, offRoof = 0;  // cars in the air since a flip reset, or since they let go of the ceiling
     Flash hot, flash[MAX_CARS];  // the colour of the last special shot, on the ball and on the cars
     Mark mark;
     int64_t markTime = 0;        // the tick it was set
@@ -153,12 +166,13 @@ private:
     float bumped[arcade::BUMPERS] = {}, pinched = 0;
     void special(const TickEvents& ev);
     void ripple(V3 at, V3 n, uint32_t color, bool ball);
-    uint8_t stunt = 0;           // cars whose last touch came out of one of those
+    CarBits stunt = 0;           // cars whose last touch came out of one of those
     Tally tally[MAX_CARS];
     int64_t shotTime[MAX_CARS] = {}, clearTime[MAX_CARS] = {}, centreTime[MAX_CARS] = {}, hitTime[MAX_CARS] = {};
-    uint8_t aerial = 0, distant = 0, backwards = 0;  // cars whose last touch was one of those
+    CarBits aerial = 0, distant = 0, backwards = 0;  // cars whose last touch was one of those
     Replay replay;
-    struct Clip { float from, to, speed; int8_t car; const char* what; } clips[4];
+    struct Clip { float from, to, speed; int8_t car; const char* what; float shot = -9; } clips[4];  // shot: when the ball was hit, in slow motion
+    float pace() const;          // how fast the replay runs right now
     int numClips = 0, clip = 0;
     float replayAt = 0, replayRest = 0;  // where in the recording it is, and the seconds to stay after the goal
     int replayFrame = 0;
@@ -166,7 +180,7 @@ private:
     float goalSpeed = 0;
     Player eyes;                         // the view of a replay
     int64_t passTime[2] = {}, assistTime[2] = {}, saveTime[MAX_CARS] = {};
-    uint8_t resets = 0;          // cars whose flip in hand came from the ball
+    CarBits resets = 0;          // cars whose flip in hand came from the ball
     Pulse pulses[MAX_PULSES];
     int pulseNext = 0;
     char names[MAX_CARS][12] = {};
@@ -176,6 +190,9 @@ private:
     Particle parts[MAX_PARTICLES] = {};
     int partNext = 0;
     int dustFor = 0;
+    Flare flare;                 // what the lights of the arena are doing
+    float goalT = 9, alarm[2] = {};  // seconds since a goal, and how far each half has turned
+    static constexpr float GOAL_LIGHTS = 3.4f;
     float mood = 0, waveT = 9, dust = 0, hue = 0, hueTo = 0;  // no gravity, seconds since it went, and whose colour the ball has: -1 blue, 1 orange
     V3 waveAt;
     uint32_t rng = 7;

@@ -140,7 +140,7 @@ static struct Video {
 static AAudioStream* stream = nullptr;
 static std::atomic<bool> audioLost{false};
 static aaudio_data_callback_result_t audioData(AAudioStream* s, void*, void* out, int32_t n) {
-    audio::render((float*)out, n, AAudioStream_getSampleRate(s));
+    audio::render((float*)out, n, AAudioStream_getSampleRate(s), AAudioStream_getChannelCount(s));
     // The buffer starts small, for a short delay, and grows only if this device cannot keep up
     static int32_t missed = 0;
     const int32_t x = AAudioStream_getXRunCount(s);
@@ -160,7 +160,7 @@ static void audioStart() {
     AAudioStreamBuilder* b;
     if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return;
     AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
-    AAudioStreamBuilder_setChannelCount(b, 1);
+    AAudioStreamBuilder_setChannelCount(b, 2);
     AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
     AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_EXCLUSIVE);  // skips the system mixer where allowed
     AAudioStreamBuilder_setDataCallback(b, audioData, nullptr);
@@ -169,7 +169,7 @@ static void audioStart() {
     else {
         AAudioStream_setBufferSizeInFrames(stream, 2 * AAudioStream_getFramesPerBurst(stream));
         AAudioStream_requestStart(stream);
-        LOGI("audio %d Hz, buffer %d of %d frames", AAudioStream_getSampleRate(stream), AAudioStream_getBufferSizeInFrames(stream), AAudioStream_getBufferCapacityInFrames(stream));
+        LOGI("audio %d Hz, %d channels, buffer %d of %d frames", AAudioStream_getSampleRate(stream), AAudioStream_getChannelCount(stream), AAudioStream_getBufferSizeInFrames(stream), AAudioStream_getBufferCapacityInFrames(stream));
     }
     AAudioStreamBuilder_delete(b);
 }
