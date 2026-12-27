@@ -59,6 +59,8 @@ struct Bot {
     V3 againWay;                  // and where that goes
     float airLeft = 0;            // seconds until an aerial meets it
     float feather = 0;            // the boost that small corrections in the air have asked for, let out in short bursts
+    V3 push;                      // the way it still has to be moved in the air, which a boosting bot gets a little help with
+    float strength = 0;           // and how much of it, by its level
     V3 airTarget, airWay, lastF, lastR;  // where it meets the ball, and which way it hits it
     V3 aimAt;                     // what it steers for, which act() keeps up with on every tick
     float gain = 0;               // and how hard

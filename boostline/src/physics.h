@@ -99,6 +99,7 @@ void gravity(bool on);
 void setUnlimitedBoost(bool on);
 void placeBall(V3 pos, V3 vel);
 void turnBall(V3 vel);                   // sends it another way from here on
+void nudge(int car, V3 push);            // in the next tick, if it is boosting in the air: a little sideways help, for bots
 // Where the ball will next meet the arena if nobody touches it, which way the surface faces there, and in how many seconds.
 // It asks the collision mesh, curves included, and the bumpers. False if that is more than five seconds away.
 bool nextBounce(V3& at, V3& normal, float& seconds);

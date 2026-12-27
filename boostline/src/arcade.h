@@ -38,14 +38,15 @@ constexpr float REACH = 1.125f, CLOSE = 3 * BALL_R;
 constexpr float BOOMER_TIME = 10, BOOMER_WARN = 3, BOOMER_BACK = 15, BOOMER_POWER = 2, BOOMER_REACH = 230;
 inline V3 boomerPos(int i) { return {0, (i ? 1 : -1) * (field::Y - 640), field::H - 120}; }
 
-// Three targets on each back wall: one above the crossbar, just below where the bumpers aim, and one on either side of the goal. A team
-// that sends the ball into all three on the wall it attacks overloads the other one. They lie flat on the wall, and the one in the middle is a third bigger.
-constexpr float TARGET_R = BALL_R * 2.875f * 1.5f, TARGET_MID = 4 / 3.f, TARGET_X = 1460, REBOOT = 3, REBOOT_THROTTLE = .5f;
+// Three targets on each back wall: one above the crossbar, just below where the bumpers aim, and one on either side of the goal, by the corner. A team
+// that sends the ball into all three on the wall it attacks overloads the other one. The one in the middle is a third
+// bigger and lies flat on the wall. The others span the rounded edge where the wall meets the corner, and face halfway between the two.
+constexpr float TARGET_R = BALL_R * 2.875f * 1.5f, TARGET_MID = 4 / 3.f, TARGET_X = 2004, TARGET_Y = 6786, TARGET_S = .4462f, TARGET_C = .8949f, REBOOT = 3, REBOOT_THROTTLE = .5f;
 inline V3 targetPos(int team, int i) {
-    const float x = (i - 1) * TARGET_X, y = field::Y - (i == 1 ? 0 : field::END_TAN * (TARGET_X - field::BEND));
+    const float x = (i - 1) * TARGET_X, y = i == 1 ? field::Y : TARGET_Y;
     return {x, team ? -y : y, i == 1 ? field::GOAL_Z + 75 + TARGET_R * TARGET_MID : 700};
 }
-inline V3 targetNormal(int team, int i) { return {(1 - i) * field::END_S, (team ? 1 : -1) * (i == 1 ? 1 : field::END_C), 0}; }
+inline V3 targetNormal(int team, int i) { return {(1 - i) * TARGET_S, (team ? 1 : -1) * (i == 1 ? 1 : TARGET_C), 0}; }
 inline float targetSize(int i) { return i == 1 ? TARGET_R * TARGET_MID : TARGET_R; }  // out to the rim
 inline bool targetAt(int team, int i, V3 p) {
     const V3 d = p - targetPos(team, i), n = targetNormal(team, i);
@@ -58,11 +59,14 @@ inline bool targetAt(int team, int i, V3 p) {
 constexpr float DANGER_TIME = 6, DANGER_LEAST = 700, PARRY = .35f;  // seconds, the speed below which it cools off, seconds
 // Each goal has a box in front of it, as in Rematch, that goes up its back wall. The car of the defending team that is
 // farthest back in there is its goalkeeper: its boost never runs down, and a ball that it touches in any way sticks to it,
-// over the goal line too, until its next flip, which flings the ball the way it flips, it leaves the box or HOLD_TIME is up. It has
-// two jumps or flips in the air, one to get to the ball and one to throw it.
-constexpr float KEEP_X = 1500, KEEP_DEPTH = 1560, KEEP_Z = 1500, KEEP_TOUCH = 55, HOLD_TIME = 4, FLING = 2700;
+// over the goal line too, until its next flip, which flings the ball the way it flips, or HOLD_TIME is up. With the ball it can fly
+// out of the box and is still the goalkeeper, until a wheel touches anything out there. It has two jumps or flips in the air, one to get to the ball and one to throw it.
+constexpr float KEEP_X = 1500, KEEP_DEPTH = 1560, KEEP_Z = 1500, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
 // Whether a car at p is in it. Any part over the painted line counts, which is KEEP_TOUCH from the car's middle
 inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) { return p.x < KEEP_X + over && p.x > -KEEP_X - over && p.z < KEEP_Z + over && (team ? p.y : -p.y) > field::Y - KEEP_DEPTH - over; }
+constexpr float NUDGE = 80, NUDGE_MOST = 320;  // uu/s each second that a bot may push itself sideways while it boosts in the air: NUDGE on Rookie and as much again
+                                               // with every level, up to 30% of what boost gives
+constexpr float HOME_REFILL = 8;  // boost a second in a car's own half, while it is not using any
 constexpr float GROW = 1.35f;  // how much bigger a car is while it has a Boomer
 constexpr float AURA_POWER = 1.3f;
 

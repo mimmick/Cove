@@ -94,6 +94,35 @@ static bool wallBy(V3 p, float side, V3& into) {
         }
     return false;
 }
+// The first place on a side wall, or up to a car's jump off it, where this car can meet the ball by driving up. Returns the seconds
+// until then, or 0. `target` lies in the plane that the car drives in, as if the wall were folded down into it.
+static float climbTo(const CarView& c, const BallPath& path, float side, bool danger, float sooner, V3& target, float& gap, V3& into) {
+    constexpr float SAVED = (2 - 1.5708f) * RAMP;  // that much shorter is the way through the curve at the foot of the wall
+    const float speed = dot(c.vel, c.rot.f);
+    for (int i = 1; i < 26; i++) {
+        const float T = (i + 1) * BallPath::DT;
+        const V3 p = path.p[i];
+        if (T > sooner + .35f && sooner > 0) return 0;  // on the ground it is a good deal quicker
+        if (p.z < 260 || p.z > H - 600 || fabsf(p.y) > Y - 700 || (!danger && (p.y - c.pos.y) * side < 0)) continue;
+        const float sx = p.x < 0 ? -1.f : 1.f, sy = p.y < 0 ? -1.f : 1.f;
+        for (int k = 0; k < 2; k++) {
+            const Wall& w = WALLS[k];
+            const V3 n(w.nx * sx, w.ny * sy, 0), along(-n.y, n.x, 0);
+            const float off = w.d - dot(p, n), room = w.d - dot(c.pos, n);
+            if (off > 330 || off < 60 || room > 2600 || room < 0) continue;
+            const float up = fmaxf(room - (c.rot.u.z > .5f ? SAVED : 17), 0) + p.z - c.pos.z, by = dot(p - c.pos, along);
+            const V3 climb = norm(n + V3(0, 0, 1) - c.rot.u * dot(n + V3(0, 0, 1), c.rot.u)), to = along * by + climb * up;
+            const float d = len(to), v = clampf(speed * .5f + 800, 1000, 1700);
+            const float turn = fabsf(atan2f(dot(to, c.rot.r), dot(to, c.rot.f))) * .35f;
+            if ((d - 130) / v + turn > T) continue;
+            target = c.pos + to;
+            gap = off;
+            into = n;
+            return T;
+        }
+    }
+    return 0;
+}
 constexpr float DEG = .01745329f;
 constexpr float COAST = .58f, THRUST = 1058;  // what boost adds to the speed in the air, per second
 // Passing. The nearer the ball already is, the less a car can still come round for a pass: TURN at once, plus TURN_ON for each uu,
@@ -136,6 +165,7 @@ static float lane(const Snapshot& s, int team, V3 a, V3 b) {
 }
 
 void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots) {
+    strength = clampf(arcade::NUDGE * (1 + level), arcade::NUDGE, arcade::NUDGE_MOST);
     const CarView& c = s.cars[me];
     const int skill = std::clamp(int(level + .5f), 0, BOT_SKILLS - 1);
     // What it manages or tries, out of 100, somewhere between the tables' two nearest levels
@@ -476,6 +506,16 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         }
     }
 
+    // A ball on a side wall or just off it: up there on the wheels, which costs no boost
+    float offWall = 0;  // how far off the wall the ball will be
+    V3 inWall;          // and the way into that wall
+    bool climb = false;
+    if (skill && role == FIRST && challenge && !grab && !kickoff && !dodge && brake < 0 && c.onGround && s.holder < 0) {
+        const float T = climbTo(c, path, side, danger, arrive, target, offWall, inWall);
+        climb = T > 0;
+        if (climb) { pace = clampf(len(target - c.pos) / T * 1.15f, 700, 2000); straight = wait = false; }
+    }
+
     // ---- Driving
     if (flip || again) return;
     if (!c.onGround) {
@@ -561,6 +601,17 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             if (cut && !block) out.boost = true;
         }
     }
+    if (climb) {
+        gain = 5;
+        out.steer = clampf(ang * gain, -1, 1);
+        out.boost = fabsf(ang) < .3f && speed < fminf(pace - 200, 1500) && c.boost > 20;  // a little on the way there, if it would be late
+        if (c.rot.u.z < .5f && !dodge && !air && c.canFlip && offWall > 150) {  // a jump off the wall for one that is not quite on it
+            const float t = (dot(inWall, c.pos - s.ballPos) - 100) / 560;
+            const V3 miss = s.ballPos + s.ballVel * t + V3(0, 0, -325 * t * t) - (c.pos + c.vel * t + V3(0, 0, -325 * t * t));
+            if (t > 0 && t < .7f && len(miss - inWall * dot(miss, inWall)) < 120) { kick = t > .35f ? 26 : 12; return; }
+        }
+        if (c.boost < 120 || c.pos.z > 60) return;
+    }
     // Over light walls. The easier levels do not always see them.
     static constexpr float WATCH[BOT_SKILLS] = {25, 60, 85, 100}, OFTEN[BOT_SKILLS] = {6, 9, 15, 100};
     if ((rng >> 18) % 30 == 0) alert = (rng >> 9) % 100 < by(WATCH);
@@ -573,7 +624,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     }
     // ---- Dodges
     // The flip should land just as the car gets there, so it goes by the time left, and holds the jump for longer under a high ball
-    V3 b = s.ballPos + s.ballVel * .2f - (c.pos + c.vel * .2f);
+    V3 b = path.p[1] - (c.pos + c.vel * .2f);  // the ball in .2 s, bounces and all
     const float bAng = atan2f(dot(b, c.rot.r), dot(b, c.rot.f));
     const V3 gap = flat(s.ballPos - c.pos);
     const float closing = fmaxf(dot(flat(c.vel - s.ballVel), norm(gap)), 1), touch = fmaxf(len(gap) - 150, 0) / closing;
@@ -657,6 +708,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const float bold = by(BOLD);
         for (Flight f : {F_PINCH, F_WHEELS, F_HIT}) {
             if (role != FIRST && !danger && f != F_PINCH && theirs < 1) break;
+            if (climb && f != F_PINCH) continue;
             if (f == F_HIT ? nerve >= by(WINGS) : style >= by(TRICKS)) continue;
             for (int i = f == F_WHEELS ? 7 : 5; i < 23; i++) {
                 const V3 p = path.p[i];
@@ -716,6 +768,8 @@ void Bot::fly(const CarView& c, V3 ball) {
     if (T > coast + .1f) a = miss * (1 / ((T - coast) * (T + coast) / 2));
     if (t < 24) a = a - V3(0, 0, 1458 * (24 - t) * TICK_DT / T);
     V3 want = norm(len(a) > 120 ? a : airTarget - c.pos);
+    push = a - c.rot.f * dot(a, c.rot.f);
+    if (len(push) > strength) push = norm(push) * strength;
     // Turning rates come from how the axes moved since the last tick
     const V3 df = (c.rot.f - lastF) * float(TICK_HZ), dr = (c.rot.r - lastR) * float(TICK_HZ);
     float roll = clampf(c.rot.r.z * 2 + dot(dr, c.rot.u) * .2f, -1, 1);
@@ -802,7 +856,11 @@ void Bot::act(const Snapshot& s, int me) {
         out.jump = --kick > 1;
         return;
     }
-    if (air) { fly(c, s.ballPos); return; }
+    if (air) {
+        fly(c, s.ballPos);
+        if (out.boost) physics::nudge(me, push);
+        return;
+    }
     if (hop) {  // over a light wall and straight on
         const int t = hop++;
         out.jump = t < 14;
@@ -855,7 +913,7 @@ void Bot::act(const Snapshot& s, int me) {
     }
     if (c.onGround && gain > 0) {
         const V3 d = aimAt - c.pos;
-        if (len(flat(d)) > 60) out.steer = clampf(atan2f(dot(d, c.rot.r), dot(d, c.rot.f)) * gain, -1, 1);
+        if (len(d) > 60) out.steer = clampf(atan2f(dot(d, c.rot.r), dot(d, c.rot.f)) * gain, -1, 1);
     }
     if (!c.onGround) {  // land wheels down, facing the way we travel
         out.jump = out.boost = false;

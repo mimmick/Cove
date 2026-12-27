@@ -259,14 +259,14 @@ static void mechanics() {
     const float empty = me.boost;
     V3 roof; for (int i = 0; i < 40; i++) { roof = physics::padPos(i); if (roof.z > 2000 && roof.x < 0 && roof.y > 1000) break; }
     testDrive({roof.x, roof.y - 500, H - 17}, {0, 1200, 0}, PI / 2, 0, PI); in[0] = CarInput(); in[0].throttle = 1; run(80);
-    CHECK(empty == 0 && me.boost == MAX_BOOST, "a ceiling pad fills an empty tank to %.0f", me.boost);
+    CHECK(empty < 1 && me.boost == MAX_BOOST, "a ceiling pad fills an empty tank to %.0f", me.boost);
     int small = 0;
     while (physics::padBig(small) || fabsf(physics::padPos(small).x) > 1 || arcade::inBox(0, physics::padPos(small))) small++;
     const V3 pad = physics::padPos(small);
     testDrive({pad.x, pad.y - 250, 17}, {0, 900, 0}, PI / 2, 0, 0); in[0] = CarInput();
     testLift(17, 0); testEmpty();
     run(1); const float had = me.boost; run(40);
-    CHECK(fabsf(me.boost - had - 36) < .1f, "a small pad gives %.0f", me.boost - had);
+    CHECK(fabsf(me.boost - had - 36) < 3, "a small pad gives %.0f", me.boost - had);
     // Demolition, and who did it
     uint8_t b[2] = {0, 0};
     physics::newMatch(1, 1, b, .5f);
@@ -481,10 +481,39 @@ static void pinball() {
     }
     CHECK(slowed < 60, "a car drives through every bumper (at most %.0f uu/s slower)", slowed);
     // The ceiling refills boost
-    in[0] = CarInput(); physics::placeBall({0, 6000, 93}, {}); testSetCar(0, {1500, -3000, H - 17}, {0, 1400, 0}, PI / 2, 0, PI); run(12); testBoost(0, 20); in[0].throttle = 1; run(120);
+    in[0] = CarInput(); physics::placeBall({0, 6000, 93}, {}); testSetCar(0, {1500, 1000, H - 17}, {0, 1400, 0}, PI / 2, 0, PI); in[0].throttle = 1; run(12); testBoost(0, 20); run(120);
     const float roofed = me.boost; const bool stuck = me.onGround && me.pos.z > H - 40;
     in[0].boost = true; run(30); const float burnt = me.boost; in[0] = CarInput();
     CHECK(stuck && roofed > 32 && roofed < 36 && burnt < roofed, "a second on the ceiling gives %.0f boost, unless it is being burnt", roofed - 20);
+    // It lets go of a slow car almost at once, and of any car within a few seconds
+    float hung[2];
+    for (int k = 0; k < 2; k++) {
+        testSetCar(0, {1500, 1000, H - 17}, {0, k ? 2000.f : 500.f, 0}, PI / 2, 0, PI); in[0].throttle = 1;
+        int n = 0; do { run(1); n++; } while (me.pos.z > H - 60 && n < 600);
+        hung[k] = n / 120.f;
+    }
+    CHECK(hung[0] < .8f && hung[1] > 1.5f && hung[1] < 3, "the ceiling holds a slow car for %.1f s and a fast one for %.1f s", hung[0], hung[1]);
+    // The car's own half fills the tank slowly, on the ground and in the air
+    float home[3];
+    for (int k = 0; k < 3; k++) {
+        in[0] = CarInput(); testSetCar(0, {1200, k == 1 ? 3000.f : -3000.f, k == 2 ? 1800.f : 17.f}, {}, 0, 0, 0); run(1); testBoost(0, 20); run(120); home[k] = me.boost - 20;
+    }
+    CHECK(fabsf(home[0] - 8) < .2f && fabsf(home[1]) < .1f && fabsf(home[2] - 8) < .2f, "a second in its own half gives %.1f boost, in the other %.1f, in the air at home %.1f", home[0], home[1], home[2]);
+    // The little sideways push that bots get: only in the air, and only with the boost on
+    float moved[3];
+    for (int k = 0; k < 3; k++) {
+        in[0] = CarInput(); testSetCar(0, {0, 0, k == 2 ? 17.f : 1500.f}, {0, 500, 0}, PI / 2, 0, 0); testBoost(0, 200); run(2);
+        const float x0 = me.vel.x; in[0].boost = k != 1;
+        for (int i = 0; i < 60; i++) { physics::nudge(0, {900, 900, 0}); run(1); }
+        moved[k] = me.vel.x - x0;
+    }
+    CHECK(fabsf(moved[0] - NUDGE_MOST / 2) < 6 && fabsf(moved[1]) < 1 && fabsf(moved[2]) < 5, "half a second of boost in the air pushes a bot at most %.0f uu/s sideways, %.0f without boost, %.0f on the ground", moved[0], moved[1], moved[2]);
+    // A Boomer fills it, and the ceiling lets go at once
+    in[0] = CarInput(); testSetCar(0, {0, arcade::boomerPos(0).y + 500, H - 17}, {0, -1400, 0}, -PI / 2, 0, PI); in[0].throttle = 1; testBoost(0, 5);
+    int took = -1, loose = -1; float filled = 0;
+    for (int i = 0; i < 120; i++) { run(1); if (ev.boomer & 1) took = i; if (took >= 0 && i == took + 1) filled = me.boost; if (took >= 0 && loose < 0 && !me.onGround) loose = i - took; if (took >= 0 && i > took + 3 && i < took + 15 && me.onGround) loose = 99; }
+    CHECK(took >= 0 && filled > 195 && loose >= 0 && loose <= 3, "a Boomer fills the tank to %.0f and drops the car within %d ticks", filled, loose);
+    in[0] = CarInput();
     // BOOMER: twice the power for one hit, a sure demolition, gone after ten seconds
     uint8_t body[2] = {0, 0};
     auto strike = [&](bool boom) {
@@ -672,11 +701,11 @@ void keeper() {
     testSetCar(0, {0, 1000 - Y, 1200}, {}, PI / 2, PI / 2, 0); in[0].boost = true; run(20);
     const float inside = me.boost; const bool burns = me.boosting;
     testSetCar(0, {0, 2500 - Y, 17}, {}, PI / 2, 0, 0); in[0] = CarInput(); run(2);
-    CHECK(shown == MAX_BOOST && inside == MAX_BOOST && burns && me.boost == 100, "boost is endless in the box (%.0f, %.0f), and its own is kept (%.0f)", shown, inside, me.boost);
+    CHECK(shown == MAX_BOOST && inside == MAX_BOOST && burns && fabsf(me.boost - 100) < 2, "boost is endless in the box (%.0f, %.0f), and its own is kept (%.0f)", shown, inside, me.boost);
     // A shot into its hands
     stage({0, 60 - Y, 17}, {2000, 0, 17}, {0, 700 - Y, 100}, {0, -2500, 0});
     int caught = -1, dropped = -1, goals = 0; float held = 0, far = 0; bool behind = false;
-    for (int i = 0; i < 700; i++) {
+    for (int i = 0; i < 900; i++) {
         in[0] = CarInput(); if (caught >= 0 && s.holder == 0) { in[0].throttle = me.pos.y > -Y - 420 ? -1 : 0; in[0].slide = false; }
         run(1);
         if (ev.caught >= 0) caught = ev.caught;
@@ -704,6 +733,20 @@ void keeper() {
             for (int i = 0; i < 60; i++) { run(1); again += s.holder >= 0; }
         }
     CHECK(flung == 12 && worst > .97f && least > 2300 && !again, "a flip flings it that way (%d of 12, off by at most %.0f degrees, at least %.0f uu/s)", flung, acosf(fminf(worst, 1)) * 57.3f, least);
+    // With the ball it can fly out of the box and stays the goalkeeper, until a wheel touches down out there or the time is up
+    for (bool land : {true, false}) {
+        stage({0, 700 - Y, 17}, {2000, 0, 17}, {0, 700 - Y, 230}, {0, 0, -100});
+        for (int i = 0; i < 120 && s.holder != 0; i++) run(1);
+        testSetCar(0, {0, 900 - Y, 900}, {0, 1800, 900}, PI / 2, 0, 0); physics::placeBall({0, 1100 - Y, 950}, {0, 1800, 900});
+        float out = 0, had = 0; bool lost = false, wheels = false;
+        for (int i = 0; i < 800 && !lost; i++) {
+            if (!land && i && i % 60 == 0) testSetCar(0, me.pos, {0, 600, 325}, PI / 2, 0, 0);
+            run(1); lost = ev.dropped == 0;
+            if (!inBox(0, me.pos) && !lost) { out += 1 / 120.f; had += me.keeper && s.holder == 0 && me.boost == MAX_BOOST ? 1 / 120.f : 0; }
+            wheels = me.pos.z < 40;
+        }
+        CHECK(lost && out > 1 && fabsf(had - out) < .03f && wheels == land, "with the ball a goalkeeper flies on outside the box for %.1f s, until %s", out, land ? "it lands" : "the time is up");
+    }
     // Also out of the goal, without scoring on the way
     stage({0, 60 - Y, 17}, {2000, 0, 17}, {0, 700 - Y, 100}, {0, -2500, 0});
     in[0].throttle = -1; goals = 0; float deep = 0;

@@ -40,7 +40,7 @@ int dangerBy = -1;                       // see Snapshot
 bool dangerLain = false;                 // whether the dangerous ball was pressed against something a step ago
 float danger = 0;
 int keeperOf[2] = {-1, -1};              // the goalkeeper of each team
-struct Hold { int by = -1, rest = 0, safe = 0; float left = 0, flip = 9; V3 at, way; } hold;  // the ball in a goalkeeper's hands: where it sits on the car
+struct Hold { int by = -1, rest = 0, safe = 0, team = 0; float left = 0, flip = 9; V3 at, way; } hold;  // the ball in a goalkeeper's hands: where it sits on the car
 bool spare[MAX_CARS];                    // a goalkeeper's second flip in the air
 float grow[MAX_CARS] = {1, 1, 1, 1, 1, 1};
 float boomerBack[arcade::BOOMERS];        // seconds until each one is there again
@@ -152,6 +152,10 @@ float steerTrim(float speed) {
     return K[5][1];
 }
 // How many wheels rest on something that can move: the ball or a car
+bool wheelsDown(const rs::Car* c) {  // whether any of them touches the arena
+    for (int w = 0; w < 4; w++) if (c->_bulletVehicle.m_wheelInfo[w].m_isInContactWithWorld) return true;
+    return false;
+}
 int wheelsOnBody(const rs::Car* c) {
     int n = 0;
     for (int w = 0; w < 4; w++) {
@@ -295,11 +299,30 @@ void slideRefill(int i, bool held) {
     s.boost = fminf(MAX_BOOST, s.boost + (.07f + .15f * fminf(slideTime[i], 3.2f)) * MAX_BOOST * clampf(side / 500, .5f, 1) * TICK_DT);
 }
 
+// What the bots asked for: only across the way they boost, only in the air and only while the boost is on
+V3 nudges[MAX_CARS];
+void nudged(int i) {
+    const auto& s = cars[i]->_internalState;
+    const V3 f = v(s.rotMat.forward), across = nudges[i] - f * dot(nudges[i], f);
+    const float much = len(across);
+    nudges[i] = V3();
+    if (much < 1 || s.isOnGround || s.isDemoed || !cars[i]->controls.boost || s.boost <= 0) return;
+    const V3 p = across * (fminf(1, arcade::NUDGE_MOST / much) * TICK_DT * UU_TO_BT);
+    cars[i]->_rigidBody.setLinearVelocity(cars[i]->_rigidBody.getLinearVelocity() + btVector3(p.x, p.y, p.z));
+}
+
 // The ceiling charges a car too, slowly, for as long as its wheels are on it and it does not burn boost
 void ceilingRefill(int i) {
     auto& s = cars[i]->_internalState;
     if (!s.isOnGround || s.isDemoed || s.isBoosting || s.pos.z < field::H - 60 || s.rotMat.up.z > -.8f || wheelsOnBody(cars[i])) return;
     s.boost = fminf(MAX_BOOST, s.boost + .07f * MAX_BOOST * TICK_DT);
+}
+
+// And its own half does, wherever in it the car is
+void homeRefill(int i) {
+    auto& s = cars[i]->_internalState;
+    if (s.isDemoed || s.isBoosting || (i < blueCars ? s.pos.y >= 0 : s.pos.y <= 0)) return;
+    s.boost = fminf(MAX_BOOST, s.boost + arcade::HOME_REFILL * TICK_DT);
 }
 
 // The box round a car, from its middle: half its size and its offset
@@ -322,7 +345,9 @@ bool keeps(int i) { return keeperOf[i >= blueCars] == i; }
 void keepers() {
     for (int team = 0; team < 2; team++) {
         auto fit = [&](int i) { const auto& s = cars[i]->_internalState; return !s.isDemoed && !wallsOff && arcade::inBox(team, v(s.pos)); };
-        if (keeperOf[team] >= 0 && fit(keeperOf[team])) continue;  // whoever keeps goal does so until they leave the box
+        const int now = keeperOf[team];
+        if (now >= 0 && fit(now)) continue;  // whoever keeps goal does so until they leave the box
+        if (now >= 0 && hold.by == now && !cars[now]->_internalState.isDemoed && !wheelsDown(cars[now])) continue;  // or with the ball, until they land
         int best = -1;
         float back = -1e9f;
         for (int i = team ? blueCars : 0; i < (team ? numCars : blueCars); i++) {
@@ -368,6 +393,7 @@ bool catches(TickEvents& ev) {
         if (!hit && len(local - on) > arcade::BALL_R + 24) continue;  // as far as its wheels reach
         hold = Hold();
         hold.by = i;
+        hold.team = i >= blueCars;
         hold.flip = s.isFlipping ? s.flipTime : 9;
         hold.way = norm(flat(v(s.rotMat.forward)) * (s.rotMat.up.z < 0 ? -1.f : 1.f) + V3(0, 0, .3f));
         hold.left = arcade::HOLD_TIME;
@@ -454,13 +480,18 @@ void dangerMet(const TickEvents& ev, bool met, float push) {
     if (met || ev.bumper >= 0 || (lies && !dangerLain && power[dangerBy].sinceHit > 0)) { danger = 0; dangerBy = -1; }
     dangerLain = lies;
 }
-// The ceiling holds on to a car that drives on it, where Rocket League's lets it drop after a moment
+// The ceiling holds on to a car that drives along it fast enough, for a little longer than Rocket League's does. Its grip fades from
+// GRIP seconds on, so that every car comes off in the end
+float roofTime[MAX_CARS];
+constexpr float GRIP = 1.2f, GRIP_FADE = 1.2f, GRIP_SPEED = 700;
 void ceilingGrip(int i) {
     const auto& s = cars[i]->_internalState;
     const auto& c = cars[i]->controls;
-    if (!s.isOnGround || s.isDemoed || c.throttle == 0 || c.jump || s.pos.z < field::H - 60 || s.rotMat.up.z > -.8f || wheelsOnBody(cars[i])) return;
+    if (!s.isOnGround || s.isDemoed || s.pos.z < field::H - 60 || s.rotMat.up.z > -.8f || wheelsOnBody(cars[i])) { roofTime[i] = 0; return; }
+    roofTime[i] += TICK_DT;
+    if (c.throttle <= 0 || c.jump || s.vel.Dot(s.rotMat.forward) < GRIP_SPEED) return;
     auto& body = cars[i]->_rigidBody;
-    body.setLinearVelocity(body.getLinearVelocity() + btVector3(0, 0, 480 * TICK_DT * UU_TO_BT));
+    body.setLinearVelocity(body.getLinearVelocity() + btVector3(0, 0, 420 * clampf(1 - (roofTime[i] - GRIP) / GRIP_FADE, 0, 1) * TICK_DT * UU_TO_BT));
 }
 
 // What kind of shot a car makes on the ball at this moment
@@ -539,6 +570,16 @@ void overloaded(int i, TickEvents& ev) {
     }
     cars[i]->noPickup = p.overload || p.reboot > 0;
 }
+// Lets go of the ceiling: just clear of it, where the wheels no longer reach, and on the way down
+void drop(int i) {
+    auto& body = cars[i]->_rigidBody;
+    btTransform t = body.getWorldTransform();
+    t.getOrigin().setZ(t.getOrigin().z() - 45 * UU_TO_BT);
+    body.setWorldTransform(t);
+    btVector3 v = body.getLinearVelocity();
+    v.setZ(fminf(v.z(), -300 * UU_TO_BT));
+    body.setLinearVelocity(v);
+}
 // After a step: pick-ups, targets, and powers that end
 void pinballParts(const Snapshot& o, TickEvents& ev) {
     for (int i = 0; i < numCars; i++) {
@@ -554,6 +595,8 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
         for (int i = 0; i < numCars; i++)
             if (!o.cars[i].demoed && len(o.cars[i].pos - arcade::boomerPos(k)) < arcade::BOOMER_REACH) {
                 power[i].boomer = arcade::BOOMER_TIME;
+                if (!cars[i]->noPickup) cars[i]->_internalState.boost = MAX_BOOST;
+                if (cars[i]->_internalState.isOnGround && o.cars[i].rot.u.z < -.5f) drop(i);
                 boomerBack[k] = arcade::BOOMER_BACK;
                 ev.boomer |= 1 << i;
                 break;
@@ -710,6 +753,7 @@ void physics::placeBall(V3 p, V3 vel) {
     arena->ball->SetState(b);
 }
 
+void physics::nudge(int car, V3 push) { nudges[car] = push; }
 void physics::turnBall(V3 vel) { arena->ball->_rigidBody.setLinearVelocity(btVector3(vel.x, vel.y, vel.z) * UU_TO_BT); }
 
 bool physics::nextBounce(V3& at, V3& normal, float& seconds) {
@@ -957,6 +1001,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         if (magnetOn && hold.by < 0) magnetPull(i);
         if (pinchHelp && hold.by < 0) pinchDraw(i);
         ceilingGrip(i);
+        nudged(i);
         was[i] = v(cars[i]->_internalState.vel);
     }
     demoMask = boomMask = 0;
@@ -967,7 +1012,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     for (int i = 0; i < numCars; i++) if (kept[i] >= 0) boostBefore[i] = cars[i]->_internalState.boost = kept[i];
     if (pinball) keepers();
     const bool held = pinball && catches(ev);
-    if (held || hold.safe > 0) scored = -1;
+    if (held || (hold.safe > 0 && scored != hold.team)) scored = -1;  // thrown into the other goal it counts at once
     if (held) pinch.wait = 0;
     bool met = false;  // a car touching the dangerous ball, other than the end of the hit that made it so
     for (int i = 0; i < numCars && dangerBy >= 0; i++) {
@@ -997,7 +1042,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         float gain = s.boost - boostBefore[i];
         if (gain > 0.5f && !s.isDemoed && !wasDemoed[i]) (gain > 36.5f ? ev.padBig : ev.padSmall) |= 1 << i;
         wasDemoed[i] = s.isDemoed;
-        if (!cars[i]->noPickup) { slideRefill(i, in[i].slide); ceilingRefill(i); }
+        if (!cars[i]->noPickup) { slideRefill(i, in[i].slide); ceilingRefill(i); homeRefill(i); }
         o.cars[i].boost = s.boost;
         sinceDodge[i] = s.isFlipping && s.hasFlipped && !wasFlipped[i] ? 0 : sinceDodge[i] + 1;
         wasFlipped[i] = s.hasFlipped;
