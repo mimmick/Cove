@@ -677,7 +677,7 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
     if (lastBy < 0 || targetRest || hold.by >= 0) return;
     const int team = lastBy >= blueCars;
     for (int k = 0; k < arcade::TARGETS; k++) {
-        if (targetsHit[team] >> k & 1 || !arcade::targetAt(team, k, o.ballPos)) continue;
+        if (targetsHit[team] >> k & 1 || !arcade::targetAt(team, k, o.ballPos) || dot(o.ballVel, arcade::targetNormal(team, k)) > -arcade::TARGET_FORCE) continue;
         targetsHit[team] |= 1 << k;
         ev.target = k;
         if (targetsHit[team] != (1 << arcade::TARGETS) - 1) continue;
@@ -726,6 +726,7 @@ void build() {
     cfg.noBallRot = false;  // the ball is drawn, so it has to spin
     cfg.maxObjects = 32;
     cfg.minPos = {-5600, -field::GOAL_Y - 200, 0};
+    static_assert(field::H == rs::RLConst::ARENA_HEIGHT);  // the ceiling that things hit is the one that is drawn
     cfg.maxPos = {5600, field::GOAL_Y + 200, field::H + 200};
     cfg.useCustomBoostPads = true;
     for (int i = 0; i < NUM_PADS; i++) {

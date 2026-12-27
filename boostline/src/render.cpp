@@ -52,9 +52,10 @@ struct Piece { int first, count; V3 mid; float reach; };
 // Everything that makes one arena look different from another. Only the one in use is in memory, in buffers of its own
 struct Land {
     std::vector<Piece> parts;
-    Mesh sky, abyss, glass, goals[2], shell, decals, creature[2] = {};
+    Mesh sky, abyss, glass, goals[2], nets[2], windows, shell, decals, creature[2] = {};
 } land;
-Mesh mBall, mTarget, mTargetFar, mHolo, mHoloFar, mBattery, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mBars, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
+constexpr int PLATE_WAVES = 3;  // the parts of a target that light up one after the other
+Mesh mBall, mPlate[arcade::TARGETS][PLATE_WAVES], mHolo, mHoloFar, mBattery, mWheel, mWheelFar, mWheelBoth, mHoop, mHoopFar, mBars, mFlame, mBody[3][NUM_BODIES];  // three versions of each body, for close by, further off and far away
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
@@ -229,6 +230,7 @@ struct MeshBuilder {
                            int8_t(n.x), int8_t(n.y), int8_t(n.z), int8_t(col >> 24 == GLOW || col >> 24 == TUBE ? 127 : 0), col, 0, 0, 0, 0});
     }
     void quad(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t col) { tri(a, b, c, o, col); tri(a, c, d, o, col); }
+    void fan(const std::vector<V3>& p, V3 o, uint32_t col) { for (size_t i = 2; i < p.size(); i++) tri(p[0], p[i - 1], p[i], o, col); }
     // A quad whose colours blend from the a-b edge to the c-d edge, always fully lit
     void fade(V3 a, V3 b, V3 c, V3 d, V3 o, uint32_t ab, uint32_t cd) {
         const size_t at = out.size();
@@ -435,7 +437,7 @@ uint32_t shadeOf(const Tri& t, V3 mid, int arena) {
     case S_RAMP: if (arena) return blue ? rgba(0x3a44e4) : rgba(0xe04a16); return blue ? rgba(0x2358e0) : rgba(0xf2561f);
     case S_TRIM: return rgba(NEON[!blue], GLOW);
     case S_WALL: return t.shade & 1 ? rgba(0x5546c4) : rgba(0x4a3cb0);
-    case S_POST: return rgba(C_WHITE);
+    case S_POST: return rgba(NEON[!blue], GLOW);
     case S_NET: return blue ? (t.shade == 2 ? rgba(0x4b9bff) : t.shade ? rgba(0x3a86f5) : rgba(0x3f8dfb))
                             : (t.shade == 2 ? rgba(0xffa04a) : t.shade ? rgba(0xf98e36) : rgba(0xff963e));
     default: return rgba(C_WHITE);
@@ -449,6 +451,29 @@ void clipHalf(std::vector<V3>& p, float s, float y) {  // keep s*y' >= s*y
         float da = s * (a.y - y), db = s * (b.y - y);
         if (da >= 0) o.push_back(a);
         if ((da >= 0) != (db >= 0)) o.push_back(lerp(a, b, da / (da - db)));
+    }
+    p.swap(o);
+}
+// The same outline with only the corners that stand out from it by more than `by`
+std::vector<V3> fewer(const std::vector<V3>& p, float by) {
+    std::vector<V3> o;
+    const size_t n = p.size();
+    for (size_t from = 0, i = 1; i <= n; i++) {
+        if (!from && o.empty()) o.push_back(p[0]);
+        const V3 a = o.back(), c = p[(i + 1) % n], d = norm(c - a);
+        bool out = false;
+        for (size_t k = from + 1; k <= i && k < n; k++) out |= fabsf(d.x * (p[k].y - a.y) - d.y * (p[k].x - a.x)) > by;
+        if (out && i < n) { o.push_back(p[i]); from = i; }
+    }
+    return o;
+}
+void clipLine(std::vector<V3>& p, float a, float b, float c) {  // keep a * x + b * y + c >= 0
+    std::vector<V3> o;
+    for (size_t i = 0; i < p.size(); i++) {
+        const V3 u = p[i], v = p[(i + 1) % p.size()];
+        const float du = a * u.x + b * u.y + c, dv = a * v.x + b * v.y + c;
+        if (du >= 0) o.push_back(u);
+        if ((du >= 0) != (dv >= 0)) o.push_back(lerp(u, v, du / (du - dv)));
     }
     p.swap(o);
 }
@@ -466,7 +491,7 @@ void buildSky(MeshBuilder& b, Land& l, int arena) {
     b.begin(4);
     // Each band goes from cold to warm on its way round
     static const struct { float el; uint32_t cold, warm; } BAND[] = {{-90, 0x02030a, 0x02030a}, {-30, 0x04061a, 0x070414}, {-6, 0x070c26, 0x10081e}, {-.6f, 0x0a1433, 0x1a0b26},
-        {.4f, 0x2a6288, 0x8a2f4a}, {7, 0x1c4068, 0x561d42}, {19, 0x0f2144, 0x2a1236}, {36, 0x070d24, 0x0e0a20}, {55, 0x04071a, 0x060618}, {90, 0x03040f, 0x03040f}};
+        {.4f, 0x2a6288, 0x8a2f4a}, {7, 0x2a628c, 0x82305a}, {19, 0x1e4a80, 0x561f52}, {36, 0x163468, 0x361a48}, {55, 0x10244e, 0x24143a}, {90, 0x0c1838, 0x180f2c}};
     const int SEG = 16;
     for (int i = 0; i + 1 < int(sizeof BAND / sizeof *BAND); i++)
         for (int k = 0; k < SEG; k++) {
@@ -486,23 +511,21 @@ void buildSky(MeshBuilder& b, Land& l, int arena) {
         auto P = [&](V3 p) { return at(az + p.x / cosf(el * D), el + p.y, r); };
         b.fade(P(a), P(c), P(d), P(e), -at(az, el, 1), ab, cd);
     };
-    // Circuit traces, etched so faintly in the sky that they read as constellations. Each ends in a ring, like a via.
+    // Circuit traces, etched so faintly in the sky that they read as constellations. Each ends in a dot, like a via.
     auto trace = [&](float az, float el, float az1, float el1, float w, uint32_t c) {
         const V3 p = at(az, el, R - 30), q = at(az1, el1, R - 30), s = norm(cross(p, q - p)) * w;
         b.quad(p - s, q - s, q + s, p + s, -(p + q), rgba(c, GLOW));
     };
     auto via = [&](float az, float el, float s, uint32_t c) {
         const V3 o = at(az, el, R - 35), r = norm(cross(V3(0, 0, 1), o)) * s, u = norm(cross(o, r)) * s;
-        for (int i = 0; i < 4; i++) {
-            const float t = i * float(M_PI) / 2, q = t + float(M_PI) / 2;
-            const V3 d = r * cosf(t) + u * sinf(t), e = r * cosf(q) + u * sinf(q);
-            b.quad(o + d * .5f, o + e * .5f, o + e, o + d, -o, rgba(c, GLOW));
-        }
+        b.quad(o + r, o + u, o - r, o - u, -o, rgba(c, GLOW));
     };
-    for (int i = 0; i < 26; i++) {
-        float az = i * 360.f / 26 + 9 * rnd(), el = 20 + 8 * rnd();
+    // The first arena is closed but for its ends and some windows, so there is less of a city at its sides
+    auto behind = [&](float az) { return cups || fabsf(sinf(az * D)) > .5f; };
+    for (int i = 0; i < 18 && cups; i++) {
+        float az = i * 360.f / 18 + 9 * rnd(), el = 20 + 8 * rnd();
         const uint32_t c = cups ? mix(mix(COLD, WARM, warmth(az)), ZENITH, .45f + .3f * rnd()) : mix(mix(0x1d4a72, 0x5a2244, warmth(az)), 0x04071a, .35f + .3f * rnd());
-        via(az, el, 17, mix(c, 0x9fe8ff, .3f));
+        via(az, el, 13, mix(c, 0x9fe8ff, .3f));
         for (int k = 0, n = 2 + i % 3; k < n; k++) {
             const float up = 6 + 9 * rnd(), side = (rnd() < .5f ? -1 : 1) * (3 + 5 * rnd());
             trace(az, el, az, el + up, 2.4f, c);
@@ -511,7 +534,7 @@ void buildSky(MeshBuilder& b, Land& l, int arena) {
             az += side / cosf(el * D);
             el += fabsf(side);
         }
-        via(az, el, 13, c);
+        via(az, el, 10, c);
     }
     if (cups) {
         // Clouds that somebody has drawn with far too few pixels
@@ -603,17 +626,19 @@ void buildSky(MeshBuilder& b, Land& l, int arena) {
         const float tall = (layer == 0 ? 25.f : layer == 1 ? 16.f : 8.f) * (cups ? .62f : 1);
         for (float az = 3 * layer; az < 360 + 3 * layer;) {
             const float w = (layer == 2 ? 7 : 4) + 7 * rnd(), away = fabsf(sinf((az + w / 2) * D));  // lower towards the eclipse and the gate
-            const float h = tall * (.35f + .65f * rnd()) * (1.1f - .5f * away * away * away);
+            float h = tall * (.35f + .65f * rnd()) * (1.1f - .5f * away * away * away);
+            if (!cups && fabsf(az + w / 2 - 90) < 17) h = fminf(h, 7.5f);  // the eclipse stays in view
             const int kind = int(rnd() * 5);
+            if (!behind(az + w / 2) && layer == 0) { az += w; continue; }
             slab(az, w, -3, h * (kind == 1 ? .62f : 1));
             if (kind == 0) slab(az + w * .22f, w * .5f, h, h * 1.28f);                               // stepped top
             else if (kind == 1) { slab(az - w * .16f, w * 1.32f, h * .62f, h); light(az - w * .1f, w * 1.2f, h * .6f, h * .615f, neon(az, .45f)); }  // top-heavy
-            else if (kind == 2) for (int i = 0; i < 4; i++) slab(az + w * (.06f + .25f * i), w * .12f, h, h * 1.16f);  // fins
+            else if (kind == 2) for (int i = 0; i < 3; i++) slab(az + w * (.08f + .35f * i), w * .14f, h, h * 1.16f);  // fins
             else if (kind == 3) { slab(az + w * .7f, w * .16f, h, h * 1.7f); light(az + w * .77f, .14f, h * 1.66f, h * 1.72f, 0xff3a4a); }           // a mast with a red lamp
             else if (h < 9) slab(az + w, 5, h * .55f, h * .82f);                                    // a bridge to the next
             if (layer < 2) {  // a slit of light down the face, and a few windows
                 if (rnd() < .5f) light(az + w * (.15f + .6f * rnd()), .12f + .1f * layer, h * .25f, h * .93f, neon(az, .3f + .3f * rnd()));
-                for (int i = 0; i < 3; i++) {
+                for (int i = 0; i < 2; i++) {
                     const float x = az + w * (.08f + .7f * rnd()), z = h * (.3f + .6f * rnd());
                     light(x, .3f + .6f * rnd(), z, z + .13f, neon(az, .5f + .25f * rnd()));
                 }
@@ -650,7 +675,8 @@ void buildSky(MeshBuilder& b, Land& l, int arena) {
         slab(az - 1.6f * s, 3.2f * s, el + 1.3f * s, el + 1.9f * s);
         light(az - 1.1f * s, 2.2f * s, el + 2.9f * s, el + 3.1f * s, c);
     };
-    recognizer(38, 23, 1.5f, 0xff5a3c); recognizer(141, 27, 1.1f, 0xff5a3c); recognizer(222, 25, 1.35f, 0x55e6ff); recognizer(318, 21, 1.7f, 0x55e6ff);
+    if (cups) recognizer(38, 23, 1.5f, 0xff5a3c); recognizer(cups ? 141 : 112, cups ? 27 : 17, 1.1f, 0xff5a3c); recognizer(cups ? 222 : 246, cups ? 25 : 16, 1.35f, 0x55e6ff);
+    if (cups) recognizer(318, 21, 1.7f, 0x55e6ff);
 
     // The ground, seen from one unit up: concrete plates with traces between them
     auto G = [&](float x, float y) { return norm(V3(x, y, -1)) * (R - 45); };
@@ -659,8 +685,9 @@ void buildSky(MeshBuilder& b, Land& l, int arena) {
         const V3 p = G(x0 - nx, y0 - ny), q = G(x1 - nx, y1 - ny), t = G(x1 + nx, y1 + ny), u = G(x0 + nx, y0 + ny);
         b.quad(p, q, t, u, -(p + t), rgba(c, GLOW));
     };
-    for (int i = 0; i < 44; i++) {
-        const float a = i * 2 * float(M_PI) / 44 + .05f * rnd();
+    for (int i = 0; i < 30; i++) {
+        const float a = i * 2 * float(M_PI) / 30 + .05f * rnd();
+        if (!behind(a / D)) continue;
         const bool x = fabsf(cosf(a)) > fabsf(sinf(a));  // buses leave along one axis and turn by 45 degrees
         const float sx = cosf(a) > 0 ? 1.f : -1.f, sy = sinf(a) > 0 ? 1.f : -1.f;
         const uint32_t c = mix(neon(a / D, .5f), 0x04061a, .25f * rnd());
@@ -682,11 +709,12 @@ void buildSky(MeshBuilder& b, Land& l, int arena) {
     b.begin(1);
     std::vector<V3> edge, top;
     floorOutline(edge, top);
+    edge = fewer(edge, 60);  // nobody can tell from up here
     const V3 UP(0, 0, 1);
     {
         const float G = 7600, Z = -1500;
-        for (int k = -10; k <= 10; k++) {
-            const float x = k * G / 10;
+        for (int k = -7; k <= 7; k++) {
+            const float x = k * G / 7;
             const uint32_t c = rgba(0x16234e, GLOW);
             b.quad({x - 5, -G, Z}, {x + 5, -G, Z}, {x + 5, G, Z}, {x - 5, G, Z}, UP, c);
             b.quad({-G, x - 5, Z}, {G, x - 5, Z}, {G, x + 5, Z}, {-G, x + 5, Z}, UP, c);
@@ -719,6 +747,174 @@ template <class F> void creature(MeshBuilder& b, int which, float size, F at, V3
         }
 }
 
+// The floor is laid out round the two goalkeepers' boxes: tiles in rings that follow their edges, one after the other up to the
+// halfway line. Calls f with each piece of the floor that lies between `from` and `to` outside the box at that end
+constexpr float FLOOR_RING = 545;
+constexpr int FLOOR_RINGS = 8;
+template <class F> void boxRing(const std::vector<V3>& floor, int half, float from, float to, F f) {
+    const float s = half ? 1.f : -1.f;
+    for (const arcade::BoxEdge& e : arcade::BOX) {
+        auto poly = floor;
+        clipHalf(poly, s, 0);
+        const float a = e.a, b = -s * e.b, c = e.b * field::Y + e.c;
+        clipLine(poly, a, b, c - from);
+        clipLine(poly, -a, -b, to - c);
+        for (const arcade::BoxEdge& o : arcade::BOX)  // each edge has the part that is the furthest outside of it
+            if (&o != &e) clipLine(poly, a - o.a, b + s * o.b, c - o.b * field::Y - o.c);
+        if (poly.size() > 2) f(poly);
+    }
+}
+void floorTiles(MeshBuilder& b, const std::vector<V3>& edge, int arena) {
+    using namespace field;
+    const V3 UP(0, 0, 1);
+    static constexpr uint32_t TILE[2][2][3] = {{{0x102676, 0x15338f, 0x0d1f66}, {0x5a187a, 0x6e2292, 0x4c1268}}, {{0x222070, 0x2d2b8c, 0x1b195c}, {0x4c1834, 0x64223f, 0x3f122b}}};
+    static constexpr uint32_t BOX_TILE[2][2] = {{0x225aa4, 0x2e78b8}, {0x843d6c, 0x9f5562}};
+    for (int half = 0; half < 2; half++) {
+        const float s = half ? 1.f : -1.f;
+        for (int k = 0; k < FLOOR_RINGS + 2; k++)
+            boxRing(edge, half, k * FLOOR_RING, (k + 1) * FLOOR_RING, [&](const std::vector<V3>& poly) { b.fan(poly, UP, rgba(TILE[arena][half][k % 3])); });
+        // The box itself has stripes that spread towards the back
+        constexpr int STRIPES = 18;
+        auto box = edge;
+        for (const arcade::BoxEdge& e : arcade::BOX) clipLine(box, -e.a, s * e.b, -e.b * Y - e.c);
+        b.fan(box, UP, rgba(BOX_TILE[half][0]));
+        for (int k = 1; k < STRIPES; k += 2) {
+            auto poly = box;
+            for (int q = 0; q < 2; q++) {  // along the line from the front to the widest point, at `t` of the way across
+                const float t = -1 + 2.f * (k + q) / STRIPES, keep = q ? -1 : 1;
+                if (t >= 1) continue;
+                const V3 p(t * arcade::KEEP_X, s * (Y - arcade::KEEP_DEPTH), 0), d = V3(t * 2440, s * (Y - 1000), 0) - p, n = V3(d.y, -d.x, 0) * (s * keep);
+                clipLine(poly, n.x, n.y, -dot(n, p));
+            }
+            b.fan(poly, UP, rgba(BOX_TILE[half][1]));
+        }
+        b.quad({-GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * Y, 0}, {-GOAL_X, s * Y, 0}, UP, rgba(BOX_TILE[half][0]));
+    }
+}
+// Dark lanes along the lines of boost from box to box, with a socket for every pad and bumper
+void floorPaths(MeshBuilder& b, const std::vector<V3>& edge, int arena) {
+    using namespace field;
+    const V3 UP(0, 0, 1);
+    static constexpr uint32_t LANE[2][2] = {{0x0a1650, 0x360d50}, {0x15134a, 0x33101f}}, SIDE[2][2] = {{0x2fb58e, 0x9a6ad0}, {0x4a9ad0, 0xd08a3a}};
+    static constexpr float MAIN[][2] = {{1540, 4500}, {1891, 3820}, {2155, 3320}, {2250, 2800}, {2155, 2280}, {1892, 1780}, {930, 760}, {476, 380}, {476, 0}},
+                           WING[][2] = {{2155, 2280}, {2650, 1450}, {2940, 1000}, {3000, 450}, {3000, 0}};
+    // Straight from socket to socket: those cover the corners. Its bright sides are what a narrower lane on top leaves of it
+    auto lane = [&](const float (*p)[2], int n, float sx, float sy, float half, uint32_t c) {
+        for (int i = 0; i + 1 < n; i++) {
+            const V3 u(p[i][0] * sx, p[i][1] * sy, 0), v(p[i + 1][0] * sx, p[i + 1][1] * sy, 0), d = norm(v - u), e = V3(-d.y, d.x, 0) * half;
+            b.quad(u - e, v - e, v + e, u + e, UP, c);
+        }
+    };
+    auto disc = [&](V3 o, float r, int n, uint32_t c) {
+        std::vector<V3> p;
+        for (int i = 0; i < n; i++) { const float a = (i + .5f) * 2 * float(M_PI) / n; p.push_back(o + V3(cosf(a) * r, sinf(a) * r, 0)); }
+        b.fan(p, UP, c);
+    };
+    for (float sx : {-1.f, 1.f})
+        for (float sy : {-1.f, 1.f}) {
+            const int h = sy > 0;
+            const uint32_t fill = rgba(LANE[arena][h]), rim = rgba(SIDE[arena][h], GLOW);
+            for (bool in : {false, true}) {
+                lane(MAIN, 9, sx, sy, in ? 118 : 132, in ? fill : rim);
+                lane(WING, 5, sx, sy, in ? 118 : 132, in ? fill : rim);
+            }
+        }
+    for (int i = 0; i < WALL_PADS; i++) {
+        const V3 p = arcade::padSpot(i), o(p.x, p.y, 0);
+        const int h = p.y > 0;
+        const float r = i < 8 ? 255 : 165;
+        const int n = i < 8 ? 8 : 6;
+        disc(o, r, n, rgba(SIDE[arena][h], GLOW));
+        disc(o, r - 14, n, rgba(LANE[arena][h]));
+    }
+    for (int i = arcade::WALL_BUMPERS; i < arcade::BUMPERS; i++) {
+        const V3 o = arcade::bumperPos(i);
+        const int h = o.y > 0;
+        disc(o, 420, 12, rgba(NEON[h], GLOW));
+        disc(o, 404, 12, rgba(LANE[arena][h]));
+    }
+}
+// The parts of the first arena's walls and ceiling that you can see through. Calls f with each one, the way it faces and its half of the field
+constexpr float WINDOW_LOW = 680;
+template <class F> void gridWindows(F f) {
+    using namespace field;
+    constexpr float TOP = H - RAMP_TOP - 60, CUT = 170;
+    for (int half = 0; half < 2; half++) {
+        const float m = half ? 1.f : -1.f;
+        for (float s : {-1.f, 1.f}) {
+            for (float y0 : {847.f, 4147.f}) {  // in the side walls
+                const float y1 = y0 < FLAT ? FLAT - 22 : y0 + 781;
+                std::vector<V3> p;
+                for (auto& c : {V3(y0 + CUT, WINDOW_LOW, 0), V3(y1, WINDOW_LOW, 0), V3(y1, TOP - CUT, 0), V3(y1 - CUT, TOP, 0), V3(y0, TOP, 0), V3(y0, WINDOW_LOW + CUT, 0)}) p.push_back({s * halfWidth(c.x), m * c.x, c.y});
+                f(p, V3(-s, 0, 0), half);
+            }
+            {  // in the corners
+                const V3 o(s * (CORNER / 2 - 1080), m * (CORNER / 2 + 1080), 0), along = V3(s, -m, 0) * sqrtf(.5f);
+                std::vector<V3> p;
+                for (auto& c : {V3(-330, 470, 0), V3(330, 470, 0), V3(330, TOP - CUT, 0), V3(330 - CUT, TOP, 0), V3(CUT - 330, TOP, 0), V3(-330, TOP - CUT, 0)}) p.push_back(o + along * c.x + V3(0, 0, c.y));
+                f(p, V3(-s, -m, 0), half);
+            }
+            // and overhead, by the outer row of slabs
+            std::vector<V3> p;
+            for (auto& c : {V3(2480, 1740, 0), V3(3000, 1740, 0), V3(3000, 3030, 0), V3(2830, 3200, 0), V3(2480, 3200, 0)}) p.push_back({s * c.x, m * c.y, H});
+            f(p, V3(0, 0, -1), half);
+        }
+        for (auto& q : {std::array<float, 3>{1000, 1740, 2500}, {700, 3400, 4860}}) {  // across the middle
+            std::vector<V3> p;
+            for (auto& c : {V3(-q[0] + CUT, q[1], 0), V3(q[0] - CUT, q[1], 0), V3(q[0], q[1] + CUT, 0), V3(q[0], q[2] - CUT, 0), V3(q[0] - CUT, q[2], 0), V3(-q[0] + CUT, q[2], 0), V3(-q[0], q[2] - CUT, 0), V3(-q[0], q[1] + CUT, 0)})
+                p.push_back({c.x, m * c.y, H});
+            f(p, V3(0, 0, -1), half);
+        }
+        std::vector<V3> p;  // half of the figure over the centre circle
+        for (int i = 0; i < 4; i++) p.push_back({cosf(i * float(M_PI) / 3) * 620, m * sinf(i * float(M_PI) / 3) * 620, H});
+        f(p, V3(0, 0, -1), half);
+    }
+}
+// Inside the grid: panels, light bars in pairs and yellow marks along the side walls, and slabs, long bars and hatches on the ceiling
+void gridWalls(MeshBuilder& b) {
+    using namespace field;
+    static constexpr uint32_t PANEL[2][2] = {{0x1f4350, 0x122a35}, {0x46283f, 0x2b1a2b}}, SLAB[2][2] = {{0x1a3642, 0x294f5e}, {0x35202f, 0x553248}}, LAMP[2] = {0xaefcff, 0xffd9a6};
+    constexpr float LOW = RAMP + 45, HIGH = H - RAMP_TOP - 60, YELLOW_Z = RAMP + 14;
+    for (int s : {-1, 1})
+        for (int m : {-1, 1}) {
+            const int h = m > 0;
+            auto P = [&](float y, float z) { return V3(s * halfWidth(y), m * y, z); };
+            auto box = [&](float y0, float y1, float z0, float z1, uint32_t low, uint32_t high) { b.fade(P(y0, z0), P(y1, z0), P(y1, z1), P(y0, z1), V3(-s, 0, 0), low, high); };
+            static constexpr float SEAM[] = {0, 825, 1650, FLAT, 3300, 4125, 4950, 5460};
+            for (int i = 0; i < 7; i++) {  // the panels lean on a dark wall. Some have a cut corner, and three only reach up to a window
+                const float y0 = SEAM[i] + 22, y1 = SEAM[i + 1] - 22, cut = 190;
+                const uint32_t low = PANEL[h][0], high = PANEL[h][1];
+                if (i == 1 || i == 2 || i == 5) box(y0, y1, LOW, WINDOW_LOW - 30, low, mix(low, high, .3f));
+                else if (i & 1) { box(y0, y1, LOW, HIGH - cut, low, high); box(y0, y1 - cut, HIGH - cut, HIGH, high, high); b.fade(P(y1 - cut, HIGH - cut), P(y1, HIGH - cut), P(y1 - cut, HIGH), P(y1 - cut, HIGH), V3(-s, 0, 0), high, high); }
+                else box(y0, y1, LOW, HIGH, low, high);
+            }
+            const uint32_t bar = LAMP[h], glow = mix(NEON[h], PANEL[h][0], .55f);
+            for (int i = 0; i < 6; i++) {  // pairs of bars with a square lamp between
+                if (i == 3) continue;  // a bumper is there
+                const float from = i * 825 + (i == 4 ? 200 : 100), to = i * 825 + 725;
+                box(from - 22, to + 22, 372, 562, glow, glow);
+                for (float z : {394.f, 488.f}) { box(from, to - 150, z, z + 52, bar, bar); box(to - 110, to, z - 8, z + 60, bar, bar); }
+                box(from, to, 456, 478, PANEL[h][1], PANEL[h][1]);
+            }
+            for (int i = 0; i < 13; i++) box(i * 412.5f + 120, i * 412.5f + 290, YELLOW_Z, YELLOW_Z + 24, 0xffd21e, 0xffd21e);
+            // The ceiling
+            auto roof = [&](float x0, float x1, float y0, float y1, uint32_t c) { b.quad({s * x0, m * y0, H}, {s * x1, m * y0, H}, {s * x1, m * y1, H}, {s * x0, m * y1, H}, V3(0, 0, -1), rgba(c, GLOW)); };
+            static constexpr float SLABS[][5] = {{1000, 1560, 60, 700, 0}, {1640, 3000, 260, 800, 1}, {1640, 2300, 880, 1560, 0}, {2380, 3000, 880, 1560, 0}, {1080, 1560, 1740, 3200, 0},
+                                                 {0, 1000, 2580, 3200, 0}, {780, 1560, 3400, 4100, 1}, {2480, 2860, 3400, 4860, 1}, {0, 900, 5040, 5900, 1}};
+            for (auto& q : SLABS) roof(q[0], q[1], q[2], q[3], SLAB[h][int(q[4])]);
+            roof(1582, 1622, 60, 1560, bar); roof(1582, 1622, 1740, 3200, bar); roof(1582, 1622, 3400, 4860, bar);
+            roof(2560, 2920, 340, 420, bar); roof(2560, 2920, 480, 560, bar);
+            roof(900, 1440, 3560, 3940, mix(bar, SLAB[h][1], .55f));
+        }
+    gridWindows([&](const std::vector<V3>& poly, V3 in, int half) {  // their frames
+        V3 mid;
+        for (V3 p : poly) mid += p * (1.f / poly.size());
+        for (size_t i = 0; i < poly.size(); i++) {
+            const V3 p = poly[i], q = poly[(i + 1) % poly.size()], u = norm(mid - p) * 22, v = norm(mid - q) * 22;
+            b.quad(p, q, q + v, p + u, in, rgba(NEON[half], GLOW));
+        }
+    });
+}
 void buildLand(MeshBuilder& b, Land& l, int arena) {
     using namespace field;
     const V3 UP(0, 0, 1);
@@ -728,8 +924,17 @@ void buildLand(MeshBuilder& b, Land& l, int arena) {
         auto add = [&](int goal) {  // 0 or 1 for that goal's net, 2 for the glass walls, -1 for the rest
             for (auto& t : m.tris) {
                 V3 p = m.verts[t.a], q = m.verts[t.b], r = m.verts[t.c];
-                if (t.surf == S_TOP) continue;  // open to the sky
-                if ((t.surf == S_NET ? int(p.y + q.y + r.y > 0) : t.surf == S_WALL ? 2 : -1) != goal) continue;
+                const bool ends = fminf(fminf(fabsf(p.y), fabsf(q.y)), fabsf(r.y)) > Y - 360;  // the walls round the goals stay clear
+                const bool solid = !arena && (t.surf == S_TOP || (t.surf == S_WALL && !ends));
+                if (t.surf == S_TOP && !solid) continue;  // open to the sky
+                if ((t.surf == S_NET ? int(p.y + q.y + r.y > 0) : t.surf == S_WALL && !solid ? 2 : -1) != goal) continue;
+                if (solid) {
+                    const V3 o = V3(0, 0, H / 2) - (p + q + r) * (1 / 3.f);
+                    const uint32_t c = p.y + q.y + r.y < 0 ? 0x0c1c26 : 0x1e1220;
+                    const float h = fmaxf(fmaxf(p.z, q.z), r.z) / H;  // the same for both halves of a piece
+                    b.tri(p, q, r, o, rgba(mix(c, 0x05080c, h > .8f ? .5f : 0), GLOW));
+                    continue;
+                }
                 b.tri(p, q, r, cross(q - p, r - p), shadeOf(t, (p + q + r) * (1 / 3.f), arena));
             }
         };
@@ -737,6 +942,8 @@ void buildLand(MeshBuilder& b, Land& l, int arena) {
             const float s = i ? 1.f : -1.f;
             b.begin(1);
             add(i);
+            l.nets[i] = b.endStill();
+            b.begin(1);
             b.quad({-GOAL_X, s * Y, 0}, {GOAL_X, s * Y, 0}, {GOAL_X, s * GOAL_Y, 0}, {-GOAL_X, s * GOAL_Y, 0}, UP,
                    i ? rgba(0xe06416) : rgba(0x2458c8));
             // Light strips round the net, a little inside it
@@ -752,31 +959,16 @@ void buildLand(MeshBuilder& b, Land& l, int arena) {
         b.gather(walls);
         std::vector<V3> edge, top;
         floorOutline(edge, top);
-        const int BANDS = 14;
-        auto turf = [](int i) { return i < BANDS / 2 ? (i & 1 ? 0x122c86 : 0x102676) : (i & 1 ? 0x641c88 : 0x5a187a); };
-        for (int i = 0; i < BANDS; i++) {
-            float y0 = -Y + 2 * Y * i / BANDS, y1 = -Y + 2 * Y * (i + 1) / BANDS;
-            auto poly = edge;
-            clipHalf(poly, 1, y0);
-            clipHalf(poly, -1, y1);
-            // The second arena has the big square tiles of an arcade: every other one is lighter
-            constexpr int TILES = 7;
-            for (int n = 0; n < (arena ? TILES : 1); n++) {
-                auto part = poly;
-                if (arena) {
-                    for (V3& p : part) std::swap(p.x, p.y);
-                    clipHalf(part, 1, X * (2 * n - TILES) / TILES);
-                    clipHalf(part, -1, X * (2 * n + 2 - TILES) / TILES);
-                    for (V3& p : part) std::swap(p.x, p.y);
-                }
-                const uint32_t c = !arena ? turf(i) : i < BANDS / 2 ? ((i + n) & 1 ? 0x2b2a86 : 0x222070) : ((i + n) & 1 ? 0x5e1f3e : 0x4c1834);
-                for (size_t k = 1; k + 1 < part.size(); k++) b.tri(part[0], part[k], part[k + 1], UP, rgba(c));
-            }
+        floorTiles(b, edge, arena);
+        for (int i = 0; i < 2 && !arena; i++) {
+            auto poly = fewer(top, 1);
+            clipHalf(poly, i ? 1.f : -1.f, 0);
+            b.fan(poly, V3(0, 0, -1), rgba(i ? 0x150d17 : 0x0a141c, GLOW));
         }
-        for (float s : {-1.f, 1.f})
-            b.quad({-GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * (Y - RAMP_POST), 0}, {GOAL_X, s * Y, 0}, {-GOAL_X, s * Y, 0}, UP,
-                   rgba(arena ? s < 0 ? 0x222070 : 0x5e1f3e : turf(s < 0 ? 0 : BANDS - 1)));
         l.shell = b.endStill();
+        b.begin(1);
+        if (!arena) gridWindows([&](const std::vector<V3>& p, V3 in, int half) { b.fan(p, in, rgba(half ? 0x9a4a86 : 0x2f86b8, GLOW)); });
+        l.windows = b.endStill();
         b.begin(1);
         add(2);
         l.glass = b.endStill();
@@ -786,44 +978,23 @@ void buildLand(MeshBuilder& b, Land& l, int arena) {
         b.begin(1);
         std::vector<V3> edge, top, wall;
         floorOutline(edge, top);
-        // The floor of each goalkeeper's box, striped in its team's colour. It is solid, so it costs no blending
-        for (int i = 0; i < 2; i++) {
-            const float s = i ? 1.f : -1.f, front = Y - arcade::KEEP_DEPTH;
-            // From `t` across the front, -1 to 1, straight to the same share of the back, where the ramp begins
-            auto back = [&](float t) {
-                const float x = t * arcade::keepX(RAMP_BACK + END_TAN * (arcade::KEEP_BACK - BEND) * fabsf(t));
-                return V3(x, s * (Y - END_TAN * fmaxf(fabsf(x) - BEND, 0) - RAMP_BACK), 0);
-            };
-            const uint32_t c[2] = {rgba(i ? 0x843d6c : 0x225aa4), rgba(i ? 0x9f5562 : 0x2e78b8)};
-            constexpr int STRIPES = 18;
-            for (int k = 0; k < STRIPES; k++) {
-                const float t0 = -1 + 2.f * k / STRIPES, t1 = t0 + 2.f / STRIPES;
-                b.quad({t0 * arcade::KEEP_X, s * front, 0}, {t1 * arcade::KEEP_X, s * front, 0}, back(t1), back(t0), UP, c[k & 1]);
-            }
-            const float deep = Y - RAMP_BACK;
-            b.quad({-GOAL_X, s * deep, 0}, {GOAL_X, s * deep, 0}, {GOAL_X, s * Y, 0}, {-GOAL_X, s * Y, 0}, UP, c[0]);
+        edge = fewer(edge, 1);
+        if (!arena) gridWalls(b);
+        roofPlates(wall, arena);
+        for (size_t i = 0; i < wall.size(); i += 4) {
+            const V3 mid = (wall[i] + wall[i + 2]) * .5f;
+            static constexpr uint32_t PLATE[2][2] = {{0x0a1a46, 0x2a0e3c}, {0x2b2490, 0x6a2440}};
+            b.quad(wall[i], wall[i + 1], wall[i + 2], wall[i + 3], V3(0, 0, H / 2) - mid, rgba(mix(PLATE[arena][mid.y > 0], 0x05060f, mid.z > H - 250 ? .35f : 0), GLOW));
         }
-        const float CELL[2] = {731.4f, GRID};
         // Each light is a wide dim band with a bright core, so it reads as a glow without any blending
         for (int pass = 0; pass < 2; pass++) {
             const float w = pass ? 5 : 15;
             const uint32_t dim[2] = {arena ? 0x5a4af0u : 0x2a78eau, arena ? 0xe0582au : 0xd2479eu}, wallDim[2] = {arena ? 0x6a5ae8u : 0x3f6fe0u, arena ? 0xb8543au : 0xa8509eu};
-            for (int axis = 0; axis < 2; axis++)
-                for (int k = -7; k <= 7; k++) {
-                    if (axis && !k) continue;  // the halfway line is painted
-                    if (!axis && abs(k) > 4) continue;
-                    for (int half = 0; half < 2; half++) {
-                        auto poly = edge;
-                        for (V3& p : poly) if (!axis) std::swap(p.x, p.y);
-                        clipHalf(poly, 1, k * CELL[axis] - w);
-                        clipHalf(poly, -1, k * CELL[axis] + w);
-                        for (V3& p : poly) if (!axis) std::swap(p.x, p.y);
-                        clipHalf(poly, half ? 1 : -1, 0);
-                        for (size_t i = 1; i + 1 < poly.size(); i++) b.tri(poly[0], poly[i], poly[i + 1], UP, rgba(pass ? NEON[half] : dim[half], GLOW));
-                    }
-                }
+            for (int half = 0; half < 2; half++)
+                for (int k = 0; k <= FLOOR_RINGS; k++)  // between the tiles, and round the box
+                    boxRing(edge, half, k * FLOOR_RING - w * (k ? 1 : 2), k * FLOOR_RING + w, [&](const std::vector<V3>& poly) { b.fan(poly, UP, rgba(pass ? NEON[half] : dim[half], GLOW)); });
             wall.clear();
-            wallLines(wall, w);
+            wallLines(wall, w, arena, !pass);
             const size_t from = b.out.size();
             for (size_t i = 0; i < wall.size(); i += 4) {
                 V3 mid = (wall[i] + wall[i + 2]) * .5f;
@@ -831,24 +1002,16 @@ void buildLand(MeshBuilder& b, Land& l, int arena) {
             }
             b.gather(from);
         }
+        floorPaths(b, edge, arena);
         auto line = [&](float x0, float y0, float x1, float y1, uint32_t c) { b.quad({x0, y0, 0}, {x1, y0, 0}, {x1, y1, 0}, {x0, y1, 0}, UP, c); };
         const uint32_t w = rgba(C_WHITE, GLOW);
         for (float s : {-1.f, 1.f}) {
-            for (int k = 0; k < 3; k++) {  // Chevrons pointing at each goal
-                float y = s * (1900 + 1020 * k);
-                uint32_t c = arena ? s < 0 ? rgba(0x4038b8) : rgba(0x8e2c38) : s < 0 ? rgba(0x1b43ae) : rgba(0x8c2fa8);
-                for (float q : {-1.f, 1.f})
-                    b.quad({0, y + s * 420, 0}, {q * 900, y - s * 80, 0}, {q * 900, y - s * 330, 0}, {0, y + s * 170, 0}, UP, c);
-            }
-            const uint32_t rim = rgba(NEON[s > 0], GLOW);
-            line(-1500, s * (Y - 1560), 1500, s * (Y - 1515), rim);
-            line(-1500, s * (Y - 1560), -1455, s * (Y - RAMP_BACK - 56), rim);
-            line(1455, s * (Y - 1560), 1500, s * (Y - RAMP_BACK - 56), rim);
+            boxRing(edge, s > 0, -735, -700, [&](const std::vector<V3>& poly) { b.fan(poly, UP, rgba(NEON[s > 0], GLOW)); });
             line(-GOAL_X, s * (Y - 30), GOAL_X, s * (Y + 10), w);
         }
         if (arena) creature(b, 0, 68, [](float x, float y) { return V3(x, y, 0); }, UP, rgba(0x7a3a9c));
         line(-(X - RAMP - 17), -20, X - RAMP - 17, 20, w);
-        const int SEG = 32;
+        const int SEG = 24;
         for (int i = 0; i < SEG; i++) {
             float a = 2 * float(M_PI) * i / SEG, c = 2 * float(M_PI) * (i + 1) / SEG;
             auto P = [](float t, float r) { return V3(cosf(t) * r, sinf(t) * r, 0); };
@@ -873,26 +1036,112 @@ void buildLand(MeshBuilder& b, Land& l, int arena) {
             l.creature[i] = b.end();
         }
 }
-void buildModels(MeshBuilder& b) {
-    const V3 UP(0, 0, 1);
-    for (bool far : {false, true}) {  // A target: a disc in rings that hardly swells, with a white cap and a rim. Its colour is a tint
-        using namespace arcade;
-        b.begin(8);
-        const int K = far ? 8 : 16, RINGS = 4;
-        const uint32_t tinted = rgba(C_WHITE, 0), white = rgba(C_WHITE, GLOW), dark = rgba(0x1c0b3a, GLOW);
-        auto at = [&](float r, int k, float up) { const float a = 2 * float(M_PI) * k / K; return V3(cosf(a) * r, sinf(a) * r, up); };
-        auto high = [](float r) { return BUMPER_RISE * (1 - r * r / (BUMPER_R * BUMPER_R)); };
-        for (int k = 0; k < K; k++) b.quad(at(BUMPER_R * 1.03f, k, 0), at(BUMPER_R * 1.03f, k + 1, 0), at(BUMPER_R * BUMPER_RIM, k + 1, 0), at(BUMPER_R * BUMPER_RIM, k, 0), UP, tinted);
-        for (int ring = RINGS - 1; ring >= 0; ring--) {  // from the rim in
-            const float r0 = BUMPER_R * ring / RINGS, r1 = BUMPER_R * (ring + 1) / RINGS;
-            for (int k = 0; k < K; k++) {
-                const V3 out = at(1, k, 1);
-                const uint32_t c = ring == 0 ? white : ring == 2 ? dark : tinted;
-                if (ring) b.quad(at(r0, k, high(r0)), at(r0, k + 1, high(r0)), at(r1, k + 1, high(r1)), at(r1, k, high(r1)), out, c);
-                else b.tri(at(0, 0, high(0)), at(r1, k, high(r1)), at(r1, k + 1, high(r1)), out, c);
+// A target, for the orange end: one plate of a turtle's shell, made of light. Cells of about one size fill it, each with a thin bright
+// edge and a haze that thins out towards its middle. It is added to what is behind it, so its greys say how bright each part is.
+// The cells are in PLATE_WAVES groups, which brighten one after the other
+void buildPlate(MeshBuilder& b, int which) {
+    const arcade::Plate& t = arcade::PLATE[which == 1];
+    const float flip = which == 0 ? -1.f : 1.f;
+    std::vector<V3> rim, in;  // flat: x across, y up
+    for (int i = 0; i < t.n; i++) rim.push_back({t.p[i][0] * flip, t.p[i][1], 0});
+    if (flip < 0) std::reverse(rim.begin(), rim.end());
+    const int n = t.n;
+    constexpr float RIM = 46, SCUTE = 430, LINE = 14;
+    auto edgeOf = [&](int i, V3& p, V3& nrm) { p = rim[i]; const V3 d = norm(rim[(i + 1) % n] - p); nrm = {d.y, -d.x, 0}; };  // clockwise: this points in
+    auto inset = [&](float by) {  // where the edges on either side meet once both have moved in
+        std::vector<V3> o;
+        for (int i = 0; i < n; i++) {
+            V3 p, a, q, c;
+            edgeOf((i + n - 1) % n, q, c);
+            edgeOf(i, p, a);
+            o.push_back(rim[i] + (a + c) * (by / (1 + dot(a, c))));
+        }
+        return o;
+    };
+    in = inset(RIM);
+    struct Flat { V3 p[3]; float light[3]; };
+    std::vector<Flat> all[PLATE_WAVES];
+    auto strip = [&](std::vector<Flat>& to, V3 p, V3 q, V3 u, V3 v, float outer, float inner) {
+        to.push_back({{p, q, v}, {outer, outer, inner}});
+        to.push_back({{p, v, u}, {outer, inner, inner}});
+    };
+    const std::vector<V3> line = inset(16), fade = inset(120);
+    for (int i = 0; i < n; i++) {  // the outline, and its glow
+        const int k = (i + 1) % n;
+        const int parts = std::max(1, int(len(rim[k] - rim[i]) / 600));  // so that it can bend with the wall
+        for (int j = 0; j < parts; j++) {
+            const float a = float(j) / parts, c = float(j + 1) / parts;
+            strip(all[0], lerp(rim[i], rim[k], a), lerp(rim[i], rim[k], c), lerp(line[i], line[k], a), lerp(line[i], line[k], c), 1, 1);
+            strip(all[0], lerp(line[i], line[k], a), lerp(line[i], line[k], c), lerp(fade[i], fade[k], a), lerp(fade[i], fade[k], c), .3f, 0);
+        }
+    }
+    // Cells: the parts nearest to each of some points, which move to the middle of theirs until all are about as big
+    std::vector<V3> at;
+    std::vector<std::vector<V3>> cell;
+    for (int row = 0; row < 8; row++)
+        for (int k = -9; k <= 9; k++) {
+            const V3 p((which == 1 ? 0 : flip * 1150) + (k + (row & 1) * .5f) * SCUTE, 200 + row * SCUTE * .87f, 0);
+            bool ok = true;
+            for (int i = 0; i < n; i++) { V3 e, a; edgeOf(i, e, a); ok &= dot(p - e, a) > 132; }
+            if (ok) at.push_back(p);
+        }
+    for (int turn = 0; turn < 14; turn++) {
+        cell.assign(at.size(), in);
+        for (size_t i = 0; i < at.size(); i++) {
+            for (size_t j = 0; j < at.size(); j++) {
+                if (i == j) continue;
+                const V3 d = at[i] - at[j], m = (at[i] + at[j]) * .5f;
+                clipLine(cell[i], d.x, d.y, -dot(d, m));
+            }
+            V3 sum;
+            float area = 0;
+            for (size_t k = 2; k < cell[i].size(); k++) {
+                const V3 a = cell[i][k - 1] - cell[i][0], c = cell[i][k] - cell[i][0];
+                const float w = fabsf(a.x * c.y - a.y * c.x);
+                sum += (cell[i][0] * 3 + a + c) * (w / 3);
+                area += w;
+            }
+            if (area > 0) at[i] = sum * (1 / area);
+        }
+    }
+    for (size_t i = 0; i < cell.size(); i++) {
+        std::vector<Flat>& to = all[i % PLATE_WAVES];
+        for (size_t k = 0; k < cell[i].size(); k++) {
+            const V3 p = cell[i][k] - at[i], q = cell[i][(k + 1) % cell[i].size()] - at[i];
+            const float a = .93f, c = a - LINE / 200;
+            strip(to, at[i] + p * a, at[i] + q * a, at[i] + p * c, at[i] + q * c, 1, 1);
+            to.push_back({{at[i] + p * c, at[i] + q * c, at[i]}, {.36f, .36f, .05f}});
+        }
+    }
+    std::vector<V3> flat;
+    for (const auto& a : all) for (const Flat& f : a) for (V3 p : f.p) flat.push_back({p.x, 0, p.y});
+    const std::vector<V3> whole = ontoWall(flat);
+    const V3* on = whole.data();
+    for (int w = 0; w < PLATE_WAVES; w++, on += 3 * all[w - 1].size()) {
+        b.begin(1);
+        for (size_t i = 0; i < all[w].size(); i++) {
+            const size_t from = b.out.size();
+            b.tri(on[i * 3], on[i * 3 + 1], on[i * 3 + 2], {0, -1, 0}, 0);
+            for (size_t k = from; k < b.out.size(); k++) {
+                float light = 0, near = 1e9f;
+                for (int c = 0; c < 3; c++) { const float d = len(V3(b.out[k].x, b.out[k].y, b.out[k].z) - on[i * 3 + c]); if (d < near) { near = d; light = all[w][i].light[c]; } }
+                const uint32_t g = uint32_t(255 * light);
+                b.out[k].c = rgba(g << 16 | g << 8 | g, 0);
+                b.out[k].nw = 127;
             }
         }
-        (far ? mTargetFar : mTarget) = b.end();
+        mPlate[which][w] = b.end();
+    }
+}
+void buildModels(MeshBuilder& b) {
+    const V3 UP(0, 0, 1);
+    for (int i = 0; i < arcade::TARGETS; i++) buildPlate(b, i);
+    for (bool far : {false, true}) {
+        using namespace arcade;
+        const int K = far ? 8 : 16;
+        const uint32_t tinted = rgba(C_WHITE, 0);
+        auto at = [&](float r, int k, float up) { const float a = 2 * float(M_PI) * k / K; return V3(cosf(a) * r, sinf(a) * r, up); };
+        auto high = [](float r) { return BUMPER_RISE * (1 - r * r / (BUMPER_R * BUMPER_R)); };
         // A bumper: only light, added to what is behind it, so its greys say how bright each part is. A bright rim, a haze that thins
         // out inwards, a second ring, spokes that show it turning, and a small eye
         b.begin(8);
@@ -1337,42 +1586,16 @@ void spikes(V3 o, float in, float out, float wide, int n, float turn, const Came
         dtri(o + d * in + e, o + d * in - e, o + d * out, color);
     }
 }
-// The goalkeeper's box, in its team's colour: a low curtain of light round the painted floor, and lines up the back wall to its
-// top, where a pane of light hangs that fades on its way down. It is brighter while somebody keeps the goal
+// The goalkeeper's box, in its team's colour: a low curtain of light round the painted floor, up to where the corner walls begin. It
+// is brighter while somebody keeps the goal
 void keeperBox(int team, bool kept, const Camera& cam, float time) {
-    const float s = team ? 1.f : -1.f, front = field::Y - arcade::KEEP_DEPTH, X = arcade::KEEP_X, top = arcade::KEEP_Z;
-    if (!seen({0, s * (field::Y - 1200), 1200}, 2700)) return;
-    const uint32_t hue = NEON[team];
-    constexpr float R = field::RAMP_BACK, ROOF = field::RAMP_TOP, BEND_Z = field::H - ROOF, WIDE = 1975;  // half its width where it meets the back wall
-    const float on = kept ? 1.35f + .1f * sinf(time * 4) : 1;
-    auto pane = [&](V3 a, V3 b, V3 c, V3 d, float ab, float cd) {  // a to b at one strength, c to d at the other
-        const uint32_t c0 = rgba(hue, int(fminf(255, ab * on))), c1 = rgba(hue, int(fminf(255, cd * on)));
-        dquad(a, b, c, d, c0, c0, c1, c1);
-    };
-    auto at = [&](float x, float y, float z) { return V3(x, s * y, z); };
-    auto up = [&](float x, float z) {  // on the back wall, which curves into the ceiling
-        const float h = fmaxf(0, z - BEND_Z);
-        return at(x, field::Y - field::END_TAN * fmaxf(0, fabsf(x) - field::BEND) - ROOF + sqrtf(ROOF * ROOF - h * h), z);
-    };
-    pane(at(-X, front, 0), at(X, front, 0), at(X, front, 130), at(-X, front, 130), 120, 0);
-    const float wall = field::Y - field::END_TAN * (WIDE - field::BEND);
-    for (float q : {-1.f, 1.f}) {
-        V3 p = at(q * X, front, 0);
-        for (int k = 0; k <= 4; k++) {  // along the floor, then round the ramp
-            const float b = k * float(M_PI) / 8, rise = 130 * (1 - k / 4.f), y = wall - R + R * sinf(b);
-            const V3 next = at(q * arcade::keepX(field::Y - y), y, R - R * cosf(b)), in(-q * 45, 0, 0);
-            if (k) pane(p, next, next + in, p + in, 235, 235);
-            if (rise > 0) pane(p, next, next + V3(0, 0, rise), p + V3(0, 0, k ? rise : 130), 120, 0);
-            p = next;
-        }
-        const float edge = q * WIDE, in = q * (WIDE - 45), z[4] = {R, BEND_Z, (BEND_Z + top) / 2, top};
-        for (int k = 0; k < 3; k++) pane(up(edge, z[k]), up(edge, z[k + 1]), up(in, z[k + 1]), up(in, z[k]), 235, 235);
-        for (int k = 0; k < 2; k++) {
-            const float x0 = q * (k ? field::BEND : WIDE), x1 = k ? 0 : q * field::BEND;
-            pane(up(x0, top - 40), up(x1, top - 40), up(x1, top), up(x0, top), 235, 235);
-            pane(up(x0, top), up(x1, top), up(x1, BEND_Z), up(x0, BEND_Z), 80, 62);
-            pane(up(x0, BEND_Z), up(x1, BEND_Z), up(x1, 1400), up(x0, 1400), 62, 0);
-        }
+    const float s = team ? 1.f : -1.f, on = kept ? 1.35f + .1f * sinf(time * 4) : 1;
+    if (!seen({0, s * (field::Y - 1900), 100}, 2650)) return;
+    static constexpr float EDGE[5][2] = {{-2440, 1000}, {-arcade::KEEP_X, arcade::KEEP_DEPTH}, {0, arcade::KEEP_DEPTH + arcade::KEEP_POINT}, {arcade::KEEP_X, arcade::KEEP_DEPTH}, {2440, 1000}};
+    const uint32_t low = rgba(NEON[team], int(fminf(255, 125 * on))), high = rgba(NEON[team], 0);
+    for (int i = 0; i < 4; i++) {
+        const V3 p(EDGE[i][0], s * (field::Y - EDGE[i][1]), 0), q(EDGE[i + 1][0], s * (field::Y - EDGE[i + 1][1]), 0), up(0, 0, 130);
+        dquad(p, q, q + up, p + up, low, low, high, high);
     }
 }
 // What a car carries, seen from outside. All of it stays level with the ground, however the car turns
@@ -1499,6 +1722,7 @@ void seeker(const Scene& sc) {
 uint32_t bumperColor(int i, float rest) { return mix(i < arcade::WALL_BUMPERS ? C_BUMPER : C_LIFT, C_TIRED, arcade::tired(rest)); }
 // The parts of the arena that the ball and the cars can hit or take
 // Bumpers and targets. They go down with the paint, under everything that moves, and cars drive through their light
+constexpr uint32_t PLATE_HUE[2][2] = {{0x3f86ff, 0x28d8ff}, {0xff3a2c, 0xff8a1e}};  // by who attacks it: the sides, the top
 void bumpers(const Scene& sc) {
     using namespace arcade;
     glEnable(GL_BLEND);
@@ -1515,19 +1739,67 @@ void bumpers(const Scene& sc) {
         b.u = n * (bumperRise(i) / (BUMPER_RISE * size));
         draw(len(at - sc.cam.pos) > 2800 ? mHoloFar : mHolo, at + n * 6, b, .125f * size, bumperColor(i, rest), 0, .85f - .15f * tired(rest) + flicker + .9f * sc.bumped[i], 0);
     }
+    for (int k = 0; k < 2 * TARGETS; k++) {  // each team's three are on the wall it attacks, in the other team's part of the rainbow
+        const int side = k / TARGETS, i = k % TARGETS;
+        if (!seen(targetPos(side, i), i == 1 ? 1950 : 1500)) continue;
+        const bool done = sc.s.targets[side] >> i & 1;
+        Basis turned;  // by half a turn, to the blue end
+        turned.f = {-1, 0, 0};
+        turned.r = {0, -1, 0};
+        const Mesh* const m = mPlate[side ? 2 - i : i];
+        if (len(targetPos(side, i) - sc.cam.pos) > 6500) {  // too far to see that: all of it at once
+            Mesh all = m[0];
+            all.count = m[PLATE_WAVES - 1].first + m[PLATE_WAVES - 1].count - all.first;
+            draw(all, {}, side ? turned : Basis(), 1, PLATE_HUE[side][i == 1], 0, done ? .13f : .8f + .1f * sinf(sc.time * 1.9f + i), 0);
+            continue;
+        }
+        for (int w = 0; w < PLATE_WAVES; w++) {  // light runs through the cells, with a flicker now and then
+            const float wave = .5f + .5f * sinf(sc.time * 1.9f - w * 2 * float(M_PI) / PLATE_WAVES + i), flicker = .05f * sinf(sc.time * 31 + k) * (sinf(sc.time * 2.3f + k * 2) > .6f);
+            draw(m[w], {}, side ? turned : Basis(), 1, PLATE_HUE[side][i == 1], 0, done ? .13f : .62f + (w ? .38f : .25f) * wave + flicker, 0);
+        }
+    }
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDisable(GL_BLEND);
-    for (int k = 0; k < 2 * TARGETS; k++) {  // each team's three are on the wall it attacks
+}
+// A line of light that climbs up each target, with a haze under it
+void plateScan(const Scene& sc) {
+    using namespace arcade;
+    for (int k = 0; k < 2 * TARGETS; k++) {
         const int side = k / TARGETS, i = k % TARGETS;
-        const V3 at = targetPos(side, i), n = targetNormal(side, i);
-        const float R = targetSize(i), size = R / (BUMPER_R * BUMPER_RIM);
-        if (!seen(at, R)) continue;
-        const bool done = sc.s.targets[side] >> i & 1;
-        Basis b;
-        b.f = {0, 0, 1};
-        b.r = cross(n, b.f);
-        b.u = n * (1 / size);
-        draw(len(at - sc.cam.pos) > 5000 * size ? mTargetFar : mTarget, at + n * 6, b, .125f * size, done ? 0x5a5690 : C_TARGET, 0, done ? .4f : 1, 0);
+        if (sc.s.targets[side] >> i & 1 || !seen(targetPos(side, i), i == 1 ? 1950 : 1500)) continue;
+        const Plate& t = PLATE[i == 1];
+        const float s = side ? -1.f : 1.f, mirror = i == 0 ? -1.f : 1.f, T = fmodf(sc.time * .34f + i * .3f, 1);
+        float low = 1e9f, high = 0;
+        for (int c = 0; c < t.n; c++) { low = fminf(low, t.p[c][1]); high = fmaxf(high, t.p[c][1]); }
+        auto across = [&](float z, float& x0, float& x1) {
+            x0 = 1e9f; x1 = -1e9f;
+            for (int c = 0; c < t.n; c++) {
+                const float *a = t.p[c], *b = t.p[(c + 1) % t.n];
+                if ((a[1] - z) * (b[1] - z) > 0 || a[1] == b[1]) continue;
+                const float x = a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]);
+                x0 = fminf(x0, x); x1 = fmaxf(x1, x);
+            }
+        };
+        auto on = [&](float x, float z) {
+            V3 p(x * mirror, s * field::Y, z);
+            for (int c = 0; c < 3; c++) p.y -= s * (12 - plateGap(side, p));
+            return p;
+        };
+        constexpr float HAZE = 210;
+        const float top = lerpf(low + 2, high - 2, T), under = fmaxf(low + 1, top - HAZE);
+        float a0, a1, b0, b1;
+        across(top, a0, a1);
+        across(under, b0, b1);
+        if (a0 > a1 || b0 > b1) continue;
+        const uint32_t hue = PLATE_HUE[side][i == 1];
+        const int light = int(150 * fminf(1, fminf(T, 1 - T) * 8));
+        const uint32_t bright = rgba(hue, light), white = rgba(mix(hue, 0xffffff, .6f), light), none = rgba(hue, 0);
+        for (int c = 0; c < 4; c++) {
+            const float f = c / 4.f, g = (c + 1) / 4.f;
+            const V3 p = on(lerpf(a0, a1, f), top), q = on(lerpf(a0, a1, g), top), u = on(lerpf(b0, b1, f), under), v = on(lerpf(b0, b1, g), under), w(0, 0, 9);
+            dquad(u, v, q, p, none, none, bright, bright);
+            dquad(p, q, q + w, p + w, white, white, white, white);
+        }
     }
 }
 void pinballParts(const Scene& sc) {
@@ -1608,20 +1880,6 @@ void pinballParts(const Scene& sc) {
             bolt(roof + (x * cosf(a) + y * sinf(a)) * 200, at + (x * cosf(a) + y * sinf(a)) * 60, cam, 4 * far, rgba(k ? C_YELLOW : C_WHITE, 235), spark + k * 19);
         }
     }
-    for (int side = 0; side < 2; side++)  // the rings round the targets
-        for (int i = 0; i < TARGETS; i++) {
-            const V3 at = targetPos(side, i), n = targetNormal(side, i), y = cross(V3(0, 0, 1), n), z(0, 0, 1), o = at + n * 12;
-            const float R = targetSize(i), far = fmaxf(1, len(at - cam.pos) / 7000);
-            if (!seen(at, R + 80)) continue;
-            const bool done = sc.s.targets[side] >> i & 1;
-            const float turn = sc.time * 1.4f + i;
-            band(o, y * (R + 34), z * (R + 34), 1 - .06f * far, 1, far > 1 ? 18 : 28, rgba(NEON[side], done ? 130 : 235));
-            if (!done) for (int k = 0; k < 4; k++) {  // sights that turn round it
-                const float a = turn + k * 1.5708f;
-                const V3 d = y * cosf(a) + z * sinf(a), e = z * cosf(a) - y * sinf(a);
-                dtri(o + d * (R * .72f), o + d * (R * .94f) + e * (R * .08f), o + d * (R * .94f) - e * (R * .08f), rgba(C_TARGET, 235));
-            }
-        }
     if (sc.mark.left > 0) {  // a red bullseye on the surface, with a ring that closes on it as the ball comes
         const Mark& m = sc.mark;
         const V3 y = norm(cross(m.n, fabsf(m.n.z) < .8f ? V3(0, 0, 1) : V3(1, 0, 0))), z = cross(m.n, y), o = m.at + m.n * 14;
@@ -1768,7 +2026,7 @@ void startLand() {
     landDone = false;
     landBuilder = std::thread([k = landIs] {
         MeshBuilder b;
-        b.out.reserve(26600);
+        b.out.reserve(22400);
         landNext = Land();
         buildLand(b, landNext, k);
         landNext.parts = b.parts;
@@ -1790,7 +2048,7 @@ void takeLand(bool wait) {
 void gfx::prepare() {
     if (!builder.joinable()) builder = std::thread([] {
         MeshBuilder b;
-        b.out.reserve(52000);
+        b.out.reserve(53200);
         buildModels(b);
         ready = indexed(b);
     });
@@ -1985,6 +2243,7 @@ void gfx::scene(const Scene& sc) {
             for (int i = 0; i < s.numCars; i++) kept |= s.cars[i].keeper && s.cars[i].team == t;
             keeperBox(t, kept, cam, sc.time);
         }
+    plateScan(sc);
     int floorCorners = ndi;
     if (!sc.ballHidden && seen(s.ballPos - s.ballVel * .15f, 700)) ballTail(*sc.tail, s.ballPos, s.ballVel, sc.ballHue, sc.time, cam, s.danger > 0);
     if (!sc.ballHidden && seen(s.ballPos, 260)) {
@@ -2110,6 +2369,11 @@ void gfx::scene(const Scene& sc) {
     dim(0x0d0628, .5f);
     for (int i = 0; i < 2; i++) if (i != nearGoal && seen({0, i ? field::Y + 440 : -field::Y - 440, 430}, 1100)) draw(land.goals[i], {}, I, 1, 0, 0, .8f, .3f);
     draw(land.shell, {}, I, 1, 0, 0, .8f, .3f);
+    if (land.windows.count) {  // holes, as far as depth goes, so that what is outside shows in them
+        glDepthRangef(1, 1);
+        draw(land.windows, {}, I, 1, 0, 0, 1, 0);
+        glDepthRangef(0, 1);
+    }
     dim(0x2a0f52, .35f);
     if (land.creature[0].count) {  // they move in steps, like their ancestors, and look at the field
         glDepthFunc(GL_LEQUAL);
@@ -2121,6 +2385,30 @@ void gfx::scene(const Scene& sc) {
         glDepthFunc(GL_ALWAYS);
     }
     backdrop(cam, outside);
+    // The walls of the goals are three quarters clear
+    auto net = [&](int i) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+        glBlendColor(0, 0, 0, .25f);
+        glDepthMask(GL_FALSE);
+        draw(land.nets[i], {}, I, 1, 0, 0, .8f, .3f);
+        glDepthMask(GL_TRUE);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_BLEND);
+    };
+    bindLand();
+    if (land.windows.count) {  // a hint of glass
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+        glBlendColor(0, 0, 0, .1f);
+        glDepthMask(GL_FALSE);
+        draw(land.windows, {}, I, 1, 0, 0, 1, 0);
+        glDepthMask(GL_TRUE);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDisable(GL_BLEND);
+    }
+    glDepthFunc(GL_LEQUAL);
+    for (int i = 0; i < 2; i++) if (i != nearGoal && seen({0, i ? field::Y + 440 : -field::Y - 440, 430}, 1100)) net(i);
     glDepthFunc(GL_ALWAYS);
     // The upper walls are clear from inside: only their lights are drawn
     dim(0xa56bff, .6f);
@@ -2131,7 +2419,7 @@ void gfx::scene(const Scene& sc) {
     bindStatic();
     bumpers(sc);
     glDepthMask(GL_TRUE);
-    if (nearGoal >= 0) { bindLand(); draw(land.goals[nearGoal], {}, I, 1, 0, 0, .8f, .3f); }
+    if (nearGoal >= 0) { bindLand(); net(nearGoal); draw(land.goals[nearGoal], {}, I, 1, 0, 0, .8f, .3f); }
     bindStatic();
 
     glDepthFunc(GL_LEQUAL);
@@ -2160,8 +2448,8 @@ void gfx::scene(const Scene& sc) {
         glDisable(GL_BLEND);
     }
     drawDynamic(floorCorners, ndi - floorCorners);
-    if (outside) {
-        // The camera has passed through a wall or a net: show what is in the way as tinted glass
+    if (outside && nearGoal < 0) {
+        // The camera has passed through a wall: show what is in the way as tinted glass. From behind a goal nothing is
         bindLand();
         glEnable(GL_BLEND);
         glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
@@ -2169,7 +2457,6 @@ void gfx::scene(const Scene& sc) {
         glBlendColor(0, 0, 0, .2f);
         draw(land.shell, {}, I, 1, 0, 0, 1, .1f);
         draw(land.glass, {}, I, 1, 0, 0, 1, .1f);
-        if (nearGoal >= 0) draw(land.goals[nearGoal], {}, I, 1, 0, 0, 1, .1f);
         glBlendColor(0, 0, 0, .3f);
         draw(land.decals, {}, I, 1, 0, 0, 1, 0);
         glCullFace(GL_BACK);

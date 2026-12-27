@@ -366,7 +366,7 @@ static void marker() {
     float worst = 0, late = 0; int none = 0, checked = 0;
     for (int k = 0; k < 300; k++) {
         put({0, 6000, 17}); testSetCar(0, {0, -7500, 17}, {}, 0, 0, 0);
-        physics::placeBall({r() * 2800, r() * 5000, 1300 + r() * 900}, norm(V3(r(), r(), r())) * (1800 + 1700 * fabsf(r()))); run(1);
+        physics::placeBall({r() * 2800, r() * 5000, 1100 + r() * 850}, norm(V3(r(), r(), r())) * (1800 + 1700 * fabsf(r()))); run(1);
         V3 at, n; float t;
         if (!physics::nextBounce(at, n, t)) { none++; continue; }
         if (t < .1f) continue;
@@ -762,9 +762,9 @@ void keeper() {
         const float sg = side ? 1.f : -1.f; const int car = side * 2;
         auto at = [&](V3 p) { testSetCar(car, p, {}, 0, 0, 0); run(1); spots++; if (s.cars[car].keeper != (d > -55)) { wrong++; printf("%d %.0f %.0f %.0f %.0f\n", side, p.x, p.y, p.z, d); } };
         stage({3000, 0, 17}, {-3000, 0, 17}, {0, 0, 600}, {});
-        at({q * 700, sg * (Y - KEEP_DEPTH + d), 17});
-        at({q * (keepX(700) - d), sg * (Y - 700), 17});
-        at({q * (keepX(2000) - d), sg * (Y - 2000), 17});
+        at({q * 750, sg * (Y - KEEP_DEPTH - KEEP_POINT / 2 + d * 1.02f), 17});
+        for (float off : {1300.f, 2100.f}) at({q * (KEEP_X + (KEEP_DEPTH - off) * KEEP_FLARE - d * 1.169f), sg * (Y - off), 17});
+        at({0, sg * (Y - KEEP_DEPTH - KEEP_POINT + d * 1.02f), 17});
         at({q * 600, sg * (Y - 700), KEEP_Z - d});
     }
     CHECK(!wrong, "the box is where it is painted, at %d of %d places round its edges", spots - wrong, spots);

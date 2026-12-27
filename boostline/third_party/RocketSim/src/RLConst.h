@@ -13,7 +13,7 @@ namespace RLConst {
 
 		ARENA_EXTENT_X = 3590, // Boostline: 4096 in Rocket League
 		ARENA_EXTENT_Y = 7066, // Boostline: 5120 in Rocket League. Does not include inner-goal
-		ARENA_HEIGHT = 2724, // Boostline: 2048 in Rocket League
+		ARENA_HEIGHT = 2180, // Boostline: 2048 in Rocket League
 
 		ARENA_EXTENT_X_HOOPS = (8900 / 3.f),
 		ARENA_EXTENT_Y_HOOPS = 3581,

@@ -19,7 +19,7 @@ inline V3 bumperPos(int i) {
         const float* at = L[(i - WALL_BUMPERS) / 2];
         return {i & 1 ? at[0] : -at[0], at[1], 0};
     }
-    constexpr float W[3][2] = {{-3300, 950}, {0, 1950}, {3300, 950}};
+    constexpr float W[3][2] = {{-3300, 760}, {0, 1420}, {3300, 760}};
     const float *at = W[i / 2], x = field::halfWidth(at[0]);
     return {i & 1 ? x : -x, at[0], at[1]};
 }
@@ -38,14 +38,14 @@ struct Bumpers {
 inline float tired(float rest) { return rest <= 0 ? 0 : fminf(1, fminf((TIRED_TIME - rest) / TIRED_IN, rest / TIRED_OUT)); }  // 0 to 1
 inline float bumperSize(int i, float rest = 0) { return (i < WALL_BUMPERS ? WALL_SIZE : LIFT_SIZE) * (1 - (1 - TIRED_SIZE) * tired(rest)); }
 inline float bumperRise(int i) { return i < WALL_BUMPERS ? BUMPER_RISE : LIFT_RISE; }
-// Bumpers and targets work without a touch: once the middle of the ball is over them, or over the eighth more that REACH adds all
+// They work without a touch: once the middle of the ball is over them, or over the eighth more that REACH adds all
 // round, with less than its own height between the two, or a fifth of that over those on the floor
 constexpr float REACH = 1.125f, CLOSE = 3 * BALL_R, LIFT_CLOSE = 1.4f * BALL_R;
 
 // Boost pads. On the floor, two curves from goal to goal are cut into short pieces with a big pad in each, and a run by either side
-// wall joins them at the halfway line, where two more big ones lie. The middle of the field has only small ones. One big pad is halfway
-// up each side wall, and those on the ceiling fill the whole tank. Each place here stands for the four that mirror it
-constexpr float WALL_PAD_Z = field::H / 2, PAD_IN = 73;  // how far a pad's own place is from its surface
+// wall joins them at the halfway line, where two more big ones lie. The middle of the field has only small ones. One big pad is on
+// each side wall, below the bumper in its middle, and those on the ceiling fill the whole tank. Each place here stands for the four that mirror it
+constexpr float WALL_PAD_Z = 850, PAD_IN = 73;  // how far a pad's own place is from its surface
 inline V3 padSpot(int i) {
     constexpr float L[10][2] = {{3000, 450}, {2250, 2800},
                                 {476, 380}, {930, 760}, {1892, 1780}, {2155, 2280}, {2155, 3320}, {1891, 3820}, {2940, 1000}, {2650, 1450}};
@@ -60,36 +60,63 @@ inline V3 padSpot(int i) {
 constexpr float BOOMER_TIME = 10, BOOMER_REST = 3 /* before that time starts to run */, BOOMER_WARN = 3, BOOMER_BACK = 15, BOOMER_POWER = 2, BOOMER_REACH = 230;
 inline V3 boomerPos(int i) { return {0, (i ? 1 : -1) * (field::Y - 640), field::H - 120}; }
 
-// Three targets on each back wall: one above the crossbar, just below where the bumpers aim, and one on either side of the goal, by the corner. A team
-// that sends the ball into all three on the wall it attacks overloads the other one. The one in the middle is a third
-// bigger and lies flat on the wall. The others span the rounded edge where the wall meets the corner, and face halfway between the two.
-constexpr float TARGET_R = BALL_R * 2.875f * 1.5f, TARGET_MID = 4 / 3.f, TARGET_X = 2004, TARGET_Y = 6786, TARGET_S = .4462f, TARGET_C = .8949f, REBOOT = 6, FUEL = 50 /* boost that an overload adds, so that nobody has an empty tank to burn */, REBOOT_THROTTLE = .5f;
+// Three targets on each back wall, which cover it like a turtle's shell: a plate over the crossbar, up to the ceiling, and one on
+// either side of the goal, down to the floor and round into the corner. A team that sends the ball into all three on the wall it
+// attacks overloads the other one. Each is an outline in x and z, as seen from the middle of the field, laid onto the wall behind it.
+constexpr float PLATE_TOP = field::H - 3 * BALL_R, REBOOT = 6, FUEL = 50 /* boost that an overload adds, so that nobody has an empty tank to burn */, REBOOT_THROTTLE = .5f;
+constexpr int PLATE_MOST = 6;
+struct Plate { int n; float p[PLATE_MOST][2]; };
+constexpr Plate PLATE[2] = {{4, {{950, 24}, {950, 905}, {1925, PLATE_TOP}, {2600, 24}}},  // the one on the right. The left one mirrors it
+                            {6, {{-885, 912}, {-1860, PLATE_TOP}, {-762, PLATE_TOP + 150}, {762, PLATE_TOP + 150}, {1860, PLATE_TOP}, {885, 912}}}};
+// The spot on each that bumpers aim at
 inline V3 targetPos(int team, int i) {
-    const float x = (i - 1) * TARGET_X, y = i == 1 ? field::Y : TARGET_Y;
-    return {x, team ? -y : y, i == 1 ? field::GOAL_Z + 75 + TARGET_R * TARGET_MID : 700};
+    const float x = (i - 1) * 1500.f, y = field::Y - field::END_TAN * fmaxf(0, fabsf(x) - field::BEND);
+    return {x, team ? -y : y, i == 1 ? 1330.f : 620.f};
 }
-inline V3 targetNormal(int team, int i) { return {(1 - i) * TARGET_S, (team ? 1 : -1) * (i == 1 ? 1 : TARGET_C), 0}; }
-inline float targetSize(int i) { return i == 1 ? TARGET_R * TARGET_MID : TARGET_R; }  // out to the rim
-inline bool targetAt(int team, int i, V3 p) {
-    const V3 d = p - targetPos(team, i), n = targetNormal(team, i);
-    const float up = dot(d, n), r = targetSize(i) * REACH;
-    return up < BUMPER_RISE + CLOSE && dot(d, d) - up * up < r * r;
+inline V3 targetNormal(int team, int i) { return {(1 - i) * field::END_S, (team ? 1 : -1) * (i == 1 ? 1 : field::END_C), 0}; }
+// How far p is from the wall that they lie on, with its curves into the floor and the ceiling
+inline float plateGap(int team, V3 p) {
+    const float x = fabsf(p.x), y = team ? -p.y : p.y;
+    const field::Wall &c = field::WALLS[2], &e = field::WALLS[3];
+    const float d = fminf(fminf(field::Y - y, e.d - x * e.nx - y * e.ny), c.d - x * c.nx - y * c.ny);
+    for (int k = 0; k < 2; k++) {
+        const float r = k ? field::RAMP_TOP : field::RAMP_BACK, z = r - (k ? field::H - p.z : p.z);
+        if (z > 0 && d < r) return r - sqrtf((r - d) * (r - d) + z * z);
+    }
+    return d;
+}
+constexpr float TARGET_FORCE = 600;  // how fast the ball has to go into one: rolling up the wall is not a hit
+inline bool targetAt(int team, int i, V3 p) {  // the ball hits it, or comes within its own radius of that
+    if (plateGap(team, p) > 2 * BALL_R) return false;
+    const Plate& t = PLATE[i == 1];
+    const float x = i == 0 ? -p.x : p.x;
+    for (int k = 0; k < t.n; k++) {  // they go round clockwise
+        const float *a = t.p[k], *b = t.p[(k + 1) % t.n];
+        if ((b[0] - a[0]) * (p.z - a[1]) - (b[1] - a[1]) * (x - a[0]) > 0) return false;
+    }
+    return true;
 }
 
 // A red shot with a Boomer makes the ball dangerous: it demolishes the other team's cars and rolls on. A flip that began less
 // than PARRY ago survives it and ends it.
 constexpr float DANGER_TIME = 6, DANGER_LEAST = 700, PARRY = .35f;  // seconds, the speed below which it cools off, seconds
-// Each goal has a box in front of it, as in Rematch, that is wider at the back wall and goes up nearly to the ceiling. The car of the defending team that is
+// Each goal has a box in front of it, as in Rematch, that goes up nearly to the ceiling. The car of the defending team that is
 // farthest back in there is its goalkeeper: its boost never runs down, and a ball that it touches in any way sticks to it,
 // over the goal line too, until its next flip, which flings the ball the way it flips, or HOLD_TIME is up. With the ball it can fly
 // out of the box and is still the goalkeeper, until a wheel touches anything out there. It has two jumps or flips in the air, one to get to the ball and one to throw it.
-constexpr float KEEP_X = 1500 /* half its width at the front */, KEEP_BACK = 2000 /* and at the back */, KEEP_DEPTH = 2550, KEEP_Z = field::H - 3 * BALL_R /* a ball and a half below the ceiling */, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
-constexpr float keepX(float off) { return KEEP_BACK - (KEEP_BACK - KEEP_X) / KEEP_DEPTH * off; }  // half its width, `off` in front of the goal line
-// Whether a car at p is in it. Any part over the painted line counts, which is KEEP_TOUCH from the car's middle
-inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) {
-    const float off = field::Y - (team ? p.y : -p.y);
-    return off < KEEP_DEPTH + over && p.z < KEEP_Z + over && fabsf(p.x) < keepX(fmaxf(off, 0)) + over;
+// Its floor comes to a shallow point in front and widens towards the back, where the corner walls close it.
+constexpr float KEEP_X = 1500 /* half its width at the front */, KEEP_DEPTH = 2550, KEEP_POINT = 293 /* how much further it reaches in the middle */, KEEP_FLARE = .606f,
+                KEEP_Z = field::H - 3 * BALL_R /* a ball and a half below the ceiling */, KEEP_TOUCH = 55, HOLD_TIME = 6, FLING = 2700;
+// Its edges: the two halves of the front, then the sides. x * a + off * b + c is how far a point `off` in front of the goal line is outside
+struct BoxEdge { float a, b, c; };
+constexpr BoxEdge BOX[4] = {{.191710f, .981452f, -2790.27f}, {-.191710f, .981452f, -2790.27f}, {.855221f, .518264f, -2604.40f}, {-.855221f, .518264f, -2604.40f}};
+inline float outOfBox(float x, float off) {
+    float most = -1e9f;
+    for (const BoxEdge& e : BOX) most = fmaxf(most, x * e.a + off * e.b + e.c);
+    return most;
 }
+// Whether a car at p is in it. Any part over the painted line counts, which is KEEP_TOUCH from the car's middle
+inline bool inBox(int team, V3 p, float over = KEEP_TOUCH) { return p.z < KEEP_Z + over && outOfBox(p.x, field::Y - (team ? p.y : -p.y)) < over; }
 // A team pinch: two cars of a team hit the ball at once from different sides. It leaves faster, and its way is bent by a share of
 // what is missing towards the nearest inside corner of the other goal
 constexpr float SQUEEZE_BOOST = 1.2f, SQUEEZE_AIM = .3f, SQUEEZE_SPREAD = .55f /* cosine of the least angle between them */, SQUEEZE_CLOSE = 500 /* the least speed at which they close */;

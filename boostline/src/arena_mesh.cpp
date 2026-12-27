@@ -1,5 +1,8 @@
 #include "arena_mesh.h"
 #include "arcade.h"
+#include <array>
+#include <algorithm>
+#include <initializer_list>
 using namespace field;
 
 namespace {
@@ -226,45 +229,135 @@ void floorOutline(std::vector<V3>& floor, std::vector<V3>& ceiling) {
     }
 }
 
-void wallLines(std::vector<V3>& q, float w) {
+namespace {
+// Lights along a side wall (s: which) or the ceiling (s: 0) through points of (y, z) or (x, y), split where a wall bends and where the colours change
+struct Tracer {
+    std::vector<V3>& q;
+    float w;
+    static V3 place(int s, float a, float b) { return s ? V3(s * halfWidth(a), a, b) : V3(a, b, H); }
+    void line(int s, float a0, float b0, float a1, float b1) {
+        const float along = s ? 0 : 1, p0 = along ? b0 : a0, p1 = along ? b1 : a1;
+        float cut[5] = {0, 1, 1, 1, 1};
+        int n = 1;
+        for (float y : {-FLAT, 0.f, FLAT}) if (((!along || !y) && (p0 - y) * (p1 - y) < -1)) cut[n++] = (y - p0) / (p1 - p0);
+        std::sort(cut + 1, cut + n);
+        for (int i = 0; i < n; i++) {
+            const float t0 = cut[i], t1 = i + 1 < n ? cut[i + 1] : 1;
+            const V3 p = place(s, lerpf(a0, a1, t0), lerpf(b0, b1, t0)), r = place(s, lerpf(a0, a1, t1), lerpf(b0, b1, t1));
+            const V3 d = norm(r - p), side = norm(cross(d, s ? V3(1, 0, 0) : V3(0, 0, 1))) * w, on = d * (w * .4f);
+            for (V3 v : {p - side - on, p + side - on, r + side + on, r - side + on}) q.push_back(v);
+        }
+    }
+    void path(int s, std::initializer_list<std::array<float, 2>> pts, float my = 1, float mx = 1) {
+        const auto* p = pts.begin();
+        for (size_t i = 0; i + 1 < pts.size(); i++) line(s, p[i][0] * mx, p[i][1] * my, p[i + 1][0] * mx, p[i + 1][1] * my);
+    }
+    void ring(int s, float a, float b, float r, int n, float turn) {
+        for (int i = 0; i < n; i++) {
+            const float t = (i + turn) * 2 * float(M_PI) / n, u = (i + 1 + turn) * 2 * float(M_PI) / n;
+            line(s, a + cosf(t) * r, b + sinf(t) * r, a + cosf(u) * r, b + sinf(u) * r);
+        }
+    }
+};
+constexpr float HOOPS[] = {0, 1650, 3300, 4950};  // across the field, both ways from halfway. The third is only overhead
+}  // namespace
+
+// Two styles. 0: circuits that turn by 45 degrees, with chamfered panels. 1: the same out of right angles and steps, like the walls of an old game
+void wallLines(std::vector<V3>& q, float w, int style, bool glow) {
     std::vector<Edge> e, up;
     outline(e);
     const V3 S = cornerSide(), C = cornerEnd();
+    Tracer t{q, w};
+    const float BELT = H - RAMP_TOP;
     for (float s : {-1.f, 1.f}) {
-        for (int i = -5; i <= 5; i++) {
-            const float y = i * GRID;
-            up.push_back(flatEdge({s * halfWidth(y), y, 0}, fabsf(y) < FLAT ? V3(s, 0, 0) : V3(s * SIDE_C, copysignf(SIDE_S, y), 0), RAMP));
+        for (int i = -3; i <= 3; i++) {
+            const float y = copysignf(HOOPS[abs(i)], float(i));
+            up.push_back(flatEdge({s * halfWidth(y), y, 0}, fabsf(y) < FLAT ? V3(s, 0, 0) : V3(s * SIDE_C, copysignf(SIDE_S, y), 0), RAMP, abs(i) == 2));
         }
-        for (float x : {-731.4f, 0.f, 731.4f}) up.push_back(flatEdge({x, s * Y, 0}, {0, s, 0}, RAMP_BACK, true));
-        for (float t : {-1.f, 1.f}) {
-            up.push_back(flatEdge({t * 1462.9f, s * (Y - END_TAN * (1462.9f - BEND)), 0}, {t * END_S, s * END_C, 0}, RAMP_BACK));
-            up.push_back(flatEdge({s * (S.x + C.x) / 2, t * (S.y + C.y) / 2, 0}, {s * sqrtf(.5f), t * sqrtf(.5f), 0}, (RAMP + RAMP_BACK) / 2));  // the middle of each corner wall
-        }
+        for (float k : {-1.f, 1.f}) up.push_back(flatEdge({s * (S.x + C.x) / 2, k * (S.y + C.y) / 2, 0}, {s * sqrtf(.5f), k * sqrtf(.5f), 0}, (RAMP + RAMP_BACK) / 2));  // the middle of each corner wall
     }
     auto strip = [&](const Edge& d, float d0, float z0, float d1, float z1) {
         V3 side(-d.ny * w, d.nx * w, 0), a = at(d, d0, z0), b = at(d, d1, z1);
         for (V3 p : {a - side, a + side, b + side, b - side}) q.push_back(p);
     };
-    const int N = RAMP_DRAWN, TOP = 4;
+    const int N = 3, TOP = 2;
     for (auto& d : up) {
-        if (!d.mouthStart)  // over a goal the strip starts above the frame
+        if (!d.mouthStart) {
             for (int i = 0; i < N; i++) {
                 float t0 = float(M_PI) / 2 * i / N, t1 = float(M_PI) / 2 * (i + 1) / N;
                 strip(d, (1 - sinf(t0)) * d.ramp, (1 - cosf(t0)) * d.ramp, (1 - sinf(t1)) * d.ramp, (1 - cosf(t1)) * d.ramp);
             }
-        strip(d, 0, d.mouthStart ? GOAL_Z + 46 : d.ramp, 0, H - RAMP_TOP);
+            strip(d, 0, d.ramp, 0, BELT);
+        }
         for (int i = 0; i < TOP; i++) {
             float t0 = float(M_PI) / 2 * i / TOP, t1 = float(M_PI) / 2 * (i + 1) / TOP;
-            strip(d, RAMP_TOP * (1 - cosf(t0)), H - RAMP_TOP + RAMP_TOP * sinf(t0), RAMP_TOP * (1 - cosf(t1)), H - RAMP_TOP + RAMP_TOP * sinf(t1));
+            strip(d, RAMP_TOP * (1 - cosf(t0)), BELT + RAMP_TOP * sinf(t0), RAMP_TOP * (1 - cosf(t1)), BELT + RAMP_TOP * sinf(t1));
         }
     }
-    for (int i = -6; i <= 6; i++) {  // across the open roof
-        const float y = i * GRID, x = fminf(halfWidth(y), CORNER - fabsf(y) - 200) - RAMP_TOP;
-        for (V3 p : {V3(-x, y - w, H), V3(-x, y + w, H), V3(x, y + w, H), V3(x, y - w, H)}) q.push_back(p);
-    }
-    for (size_t i = 0; i < e.size(); i++) {
+    for (size_t i = 0; i < e.size(); i++) {  // round the top of the walls
         const Edge &a = e[i], &b = e[(i + 1) % e.size()];
-        for (V3 p : {at(a, 0, H - RAMP_TOP - w), at(b, 0, H - RAMP_TOP - w), at(b, 0, H - RAMP_TOP + w), at(a, 0, H - RAMP_TOP + w)}) q.push_back(p);
+        for (V3 p : {at(a, 0, BELT - w), at(b, 0, BELT - w), at(b, 0, BELT + w), at(a, 0, BELT + w)}) q.push_back(p);
+    }
+    // On the side walls a conduit runs from bumper to bumper, round each of them, in front of large panels
+    constexpr float R = 350, LOW = 760, MID = 1420;
+    const int n = style ? 4 : 8;
+    const float turn = .5f, R0 = style ? R * 1.25f : R / cosf(float(M_PI) / 8), IN = style ? R0 * sqrtf(.5f) : R;
+    for (int s : {-1, 1}) {
+        t.ring(s, 0, MID, R0, n, turn);
+        const float LO = RAMP + 90, HI = BELT - 80, K = 250;
+        for (float m : {-1.f, 1.f}) {
+            t.ring(s, m * HOOPS[2], LOW, R0, n, turn);
+            const float y0 = HOOPS[1] + 120, y1 = HOOPS[3] - 120;
+            if (style) {
+                t.path(s, {{IN, MID}, {640, MID}, {640, 1200}, {860, 1200}, {860, 980}, {1080, 980}, {1080, LOW}, {HOOPS[2] - IN, LOW}}, 1, m);
+                t.path(s, {{HOOPS[2] + IN, LOW}, {4180, LOW}, {4180, 980}, {4400, 980}, {4400, 1200}, {4620, 1200}, {4620, 1420}, {5200, 1420}}, 1, m);
+                if (!glow) t.path(s, {{y0, LO + 2 * K}, {y0, HI}, {y1 - K, HI}, {y1 - K, HI - K / 2}, {y1, HI - K / 2}, {y1, LO}, {y0 + K, LO}, {y0 + K, LO + K}, {y0, LO + K}, {y0, LO + 2 * K}}, 1, m);
+            } else {
+                t.path(s, {{IN, MID}, {620, MID}, {620 + MID - LOW, LOW}, {HOOPS[2] - IN, LOW}}, 1, m);
+                t.path(s, {{HOOPS[2] + IN, LOW}, {4250, LOW}, {4250 + MID - LOW, MID}, {5300, MID}}, 1, m);
+            }
+        }
+        // a frame under the bumper in the middle, open at its foot
+        for (float m : {-1.f, 1.f}) if (style && !glow) t.path(s, {{1350, RAMP}, {1350, LO + 120}, {1100, LO + (style ? 120.f : 370.f)}, {520, LO + (style ? 120.f : 370.f)}}, 1, m);
+    }
+    // The ceiling: from a figure over the centre circle, lights lead by the pads there to the goals
+    for (float r : {900.f, 620.f}) if (r > 800 || (style && !glow)) style ? t.ring(0, 0, 0, r * 1.25f, 4, .5f) : t.ring(0, 0, 0, r, 6, 0);
+    for (int i = -3; i <= 3; i++) {
+        const float y = copysignf(HOOPS[abs(i)], float(i)), x = fminf(halfWidth(y), CORNER - fabsf(y) - 200) - RAMP_TOP;
+        for (float m : {-1.f, 1.f}) t.line(0, m * (i ? 0 : style ? 795 : 900), y, m * x, y);
+    }
+    for (float mx : {-1.f, 1.f})
+        for (float my : {-1.f, 1.f}) {
+            if (style) t.path(0, {{795, 795}, {1300, 795}, {1300, 1300}, {1800, 1300}, {1800, 1950}, {2250, 1950}, {2250, 2560}}, my, mx);
+            else t.path(0, {{450, 780}, {2250, 2580}}, my, mx);
+            if (style) t.path(0, {{2250, 3040}, {2250, 4100}, {1700, 4100}, {1700, 5400}, {1100, 5400}, {1100, 6500}}, my, mx);
+            else t.path(0, {{2250, 3020}, {2250, 4200}, {1100, 5350}, {1100, 6500}}, my, mx);
+        }
+    for (float m : {-1.f, 1.f}) if (!glow) t.ring(0, 0, m * (Y - 640), 330, n, turn);  // where the Boomers hang
+}
+
+void roofPlates(std::vector<V3>& q, int style) {
+    const float BELT = H - RAMP_TOP, GAP = 70;
+    auto plate = [&](float s, float y0, float y1, int from, int to) {
+        const V3 n = (y0 + y1) / 2 > FLAT ? V3(SIDE_C, SIDE_S, 0) : (y0 + y1) / 2 < -FLAT ? V3(SIDE_C, -SIDE_S, 0) : V3(1, 0, 0);
+        const Edge a = flatEdge({s * halfWidth(y0), y0, 0}, {n.x * s, n.y, 0}, RAMP), b = flatEdge({s * halfWidth(y1), y1, 0}, {n.x * s, n.y, 0}, RAMP);
+        for (int i = from; i < to; i++) {
+            const float t0 = float(M_PI) / 2 * i / 2, t1 = float(M_PI) / 2 * (i + 1) / 2;
+            auto P = [&](const Edge& e, float t) { return at(e, RAMP_TOP * (1 - cosf(t)), BELT + RAMP_TOP * sinf(t)); };
+            for (V3 p : {P(a, t0), P(b, t0), P(b, t1), P(a, t1)}) q.push_back(p);
+        }
+    };
+    for (float s : {-1.f, 1.f})
+        for (float m : {-1.f, 1.f}) {
+            if (style) for (int k = 0; k < 6; k++) { const float y = k * 825.f; plate(s, m * (y + 12), m * fminf(y + 813, k == 2 ? FLAT : 9e9f), k & 1, (k & 1) + 1); }
+            else for (auto& b : {std::array<float, 2>{GAP, HOOPS[1] - GAP}, {HOOPS[1] + GAP, FLAT}, {FLAT, HOOPS[2] - GAP}, {HOOPS[2] + GAP, HOOPS[3] - GAP}}) plate(s, m * b[0], m * b[1], 0, 2);
+        }
+    // the figure over the middle
+    const int n = style ? 4 : 6;
+    for (int i = 0; i < n; i++) {
+        auto P = [&](int k, float r) { const float a = (k + (style ? .5f : 0)) * 2 * float(M_PI) / n; return V3(cosf(a) * r, sinf(a) * r, H); };
+        const float k = style ? 1.25f : 1;
+        for (V3 p : {P(i, 620 * k), P(i + 1, 620 * k), P(i + 1, 900 * k), P(i, 900 * k)}) q.push_back(p);
     }
 }
 
@@ -281,6 +374,27 @@ void goalLines(std::vector<V3>& q, int end, float w) {
         put({x - w, GOAL_Y - IN, GOAL_RAMP}, {x + w, GOAL_Y - IN, GOAL_RAMP}, {x + w, GOAL_Y - IN, GOAL_Z - GOAL_RAMP}, {x - w, GOAL_Y - IN, GOAL_Z - GOAL_RAMP});
     for (float t : {-1.f, 1.f})  // and along the sides
         put({t * (GOAL_X - IN), Y, GOAL_Z / 2 - w}, {t * (GOAL_X - IN), Y, GOAL_Z / 2 + w}, {t * (GOAL_X - IN), GOAL_Y - GOAL_RAMP, GOAL_Z / 2 + w}, {t * (GOAL_X - IN), GOAL_Y - GOAL_RAMP, GOAL_Z / 2 - w});
+}
+
+std::vector<V3> ontoWall(const std::vector<V3>& at) {
+    ArenaMesh m;
+    buildArena(m, false);
+    std::vector<V3> o;
+    for (V3 p : at) {
+        p.y = 0;
+        for (const Tri& t : m.tris) {
+            const V3 a = m.verts[t.a], b = m.verts[t.b], c = m.verts[t.c];
+            if (a.y < 0) continue;
+            const float d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+            if (fabsf(d) < 1) continue;  // seen from its edge
+            const float u = ((b.z - c.z) * (p.x - c.x) + (c.x - b.x) * (p.z - c.z)) / d, v = ((c.z - a.z) * (p.x - c.x) + (a.x - c.x) * (p.z - c.z)) / d;
+            if (u < -1e-3f || v < -1e-3f || u + v > 1.001f) continue;
+            const float y = a.y * u + b.y * v + c.y * (1 - u - v);
+            if (!p.y || y < p.y) p.y = y;
+        }
+        o.push_back(p);
+    }
+    return o;
 }
 
 V3 keepInside(V3 p, float m) {

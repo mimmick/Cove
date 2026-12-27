@@ -621,7 +621,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         dribble = calm && pass < 0 && !viaBumper && !danger && !kickoff && !chased && theirs > mine + (cover ? -.1f : .1f) && meet.y * side < Y - 2700 && path.p[step].z < 230;
         const V3 shot = norm(norm(flat(at - meet)) * 1900 - flat(path.v[step]) * clampf(level * .5f - .2f, 0, .8f));
         shotWay = shot;
-        intent = pass < 0 && !viaBumper && at.y == goal.y ? V3(0, side * Y, air && airHigh > 1000 ? 1450 : 330) : at + V3(0, 0, lift);
+        intent = pass < 0 && !viaBumper && at.y == goal.y ? V3(0, side * Y, air && airHigh > 1000 ? 1250 : 330) : at + V3(0, 0, lift);
         static constexpr float ASTRAY[BOT_SKILLS] = {110, 90, 65, 5};
         if ((rng >> 20) % 10 == 0) aim = rnd() * fmaxf(by(ASTRAY), 0);
         const V3 lateral(-shot.y, shot.x, 0), to = flat(meet - c.pos);
@@ -1085,7 +1085,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         // With somebody in goal and boost left for a second touch, now and then off the backboard, to follow it up
         int inGoal = 0;
         for (int i = 0; i < s.numCars; i++) inGoal += s.cars[i].team != c.team && !s.cars[i].demoed && s.cars[i].pos.y * side > Y - 2200;
-        airHigh = skill >= 2 && inGoal && c.boost > 90 && ballY < Y - 2500 && style % 10 < 5 ? 1500 : 250;
+        airHigh = skill >= 2 && inGoal && c.boost > 90 && ballY < Y - 2500 && style % 10 < 5 ? 1250 : 250;
         for (Flight f : {F_PINCH, F_WHEELS, F_HIT}) {
             if (role != FIRST && !danger && f != F_PINCH && theirs < 1) break;
             if (climb && f != F_PINCH) continue;
