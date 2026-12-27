@@ -18,10 +18,11 @@ public:
         int16_t ball[3], turn[4];
         int8_t by, holder, dangerBy, bumper;  // by: the last car that touched the ball since the frame before, or -1
         uint8_t hit, force, hold, boomers, targets[2], demoed;
+        uint8_t ballCams;  // whose camera was on the ball
         Car cars[MAX_CARS];
     };
     void clear() { n = head = wait = 0; pending = {}; pending.by = pending.bumper = -1; }
-    void add(const Snapshot& s, const TickEvents& e);  // after every tick
+    void add(const Snapshot& s, const TickEvents& e, uint8_t ballCams);  // after every tick
     void close(const Snapshot& s) { if (wait) write(s); }  // makes sure that the very last moment is in it
     int frames() const { return n; }
     float length() const { return n > 1 ? (n - 1) * DT : 0; }

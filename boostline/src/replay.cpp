@@ -29,7 +29,8 @@ Basis get(const int16_t (&o)[4]) {
 enum { GROUND = 1, BOOST = 2, SONIC = 4, DEMOED = 8, FLIP = 16, AURA = 32, OVERLOAD = 64, REBOOT = 128, KEEPER = 256 };
 }
 
-void Replay::add(const Snapshot& s, const TickEvents& e) {
+void Replay::add(const Snapshot& s, const TickEvents& e, uint8_t ballCams) {
+    pending.ballCams = ballCams;
     if (e.lastTouch >= 0 && e.ballHit * .05f >= pending.force) {
         pending.by = int8_t(e.lastTouch);
         pending.hit = std::max(pending.hit, uint8_t(e.hit));

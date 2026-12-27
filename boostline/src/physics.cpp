@@ -595,7 +595,7 @@ void pinballParts(const Snapshot& o, TickEvents& ev) {
         if (boomerBack[k] > 0) { boomerBack[k] -= TICK_DT; continue; }
         for (int i = 0; i < numCars; i++)
             if (!o.cars[i].demoed && len(o.cars[i].pos - arcade::boomerPos(k)) < arcade::BOOMER_REACH) {
-                power[i].boomer = arcade::BOOMER_TIME;
+                power[i].boomer = arcade::BOOMER_REST + arcade::BOOMER_TIME;
                 if (!cars[i]->noPickup) cars[i]->_internalState.boost = MAX_BOOST;
                 if (cars[i]->_internalState.isOnGround && o.cars[i].rot.u.z < -.5f) drop(i);
                 boomerBack[k] = arcade::BOOMER_BACK;

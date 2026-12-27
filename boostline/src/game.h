@@ -92,7 +92,7 @@ private:
     void replayView();
     void replayEnd();
     void afterGoal();            // on to the next kickoff, or the end of the match
-    void look(Player& p, const Snapshot& s, float dt);  // out of a car
+    void replayCamera(const Snapshot& s, float dt);
     void exhaust(int car);       // the flame of one that boosts
     void leaveTrails();
     int side() const;
@@ -163,9 +163,7 @@ private:
     int replayFrame = 0;
     int scorer = -1, helper = -1;        // of the last goal. Without a scorer it was an own goal
     float goalSpeed = 0;
-    bool skip = false;
     Player eyes;                         // the view of a replay
-    V3 gaze, headUp;                     // which way it looks, and what is up for it
     int64_t passTime[2] = {}, assistTime[2] = {}, saveTime[MAX_CARS] = {};
     uint8_t resets = 0;          // cars whose flip in hand came from the ball
     Pulse pulses[MAX_PULSES];

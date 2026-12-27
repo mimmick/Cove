@@ -106,6 +106,7 @@ void Game::kickoff() {
     phase = mode == M_MATCH ? P_COUNTDOWN : P_LIVE;
     phaseTime = 0;
     clockRunning = false;
+    for (Bot& b : bots) { b.opener = -1; b.ruse = R_NONE; }
     for (Bot& b : bots) b.dodge = b.reverse = b.stuck = b.air = b.flip = b.hop = b.kick = b.again = 0;
     for (Player& p : players) {
         const V3 f = cur.cars[p.car].rot.f;
@@ -255,7 +256,12 @@ void Game::tick() {
     physics::tick(in, cur, ev);
     if (ev.lastTouch >= 0 && driver(ev.lastTouch) < 0) bots[ev.lastTouch].finish(cur, ev, botLevel(cur.cars[ev.lastTouch].team));
     for (int i = 0; i < cur.numCars; i++) if (ev.reset >> i & 1 && driver(i) < 0) bots[i].fresh(cur, i);
-    if (phase == P_LIVE && mode == M_MATCH) { replay.add(cur, ev); if (ev.goalFor >= 0) replay.close(cur); }
+    if (phase == P_LIVE && mode == M_MATCH) {
+        uint8_t ballCams = 0xff;
+        for (int p = 0; p < numPlayers; p++) if (!players[p].ballCam) ballCams &= ~(1 << players[p].car);
+        replay.add(cur, ev, ballCams);
+        if (ev.goalFor >= 0) replay.close(cur);
+    }
     events(ev);
     springs();
     for (int i = 0; i < cur.numCars; i++)
@@ -969,10 +975,11 @@ void Game::hud(const Snapshot& s, const Player& p) {
         if (me.canFlip) gfx::rect(midX - 84, H - 32, 168 * me.flipLeft, 4, c, -1);
         gfx::text(midX - 4, H - 57, 23, me.canFlip ? c : rgba(0x7f7ba6), resets >> p.car & 1 ? "FLIP RESET" : me.canFlip ? "FLIP READY" : "FLIP USED", 1);
     }
-    if (me.boomer > 0 && (me.boomer > arcade::BOOMER_WARN || fmodf(me.boomer * 5, 1) > .4f)) {
+    const float left = fminf(me.boomer, arcade::BOOMER_TIME);
+    if (left > 0 && (left > arcade::BOOMER_WARN || fmodf(left * 5, 1) > .4f)) {
         gfx::rect(midX - 84, H - 98, 168, 30, rgba(C_INK, 215), -8);
-        gfx::rect(midX - 84, H - 72, 168 * me.boomer / arcade::BOOMER_TIME, 4, rgba(C_BOOMER), -1);
-        snprintf(t, sizeof t, "BOOMER  %.0f", ceilf(me.boomer));
+        gfx::rect(midX - 84, H - 72, 168 * left / arcade::BOOMER_TIME, 4, rgba(C_BOOMER), -1);
+        snprintf(t, sizeof t, "BOOMER  %.0f", ceilf(left));
         gfx::text(midX - 4, H - 97, 23, rgba(C_BOOMER), t, 1);
     }
     if (s.holder == p.car) {  // the ball sticks to this car
@@ -1184,11 +1191,10 @@ void Game::world() {
     memcpy(sc.wheelSpin, wheelSpin, sizeof wheelSpin);
     sc.sway = sway;
     if (phase == P_REPLAY) {  // one view for everybody
-        look(eyes, sc.s, frozen ? 0 : frameDt);
+        replayCamera(sc.s, frozen ? 0 : frameDt);
         gfx::area(0, 0, 1280, 720, 1280, 720);
         sc.cam = eyes.cam;
         sc.car = eyes.car;
-        sc.inside = true;
         sc.ballHidden = replayRest > 0;
         gfx::scene(sc);
         replayView();

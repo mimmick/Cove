@@ -56,7 +56,7 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a match can't keep up."),
                        PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),
                        PICK("Nameplates", S_NAMEPLATES, OFF_ON, "Names above the other cars."),
-                       PICK("Goal replays", S_REPLAYS, OFF_ON, "Through the eyes of those who made the goal. Any button skips one.")};
+                       PICK("Goal replays", S_REPLAYS, OFF_ON, "From the cameras of those who made the goal. Jump skips one.")};
 const Item CAMERA_[] = {SLIDE("Field of view", S_FOV, 60, 110, 1, "%.0f", "Widens a little as you speed up."), SLIDE("Distance", S_CAM_DIST, 100, 400, 10, "%.0f"),
                         SLIDE("Height", S_CAM_HEIGHT, 40, 200, 10, "%.0f"), SLIDE("Angle", S_CAM_ANGLE, -15, 0, 1, "%.0f"),
                         SLIDE("Stiffness", S_CAM_STIFF, 0, 1, .05f, "%.2f", "Lower lets the camera fall back at speed. 1 keeps it fixed to the car."),
@@ -187,7 +187,6 @@ void Game::menuKey(const InputEvent& press) {
     if (screen == SC_NONE) {
         if (e.code == BTN_START || e.code == BACK || e.code == ESCAPE) { open(SC_PAUSE); audio::play(SFX_BACK); }
         else if (mode == M_FREE) drill(e);
-        else if (phase == P_REPLAY && phaseTime > .3f) skip = true;
         return;
     }
     if (waitBind > 0) {

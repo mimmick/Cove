@@ -1,6 +1,7 @@
-// Goal replays, seen through the eyes of the cars that mattered. The physics rest meanwhile: everything comes from the recording,
+// Goal replays, as the players who mattered saw it: each through their own camera, set up as in play. The physics rest meanwhile: everything comes from the recording,
 // and light walls, trails and flames are made again from it.
 #include "game.h"
+#include <algorithm>
 #include <cstdio>
 
 constexpr float BEFORE = 2.4f, PASS_BEFORE = 1.6f, PASS_AFTER = .55f;  // seconds of play shown round a touch
@@ -44,7 +45,7 @@ void Game::replayStart() {
     if (!numClips) { afterGoal(); return; }
     phase = P_REPLAY;
     phaseTime = bannerTime = 0;
-    skip = false;
+    for (Player& p : players) p.jumpBlocked = true;  // a jump from before the goal skips nothing
     mark = Mark();
     markTime = 0;
     pinched = 0;
@@ -67,25 +68,39 @@ void Game::replayCut(int k) {
     hot = Flash();
     physics::clearWalls();
     const float lead = fminf(c.from, 4);
+    replay.at(fmaxf(0, c.from - 1), cur);
+    eyes = Player();
+    eyes.car = c.car;
+    {
+        const CarView& car = cur.cars[c.car];
+        const V3 way = norm(cur.ballPos - car.pos);
+        eyes.yaw = atan2f(way.y, way.x);
+        eyes.pitch = asinf(clampf(way.z, -1, 1));
+    }
     for (replayAt = c.from - lead; replayAt < c.from; replayAt += TICK_DT) {
         replay.at(replayAt, cur);
         physics::layWalls(cur);
-        if (c.from - replayAt < 1) { tickCount++; leaveTrails(); }
+        if (c.from - replayAt < 1) { tickCount++; leaveTrails(); replayCamera(cur, TICK_DT); }  // the camera has settled by the cut
     }
     replayAt = c.from;
     replay.at(replayAt, cur);
     prev = cur;
     replayFrame = int(replayAt / Replay::DT);
-    eyes = Player();
-    eyes.car = c.car;
-    eyes.cam.fov = 100;
-    const CarView& car = cur.cars[c.car];
-    gaze = car.rot.f;
-    headUp = car.rot.u;
+}
+
+// The camera of the one whose replay it is, in ball camera or not as they had it
+void Game::replayCamera(const Snapshot& s, float dt) {
+    const bool ball = replay.frame(std::clamp(int(replayAt / Replay::DT), 0, replay.frames() - 1)).ballCams >> eyes.car & 1;
+    if (ball != eyes.ballCam) { eyes.ballCam = ball; eyes.blend = 1; }
+    camera(eyes, s, dt * clips[clip].speed);
 }
 
 void Game::replayTick() {
-    if (skip) { replayEnd(); return; }
+    for (Player& p : players) {  // only a new press of jump skips it
+        if (!p.pad->held(A_JUMP)) p.jumpBlocked = false;
+        else if (phaseTime < .3f) p.jumpBlocked = true;
+        else if (!p.jumpBlocked) { replayEnd(); return; }
+    }
     const Clip& c = clips[clip];
     const CarView& me = cur.cars[eyes.car];
     audio::engine(clampf(len(me.vel) / 2300, 0, 1), 1, me.boosting && !replayRest, !me.demoed && !replayRest);
@@ -114,7 +129,7 @@ void Game::replayTick() {
         tail.head = (tail.head + 1) % BallTail::N;
     }
     for (int i = 0; i < cur.numCars; i++) {
-        if (!cur.cars[i].demoed && i != eyes.car) exhaust(i);
+        if (!cur.cars[i].demoed) exhaust(i);
         wheelSpin[i] = fmodf(wheelSpin[i] + dot(cur.cars[i].vel, cur.cars[i].rot.f) * TICK_DT * c.speed / 15, 2 * float(M_PI));
     }
     while (replayFrame < int(replayAt / Replay::DT)) {  // what happened since the frame before
@@ -142,37 +157,7 @@ void Game::replayEnd() {
     physics::read(cur);
     prev = cur;
     for (Player& p : players) p.jumpBlocked = true;
-    skip = false;
     afterGoal();
-}
-
-// The driver looks where the car goes, and turns their head as far as it takes to keep the ball in view. A flip does not swing
-// the picture round: the head stays behind while the car turns under it.
-void Game::look(Player& p, const Snapshot& s, float dt) {
-    const CarView& c = s.cars[p.car];
-    const V3 seat = c.pos + c.rot.u * 26 + c.rot.f * 14;
-    if (!c.demoed) p.cam.pos = seat;
-    const V3 to = norm(s.ballPos - p.cam.pos);
-    const float ease = 1 - expf(-dt * 7);
-    V3 nose = c.onGround || dot(c.rot.f, gaze) > .3f ? c.rot.f : gaze;
-    gaze = norm(gaze + (nose - gaze) * ease);
-    constexpr float KEEP = .93f, SIDE = .368f;  // the ball is never more than 22 degrees from the middle
-    V3 want = gaze;
-    const float on = dot(gaze, to);
-    if (on < KEEP) {
-        const V3 away = gaze - to * on;
-        want = to * KEEP + (len(away) > .01f ? norm(away) : c.rot.u) * SIDE;
-    }
-    if (!dt || p.steep == 0) { headUp = c.rot.u; p.steep = 1; p.cam.rot.f = want; }  // the first look after a cut
-    V3 f = norm(p.cam.rot.f + (want - p.cam.rot.f) * (1 - expf(-dt * 14)));
-    headUp = norm(headUp + (c.rot.u - headUp) * ease + V3(0, 0, .001f));
-    V3 up = V3(0, 0, 1) + headUp * .7f;  // leans with the car, though never upside down
-    V3 r = cross(up, f);
-    if (len(r) < .15f) r = r + p.cam.rot.r * .3f;  // straight up or down: as it was
-    p.cam.rot.f = f;
-    p.cam.rot.r = norm(r - f * dot(r, f));
-    p.cam.rot.u = cross(f, p.cam.rot.r);
-    p.cam.fov = 100;
 }
 
 void Game::replayView() {
@@ -189,5 +174,5 @@ void Game::replayView() {
     gfx::text(52 + w / 2 - 7, 625, 38, rgba(C_WHITE), names[c.car], 1);
     if (c.car == scorer) snprintf(t, sizeof t, "%s   %.0f KM/H", c.what, goalSpeed * .036f); else snprintf(t, sizeof t, "%s", c.what);
     gfx::text(66 + w, 648, 30, rgba(C_YELLOW), t);
-    if (phaseTime > .3f) gfx::text(1228, 650, 28, rgba(0xc9c4ec), input.kind == KEYBOARD ? "PRESS ANY KEY TO SKIP" : "PRESS ANY BUTTON TO SKIP", 2);
+    if (phaseTime > .3f) gfx::text(1228, 650, 28, rgba(0xc9c4ec), "JUMP TO SKIP", 2);
 }

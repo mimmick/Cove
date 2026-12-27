@@ -227,21 +227,43 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         dodgeYaw = dot(c.rot.r, best);
         return;
     }
-    const bool kickoff = len(flat(s.ballPos)) < 5 && len(s.ballVel) < 20;
+    const V3 ball0 = flat(s.ballPos);
+    const bool kickoff = len(ball0) < 5 && len(s.ballVel) < 20;
+
+    if (kickoff && opener < 0) {
+        int next = -1;
+        float least = 1e9f, less = 1e9f;
+        for (int i = 0; i < s.numCars; i++) {
+            const V3 p = flat(s.cars[i].pos);
+            if (s.cars[i].team != c.team || s.cars[i].demoed) continue;
+            const float d = len(p) - p.x * side * .02f;  // x * side grows to the left
+            if (d < least) { next = opener; less = least; opener = int8_t(i); least = d; } else if (d < less) { next = i; less = d; }
+        }
+        // Now and then a Spanish one. It takes a bot to wait behind, as a person would not know. The easier levels would only lose
+        // the ball, and Pro does from the sides
+        static constexpr float SPANISH[BOT_SKILLS] = {0, 0, 30, 22};
+        const bool fromSide = fabsf(c.pos.x) > 1000;
+        if (opener == me && next >= 0 && !bots[next].human && level > (fromSide ? 2.5f : 1.5f) && (rng >> 12) % 100 < by(SPANISH)) { ruse = R_MISS; spot = norm(ball0 - flat(c.pos)); }
+    }
+    if (ruse == R_MISS && (!kickoff || dot(ball0 - c.pos, spot) < 0)) { ruse = R_BUMP; ruseLeft = 50; }
+    else if (ruse == R_BUMP && !--ruseLeft) ruse = R_NONE;
+    if (!kickoff) opener = -1;
 
     // ---- Who goes. A car caught ahead of the ball counts as later, which is what makes the team rotate
     int step = 0, mates = 0, rank = 0;
     const float mine = path.reach[me];
     auto order = [&](int i, float t) {
         const CarView& k = s.cars[i];
+        if (bots[i].ruse == R_BUMP) return t + 9;  // on its way to their goal
+        if (kickoff) return len(flat(k.pos)) / 1500 - (i == opener ? .6f : 0) + i * .001f;
         const float ahead = (k.pos.y - s.ballPos.y) * side;
-        if (!kickoff) t += clampf(ahead / 900, 0, 1.2f);
+        t += clampf(ahead / 900, 0, 1.2f);
         if (bots[i].role == FIRST && !bots[i].human) t -= .12f;                    // finish what you started
         if (k.boomer > 0 && !bots[i].human) t -= 1;                             // make the Boomer count
-        if (bots[i].human && len(k.vel) < 150 && !kickoff) t += 1;              // a player who has stopped
-        if (bots[i].gave && !bots[i].human && !kickoff) t += 2.5f;               // it has just passed
+        if (bots[i].human && len(k.vel) < 150) t += 1;              // a player who has stopped
+        if (bots[i].gave && !bots[i].human) t += 2.5f;               // it has just passed
         const V3 to = flat(k.pos - s.ballPos);                                  // a pass on its way to them is theirs
-        if (!kickoff && len(to) > 700 && len(to) < 5000 && len(flat(s.ballVel)) > 700 && dot(norm(to), norm(flat(s.ballVel))) > .93f) t -= .35f;
+        if (len(to) > 700 && len(to) < 5000 && len(flat(s.ballVel)) > 700 && dot(norm(to), norm(flat(s.ballVel))) > .93f) t -= .35f;
         return t + i * .001f;
     };
     {  // Where to meet it: the first point this car can be sure to reach, allowing nothing for turning
@@ -297,7 +319,25 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         // Already facing it, on the line to our goal: meeting them head on beats backing off
         if (ahead < -300 && dot(norm(ball - flat(c.pos)), c.rot.f) > .5f) shadow = false;
     }
-    if (kickoff && role != FIRST) {
+    const Bot* faker = kickoff && opener >= 0 && bots[opener].ruse ? &bots[opener] : nullptr;
+    if (ruse == R_MISS) {
+        const V3 aside(-spot.y, spot.x, 0), gap = ball - flat(c.pos);
+        const float past = dot(c.vel, aside) * len(gap) / fmaxf(dot(c.vel, spot), 500) - dot(gap, aside);  // the side it would pass on anyway
+        target = len(gap) > 1300 ? ball : ball + aside * (past < 0 ? -210.f : 210.f) + spot * 200;
+    } else if (ruse == R_BUMP) {
+        float back = -1e9f;
+        for (int i = 0; i < s.numCars; i++) {
+            const CarView& k = s.cars[i];
+            if (k.team == c.team || k.demoed || k.pos.y * side < back) continue;
+            back = k.pos.y * side;
+            target = flat(k.pos + k.vel * fminf(len(k.pos - c.pos) / 2200, 1));
+        }
+        if (back < -1e8f || back < c.pos.y * side) { ruse = R_NONE; target = V3(0, -side * 1500, 0); }
+    } else if (faker && role == SECOND) {
+        // Where the other side's hit sends it: from the sides rather wide, else down the middle
+        target = fabsf(faker->spot.x) > .3f ? V3(faker->spot.x * 1.25f, faker->spot.y, 0) * -1250 : V3(0, faker->spot.y * -1200, 0);
+        wait = true;
+    } else if (kickoff && role != FIRST) {
         // Second follows up for the loose ball, third collects a corner boost
         target = role == SECOND ? V3(0, -side * 1500, 0) : V3(c.pos.x > 0 ? 2250 : -2250, -side * .8f * Y, 0);
         wait = role == SECOND;
@@ -470,7 +510,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                    dot(to, shotWay) > (danger ? .2f : viaBumper ? .96f : ballY < 0 ? .2f : .3f);
         if (straight) target = contact;
     }
-    if (!challenge && !kickoff && !shadow) {
+    if (!challenge && !kickoff && !shadow && !ruse) {
         // Coming back past the ball: swing out on the far side, clear of team-mates and the play
         if (ahead > -270 && ballY > 2144 - Y) {
             const float lane = skill == 0 ? 0 : -bx * clampf(1300 + fabsf(ball.x) * .35f, 1300, 2400);
@@ -575,7 +615,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if (!backwards && fabsf(ang) > 1.15f && speed > 500 && c.pos.z < 60) out.slide = true;
     if (!backwards && fabsf(ang) > 1.2f && speed > 1400) out.throttle = .1f;
     bool hurry = dist > (challenge ? by(SOON) : by(LATER));
-    if (kickoff && role == FIRST) hurry = true;
+    if ((kickoff && role == FIRST) || ruse) hurry = true;
     if (pace >= 0 && !wait) hurry = hasten;
     out.boost = skill > 0 && fabsf(ang) < .24f && !c.supersonic && speed < fminf(by(TOP), 2250) && c.boost > 0 && hurry && out.throttle > .5f;
 

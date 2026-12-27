@@ -32,6 +32,10 @@ enum Role : uint8_t { FIRST, SECOND, THIRD };  // on the ball, supporting, last 
 // What a flight is for: a plain hit, a Boomer, a pinch against a wall, or wheels first, to jump off the ball
 enum Flight : uint8_t { F_HIT, F_BOOMER, F_PINCH, F_WHEELS };
 
+// A Spanish kickoff: the one who goes just misses the ball on purpose, so that the other side hits it to the team-mate waiting
+// behind, and drives on into their last man while the team-mate shoots
+enum Ruse : uint8_t { R_NONE, R_MISS, R_BUMP };
+
 // Each team rotates: one car challenges, the next supports, the last covers the
 // goal. A car that has had its go drops back behind the others by the far side.
 struct Bot {
@@ -49,7 +53,10 @@ struct Bot {
     float bend = 0;               // how many more degrees this contact may be bent that way
     int rest = 0;                 // ticks until a touch counts as a new contact
     V3 given;                     // where it sends the ball when it passes
-    V3 spot;                      // where it waits for a pass
+    V3 spot;                      // where it waits for a pass, or its way to the ball at a Spanish kickoff
+    int8_t opener = -1;           // who goes for the kickoff: the nearest, or the left one of two ("left goes")
+    Ruse ruse = R_NONE;
+    uint8_t ruseLeft = 0;         // looks until it gives up on that last man
     int8_t move = -1;             // the ground shot that a dodge plays, an index into MOVES, or -1 for a plain one
     bool viaBumper = false;       // shooting at a bumper, for a breakaway
     bool twice = false;           // whether a flight starts with a second jump

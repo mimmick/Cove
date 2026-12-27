@@ -1954,7 +1954,7 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < MAX_PULSES; i++) if (sc.pulses[i].t < Pulse::LIFE) pulse(sc.pulses[i], s.ballPos, cam);
     for (int i = 0; i < s.numCars; i++) {  // a flip in hand is a ring of light under the wheels
         const CarView& c = s.cars[i];
-        if (!(sc.charged >> i & 1) || c.demoed || (sc.inside && i == sc.car)) continue;
+        if (!(sc.charged >> i & 1) || c.demoed) continue;
         const V3 o = c.pos - c.rot.u * 24;
         const float k = 1 + .06f * sinf(sc.time * 9);
         band(o, c.rot.f * (72 * k), c.rot.r * (58 * k), .84f, 1, 20, rgba(C_RESET, 220));
@@ -1963,7 +1963,6 @@ void gfx::scene(const Scene& sc) {
     for (int i = 0; i < s.numCars; i++) {
         lastingWall(physics::wall(i), s.cars[i], cam, NEON[s.cars[i].team], i == sc.car);
         if (s.cars[i].demoed) continue;
-        if (sc.inside && i == sc.car) continue;
         trail(sc.trails[i], s.cars[i], cam);
         if (seen(s.cars[i].pos, 260)) carEffects(s.cars[i], sc.flash[i], cam, sc.time, i, i == sc.car);
     }
@@ -2027,7 +2026,7 @@ void gfx::scene(const Scene& sc) {
 
     glDepthFunc(GL_LEQUAL);
     for (int i = 0; i < s.numCars; i++)
-        if (!s.cars[i].demoed && !(sc.inside && i == sc.car)) drawCar(s.cars[i], sc.sway[i], sc.flash[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
+        if (!s.cars[i].demoed) drawCar(s.cars[i], sc.sway[i], sc.flash[i], sc.wheelSpin[i], len(s.cars[i].pos - cam.pos), sc.time);
     if (!sc.ballHidden && seen(s.ballPos, 110)) drawBall(s.ballPos, s.ballRot, cam, sc.ballHue, sc.time);
     for (int i = 0; i < arcade::BOOMERS; i++)
         if (s.boomers >> i & 1 && seen(arcade::boomerPos(i), 100)) drawBall(arcade::boomerPos(i), {}, cam, C_BOOMER, sc.time * 2, 1.05f, true);

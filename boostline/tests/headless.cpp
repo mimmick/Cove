@@ -119,12 +119,13 @@ int main() {
         run(.5f, true); const int64_t from = now;
         while (g.phase == P_REPLAY && now - from < 20e9) run(.02f, true);
         const float took = (now - from) / 1e9f + .5f;
-        printf("%s it shows %d views, the first out of the scorer's car, for %.1f s, then comes the kickoff\n", began && by == 0 && clips >= 1 && took < 11 && g.phase == P_COUNTDOWN && g.score[0] == was && len(g.cur.ballPos - V3(0, 0, 93)) < 20 ? "ok  " : "FAIL", clips, took);
+        printf("%s it shows %d views, the first from the scorer's camera, for %.1f s, then comes the kickoff\n", began && by == 0 && clips >= 1 && took < 11 && g.phase == P_COUNTDOWN && g.score[0] == was && len(g.cur.ballPos - V3(0, 0, 93)) < 20 ? "ok  " : "FAIL", clips, took);
         toGoal(); while (g.phase == P_LIVE || g.phase == P_GOAL) run(.02f);
-        run(.1f); press(key::BTN_X); const bool early = g.phase == P_REPLAY;
-        run(.4f); press(key::BTN_START); const bool paused = g.screen == SC_PAUSE && g.phase == P_REPLAY; press(key::BTN_START);
-        press(key::BTN_X);
-        printf("%s any button skips it, but not in its first moment, and it can be paused\n", early && paused && g.phase == P_COUNTDOWN ? "ok  " : "FAIL");
+        run(.1f); press(key::BTN_A); const bool early = g.phase == P_REPLAY;
+        run(.4f); press(key::BTN_X); press(key::BTN_B); press(key::DPAD_LEFT); const bool others = g.phase == P_REPLAY;
+        press(key::BTN_START); const bool paused = g.screen == SC_PAUSE && g.phase == P_REPLAY; press(key::BTN_START);
+        press(key::BTN_A);
+        printf("%s only jump skips it, but not in its first moment, and it can be paused\n", early && others && paused && g.phase == P_COUNTDOWN ? "ok  " : "FAIL");
         // Points
         g.screen = SC_NONE; g.start(M_MATCH); run(3.1f);
         auto save = [&](bool keeper, float from) {

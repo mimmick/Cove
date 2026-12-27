@@ -42,7 +42,6 @@ struct Scene {
     Snapshot s;          // already blended between two ticks
     Camera cam;
     int car = 0;         // the one this view belongs to
-    bool inside = false; // looking out of that car, which is then not drawn
     const Trail* trails;
     const Particle* parts;
     int numParts;

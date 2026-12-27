@@ -13,7 +13,7 @@ struct CarView {
     bool aura = false;      // charged by a flip reset: it hits harder until that flip is over or the car lands
     bool overload = false;  // the other team hit all three targets: it can only burn its boost, flat out
     float reboot = 0;       // then the seconds until it can use boost again
-    float boomer = 0;       // seconds left of a Boomer
+    float boomer = 0;       // seconds left of a Boomer, more than BOOMER_TIME while its countdown has not begun
     float size = 1;         // it grows while it has one
     bool keeper = false;    // its team's goalkeeper
     float flipLeft = 0;  // share of the flip timer still to run, 1 when it has not started

@@ -579,8 +579,8 @@ static void pinball() {
     const int off = bump(false), on = bump(true);
     CHECK(off == 0 && on == 2, "bumping an opponent with it is a demolition at any speed (%d, %d)", off, on);
     testSetCar(0, boomerPos(1), {}, 0, 0, 0); run(1);
-    const float had = me.boomer; run(1100); const float left = me.boomer; run(110);
-    CHECK(had > 9.9f && left > .5f && me.boomer == 0, "it wears off after ten seconds");
+    const float had = me.boomer; run(300); const float full = me.boomer; run(1160); const float left = me.boomer; run(110);
+    CHECK(had > 12.9f && full > 10 && left > .5f && me.boomer == 0, "it wears off ten seconds after a rest of three");
     // A bot's hit may come out up to ten degrees nearer to what it meant on Legend, less below, and no faster or slower
     float bent[4] = {}, faster = 0; int away = 0;
     for (int level = 0; level < 4; level++) for (int k = 0; k < 60; k++) {

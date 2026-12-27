@@ -35,7 +35,7 @@ inline float bumperRise(int i) { return i < WALL_BUMPERS ? BUMPER_RISE : LIFT_RI
 constexpr float REACH = 1.125f, CLOSE = 3 * BALL_R;
 
 // BOOMER: one hangs from the ceiling above each goal
-constexpr float BOOMER_TIME = 10, BOOMER_WARN = 3, BOOMER_BACK = 15, BOOMER_POWER = 2, BOOMER_REACH = 230;
+constexpr float BOOMER_TIME = 10, BOOMER_REST = 3 /* before that time starts to run */, BOOMER_WARN = 3, BOOMER_BACK = 15, BOOMER_POWER = 2, BOOMER_REACH = 230;
 inline V3 boomerPos(int i) { return {0, (i ? 1 : -1) * (field::Y - 640), field::H - 120}; }
 
 // Three targets on each back wall: one above the crossbar, just below where the bumpers aim, and one on either side of the goal, by the corner. A team
