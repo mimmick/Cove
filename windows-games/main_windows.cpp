@@ -452,7 +452,7 @@ static struct Test {
             fclose(report);
             closing = true;
         }
-        if (step == 10) {
+        if (step == 12) {
 #ifdef BOOSTLINE
             fastest = fmaxf(fastest, len(game.now().cars[0].vel));
 #else
