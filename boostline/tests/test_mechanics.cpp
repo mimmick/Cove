@@ -604,8 +604,8 @@ static void pinball() {
     float bent[4] = {}, faster = 0; int away = 0;
     for (int level = 0; level < 4; level++) for (int k = 0; k < 60; k++) {
         Bot b; b.role = FIRST; b.intent = {0, Y, k % 2 ? 330.f : 0.f};
-        TickEvents hit; hit.ballHit = 900;
-        Snapshot now = s; now.holder = -1; now.ballPos = {k * 90.f - 2700, -2000, 300};
+        TickEvents hit; hit.ballHit = 900; hit.lastTouch = 0;
+        Snapshot now = s; now.holder = -1; now.cars[0].vel = {}; now.cars[0].pos = {0, 0, 17}; now.ballPos = {k * 90.f - 2700, -2000, 300};
         now.ballVel = V3(sinf(k * .2f - 6), cosf(k * .2f - 6), .2f) * 1900;
         const V3 was = now.ballVel, to = norm(flat(b.intent - now.ballPos));
         for (int touch = 0; touch < 5; touch++) b.finish(now, hit, level);  // one contact lasts for several ticks
@@ -614,12 +614,25 @@ static void pinball() {
         away += !(k % 2) && dot(norm(flat(now.ballVel)), to) < dot(norm(flat(was)), to) - 1e-4f;
     }
     CHECK(bent[3] < 10.1f && bent[3] > 9 && bent[2] < 7.6f && bent[1] < 5.1f && bent[0] < 2.6f && faster < 1 && !away, "a bot's hit turns by at most %.1f, %.1f, %.1f and %.1f degrees, always closer to what it meant, at the same speed", bent[0], bent[1], bent[2], bent[3]);
+    {   // The faster and higher it is, the less of that it gets, but for a defender
+        float turned[3];
+        for (int k = 0; k < 3; k++) {
+            Bot b; b.role = FIRST; b.intent = {0, Y, 330}; b.guard = k == 2;
+            TickEvents hit; hit.ballHit = 900; hit.lastTouch = 0;
+            Snapshot now = s; now.holder = -1; now.ballPos = {0, -2000, 300}; now.ballVel = V3(.6f, .8f, .1f) * 1900;
+            now.cars[0].vel = {0, k ? 2200.f : 0.f, 0}; now.cars[0].pos = {0, 0, k ? 1300.f : 17.f};
+            const V3 was = now.ballVel;
+            b.finish(now, hit, 3);
+            turned[k] = acosf(fminf(1, dot(norm(was), norm(now.ballVel)))) * 180 / PI;
+        }
+        CHECK(turned[1] < turned[0] * .35f && turned[2] > 9.9f, "a fast, high Legend's hit turns by %.1f degrees instead of %.1f, and a defender's by %.1f", turned[1], turned[0], turned[2]);
+    }
     {   // Twice that for a pass to a person
         float most[4] = {};
         for (int level = 0; level < 4; level++) for (int k = 0; k < 40; k++) {
             Bot b; b.role = FIRST; b.pass = 1; b.toPlayer = true; b.intent = {0, 2000, 0};
-            TickEvents hit; hit.ballHit = 900;
-            Snapshot now = s; now.holder = -1; now.ballPos = {0, -2000, 300}; now.ballVel = V3(sinf(k * .03f), cosf(k * .03f), .2f) * 1900;
+            TickEvents hit; hit.ballHit = 900; hit.lastTouch = 0;
+            Snapshot now = s; now.holder = -1; now.cars[0].vel = {}; now.cars[0].pos = {0, 0, 17}; now.ballPos = {0, -2000, 300}; now.ballVel = V3(sinf(k * .03f), cosf(k * .03f), .2f) * 1900;
             const V3 was = now.ballVel;
             for (int touch = 0; touch < 5; touch++) b.finish(now, hit, level);
             most[level] = fmaxf(most[level], acosf(fminf(1, dot(norm(was), norm(now.ballVel)))) * 180 / PI);
@@ -856,6 +869,56 @@ static void plans() {
     CHECK(told < seen, "a bot's own word is off by %.0f, what the other side sees of it by %.0f", told / n, seen / n);
     CHECK(left > looks * .9f && went > still * .9f, "all of them leave the ball to a person who goes for it (%d%% of the time) and take it from one who stands (%d%%)", left * 100 / looks, went * 100 / still);
 }
+// Goalkeeping, and who stays back where
+static void defence() {
+    using field::Y;
+    const uint8_t body[6] = {};
+    Snapshot s; TickEvents ev;
+    int saved[2] = {}; const int N = 150;
+    for (int l = 0; l < 2; l++) {
+        uint32_t seed = 5; auto r = [&] { seed = seed * 1664525 + 1013904223; return (seed >> 16) / 65536.f; };
+        for (int k = 0; k < N; k++) {
+            physics::newMatch(1, 1, body, .5f); CarInput in[MAX_CARS] = {}; Bot b[MAX_CARS]; BallPath path; b[0].rng = 99 + k * 7;
+            const V3 from(r() * 4400 - 2200, 2600 - Y + r() * 3200, 93 + r() * 500), to((r() * 2 - 1) * 700, -Y, 120 + r() * 600);
+            const float T = len(to - from) / (1500 + r() * 2000);
+            testSetCar(0, {from.x > 0 ? -800.f : 800.f, 400 - Y, 17}, {}, PI / 2, 0, 0); testSetCar(1, {0, 6000, 17}, {}, 0, 0, 0); testBoost(0, 60);
+            for (int i = 0; i < 30; i++) { physics::placeBall(from, {}); physics::tick(in, s, ev); }
+            physics::placeBall(from, (to - from) * (1 / T) + V3(0, 0, 325 * T)); physics::read(s);
+            bool in0 = false;
+            for (int t = 0; t < 360 && !in0; t++) {
+                if (t % 4 == 0 || ev.lastTouch >= 0) { predictBall(s, path); timeCars(s, path, l * 3); sharePlans(s, path, b); b[0].think(s, path, 0, l * 3, b); }
+                b[0].act(s, 0); in[0] = b[0].out; physics::tick(in, s, ev); in0 = ev.goalFor >= 0;
+            }
+            saved[l] += !in0;
+        }
+    }
+    CHECK(saved[0] > N * .2f && saved[1] > N * .42f, "a goalkeeper on its own stops %d%% of hard shots on Rookie and %d%% on Legend", saved[0] * 100 / N, saved[1] * 100 / N);
+    // One comes back from an attack: it goes to the post away from the ball, and the one who was there moves up
+    int post = 0, up = 0, tries = 0;
+    for (int k = 0; k < 6; k++) {
+        const float bx = (k & 1 ? 1 : -1) * (1100 + 300.f * (k / 2));
+        physics::newMatch(3, 1, body, .5f); CarInput in[MAX_CARS] = {}; Bot b[MAX_CARS]; BallPath path;
+        testSetCar(0, {bx, -1800, 17}, {0, -600, 0}, -PI / 2, 0, 0); testSetCar(1, {-bx, -5200, 17}, {}, PI / 2, 0, 0); testSetCar(2, {bx * .4f, -5800, 17}, {}, PI / 2, 0, 0); testSetCar(3, {0, 5000, 17}, {}, 0, 0, 0);
+        b[0].role = FIRST; b[1].role = SECOND; b[2].role = THIRD;
+        for (int i = 0; i < 6; i++) b[i].rng = 7 * k + i;
+        bool there = false, moved = false;
+        for (int t = 0; t < 420; t++) {
+            physics::placeBall({bx, -3000, 93}, {}); physics::read(s);  // it stays where it is
+            if (t % 4 == 0) { predictBall(s, path); timeCars(s, path, 2); sharePlans(s, path, b); for (int i = 0; i < 3; i++) b[i].think(s, path, i, 2, b); }
+            for (int i = 0; i < 3; i++) { b[i].act(s, i); in[i] = b[i].out; }
+            physics::tick(in, s, ev);
+            for (int i = 0; i < 3; i++) if (b[i].last) { there |= b[i].aimAt.x * bx < 0 && s.cars[i].pos.x * bx < 0 && s.cars[i].pos.y < 1400 - Y; moved |= i != 2; }
+        }
+        tries++; post += there; up += moved;
+    }
+    CHECK(post == tries && up >= tries - 2, "the last one back waits at the far post (%d of %d), and they take turns at it (%d)", post, tries, up);
+    // Its own half fills the tank, and everyone can see that
+    physics::newMatch(1, 1, body, .5f); CarInput in[MAX_CARS] = {};
+    testSetCar(0, {1200, -3000, 17}, {}, 0, 0, 0); testSetCar(1, {1200, -2000, 17}, {}, 0, 0, 0); testBoost(0, 50); testBoost(1, 50); physics::placeBall({0, 0, 93}, {}); physics::tick(in, s, ev);
+    const bool on = charging(s.cars[0]), theirs = charging(s.cars[1]); in[0].boost = true;
+    for (int i = 0; i < 20; i++) physics::tick(in, s, ev);
+    CHECK(on && !theirs && !charging(s.cars[0]), "a car shows that its half charges it, not in the other half or while it boosts");
+}
 int main() {
     physics::init();
     uint8_t b[1] = {0};
@@ -868,6 +931,7 @@ int main() {
     assists();
     keeper();
     plans();
+    defence();
     printf("%d failed\n", fails);
     return fails != 0;
 }

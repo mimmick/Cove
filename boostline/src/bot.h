@@ -38,8 +38,9 @@ struct Move {
     }
 };
 enum Role : uint8_t { FIRST, SECOND, THIRD };  // on the ball, supporting, last man back
-// What a flight is for: a plain hit, a Boomer, a pinch against a wall, or wheels first, to jump off the ball
-enum Flight : uint8_t { F_HIT, F_BOOMER, F_PINCH, F_WHEELS };
+// What a flight is for: a plain hit, a Boomer, a pinch against a wall, wheels first, to jump off the ball, or anything
+// that gets a goalkeeper in the way of a shot
+enum Flight : uint8_t { F_HIT, F_BOOMER, F_PINCH, F_WHEELS, F_SAVE };
 
 // A Spanish kickoff: the one who goes just misses the ball on purpose, so that the other side hits it to the team-mate waiting
 // behind, and drives on into their last man while the team-mate shoots
@@ -66,6 +67,9 @@ struct Bot {
     int8_t opener = -1;           // who goes for the kickoff: the nearest, or the left one of two ("left goes")
     Ruse ruse = R_NONE;
     uint8_t ruseLeft = 0;         // looks until it gives up on that last man
+    uint8_t raid = 0, raidRest = 0;  // looks left to steal a boost or take one of them out, and until it may again
+    bool home = false, last = false;  // on its way back after its go, and the one who stays back
+    bool guard = false;           // whether it defends, which all of them do better
     int8_t move = -1;             // the ground shot that a dodge plays, an index into MOVES, or -1 for a plain one
     bool viaBumper = false;       // shooting at a bumper, for a breakaway
     bool twice = false;           // whether a flight starts with a second jump
@@ -103,7 +107,9 @@ private:
     bool astray(const CarView& c) const;
     void fly(const CarView& c, V3 ball);
     void puff(float share);
+    float ease(const CarView& c) const;
     bool takeOff(const CarView& c, Flight f, V3 at, V3 way, float T);
     bool wallAhead(const Snapshot& s, int me) const;
+    bool save(const Snapshot& s, const BallPath& path, const CarView& c, V3& to, float& in);
 };
 constexpr int BOT_SKILLS = 4;

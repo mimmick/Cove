@@ -18,6 +18,8 @@ struct CarView {
     bool keeper = false;    // its team's goalkeeper
     float flipLeft = 0;  // share of the flip timer still to run, 1 when it has not started
 };
+// Whether its own half is filling its tank right now
+inline bool charging(const CarView& c) { return !c.demoed && !c.boosting && !c.keeper && !c.overload && c.boost < MAX_BOOST && (c.team ? c.pos.y > 0 : c.pos.y < 0); }
 struct Snapshot {
     V3 ballPos{0, 0, 93}, ballVel;
     Basis ballRot;

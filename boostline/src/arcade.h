@@ -4,10 +4,10 @@
 // The pinball side of the arena: where its parts are and what a bumper does to the ball. No physics engine is needed
 // for this, so the renderer and the bots use it as well.
 namespace arcade {
-constexpr int WALL_BUMPERS = 14, BUMPERS = 20, BOOMERS = 2, TARGETS = 3;
+constexpr int WALL_BUMPERS = 10, BUMPERS = 16, BOOMERS = 2, TARGETS = 3;
 
-// Flat discs of light that only the ball runs into. Each side wall has seven, which fire it at a backboard: one near the ceiling
-// in the middle, and on either side of that a low one, a higher one and a low one again by the corner. Six on the floor, two on
+// Flat discs of light that only the ball runs into. Each side wall has five, which fire it at a backboard: one near the ceiling
+// in the middle, and on either side of that a high one and a low one by the corner. Six on the floor, two on
 // the halfway line and one in front of each corner boost, are a quarter bigger and send it up to just below the ceiling.
 constexpr float BUMPER_R = 230, BUMPER_RIM = 1.13f, BUMPER_RISE = 22, LIFT_SIZE = 1.25f, LIFT_RISE = 6;  // the rim is a share of the radius
 constexpr float BUMPER_BOOST = 1.8f, BALL_TOP = 6000, BALL_R = 91.25f;
@@ -19,7 +19,7 @@ inline V3 bumperPos(int i) {
         const float* at = L[(i - WALL_BUMPERS) / 2];
         return {i & 1 ? at[0] : -at[0], at[1], 0};
     }
-    constexpr float W[7][2] = {{-5100, 500}, {-3300, 950}, {-1500, 500}, {0, 1950}, {1500, 500}, {3300, 950}, {5100, 500}};
+    constexpr float W[5][2] = {{-5100, 500}, {-3300, 950}, {0, 1950}, {3300, 950}, {5100, 500}};
     const float *at = W[i / 2], x = field::halfWidth(at[0]);
     return {i & 1 ? x : -x, at[0], at[1]};
 }

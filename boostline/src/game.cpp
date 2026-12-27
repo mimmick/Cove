@@ -907,7 +907,7 @@ void Game::nameplates(const Snapshot& s, const Player& p) {
         gfx::text(x - size * .1f, top + size * .08f, size, rgba(driver(i) >= 0 ? PLAYER_COLOR[driver(i)] : C_WHITE, a), names[i], 1);
         if (i != p.car && c.team == s.cars[p.car].team) {  // how much boost a team-mate has: a small bar, and the number
             const float bx = x + w / 2 + size * .15f, bw = size * 2.1f, full = clampf(c.boost / MAX_BOOST, 0, 1);
-            const uint32_t col = c.boost > 33 ? C_YELLOW : 0xff5a3c;
+            const uint32_t col = charging(c) ? C_CHARGE : c.boost > 33 ? C_YELLOW : 0xff5a3c;
             char n[8];
             snprintf(n, sizeof n, "%d", int(c.boost));
             gfx::rect(bx, top, bw, h, rgba(C_INK, a * 190 / 255), -size * .22f);
@@ -945,13 +945,17 @@ void Game::hud(const Snapshot& s, const Player& p) {
     float b = me.boost / MAX_BOOST;
     gfx::arc(cx, cy, 0, 58, a0, a0 + 2 * float(M_PI), rgba(C_INK, 120));  // so that the number stands out from light walls
     gfx::arc(cx, cy, 58, 84, a0, a1, rgba(C_INK, 215));
-    const bool blink = fmodf(time * 6, 1) < .5f, off = me.reboot > 0;
+    const bool blink = fmodf(time * 6, 1) < .5f, off = me.reboot > 0, fills = !off && charging(me);
     if (off) b = 1 - me.reboot / arcade::REBOOT;  // the gauge shows how far the reboot has come
-    gfx::arc(cx, cy, 86, 89, a0, a1, rgba(me.overload || off ? C_FAULT : NEON[me.team]));
-    if (b > .005f) gfx::arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), off ? rgba(0x8f8ab8) : me.overload ? rgba(blink ? C_FAULT : C_YELLOW) : me.boost > 33 ? rgba(C_YELLOW) : rgba(0xff5a3c));
+    gfx::arc(cx, cy, 86, 89, a0, a1, rgba(me.overload || off ? C_FAULT : fills ? C_CHARGE : NEON[me.team]));
+    if (b > .005f) gfx::arc(cx, cy, 62, 80, a0, lerpf(a0, a1, b), off ? rgba(0x8f8ab8) : me.overload ? rgba(blink ? C_FAULT : C_YELLOW) : fills ? rgba(C_CHARGE) : me.boost > 33 ? rgba(C_YELLOW) : rgba(0xff5a3c));
+    if (fills) {  // a light that runs from what is there to the end, over and over
+        const float from = lerpf(a0, a1, b), t0 = fmodf(time * .9f, 1), at = lerpf(from, a1, t0);
+        gfx::arc(cx, cy, 62, 80, at, fminf(at + .22f, a1), rgba(C_CHARGE, int(190 * (1 - t0))));
+    }
     if (off) snprintf(t, sizeof t, "%.1f", me.reboot); else snprintf(t, sizeof t, "%d", int(me.boost + .5f));
     gfx::text(cx - 2, cy - 30, 54, rgba(off ? 0xc9c4ec : C_WHITE), t, 1);
-    gfx::text(cx - 2, cy + 26, 20, me.overload || off ? rgba(C_FAULT, blink ? 255 : 150) : rgba(me.keeper ? C_KEEP : C_YELLOW), off ? "REBOOT" : me.overload ? "OVERLOAD" : me.keeper ? "KEEPER" : "BOOST", 1);
+    gfx::text(cx - 2, cy + 26, 20, me.overload || off ? rgba(C_FAULT, blink ? 255 : 150) : rgba(me.keeper ? C_KEEP : fills ? C_CHARGE : C_YELLOW), off ? "REBOOT" : me.overload ? "OVERLOAD" : me.keeper ? "KEEPER" : fills ? "CHARGING" : "BOOST", 1);
     if (me.supersonic) gfx::text(cx - 2, cy + 58, 22, rgba(C_WHITE), "SUPERSONIC", 1);
     gfx::rect(52, H - 80, 134, 32, rgba(C_INK, 215), -8);
     gfx::text(116, H - 77, 24, p.ballCam ? rgba(C_YELLOW) : rgba(0xa9a5cc), p.ballCam ? "BALL CAM" : "CAR CAM", 1);

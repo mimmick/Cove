@@ -1343,6 +1343,12 @@ void carEffects(const CarView& c, const Flash& f, const Camera& cam, float time,
         for (float k : {1.f, .7f}) band(o, c.rot.f * (70 + 150 * go * k), c.rot.r * (56 + 130 * go * k), .9f, 1, 20, rgba(f.color, int(230 * f.t)));
     }
     if (far > 6000) return;
+    if (charging(c)) {  // green light climbs from the ground over the car, one hoop after the other
+        for (int k = 0; k < 2; k++) {
+            const float t = fmodf(time * .8f + k * .5f, 1), w = 1 - .35f * t;
+            band(c.pos + c.rot.u * (62 * t - 14), c.rot.f * (96 * w), c.rot.r * (72 * w), .93f, 1, 18, rgba(C_CHARGE, int(230 * sinf(t * float(M_PI)))));
+        }
+    }
     if (c.keeper && own) {  // your own car: only rings on the ground and a faint shine, so that you see the play
         const V3 n = c.rot.u, low = c.pos - n * 14;
         glow(low, c.rot.f * 210, c.rot.r * 180, 16, C_KEEP, 100);
@@ -1871,7 +1877,7 @@ void gfx::scene(const Scene& sc) {
         if (!s.cars[i].demoed) {
             const CarView& c = s.cars[i];
             const float near = 1 - c.pos.z / 140;  // light from under the car, on the floor
-            if (near > 0 && fabsf(c.pos.y) < field::Y - 90) glow({c.pos.x, c.pos.y, 0}, flat(c.rot.f * 130), flat(c.rot.r * 108), 12, NEON[c.team], int(235 * near));
+            if (near > 0 && fabsf(c.pos.y) < field::Y - 90) glow({c.pos.x, c.pos.y, 0}, flat(c.rot.f * 130), flat(c.rot.r * 108), 12, charging(c) ? C_CHARGE : NEON[c.team], int(235 * near));
             shadow(c.pos, c.rot.f * 74, c.rot.r * 54);
         }
     if (!sc.ballHidden) {
