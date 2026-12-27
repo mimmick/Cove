@@ -397,11 +397,53 @@ static struct Test {
             press(SDL_GAMEPAD_BUTTON_START, true);
         }
         if (when(7, 24.2f)) press(SDL_GAMEPAD_BUTTON_START, false);
-        if (when(8, 25)) { check(game.screen == SC_PAUSE, "Start pauses"); shot("5-pause"); fullscreen(); }
-        if (when(9, 27)) { check(full == bool(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN), "full screen"); shot("6-full"); fullscreen(); }
-        if (when(10, 28)) { check(!glGetError(), "no error from the graphics"); fprintf(report, "%s\n", ok ? "PASSED" : "FAILED"); fclose(report); closing = true; }
+        if (when(8, 25)) {
+            check(game.screen == SC_PAUSE, "Start pauses");
+            shot("5-pause");
+            fullscreen();
+        }
+        if (when(9, 27)) {
+            check(full == bool(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN), "full screen");
+            shot("6-full");
+            fullscreen();
+            game.autopilot = false;
+            game.mode = M_MENU;
+            game.screen = SC_NONE;
+#ifdef BOOSTLINE
+            game.start(M_FREE);
+#else
+            game.start(M_TRIAL, 0);
+#endif
+            key(true);
+        }
+        if (when(10, 40)) {
+            shot("7-keyboard");
+            fprintf(report, "speed with W held: %.0f\n", fastest);
+            check(fastest > 700, "W on the keyboard drives");
+            key(false);
+            check(!glGetError(), "no error from the graphics");
+            fprintf(report, "%s\n", ok ? "PASSED" : "FAILED");
+            fclose(report);
+            closing = true;
+        }
+        if (step == 10) {
+#ifdef BOOSTLINE
+            fastest = fmaxf(fastest, len(game.now().cars[0].vel));
+#else
+            fastest = fmaxf(fastest, len(game.now().kart[0].vel));
+#endif
+        }
+    }
+    void key(bool down) {
+        SDL_Event e{};
+        e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        e.key.timestamp = SDL_GetTicksNS();
+        e.key.scancode = SDL_SCANCODE_W;
+        e.key.down = down;
+        SDL_PushEvent(&e);
     }
     int64_t mark = 0;
+    float fastest = 0;
 } test;
 
 int main(int argc, char** argv) {

@@ -9,6 +9,14 @@ function Play($exe, $name) {
     Get-Content "$dir\log.txt", "$dir\report.txt"
     if (-not (Select-String -Quiet '^PASSED' "$dir\report.txt")) { throw "$name failed, exit code $($p.ExitCode)" }
     Add-Type -AssemblyName System.Drawing
+    # All of them on one small sheet, which goes into the log as text, for whoever can read the log but not download the files
+    $all = @(Get-ChildItem "$dir\*.bmp")
+    $sheet = New-Object Drawing.Bitmap 1280, (360 * [Math]::Ceiling($all.Count / 2))
+    $g = [Drawing.Graphics]::FromImage($sheet)
+    for ($i = 0; $i -lt $all.Count; $i++) { $b = [Drawing.Image]::FromFile($all[$i]); $g.DrawImage($b, 640 * ($i % 2), 360 * [Math]::Floor($i / 2), 640, 360); $b.Dispose() }
+    $m = New-Object IO.MemoryStream
+    $sheet.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg)
+    "SHEET " + (([Convert]::ToBase64String($m.ToArray()) -split '(.{4000})' | Where-Object { $_ }) -join "`nSHEET ")
     Get-ChildItem "$dir\*.bmp" | ForEach-Object { $i = [Drawing.Image]::FromFile($_); $i.Save($_.FullName -replace 'bmp$', 'png'); $i.Dispose(); Remove-Item $_ }
 }
 $setup = (Get-Item "out\$Game-Windows-*-x64-setup.exe").FullName
