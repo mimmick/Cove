@@ -2,6 +2,7 @@
 // One device hosts and the others join it. There is no server, and nothing leaves the network at home. It is the same on Android,
 // Windows and Linux: what goes over the wire is written byte by byte, so any of them can play with any other.
 #pragma once
+#include "far.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -11,6 +12,7 @@ namespace lan {
 constexpr uint16_t PORT = 27815;     // a host takes the first free one of these
 constexpr int PORTS = 3;
 constexpr int PACKET = 1400;         // the most bytes in one: what every network carries in one piece
+constexpr int FARTHEST = 1200;        // and across the internet, where some connections carry less
 constexpr int MACHINES = 8, SEATS = 10, LOCALS = 4, NAME = 20, RULES = 240;
 
 // Reads or writes, with the same code for both. Reading past the end, or anything that is not a number, turns ok off and gives zeros
@@ -104,10 +106,14 @@ public:
     void leave(Farewell why = NONE);               // tells the others
     void update(int64_t now, bool playing);        // on every frame, before the ticks
     // Packets of the game's own: the host's go to one guest, a guest's to the host. Write into body(), then ship()
-    Wire body() { return Wire(out + HEAD, PACKET - HEAD, false); }
+    Wire body() { return Wire(out + HEAD, (far.links() ? FARTHEST : PACKET) - HEAD, false); }
     void ship(const Wire& w, int machine = 0);
     void (*packet)(void* me, int machine, Wire& w) = nullptr;
     void* me = nullptr;
+
+    Far far;                                       // the way to other homes
+    void openFar() { if (role == HOST) far.open(kind, proto); }          // a host lets others in from there as well
+    void joinFar(const char* code) { if (role == LOOKING) far.join(code, kind, proto); }  // and goes on to join() by itself
 
     Role role = OFF;
     Farewell why = NONE;                           // it is over
@@ -144,6 +150,7 @@ private:
     uint8_t out[PACKET], buf[PACKET + 1];
     Wire head(Type t);
     void post(const Wire& w, Address to);
+    void put(const void* b, int n, Address to) { if (to.ip == FAR) far.send(b, n, to.port); else sock.send(b, n, to); }
     void take(int n, Address from);
     void ask();
     void say(int m);

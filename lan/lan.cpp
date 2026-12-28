@@ -99,7 +99,7 @@ void Socket::send(const void* b, int n, Address to) {
 #endif
 }
 
-// Only addresses that belong to a home: no packet of this ever goes out to the internet
+// Only addresses that belong to a home. What goes to other homes goes through Far, and only to those who have typed in the code
 static bool atHome(uint32_t ip) {
     return ip >> 24 == 10 || ip >> 20 == 0xac1 || ip >> 16 == 0xc0a8 || ip >> 16 == 0xa9fe || ip >> 24 == 127;
 }
@@ -144,7 +144,7 @@ Wire Session::head(Type t) {
 void Session::post(const Wire& w, Address to) {
     if (!w.ok) return;
     sent += uint64_t(w.size());
-    if (!bad.delay && !bad.jitter && bad.loss <= 0) { sock.send(w.start, w.size(), to); return; }
+    if (!bad.delay && !bad.jitter && bad.loss <= 0) { put(w.start, w.size(), to); return; }
     static std::minstd_rand r(1);
     if (r() % 10000 < unsigned(bad.loss * 10000)) return;
     constexpr int MOST = 512;
@@ -158,7 +158,7 @@ void Session::post(const Wire& w, Address to) {
 }
 void Session::flush() {
     for (int i = 0; i < numLate;)
-        if (late[i].due <= clock) { sock.send(late[i].b, late[i].n, late[i].at); late[i] = late[--numLate]; } else i++;
+        if (late[i].due <= clock) { put(late[i].b, late[i].n, late[i].at); late[i] = late[--numLate]; } else i++;
 }
 void Session::ship(const Wire& w, int m) {
     if (!w.ok || !active() || (role == HOST && !machine[m].on)) return;
@@ -211,6 +211,7 @@ void Session::leave(Farewell reason) {
             for (int m = role == HOST; m < MACHINES; m++) if (role == HOST ? machine[m].on : m == 0) bye(machine[m].at, BYE, HOST_LEFT);
     }
     sock.close();
+    far.stop();
     for (Machine& m : machine) m = Machine();
     numLate = 0;
     role = OFF;
@@ -247,6 +248,15 @@ void Session::update(int64_t now, bool playing) {
         if (n >= HEAD && n <= PACKET && atHome(from.ip)) take(n, from);
         if (role == OFF) return;
     }
+    far.update(now, playing);
+    for (int i = 0; i < 400; i++) {
+        from.ip = FAR;
+        const int n = far.receive(buf, sizeof buf, from.port);
+        if (n < 0) break;
+        if (n >= HEAD && n <= PACKET) take(n, from);
+        if (role == OFF) return;
+    }
+    if (role == LOOKING && far.state == Far::LINKED) { join({FAR, 1}); return; }
     if (role == LOOKING) {
         if (now >= nextAsk) { nextAsk = now + SEC / 2; ask(); }
         if (!numFound && asked > 4 && !loopback) {

@@ -14,6 +14,7 @@ struct Android {
     bool failed() { if (!env->ExceptionCheck()) return false; env->ExceptionClear(); return true; }
     // Once, on the thread that will ask later
     void init(ANativeActivity* a) {
+        web::vm = a->vm;
         if (a->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) { env = nullptr; return; }
         if (env->PushLocalFrame(24)) { failed(); env = nullptr; return; }
         jclass context = env->FindClass("android/content/Context"), settings = env->FindClass("android/provider/Settings$Global");
