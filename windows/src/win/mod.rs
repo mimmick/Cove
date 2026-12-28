@@ -1,5 +1,6 @@
 pub mod art;
 pub mod apps;
+mod cursor;
 pub mod home;
 pub mod link;
 pub mod net;

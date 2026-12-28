@@ -73,6 +73,7 @@ struct State {
     began: Option<Instant>,
 }
 struct Player {
+    cursor: RefCell<super::cursor::Cursor>,
     window: HWND,
     page: View,
     bar: View,
@@ -93,6 +94,7 @@ fn later(job: impl FnOnce(&Rc<Player>) + Send + 'static) {
 
 impl Player {
     fn layout(&self) {
+        self.cursor.borrow().hide();
         let r = window::size(self.window);
         let (hidden, panel) = { let s = self.s.borrow(); (s.video_full || window::is_full() && s.panel == 0.0, s.panel) };
         let scale = window::scale(self.window);
@@ -454,15 +456,18 @@ impl Player {
         use gilrs::Button::*;
         use pad::Press::*;
         let (panel, full) = { let s = self.s.borrow(); (s.panel > 0.0, s.video_full) };
+        if press == Gone || !window::in_front() || panel {
+            self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(false),true);
+            if press == Gone || !window::in_front() { return; }
+        }
         if panel {
             let k = match press { Arrow(k) => k, Down(South) => 23, Down(East) | Down(Start) => 4, _ => return };
             self.bar.run(&format!("key({k},{sony})"));
             return;
         }
         match press {
-            Down(South) => pad::click(true),
-            Up(South) => pad::click(false),
-            Gone => {}
+            Motion(x,y,w) => self.cursor.borrow_mut().input(&self.page,&self.bar,x,y,w,None,false),
+            Down(South) | Up(South) => self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(press == Down(South)),false),
             Down(East) if full => self.page.run("document.exitFullscreen()"),
             Down(East) => unsafe { let _ = self.page.web.GoBack(); },
             Down(West) if full => { self.media("toggle", 0); }
@@ -504,6 +509,7 @@ impl window::Events for Events {
         if on {
             if a.s.borrow().panel > 0.0 { a.bar.focus() } else { a.page.focus() }
         } else {
+            a.pad(pad::Press::Gone,false);
             a.report(false);
         }
     }
@@ -727,7 +733,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, hwnd, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

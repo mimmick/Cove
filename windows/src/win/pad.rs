@@ -1,16 +1,13 @@
-//! Game controllers. Over a web page they move the real mouse pointer, and in Cove's own screens they act as arrows.
+//! Game controllers. Over a web page they move the Player cursor, and in Cove's own screens they act as arrows.
 use super::window::in_front;
 use gilrs::{Axis, Button, Event, EventType, GilrsBuilder};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::POINT;
-use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SetCursorPos};
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Press {
     /// 19 up, 20 down, 21 left, 22 right, as in the shared pages.
     Arrow(i32),
+    Motion(i32, i32, i32),
     Down(Button),
     Up(Button),
     /// Every held button is let go: the window lost the person's attention or the controller went away.
@@ -41,14 +38,6 @@ fn curve(v: f32) -> f32 {
     let a = ((v.abs() - 0.18) / 0.82).clamp(0.0, 1.0);
     (a * (0.2 + 0.8 * a)).copysign(v)
 }
-fn mouse(flags: MOUSE_EVENT_FLAGS, amount: i32) {
-    let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dwFlags: flags, mouseData: amount as u32, ..Default::default() } } };
-    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
-}
-pub fn click(down: bool) {
-    mouse(if down { MOUSEEVENTF_LEFTDOWN } else { MOUSEEVENTF_LEFTUP }, 0);
-}
-
 /// Runs on a thread of its own until the app closes. The second value says whether it is a PlayStation controller.
 pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
     std::thread::spawn(move || {
@@ -111,25 +100,17 @@ pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
                 // The D-pad starts slowly, so single taps can reach small links.
                 speed = if hat == 0 { 0.0 } else { (speed + passed * 1.6).min(0.9) };
                 let (dx, dy) = (curve(x) + hx * speed, curve(y) + hy * speed);
-                if dx != 0.0 || dy != 0.0 {
-                    let mut p = POINT::default();
-                    unsafe {
-                        if GetCursorPos(&mut p).is_ok() {
-                            let far = 1500.0 * passed * super::window::scale(super::window::main_window()) as f32;
-                            rest_x += dx * far;
-                            rest_y -= dy * far;
-                            let (mx, my) = (rest_x.trunc(), rest_y.trunc());
-                            rest_x -= mx;
-                            rest_y -= my;
-                            let _ = SetCursorPos(p.x + mx as i32, p.y + my as i32);
-                        }
-                    }
-                }
+                let far = 1500.0 * passed * super::window::scale(super::window::main_window()) as f32;
+                rest_x += dx * far;
+                rest_y -= dy * far;
+                let (mx,my) = (rest_x.trunc(),rest_y.trunc());
+                rest_x -= mx;
+                rest_y -= my;
                 wheel += curve(pad.value(Axis::RightStickY)) * passed * 2400.0;
-                if wheel.abs() >= 20.0 {
-                    mouse(MOUSEEVENTF_WHEEL, wheel as i32);
-                    wheel = 0.0;
-                }
+                let scroll = if wheel.abs() >= 20.0 { wheel as i32 } else { 0 };
+                wheel -= scroll as f32;
+                if mx != 0.0 || my != 0.0 { heard(Press::Motion(mx as i32,my as i32,0), sony); }
+                if scroll != 0 { heard(Press::Motion(0,0,scroll), sony); }
                 continue;
             }
             let next = if hat != 0 { hat } else { direction(x, y, arrow) };
