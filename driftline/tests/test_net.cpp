@@ -328,7 +328,7 @@ static void duel(const char* what, Odds o, int guestEvery, int track) {
             static int laps = 0, got = 0, hit = 0, used = 0, start = 0; static float jump = 0;
             each = [] {
                 drive(0, 100);
-                for (int k = 0; k < g.ev.n; k++) { const Fx& f = g.ev.fx[k]; if (f.car != 1) continue; laps += f.kind == FX_LAP || f.kind == FX_LAST || f.kind == FX_FINISH; got += f.kind == FX_GOT; used += f.kind == FX_USE; hit += f.kind == FX_HIT; start += f.kind == FX_START; }
+                for (int k = 0; k < g.ev.n && every <= 2; k++) { const Fx& f = g.ev.fx[k]; if (f.car != 1) continue; laps += f.kind == FX_LAP || f.kind == FX_LAST || f.kind == FX_FINISH; got += f.kind == FX_GOT; used += f.kind == FX_USE; hit += f.kind == FX_HIT; start += f.kind == FX_START; }
                 g.ev.n = 0;
                 if (every > 2) {  // two ticks to a frame, and only the events of the second are left to see here: go by what it leads to
                     static int lap = 0, item = IT_NONE;
@@ -340,7 +340,12 @@ static void duel(const char* what, Odds o, int guestEvery, int track) {
                 if (g.phase == P_RACE && g.cur.kart[1].gone <= 0 && g.prev.kart[1].gone <= 0 && len(g.cur.kart[1].pos - g.prev.kart[1].pos) > 110) jump++;
             };
             if (shots) { until([] { return g.race.clock > 14; }, 40); shot("guest-play"); }
-            until([] { return shared->flag[0] >= 2; }, 480);
+            until([] { return g.screen == SC_RESULT; }, 480);
+            each = nullptr;
+            input.push({now, uint16_t(AXIS_FLAG | AX_LX), true, 1, 100}); run(1.2f);
+            press(key::BTN_A);
+            check(g.net.on && g.sel == 0, "%s: a stick and a button still held after the end choose nothing", what);
+            until([] { return shared->flag[0] >= 2; }, 9);
             letGo();
             int same = 0;
             for (int c = 0; c < MAX_CARS; c++) same += shared->score[0][c] == g.race.order[c] * 1000000 + int(g.race.racer[g.race.order[c]].time * 100);

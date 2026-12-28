@@ -247,6 +247,8 @@ private:
     Screen stack[6];
     int depth = 0, sel = 0, selOf[24] = {}, bindSlot = 0, scroll = 0;
     int navX = 0, navY = 0;
+    float deaf = 0;                   // seconds in which the page after a match between devices ignores every press
+    bool held = false;                // and whether a stick is still held from it, which moves nothing until it is let go
     float navTime = 0, waitBind = 0, enter = 0, bump = 0;  // enter and bump are menu motion, fading to 0
     bool settingsDirty = false;
     int menuBy = 0;              // the player who pressed last in a menu

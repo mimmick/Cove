@@ -143,6 +143,8 @@ void Game::open(Screen s) {
     sel = scroll = bindSlot = 0;
     waitBind = 0;
     enter = 1;
+    deaf = net.on && s == SC_RESULT ? .8f : 0;
+    held = deaf > 0;
 }
 void Game::back() {
     if (settingsDirty) { cfg.save(); settingsDirty = false; }
@@ -248,6 +250,7 @@ void Game::menuKey(const InputEvent& press) {
     if (menuBy >= numPlayers) menuBy = 0;
     if (gone && numPlayers == 1) gone = false;
     if ((screen == SC_JOIN || screen == SC_LOBBY) && joinKey(e)) return;
+    if (deaf > 0) return;
     if (e.code >= DPAD_UP && e.code <= DPAD_RIGHT) {  // move on the press itself, so a quick tap is never missed
         navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
         navY = (e.code == DPAD_DOWN) - (e.code == DPAD_UP);
@@ -524,6 +527,9 @@ void Game::menuTick() {
         navTime = .4f;
         return;
     }
+    deaf = fmaxf(0, deaf - TICK_DT);
+    held &= deaf > 0 || x || y;
+    if (held) { navX = x; navY = y; return; }
     if (x != navX || y != navY) {
         navX = x; navY = y;
         navTime = .26f;

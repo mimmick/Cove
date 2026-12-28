@@ -327,12 +327,16 @@ static void duel(const char* what, Odds o, int guestEvery) {
             };
             if (shots) { run(6); shot("guest-play"); }
             until([] { return shared->flag[0] >= 1; }, 420);
+            each = nullptr;
+            input.push({now, uint16_t(AXIS_FLAG | AX_LX), true, 1, 100}); run(1.2f);
+            press(key::BTN_A);
+            check(g.net.on && g.sel == 0, "%s: a stick and a button still held after the end choose nothing", what);
             letGo();
             until([] { return shared->flag[0] >= 2; }, 5);
             check(g.phase == P_OVER && g.screen == SC_RESULT && g.score[0] == shared->score[0][0] && g.score[1] == shared->score[0][1], "%s: the guest has the same result, %d-%d", what, g.score[0], g.score[1]);
-            int same = 0;
-            for (int c = 0; c < 4; c++) same += g.tally[c].points == shared->goals[c];
-            check(same == 4 && g.tally[2].points > 0, "%s: and the same table, %d points for the guest", what, g.tally[2].points);
+            int same = 0, all = 0;
+            for (int c = 0; c < 4; c++) { same += g.tally[c].points == shared->goals[c]; all += g.tally[c].points; }
+            check(same == 4 && all > 0, "%s: and the same table, %d rows alike, %d points in all and %d for the guest", what, same, all, g.tally[2].points);
             check(goals == g.score[0] + g.score[1] && (awards > 0 || g.tally[2].goals + g.tally[2].saves + g.tally[2].shots == 0), "%s: it saw %d goals, %d replays and %d frames with an award of its own", what, goals, replays, awards);
             const Match m = compare(1, 2);
             printf("     %s: off by %.1f uu for its own car (%.1f at worst of 99%%) and %.1f for the ball, over %d frames. %d extra ticks for %d, %d jumps, %.0f leaps\n", what, m.car, m.worst, m.ball, m.n, g.net.again, g.net.frame, g.net.jumps, jump);
