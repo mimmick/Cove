@@ -106,6 +106,17 @@ static void physicsAlone() {
         for (int i = 0; i < MAX_SHOTS; i++) { loose += r.shots[i].kind != IT_NONE; if (q.shots[i].kind != r.shots[i].kind) same = -99; }
         rest = fmaxf(rest, float(out.size()));
         check(out.ok && inw.ok && inw.p == inw.end && same == MAX_CARS, "track %d: places, items and %d loose things arrive, in %d bytes", id, loose, out.size());
+        // All of them cross the line on one tick, the last of them first
+        r.start(MAX_CARS, body, slot, human, id % 3, 1, false, 5 + id);
+        r.clock = 60;
+        for (int i = 0; i < MAX_CARS; i++) { r.racer[i].lap = LAPS; physics::kart(i).progress = r.track.length * LAPS + float(i); }
+        KartInput none[MAX_CARS];
+        RaceEvents e;
+        r.tick(none, e);
+        uint32_t seen = 0, there = 0;
+        int done = 0;
+        for (int i = 0; i < MAX_CARS; i++) { seen |= 1u << r.racer[i].place; there |= 1u << r.order[i]; done += r.racer[i].done; }
+        check(seen == 0xffff && there == 0xffff && done > 1, "track %d: %d finish at once, and each has a place of their own", id, done);
     }
     std::sort(again.begin(), again.end());
     std::sort(sent.begin(), sent.end());
@@ -410,6 +421,7 @@ static void party() {
             hurry();
             check(until([] { return g.phase == P_OVER; }, 200), "party: the last race ends");
             run(1.5f);
+            letGo();  // a button that is still down from the race can't be pressed
             press(key::BTN_A);
             check(g.screen == SC_PODIUM && until([] { return shared->screen[3] == SC_PODIUM; }, 2), "party: the podium, on every device");
             run(1);

@@ -960,8 +960,14 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             if (lap > LAPS) {
                 r.lap = LAPS;
                 r.time = clock;
-                places();  // before it counts as done, so that it takes the place it is in
+                // The first place that is left. Not the one it is in: somebody ahead of it who crosses the line on this
+                // same tick, or is in the air behind it, isn't counted yet, and two would end up with one place
+                int fixed = 0;
+                for (int j = 0; j < cars; j++) fixed += racer[j].done;
+                r.place = uint8_t(fixed);
+                order[fixed] = i;
                 r.done = true;
+                places();
                 r.item = r.spare = IT_NONE; r.count = r.spares = 0; r.roll = 0;
                 ev.add(FX_FINISH, i, k.pos);
             } else if (lap > 1) ev.add(lap == LAPS ? FX_LAST : FX_LAP, i, k.pos);
