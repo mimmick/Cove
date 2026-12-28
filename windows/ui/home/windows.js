@@ -21,7 +21,9 @@ const Win=(()=>{
    panel.append(i)
   }
   s.rows=el(panel,'rows');
-  s.items.forEach(([label],n)=>{const r=el(s.rows,'choice',label);r.onmouseenter=()=>{s.at=n;mark()};r.onclick=e=>{e.stopPropagation();s.at=n;pick()}});
+  s.items.forEach(([label,,src],n)=>{const r=el(s.rows,'choice',label);
+   if(src){const img=document.createElement('img');img.src=src;img.alt='';img.className='artPreview';r.prepend(img)}
+   r.onmouseenter=()=>{s.at=n;mark()};r.onclick=e=>{e.stopPropagation();s.at=n;pick()}});
   mark();if(s.field){s.field.focus();s.field.select();s.rows.querySelector('.active')?.classList.remove('active')}
  }
  function mark(){
@@ -71,18 +73,40 @@ const Win=(()=>{
  const g={mode:0,idle:3,speed:2,clock:0,date:true,units:1,city:'',lat:0,lon:0,credit:true,fit:false,album:'',names:false,...JSON.parse(localStorage.getItem('gallery')||'{}')};
  const keep=()=>localStorage.setItem('gallery',JSON.stringify(g));
  let last=Date.now(),told=0,pointer=0;
+ let ticket=0;
+ function editArt(a,back){
+  const key=ask('gridKey');
+  const lookup=()=>{
+   const request=++ticket;
+   if(!ask('gridArt',a.id,'preview',request)){toast('Add your SteamGridDB key first.');return}
+   menu(a.name,[['Cancel',back]],{back,request,tile:a,text:'Loading SteamGridDB previews…'})
+  };
+  menu(a.name,[
+   key?['Preview SteamGridDB artwork',lookup]:['Set up SteamGridDB',tileArt],
+   ['Restore original artwork',()=>{if(ask('gridArt',a.id,'reset'))toast('Restoring original artwork…');back?.()}],
+   ['Back',back]
+  ],{back,text:'Search by Steam ID or exact app name. Restoring the original also stops automatic artwork changes for this tile.'})
+ }
+ function preview(request,images,error){
+  if(sheet?.request!==request)return;
+  const {tile:a,back}=sheet;
+  const again=()=>editArt(a,back);
+  const choices=images.map((src,i)=>['Use picture '+(i+1),()=>{
+   if(ask('gridArt',a.id,'select',request,i)){toast('Artwork saved.');back?.()}
+   else toast('Could not save artwork. Reopen the picker.')
+  },src]);
+  menu(a.name,[...choices,['Back',again]],{back:again,text:error||'Select a preview to apply it to this tile.'})
+ }
  function tileArt(){
-  const on=ask('steamArt'),key=ask('gridKey');
-  const select=()=>menu('Choose a tile',[...apps.filter(a=>!a.site&&!a.get).sort(byName).map(a=>[a.name,()=>{
-   const pick=n=>{if(ask('gridArt',a.id,n))toast(n==='reset'?'Restoring local artwork…':'Looking for artwork…');else toast('Add your SteamGridDB key first.')};
-   menu(a.name,[...(key?[0,1,2].map(n=>['Use picture '+(n+1),()=>pick(n)]):[]),['Reset picture',()=>pick('reset')],['Back',select]],{back:select,text:'Choosing a picture sends this Steam ID or app name to SteamGridDB. Name searches require one exact match.'})
-  }]),['Back',tileArt]],{back:tileArt});
+  const on=ask('steamArt'),key=ask('gridKey'),auto=ask('gridAuto');
+  const select=()=>menu('Choose a tile',[...apps.filter(a=>!a.site&&!a.get).sort(byName).map(a=>[a.name,()=>editArt(a,select)]),['Back',tileArt]],{back:tileArt});
   menu('Tile artwork',[
    ['Steam downloads · '+(on?'On':'Off'),()=>{ask('steamArt',!on);tileArt()}],
    [key?'Replace SteamGridDB key':'Add SteamGridDB key',()=>show({title:'SteamGridDB personal key',input:{secret:true,cap:128,need:true},items:[['Save',v=>{if(!ask('gridKey',v))toast('Could not save the key.');tileArt()}],['Cancel',tileArt]]})],
+   ...(key?[['Other stores · '+(auto?'On':'Off'),()=>{ask('gridAuto',!auto);tileArt()}]]:[]),
    ...(key?[['Remove SteamGridDB key',()=>{if(!ask('gridKey',''))toast('Could not remove the key.');tileArt()}]]:[]),
    ['Choose or reset a picture',select],['Done']
-  ],{text:'Steam can look up missing game art by ID. SteamGridDB is optional and only searches when you choose a picture. Its key is saved in Windows Credential Locker.'})
+  ],{text:'Steam can look up missing game art by ID. Other stores sends game names to SteamGridDB for missing or non-wide artwork. Turn it on to use exact matches automatically. Its key is saved in Windows Credential Locker.'})
  }
  function used(){last=Date.now();if(last-told>500){told=last;ask('touched')}}
  for(const type of ['keydown','pointerdown','wheel','pointermove'])addEventListener(type,e=>{
@@ -234,7 +258,7 @@ const Win=(()=>{
   '@check':()=>{toast('Checking for updates…');ask('check',false)},'@channel':()=>channel(false),'@browserChannel':()=>channel(true),'@auto':()=>flip('auto'),'@mute':()=>flip('mute'),
   '@store':streaming,'@about':()=>menu('Privacy and notices',[['Close']],{text:ask('about'),long:true})};
  openItem=()=>{const f=own[items[pos]?.id];if(f)f();else openPage()};
- return {input,gallery,saver:startSaver,leave,service,pin,source,get,getPlayer,updates,progress,startup,albums,used}
+ return {editArt,preview,input,gallery,saver:startSaver,leave,service,pin,source,get,getPlayer,updates,progress,startup,albums,used}
 })();
 // The shared page inserts Continue watching independently. Preserve every
 // existing saved position, including positions the user chose before upgrading.
@@ -272,7 +296,7 @@ const libraryTiles=(()=>{
  function choices(a){
   const id=a.id;
   if(hidden.has(id))return [['Unhide app',()=>{hidden.delete(id);persist()}]];
-  const rows=[];
+  const rows=a.site?[]:[['Edit artwork',()=>Win.editArt(a)]];
   if(home(a)){
    rows.push(['Move on Home',()=>{
     tab=0;move=id;backup=order.slice();

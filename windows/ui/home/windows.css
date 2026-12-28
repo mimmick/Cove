@@ -20,3 +20,4 @@ body.winIdle{cursor:none}
  padding:.24vw .72vw;border-radius:1vw;font:600 1.1vw "Segoe UI",sans-serif;
  pointer-events:none
 }
+#winSheet .artPreview{width:17vw;aspect-ratio:16/9;object-fit:cover;border-radius:.4vw;vertical-align:middle;margin-right:1.5vw}

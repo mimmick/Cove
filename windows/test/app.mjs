@@ -9,7 +9,7 @@ import path from 'node:path';
 const [bin,shots]=process.argv.slice(2).map(p=>path.resolve(p));
 const data=fs.mkdtempSync(path.join(os.tmpdir(),'cove-test-'));
 fs.mkdirSync(shots,{recursive:true});
-const env={...process.env,COVE_TEST:'1',COVE_DATA:data};
+const env={...process.env,COVE_TEST:'1',COVE_TEST_ART:'1',COVE_DATA:data};
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 let failed=0;
 const check=(name,ok,more='')=>{console.log((ok?'ok    ':'FAILED')+' '+name+(more!==''?'  '+more:''));if(!ok)failed++};
@@ -141,6 +141,24 @@ check('Home filters apps and All Apps can hide, restore and pin them',await home
  choose('Unhide app');if(!shown(0))return false;
  choose('Remove from Home');return !shown(0)&&shown(2)
 }));
+// Two bundled banners exercise the real picker without sending CI app names or keys.
+const original=await home.evaluate(()=>{
+ tab=2;side=false;render();pos=items.findIndex(a=>a.id==='tv.cove.player');
+ const icon=items[pos].icon;options();opt=menu.findIndex(m=>m[0]==='Edit artwork');action(23);
+ return icon
+});
+await home.click('text=Preview SteamGridDB artwork');
+check('tile menu displays both candidate images before saving',!!await until(()=>home.evaluate(()=>{
+ const images=[...document.querySelectorAll('.artPreview')];
+ return images.length===2&&images.every(i=>i.naturalWidth===480)
+})));
+const selectedArt=await home.evaluate(()=>document.querySelectorAll('.artPreview')[1].src);
+check('browsing preserves the original artwork',await home.evaluate(()=>appIndex().get('tv.cove.player').icon)===original);
+await home.click('text=Use picture 2');
+check('the selected preview becomes the tile',!!await until(()=>home.evaluate(()=>appIndex().get('tv.cove.player').icon) .then(icon=>icon===selectedArt)));
+await home.evaluate(()=>Win.editArt(appIndex().get('tv.cove.player')));
+await home.click('text=Restore original artwork');
+check('reset restores the original tile',!!await until(async()=>await home.evaluate(()=>appIndex().get('tv.cove.player').icon)===original));
 check('it covers the screen',await home.evaluate(()=>Math.abs(innerWidth-screen.width)<3));
 await home.evaluate(()=>{tab=6;side=false;pos=0;render()});await wait(500);desktop('cove-settings');
 await home.evaluate(()=>{tab=3;side=false;pos=0;render()});await wait(700);desktop('cove-games');

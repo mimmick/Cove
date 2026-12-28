@@ -32,10 +32,15 @@ pub fn apply(tile: &mut Value, art: Value) {
 pub fn cached(tile: &mut Value) {
     let Some(id) = tile["id"].as_str() else {return};
     let read = |kind| young(&file(id,kind),30).and_then(|b| serde_json::from_slice::<Value>(&b).ok());
-    let art = read("chosen").or_else(|| if tile["wide"] != true && id.starts_with("steam:") { read("steam") } else { None });
+    let art=std::fs::read(choice(id)).ok().and_then(|b|serde_json::from_slice(&b).ok())
+        .or_else(||read("chosen")).or_else(|| {
+            if tile["wide"] != true && id.starts_with("steam:") {read("steam")}
+            else if needs_grid(tile) && !file(id,"local").exists(){read("grid")}
+            else {None}
+        });
     if let Some(a) = art { apply(tile,a); }
 }
-pub fn reset(id: &str) { let _ = std::fs::remove_file(file(id,"chosen")); }
+
 
 pub fn background(ids: Vec<u32>, settings: std::sync::Arc<prefs::Prefs>, show: impl Fn(String,Value)+Send+'static) {
     if ids.is_empty() || !settings.flag("tiles.steam",false) || ACTIVE.swap(true,Ordering::AcqRel) { return; }
@@ -66,7 +71,11 @@ pub fn background(ids: Vec<u32>, settings: std::sync::Arc<prefs::Prefs>, show: i
     });
 }
 
+fn sample() -> bool {
+    std::env::var_os("COVE_TEST").is_some() && std::env::var_os("COVE_TEST_ART").is_some()
+}
 pub fn key(change: Option<&str>) -> windows::core::Result<String> {
+    if sample() {return Ok(String::new())}
     let vault = PasswordVault::new()?;
     let resource = HSTRING::from("Cove.Windows.SteamGridDB");
     let user = HSTRING::from("api");
@@ -82,21 +91,93 @@ pub fn key(change: Option<&str>) -> windows::core::Result<String> {
     saved.RetrievePassword()?;
     Ok(saved.Password()?.to_string())
 }
-pub fn choose(id: &str, name: &str, key: &str, index: usize) -> Option<Value> {
-    let api = |path: &str| -> Option<Value> {
-        let r = net::request(&format!("https://www.steamgriddb.com/api/v2/{path}"), &[("Authorization",&format!("Bearer {key}"))],1<<20).ok()?;
-        if r.status!=200 {return None}
-        serde_json::from_slice(&r.body).ok()
+// Keep manual choices outside the disposable download cache.
+fn choice(id: &str) -> std::path::PathBuf {
+    let dir=super::data("Home").join("Artwork");
+    let _=std::fs::create_dir_all(&dir);
+    dir.join(named(id))
+}
+pub fn select(id: &str, tile: &Value) -> bool {
+    let Ok(bytes)=serde_json::to_vec(tile) else {return false};
+    prefs::write(&choice(id),&bytes).is_ok()
+}
+pub fn reset(id: &str) {
+    for path in [choice(id),file(id,"chosen"),file(id,"grid")] { let _=std::fs::remove_file(path); }
+    let _=prefs::write(&file(id,"local"),b"local");
+}
+
+pub fn needs_grid(tile: &Value) -> bool {
+    tile["storeGame"]==true && tile["get"]!=true &&
+        !tile["id"].as_str().unwrap_or("").starts_with("steam:") &&
+        (tile["wide"]!=true || !tile["icon"].is_string())
+}
+fn candidates(id: &str,name: &str,token: &str) -> Result<Vec<String>, &'static str> {
+    let api = |path: &str| -> Result<Value,&'static str> {
+        let r=net::request(&format!("https://www.steamgriddb.com/api/v2/{path}"),
+            &[("Authorization",&format!("Bearer {token}"))],1<<20).map_err(|_|"SteamGridDB is unreachable.")?;
+        match r.status {
+            200 => serde_json::from_slice(&r.body).map_err(|_|"Invalid SteamGridDB response."),
+            401|403 => Err("Check your SteamGridDB key in Tile artwork."),
+            429 => Err("SteamGridDB is busy. Try again later."),
+            404 => Ok(json!({"data":[]})),
+            _ => Err("SteamGridDB could not load artwork."),
+        }
     };
     let target = if let Some(n)=id.strip_prefix("steam:").and_then(|v| v.parse::<u32>().ok()) {
         format!("steam/{n}")
     } else {
         let term: String = url::form_urlencoded::byte_serialize(name.as_bytes()).collect::<String>().replace('+',"%20");
         let results = api(&format!("search/autocomplete/{term}"))?;
-        format!("game/{}",steam::exact_game(&results,name)?)
+        let Some(game)=steam::exact_game(&results,name) else {return Ok(vec![])};
+        format!("game/{game}")
     };
-    let grids = api(&format!("grids/{target}?dimensions=460x215,920x430&nsfw=false&humor=false&types=static"))?;
-    let url = grids["data"].as_array()?.iter().filter(|g| g["nsfw"]!=true && g["humor"]!=true).nth(index)?["url"].as_str()?;
-    let bytes = fetch(url,LIMIT,|h| matches!(h,"cdn2.steamgriddb.com"|"cdn.steamgriddb.com")).ok()?;
-    save(id,"chosen",&bytes)
+    let grids=api(&format!("grids/{target}?dimensions=460x215,920x430&nsfw=false&humor=false&types=static"))?;
+    Ok(grids["data"].as_array().into_iter().flatten()
+        .filter(|g|g["nsfw"]!=true && g["humor"]!=true)
+        .filter_map(|g|g["url"].as_str().map(str::to_owned)).take(6).collect())
+}
+fn grid_bytes(url:&str) -> Option<Vec<u8>> {
+    let bytes=fetch(url,LIMIT,|h|matches!(h,"cdn2.steamgriddb.com"|"cdn.steamgriddb.com")).ok()?;
+    let (w,h)=image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    matches!((w,h),(460,215)|(920,430)).then_some(bytes)
+}
+pub fn previews(id:&str,name:&str,token:&str) -> Result<Vec<Value>, &'static str> {
+    if sample() {
+        return Ok(["banner/Boostline.webp","banner/Driftline.webp"].iter()
+            .filter_map(|p|super::asset(p).and_then(picture)).collect())
+    }
+    let urls=candidates(id,name,token)?;
+    if urls.is_empty(){return Err("No exact match with wide artwork was found.")}
+    let mut tiles=Vec::new();
+    for url in urls {
+        if let Some(tile)=grid_bytes(&url).and_then(|b|picture(&b)){ tiles.push(tile); }
+    }
+    if tiles.is_empty(){Err("The previews could not be downloaded.")}else{Ok(tiles)}
+}
+
+static GRID_ACTIVE:AtomicBool=AtomicBool::new(false);
+pub fn fill(games:Vec<(String,String)>, settings:std::sync::Arc<prefs::Prefs>, show:impl Fn(String,Value)+Send+'static){
+    if games.is_empty() || !settings.flag("tiles.grid",false) || GRID_ACTIVE.swap(true,Ordering::AcqRel){return}
+    std::thread::spawn(move || {
+        if let Ok(token)=key(None){
+            for (id,name) in games {
+                let miss=file(&id,"grid-miss");
+                let retry=file(&id,"grid-retry");
+                if file(&id,"local").exists() || young(&miss,3).is_some() ||
+                    retry.metadata().and_then(|m|m.modified()).ok().and_then(|t|t.elapsed().ok()).is_some_and(|d|d.as_secs()<900){continue}
+                std::thread::sleep(Duration::from_secs(2));
+                if !settings.flag("tiles.grid",false){break}
+                let _=prefs::write(&retry,b"wait");
+                let Ok(urls)=candidates(&id,&name,&token) else {break};
+                if urls.is_empty(){let _=prefs::write(&miss,b"missing");continue}
+                if !settings.flag("tiles.grid",false){break}
+                if let Some(bytes)=urls.iter().find_map(|u|grid_bytes(u)) {
+                    if !file(&id,"local").exists() && !choice(&id).exists() {
+                        if let Some(tile)=save(&id,"grid",&bytes){show(id,tile)}
+                    }
+                }
+            }
+        }
+        GRID_ACTIVE.store(false,Ordering::Release);
+    });
 }

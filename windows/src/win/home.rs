@@ -57,6 +57,7 @@ impl Lane {
 struct State {
     targets: HashMap<String, Target>,
     tiles: Vec<Value>,
+    previews: Option<(String,i64,Vec<Value>)>,
     revision: u64,
     scanning: bool,
     installing: bool,
@@ -269,7 +270,9 @@ impl Home {
                 if a.s.borrow().rescan { a.s.borrow_mut().rescan = false; a.scan(true); return; }
                 let ids = a.s.borrow().tiles.iter().filter(|t| t["wide"] != true)
                     .filter_map(|t| t["id"].as_str()?.strip_prefix("steam:")?.parse().ok()).collect();
-                super::art::background(ids,a.saved.clone(),|id,art| later(move |a| {
+                let games=a.s.borrow().tiles.iter().filter(|t|super::art::needs_grid(t))
+                    .filter_map(|t|Some((t["id"].as_str()?.to_owned(),t["name"].as_str()?.to_owned()))).collect();
+                let display=|id:String,art:Value| later(move |a| {
                     let mut state = a.s.borrow_mut();
                     if let Some(t) = state.tiles.iter_mut().find(|t| t["id"] == id && t["wide"] != true) {
                         super::art::apply(t,art);
@@ -277,7 +280,9 @@ impl Home {
                         drop(state);
                         a.run("refresh()");
                     }
-                }));
+                });
+                super::art::background(ids,a.saved.clone(),display);
+                super::art::fill(games,a.saved.clone(),display);
             });
         });
     }
@@ -481,28 +486,60 @@ impl Home {
             }
             "gridKey" => {
                 if let Some(v) = args[0].as_str() {
+                    if v.is_empty(){ self.saved.set("tiles.grid",false); }
                     return (v.len()<=128 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) && super::art::key(Some(v)).is_ok()).into();
                 }
                 super::art::key(None).is_ok().into()
             }
-            "gridArt" => {
-                let id = word(0);
-                let Some(name) = self.s.borrow().tiles.iter().find(|t| t["id"]==id)
-                    .and_then(|t| t["name"].as_str()).map(str::to_owned) else { return false.into() };
-                if args[1] == "reset" {
-                    super::art::reset(&id);
-                    self.scan(true);
-                    return true.into();
+            "gridAuto" => {
+                if let Some(enabled)=args[0].as_bool() {
+                    self.saved.set("tiles.grid",enabled);
+                    if enabled {self.scan(true)}
                 }
-                let Ok(key) = super::art::key(None) else {return false.into()};
-                let index = number(1).clamp(0,9) as usize;
-                std::thread::spawn(move || {
-                    let result = super::art::choose(&id,&name,&key,index);
-                    later(move |a| {
-                        if result.is_some() { a.scan(true); a.toast("Artwork saved."); }
-                        else { a.toast("No matching picture. Check your key or try another picture."); }
-                    });
-                });
+                self.saved.flag("tiles.grid",false).into()
+            }
+            "gridArt" => {
+                let id=word(0);
+                let Some(name)=self.s.borrow().tiles.iter().find(|t| t["id"]==id)
+                    .and_then(|t|t["name"].as_str()).map(str::to_owned) else {return false.into()};
+                match args[1].as_str() {
+                    Some("reset") => {
+                        super::art::reset(&id);
+                        self.scan(true);
+                    }
+                    Some("select") => {
+                        let state=self.s.borrow();
+                        let Some((current,ticket,tiles))=&state.previews else {return false.into()};
+                        if current!=&id || *ticket!=number(2){return false.into()}
+                        let Some(tile)=tiles.get(number(3) as usize) else {return false.into()};
+                        if !super::art::select(&id,tile){return false.into()}
+                        drop(state);
+                        self.s.borrow_mut().previews=None;
+                        self.scan(true);
+                    }
+                    Some("preview") => {
+                        let Ok(key)=super::art::key(None) else {return false.into()};
+                        let ticket=number(2);
+                        self.s.borrow_mut().previews=Some((id.clone(),ticket,vec![]));
+                        std::thread::spawn(move || {
+                            let result=super::art::previews(&id,&name,&key);
+                            later(move |a| {
+                                let mut state=a.s.borrow_mut();
+                                let Some((current,request,tiles))=&mut state.previews else {return};
+                                if *current!=id || *request!=ticket {return}
+                                let error=match result {
+                                    Ok(found)=>{*tiles=found;""}
+                                    Err(message)=>message,
+                                };
+                                let images:Vec<_>=tiles.iter().map(|t|&t["icon"]).collect();
+                                let code=format!("Win.preview({ticket},{},{})",json!(images),js(error));
+                                drop(state);
+                                a.run(&code);
+                            });
+                        });
+                    }
+                    _=>return false.into()
+                }
                 true.into()
             }
             // Every script of the page is there now.
