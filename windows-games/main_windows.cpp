@@ -419,7 +419,9 @@ static struct Test {
             game.autopilot = true;
 #ifdef BOOSTLINE
             cfg.v[S_TEAM_SIZE] = MAX_CARS / 2 - 1;  // as many cars as there can be
+            cfg.v[S_BOT_SKILL] = BOT_SKILLS - 1;      // stress the strongest bots
             game.start(M_MATCH);
+            check(game.now().numCars == MAX_CARS, "full 5v5 Legend AI match");
 #else
             game.start(M_SINGLE, 0);
 #endif
@@ -428,6 +430,12 @@ static struct Test {
         if (when(6, 24)) {
             shot("4-play");
             fprintf(report, "%.1f pictures a second at %dx%d\n", frames * 1e9 / (nowNs() - mark), video.w, video.h);
+#ifdef BOOSTLINE
+            fprintf(report, "5v5 Legend: simulation %.2f ms/tick, frame %.2f ms, %d ticks/second\n",
+                game.stats.simMs, game.stats.frameMs, game.stats.ticks);
+            check(game.now().numCars == MAX_CARS && std::isfinite(game.now().ballPos.x) &&
+                std::isfinite(game.now().ballPos.y) && std::isfinite(game.now().ballPos.z), "all ten cars remain in a valid match");
+#endif
             press(SDL_GAMEPAD_BUTTON_START, true);
         }
         if (when(7, 24.2f)) press(SDL_GAMEPAD_BUTTON_START, false);

@@ -46,7 +46,12 @@ static float timeToBall(const CarView& k, const BallPath& path, float maxZ) {
     for (int i = 0; i < BallPath::N; i++) {
         if (path.p[i].z > maxZ) continue;
         V3 d = flat(path.p[i] - k.pos);
-        const float dist = fmaxf(len(d) - 150, 0), v0 = dot(k.vel, norm(d));
+        const float length = len(d), dist = fmaxf(length - 150, 0);
+        const float when = (i + 1) * BallPath::DT;
+        // A car cannot go farther than its maximum ground speed even if it
+        // instantly faces the ball. Skip the trigonometry for impossible samples.
+        if (dist >= 40 && dist > top * when + 1.f) continue;
+        const float v0 = dot(k.vel, length > 1e-6f ? d * (1 / length) : V3(1, 0, 0));
         const float turn = fabsf(atan2f(dot(d, k.rot.r), dot(d, k.rot.f))) * .22f + (k.onGround ? 0 : .29f);
         const float t = (i + 1) * BallPath::DT - turn, full = fmaxf(top - v0, 0) / 1223;
         if (dist < 40 && t > -.1f) return (i + 1) * BallPath::DT;
@@ -102,14 +107,15 @@ void sharePlans(const Snapshot& s, BallPath& path, const Bot* bots) {
         const float visible=k.demoed||fabsf(speed)<150?0:clampf(1.3f-fabsf(off)*1.6f+k.steer*copysignf(.5f,off),0,1)*clampf(speed/600,0,1);
         bool first=true;
         for(int j=0;j<s.numCars;j++)first &= j==i||s.cars[j].team!=k.team||path.reach[j]>path.reach[i]-.1f;
-        const V3 on=drive(k,nullptr,k.boosting||speed>300?1:0), there=drive(k,&ball,1);
+        const V3 on=drive(k,nullptr,k.boosting||speed>300?1:0);
         if(bots[i].human) {
+            const V3 there=drive(k,&ball,1);
             path.going[i]+=(visible*(first?1:.5f)-path.going[i])*.1f;
             path.trust[i]+=(visible-path.trust[i])*.08f;
             path.soon[i]=lerp(on,there,path.going[i]);
         } else {
             const bool valid=len(bots[i].aimAt)>1 && s.holder!=i;
-            const V3 aimed=valid?norm(flat(bots[i].aimAt-k.pos)):norm(flat(k.vel));
+            const V3 aimed=valid?norm(flat(bots[i].aimAt-k.pos)):V3();
             const float agreement=valid?clampf(.5f+.5f*dot(aimed,norm(flat(k.vel))),0,1):0;
             path.trust[i]+=(agreement-path.trust[i])*.10f;
             const float announced=valid && bots[i].role==FIRST && len(flat(bots[i].aimAt-ball))<1200 ? 1.f : 0.f;
@@ -151,6 +157,51 @@ void sharePlans(const Snapshot& s, BallPath& path, const Bot* bots) {
         }
         if(path.goal!=team && arcade::inBox(team,s.ballPos,-100) && len(k.pos-s.ballPos)<1000)
             path.anchorReady[team]=true;
+    }
+    // Evaluate the first challenge from one common snapshot, before any car
+    // updates its own role. Different policies and human drivers are supported.
+    for(int team=0;team<2;team++) {
+        int count=0; bool enabled=false;
+        for(int i=0;i<s.numCars;i++) if(s.cars[i].team==team) {
+            ++count; enabled|=bool(bots[i].squadPlan&1);
+        }
+        const int prior=path.primary[team];path.primary[team]=-1;
+        if(count<4||!enabled)continue;
+        const float side=team?-1.f:1.f, by=s.ballPos.y*side;
+        const bool danger=path.goal==team;
+        const int anchor=path.anchor[team];
+        const bool occupied=anchor>=0&&s.cars[anchor].keeper;
+        const bool box=danger||by<-1700||(by<0&&occupied&&s.ballVel.y*side<-600);
+        const bool ready=anchor>=0&&box&&path.anchorReady[team];
+        const bool inBox=arcade::inBox(team,s.ballPos,200);
+        float best=1e9f;
+        for(int i=0;i<s.numCars;i++) {
+            const CarView& k=s.cars[i];const Bot& b=bots[i];
+            if(k.team!=team||k.demoed)continue;
+            const float ahead=(k.pos.y-s.ballPos.y)*side;
+            float q=path.reach[i]+clampf(ahead/838,0,2.73f);
+            if(b.ruse==R_BUMP)q+=9;
+            if(b.raid)q+=4;
+            if(b.gave&&!b.human)q+=count>=4?2.5f:1.7f;
+            if(!danger&&k.boost<25&&q>.4f&&!b.human)q+=.35f;
+            if(b.human)q+=(len(k.vel)<150?1.f:.2f)*(1-path.going[i])-.7f*path.going[i];
+            else q-=.24f*path.going[i];
+            if(k.boomer>0&&!b.human)q-=1.01f;
+            if(i==prior)q-=.19f;
+            if(box&&i==anchor) {
+                if(ready&&inBox)q-=danger?8.f:2.8f;
+                else if(!danger&&occupied&&by<-1700)q+=.55f;
+            }
+            // A receiver gets the arriving ball, not automatically the car
+            // closest to its present location.
+            for(int j=0;j<s.numCars;j++)if(j!=i&&s.cars[j].team==team&&!s.cars[j].demoed&&
+                 bots[j].receiveLeft&&bots[j].receiver==i&&!danger) {
+                const V3 d=flat(bots[j].given-s.ballPos);
+                if(dot(norm(d),norm(flat(s.ballVel)))>.25f||len(d)<800)q-=.65f;
+            }
+            if(danger&&ready&&inBox&&i!=anchor)q+=.8f;
+            if(q<best){best=q;path.primary[team]=int8_t(i);}
+        }
     }
 
 }
@@ -321,8 +372,8 @@ static float mastery(float level) {
 // Cheap enough to evaluate on the TV: no physics clones, heap allocations or neural training at runtime.
 static float travel(const CarView& c, V3 p) {
     V3 d = flat(p - c.pos);
-    const float far = fmaxf(len(d) - 135, 0);
-    const V3 dir = norm(d);
+    const float length = len(d), far = fmaxf(length - 135, 0);
+    const V3 dir = length > 1e-6f ? d * (1 / length) : V3(1, 0, 0);
     const float angle = acosf(clampf(dot(norm(flat(c.rot.f)), dir), -1, 1));
     const float turn = angle * (.19f + .08f * clampf(len(flat(c.vel))/1800,0,1));
     const float initial = clampf(dot(c.vel,dir), -600, 2300);
@@ -352,6 +403,7 @@ static float routeClear(const Snapshot& s, int team, V3 a, V3 b, float speed, fl
             if(len(flat(c.pos-p))>2300*(delay+duration*f)+600) continue;
             const float slack=travel(c,p)-(delay+duration*f);
             risk=fminf(risk,clampf(.57f+slack*1.10f,0,1));
+            if(risk==0) return 0; // no other defender can improve this route
         }
     }
     return risk;
@@ -370,19 +422,17 @@ static AttackPlan attackPlan(const Snapshot& s, const BallPath& path, const Bot*
     const Bot& self=bots[me];
     const CarView& c=s.cars[me];
     const Tactics& tune=policy(self.profile);
+    const bool selective=(self.squadPlan&32)&&s.numCars>=8;
     const float side=c.team?-1.f:1.f, ability=mastery(level);
     const V3 from=flat(contact), run=norm(flat(contact-c.pos));
     const float distToGoal=len(V3(0,side*Y,0)-from);
     const float shotSpeed=clampf(1100+len(flat(c.vel))*.65f+len(flat(s.ballVel))*.15f,1350,2900);
     const float delay=fminf(eta,.8f)*.6f;
     AttackPlan best;
-    auto offer=[&](V3 to,float q,int receiver=-1,int bumper=-1) {
-        const V3 direction=norm(flat(to-from));
-        const float alignment=dot(run,direction);
-        const float allowed=clampf(.30f+len(flat(contact-c.pos))*.00042f,.30f,1.2f);
-        float turn=acosf(clampf(alignment,-1,1));
-        // Close to the ball, impossible passes are worse than ordinary shots.
-        if((receiver>=0||bumper>=0) && turn>allowed+.22f*ability) return;
+    const float allowed=clampf(.30f+len(flat(contact-c.pos))*.00042f,.30f,1.2f)+.22f*ability;
+    auto alignmentOf=[&](V3 to) {return dot(run,norm(flat(to-from)));};
+    auto possible=[&](float alignment) {return acosf(clampf(alignment,-1,1))<=allowed;};
+    auto offer=[&](V3 to,float q,float alignment,int receiver=-1,int bumper=-1) {
         q-=(1-alignment)*(.27f+.18f*(1-ability));
         if(receiver==self.pass && bumper==self.bumperPlan && len(to-self.planTarget)<800) q+=.06f;
         if(q>best.value){best={to,q,receiver,bumper};}
@@ -392,7 +442,7 @@ static AttackPlan attackPlan(const Snapshot& s, const BallPath& path, const Bot*
         const V3 to(x*(GOAL_X-175),side*(Y+70),330);
         const float clear=routeClear(s,c.team,from,to,shotSpeed,delay);
         const float direct=clampf(1-distToGoal/10500,.02f,1);
-        offer(to,.30f+.55f*direct+.44f*clear);
+        offer(to,.30f+.55f*direct+.44f*clear+(selective?.16f*direct*clear:0.f),alignmentOf(to));
     }
     if(level<.35f || s.holder>=0) return best;
     // The teammate predicts their own approach as well; lead into open space, not into the current car position.
@@ -409,6 +459,8 @@ static AttackPlan attackPlan(const Snapshot& s, const BallPath& path, const Bot*
             to.x=clampf(to.x,-halfWidth(to.y)+500,halfWidth(to.y)-500);
             d=len(to-from);
             if(d<850||d>5200||(to.y-from.y)*side<-1350)continue;
+            const float alignment=alignmentOf(to);
+            if(!possible(alignment)) continue;
             const float arrival=d/1900+delay;
             float receive=clampf(.78f+(arrival-travel(k,to))*.65f,0,1);
             if(self.profile>=10 && bots[i].human) {
@@ -416,13 +468,15 @@ static AttackPlan attackPlan(const Snapshot& s, const BallPath& path, const Bot*
                 const float moving=dot(flat(k.vel),norm(flat(to-k.pos)));
                 receive*=clampf(.60f+.20f*facing+.20f*clampf(moving/700,0,1),.45f,1);
             }
+            if(receive<(selective?.54f:.35f))continue;
             const float clear=routeClear(s,c.team,from,to,1900,delay);
-            if(clear<.26f||receive<.35f)continue;
+            if(clear<(selective?.42f:.26f))continue;
             const float forward=clampf((to.y-from.y)*side/3000,-.5f,1);
             const float quality=clampf(chance(s,c.team,to)+.32f,0,1);
             const float q=.32f+.40f*clear+.26f*receive+.36f*quality+.12f*forward+
-                tune.pass*ability+(bots[i].human?.12f:0)+(calm?.05f:0);
-            offer(to,q,i);
+                tune.pass*ability+(bots[i].human?.12f:0)+(calm?.05f:0)-
+                (selective?.16f*(1-clear)+.10f*(1-receive):0.f);
+            offer(to,q,alignment,i);
         }
     }
     // Wall and floor bumpers remain usable when tired, but the smaller disc is less forgiving.
@@ -434,8 +488,10 @@ static AttackPlan attackPlan(const Snapshot& s, const BallPath& path, const Bot*
         if(d<550||d>4000||T>1.85f||(to.y-from.y)*side<250) continue;
         if(floor) {if(contact.z>200||from.y*side>Y-3000)continue;to.z=arcade::BALL_R;}
         else {to+=arcade::bumperNormal(i)*95; if((to.z-contact.z)/T+325*T>1200)continue;}
+        const float alignment=alignmentOf(to);
+        if(!possible(alignment))continue;
         const float clear=routeClear(s,c.team,from,to,shotSpeed,delay);
-        if(clear<.38f)continue;
+        if(clear<(selective?.44f:.38f))continue;
         float support=0;
         V3 out=V3(0,side*(Y-1400),0);
         if(!floor) {
@@ -446,9 +502,10 @@ static AttackPlan attackPlan(const Snapshot& s, const BallPath& path, const Bot*
         for(int k=0;k<s.numCars;k++) if(k!=me && s.cars[k].team==c.team&&!s.cars[k].demoed)
             support=fmaxf(support,clampf(1-travel(s.cars[k],flat(out))/3.8f,0,1));
         if(!cover&&from.y*side<-2800&&clear<.7f)continue;
+        if(selective && support<.20f && clear<.75f)continue;
         const float tired=arcade::tired(s.bumpers.rest[i]);
         const float q=.34f+.38f*clear+.18f*support+.10f*clampf((Y-from.y*side)/Y,0,1)+tune.bumper*ability-.10f*tired-(floor?.10f:0);
-        offer(to,q,-1,i);
+        offer(to,q,alignment,-1,i);
     }
     return best;
 }
@@ -672,9 +729,14 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     const bool keeperOwnPlay=keeperReady && arcade::inBox(c.team,s.ballPos,200);
     bool immediatePressure=false;
     for(int j=0;j<s.numCars;j++) if(s.cars[j].team!=c.team&&!s.cars[j].demoed&&len(s.cars[j].pos-s.ballPos)<950)immediatePressure=true;
-    const bool emergency=anchor>=0 && !keeperReady &&
+    bool emergency=anchor>=0 && !keeperReady &&
         (danger || (arcade::inBox(c.team,s.ballPos,0)&&
                     (immediatePressure||len(s.cars[anchor].pos-s.ballPos)>1400)));
+    if((squadPlan&128)&&s.numCars>=8&&danger&&anchor>=0&&keeperReady&&
+       s.cars[anchor].keeper&&path.goalTime<1.35f) {
+        for(int j=0;j<s.numCars;j++) if(j!=anchor&&s.cars[j].team==c.team&&!s.cars[j].demoed&&
+             path.reach[j]+.22f<path.reach[anchor]&&path.reach[j]<path.goalTime-.10f) emergency=true;
+    }
     int helper=-1;
     if(emergency){
         float best=99;
@@ -697,8 +759,8 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 if(keeperOwnPlay) t-=danger?8.f:2.8f;
                 else if(!danger && occupied && defendingY<-1700) t+=.55f;
                 else if(k.keeper && danger) t-=.15f;
-            } else if(keeperOwnPlay && danger && arcade::inBox(c.team,k.pos,50)) t+=.8f;
-            else if(emergency && i==helper)t-=2.f;
+            } else if(emergency && i==helper)t-=2.f;
+            else if(keeperOwnPlay && danger && arcade::inBox(c.team,k.pos,50)) t+=.8f;
         }
         const float ahead = (k.pos.y - s.ballPos.y) * side;
         t += clampf(ahead / 838, 0, 2.73f);
@@ -742,6 +804,8 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         mates++;
         if (order(i, t) < my) rank++;
     }
+    const bool shared=(squadPlan&1)&&skill>=2&&mates>=3&&!kickoff&&path.primary[c.team]>=0;
+    if(shared) rank=path.primary[c.team]==me?0:std::max(rank,1);
     const bool went = role == FIRST;
     role = rank == 0 ? FIRST : rank == 1 ? SECOND : THIRD;
     // They go round: whoever has had its go comes back to the far post, and once it is behind the ball the one who was there moves
@@ -757,6 +821,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         float least = 1e9f;
         for (int i = 0; i < s.numCars; i++)
             if (i != me && !s.cars[i].demoed && s.cars[i].team == c.team) if (const float t = order(i, path.reach[i]); t < least) { least = t; first = i; }
+        if(shared)first=path.primary[c.team];
         auto back = [&](int i) { const bool was = i == me ? last : bots[i].last; return (s.ballPos.y - s.cars[i].pos.y) * side + (was ? 400 : 0) - (bots[i].human ? 900 : 0); };  // nobody counts on a player to stay
         const float mineBack = back(me);
         int deeper = 0;
@@ -796,7 +861,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const int reachable = std::clamp(int(mine / BallPath::DT+.01f)-1,0,BallPath::N-1);
         if (chased || skill >= 2) step = std::max(step,reachable);
     }
-    if (profile >= 5 && profile < 10 && skill && !kickoff && role==FIRST && c.onGround && !danger) {
+    if (((profile >= 5 && profile < 10)||((squadPlan&64)&&mates>=3)) && skill && !kickoff && role==FIRST && c.onGround && !danger) {
         const int early = std::max(0, std::min(step, int(mine / BallPath::DT)-1)-3);
         float best = 9e9f;
         for (int k=early; k<BallPath::N && k<early+18; k++) {
@@ -810,8 +875,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             const float setup=clampf((1-behind)*.24f,0,.45f);
             const float need=travel(c,p-shoot*118);
             if(need>T+.10f*ability)continue;
-            const float q=T+(1-behind)*tune.intercept*.42f+
-                fmaxf(T-theirs+.15f,0)*.8f + setup*(1-ability);
+            const bool quick=(squadPlan&64)&&mates>=3;
+            const float q=T+(1-behind)*tune.intercept*(quick?.28f:.42f)+
+                fmaxf(T-theirs+.15f,0)*(quick?1.15f:.8f) + setup*(1-ability);
             if(q<best){best=q;step=k;}
         }
     }
@@ -834,11 +900,16 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     // or the goal is near. With somebody behind to cover, this car can afford to go in sooner.
     int cover = 0;
     for (int i = 0; i < s.numCars; i++) cover += i != me && !s.cars[i].demoed && s.cars[i].team == c.team && (ball.y - s.cars[i].pos.y) * side > 600;
+    const bool large=mates>=3&&skill>=2;
+    if(large&&(squadPlan&2)&&role==SECOND&&!last&&!designated&&cover>=1&&!danger&&ballY>-3000) {
+        home=false; // stay in the attacking rotation when someone already covers
+        if(raid&&theirs+.2f<mine)raid=0;
+    }
     // It has had its go and somebody covers: now and then it takes a big boost of theirs that is near, or takes out one of them, before it goes back
     static constexpr float RAID[BOT_SKILLS] = {8, 16, 24, 32, 38};
     if (went && role != FIRST && !raidRest && cover && !last && !kickoff && !danger && ballY > 0 && c.onGround) {
         raidRest = 200;
-        if ((rng >> 11) % 100 < by(RAID) * (path.rush ? 1.7f : 1)) raid = 75;
+        if ((rng >> 11) % 100 < by(RAID) * (path.rush ? 1.7f : 1) * (large&&(squadPlan&2)? .35f:1.f)) raid = 75;
     }
     if (raid && (danger || !cover || ballY < -1500)) raid = 0;
     const bool independent = (profile>=17 && profile!=20) && skill>=2;
@@ -1023,12 +1094,12 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             }
         } else if (along < 0) {
             // When a defender will reach it first, challenge from the side rather than taking a huge loop.
-            if(profile>=5 && profile<10 && skill>=2 && theirs<mine+.5f && ballY<Y-900 && (cover||ballY>0))
+            if(((profile>=5 && profile<10)||(large&&(squadPlan&(8|64)))) && skill>=2 && theirs<mine+.5f && ballY<Y-900 && (cover||ballY>0))
                 target=meet-shot*95-lateral*copysignf(155,across);
             else target=meet-shot*(lone?1277:1151)-lateral*copysignf((lone?717:632),across);
         } else {
             float setup=clampf(d*(pass<0?.22f:.33f)-(lone?179:199),0,pass<0?(lone?1017:878):1200);
-            if(((profile>=5 && profile<10) || profile>=25) && skill) {
+            if(((profile>=5 && profile<10) || profile>=25 || (large&&(squadPlan&(8|64)))) && skill) {
                 const float facing=dot(norm(flat(c.rot.f)),norm(to));
                 setup*=clampf(.72f+.28f*(1-facing),.58f,1.20f);
                 if(theirs<arrive+.18f) setup*=.45f;
@@ -1056,6 +1127,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         else if (last && nextY < 0) target = V3(backPost, -side * fminf(Y - 400, 4318 - nextY), 0);
         else if (nextY < 3544 - Y) target = V3(-bx * 500, -side * (Y - 2100), 0);              // where a clearance goes, as somebody has the far post
         else target = V3(last ? backPost * clampf(1.2f - nextY / 3000, 0, 1) : next.x * .41f, next.y - side * (3817 * tune.spacing - 600 * ability), 0);
+        if(large&&(squadPlan&4)&&!danger&&!last&&cover>0&&ballY>-2500&&wing<=1) {
+            const float gap=2000+500*(1-ability);
+            target=V3(next.x*.40f,next.y-side*gap,0);
+            target.y=clampf(target.y,-Y+1100,Y-1250);
+        }
         if (wing > 1 && fabsf(nextY) < Y - 2100) {  // the wings: the far one first, then the near one, each deeper than the one before
             const float out = wing == 2 ? -bx : bx;
             target = V3(out * 2300, next.y - side * (1900 + 900 * (wing - 1)), 0);
@@ -1081,6 +1157,10 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 const V3 to = p + V3(0, side * clampf(RUN * d / PASS_SPEED, 350, 1800), 0);  // where it would run onto the ball
                 float q = chance(s, c.team, to) * (.35f + .65f * lane(s, path, bots, c.team, from, to)) - len(p - flat(c.pos)) / 12919 - (1 - dot(run, norm(to - from))) * .25f;
                 if (!k) q += .08f;  // stick with it
+                if(large&&(squadPlan&4)&&wing>1) {
+                    const float desired=wing==2?-bx:bx;
+                    q+=.18f*clampf(p.x*desired/2300,-1,1);
+                }
                 for (int i = 0; i < s.numCars; i++) if (i != me && s.cars[i].team == c.team && len(flat(path.where(s, bots, c.team, i, 1)) - p) < 1503) q -= .16f;
                 if (q > best) { best = q; pick = p; }
             }
@@ -1134,7 +1214,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         }
     // Caught on the wrong side of the ball, or about to be: back as fast as it can, boosting through the turn already
     const float past = fmaxf(ahead, (c.pos.y - next.y) * side);
-    const bool attackSupport = profile>=21 && skill>=2 && !last && !home && cover>0 &&
+    const bool attackSupport = (profile>=21 || (large&&(squadPlan&4))) && skill>=2 && !last && !home && cover>0 &&
         role==SECOND && !danger && ballY>-2500 && spot.x<9000 && len(flat(spot-s.ballPos))<4800;
     const bool late = skill && !designated && role != FIRST && !kickoff && !raid && !receiving && !attackSupport && past > -640 && ballY > 1350 - Y && s.holder < 0, race = late && c.boost > 25;
     if (raid) {
@@ -1411,7 +1491,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if ((kickoff && role == FIRST) || ruse || raid) hurry = true;
     if (race) hurry = true;
     if (pace >= 0 && !wait) hurry = hasten;
-    if(profile>=5 && profile<10 && skill>=2 && challenge && !dribble && !receiving && (danger || theirs < mine+.38f))
+    if(((profile>=5 && profile<10)||(large&&(squadPlan&64))) && skill>=2 && challenge && !dribble && !receiving && (danger || theirs < mine+.38f))
         hurry |= fabsf(ang)<.28f && dist>250 && speed<1900;
     out.boost = (skill > 0 || (challenge && dist>2200)) && fabsf(ang) < (race ? 1 : (lone ? .29f : .26f)) && !c.supersonic && speed < fminf(by(TOP), 2250) && c.boost > 0 && hurry && out.throttle > .5f;
     if (grab && c.keeper && !backwards && pace > speed + 80 && fabsf(ang) < .5f) out.boost = true;
@@ -1740,6 +1820,7 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
             // Direct scoring threat, territory and first access all matter. Especially avoid gifts in our own half.
             const float threat=theirGoal>0 ? .58f*clampf(.55f+(theirs-path.goalTime)*.55f,.15f,1.3f) :
                 theirGoal<0 ? -.80f*clampf(.55f+(ours-path.goalTime)*.55f,.2f,1.3f) : 0;
+            if(squadPlan&16) return .72f*neural+.36f*possession+.16f*progress+1.15f*threat;
             return .56f*neural+.28f*possession+.23f*progress+threat;
         };
         float most = worth(best) + (!meant ? 0 : pass >= 0 && toPlayer ? .12f : profile>=5 && pass>=0 ? .10f : profile>=5 && viaBumper ? .08f : .021f);  // a reason to change its mind

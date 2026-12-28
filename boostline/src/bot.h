@@ -16,6 +16,7 @@ struct BallPath {
     float going[MAX_CARS] = {};
     int8_t anchor[2] = {-1,-1}; // designated keeper for teams of three or more
     bool anchorReady[2] = {}; // keeper can reasonably meet the imminent threat
+    int8_t primary[2] = {-1,-1}; // shared challenger chosen from pre-decision state
     float trust[MAX_CARS] = {};  // agreement between observable motion and the announced route
 
     float tempo = 1400;  // how fast the ball has been over the last few seconds
@@ -90,6 +91,7 @@ struct Bot {
     int8_t move = -1;             // the ground shot that a dodge plays, an index into MOVES, or -1 for a plain one
     // Compact tactical plan, updated at a bounded rate rather than searching on every physics tick.
     uint8_t learned = 0;        // 0 original, 1 general self-play, 2 large mixed-team self-play
+    uint8_t squadPlan = 0;    // optional large-team tactical refinements
     uint8_t profile = 255;          // 255 = production; other profiles used only by the self-play league
     uint8_t planTicks = 0;
     int8_t receiver = -1;         // committed ball already in flight to a teammate

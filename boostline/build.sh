@@ -2,9 +2,10 @@
 # Builds one APK per CPU type in build/. Needs the Android NDK and SDK build tools, nothing else.
 #   NDK=/path/to/ndk BUILD_TOOLS=/path/to/build-tools/35.0.0 PLATFORM=/path/to/platforms/android-35 ./build.sh
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
+#   UNSIGNED=1: leave aligned unsigned APKs for offline signing.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.24.0 VERSION_CODE=27 MIN_SDK=26
+VERSION=1.25.0 VERSION_CODE=28 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -36,7 +37,7 @@ build_abi arm64-v8a aarch64-linux-android
 
 mkdir -p $OUT/assets
 { cat $RS/LICENSE; echo; cat $RS/libsrc/bullet3-3.24/LICENSE.txt; echo; cat third_party/BarlowCondensed-OFL.txt; } > $OUT/assets/NOTICES.txt
-if [ -z "${KEYSTORE:-}" ]; then
+if [ "${UNSIGNED:-0}" != 1 ] && [ -z "${KEYSTORE:-}" ]; then
     KEYSTORE=$OUT/debug.p12 KEY_PASS=android
     [ -f $KEYSTORE ] || keytool -genkeypair -keystore $KEYSTORE -storetype PKCS12 -storepass android -alias boostline -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Debug
 fi
@@ -48,6 +49,12 @@ for abi in armeabi-v7a arm64-v8a; do
         --min-sdk-version $MIN_SDK --target-sdk-version 35 --version-code $VERSION_CODE --version-name $VERSION
     (cd $OUT/apk && zip -q -0 -X ../raw.apk lib/$abi/libboostline.so)
     "$BUILD_TOOLS"/zipalign -f -P 16 4 $OUT/raw.apk $OUT/aligned.apk
-    "$BUILD_TOOLS"/apksigner sign --ks "$KEYSTORE" --ks-pass env:KEY_PASS --out $apk $OUT/aligned.apk
-    ls -l $apk
+    if [ "${UNSIGNED:-0}" = 1 ]; then
+        mv "$OUT/aligned.apk" "${apk%.apk}-unsigned.apk"
+        ls -l "${apk%.apk}-unsigned.apk"
+    else
+        "$BUILD_TOOLS"/apksigner sign --ks "$KEYSTORE" --ks-pass env:KEY_PASS --out "$apk" "$OUT/aligned.apk"
+        "$BUILD_TOOLS"/apksigner verify "$apk"
+        ls -l "$apk"
+    fi
 done

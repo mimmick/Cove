@@ -6,7 +6,6 @@
 # Needs: apt install g++-mingw-w64-x86-64 nsis imagemagick libegl-dev libgles-dev curl unzip
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=0.3.0
 SDL=3.2.28 SDL_SUM=a907ad1bbae159929e6ce280fbdd1752e712b9fd1db25291ef3a98fb747cbfbc
 ANGLE=2.1.27548.20260419 ANGLE_SUM=76d67901097e9173d155efc4c2b7d2c8e3122f2c2e0415028eb0c88478a386f9
 CXX=x86_64-w64-mingw32-g++-posix
@@ -35,8 +34,15 @@ x86_64-w64-mingw32-dlltool -d $OUT/angle.def -l $OUT/libangle.a
 
 build() { # folder name
     local g=$1 name=$2 o=$OUT/$1 src=../$1/src rs=../boostline/third_party/RocketSim dir=$OUT/out/$2
+    local VERSION=0.3.0
+    if [ "$g" = boostline ]; then VERSION=0.3.1; fi
     local flags="-O2 -DNDEBUG -DVERSION_NAME=$VERSION -DGAME_NAME=\\\"$name\\\" -D${g^^} -DRS_DONT_LOG -DRS_MAX_SPEED -ffunction-sections -fdata-sections -fno-math-errno -ffp-contract=off -std=gnu++20"
     mkdir -p "$o" "$dir"
+    local config=$o/build.flags
+    if ! test -f "$config" || [[ $(cat "$config") != "$flags" ]]; then
+        rm -f "$o"/*.o
+        printf '%s\n' "$flags" > "$config"
+    fi
     {
         find $rs -name '*.cpp' | while read -r f; do echo "$f $o/rs$(echo "${f#$rs}" | tr / _).o -w"; done
         for f in $src/*.cpp; do case $f in *main_android*) ;; *) echo "$f $o/$(basename "$f").o -w";; esac; done

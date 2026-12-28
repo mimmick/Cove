@@ -22,6 +22,7 @@ void look(const Snapshot& s, const BallPath& path, int team, float* in) {
         const float way = t ? -1.f : 1.f;     // where that team attacks, in the turned field
         int first = -1, n = 0, behind = 0;
         float r1 = 3.6f, r2 = 3.6f, fuel = 0, deep = 0, line = 1, near = 1e9f;
+        const V3 goalLine = norm(V3(0, -way * Y, 0) - flat(b));
         for (int i = 0; i < s.numCars; i++) {
             const CarView& c = s.cars[i];
             if ((c.team == team) == (t == 1)) continue;
@@ -35,9 +36,8 @@ void look(const Snapshot& s, const BallPath& path, int team, float* in) {
             behind += back > 0;
             deep = fmaxf(deep, back);
             // How far off the straight line from the ball to its goal the best defender is
-            const V3 to = V3(0, -way * Y, 0) - flat(b), d = norm(to);
-            const float along = dot(flat(p - b), d);
-            if (along > 0) line = fminf(line, len(flat(p - b) - d * along) / 2500);
+            const float along = dot(flat(p - b), goalLine);
+            if (along > 0) line = fminf(line, len(flat(p - b) - goalLine * along) / 2500);
             near = fminf(near, len(flat(p) - V3(0, -way * Y, 0)));
         }
         o[0] = r1 / 2; o[1] = r2 / 2;

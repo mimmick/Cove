@@ -84,6 +84,16 @@ static void match(int n, int seconds, int seed, int orientation, int a, int b, f
             const int selected=std::max(carPolicy[i],0);
             bots[i].profile=uint8_t(selected>=32 && selected<96 ? selected%32 : selected);
             bots[i].learned=selected>=32&&selected<96?selected/32:0;
+            if(selected>=96&&selected<192){
+                bots[i].profile=selected>=160?(n==4?19:31):(n==4?31:19);
+                bots[i].squadPlan=uint8_t((selected-96)%32);
+                bots[i].learned=selected>=128&&selected<160?2:0;
+            }
+            if(selected>=200&&selected<712){
+                bots[i].profile=n==4?31:19;
+                bots[i].squadPlan=uint8_t((selected-200)%256);
+                bots[i].learned=selected>=456?2:0;
+            }
             bots[i].human=mix&&carPolicy[i]<0;
             old[i].human=mix&&carPolicy[i]!=-1;
         }

@@ -3,12 +3,12 @@ name: Boostline paired release
 # development builds do not create a release or access signing credentials.
 on:
   push:
-    branches: [boostline-release-v1.25.0]
+    branches: [boostline-release-v1.25.0, boostline-bot-ai-overhaul]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: boostline-release-v1.25.0
+  group: boostline-paired-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   native-qa:
@@ -99,7 +99,7 @@ jobs:
             done
             (cd boostline/build && sha256sum -c ../../release-staging/SHA256SUMS.txt)
             signed=true
-          elif [[ -n "$BOOSTLINE_KEYSTORE_B64" && -n "$KEY_PASS" ]]; then
+          elif [[ "$GITHUB_REF" = refs/heads/boostline-release-v1.25.0 && -n "$BOOSTLINE_KEYSTORE_B64" && -n "$KEY_PASS" ]]; then
             umask 077
             export KEYSTORE="$RUNNER_TEMP/boostline-release.p12"
             trap 'rm -f "$KEYSTORE"' EXIT
