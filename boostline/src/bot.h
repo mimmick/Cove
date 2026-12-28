@@ -64,6 +64,9 @@ struct Bot {
     uint8_t gave = 0;             // how many more looks it leaves the ball to the one it passed to
     V3 intent;                    // where it means to send the ball, at 0 height for along the ground
     float bend = 0;               // how many more degrees this contact may be bent that way
+    bool lone = false;            // whether it plays without team-mates, which takes other habits
+    int8_t choice = 1, look = 0;  // which place it shoots at, and the one that it thinks about next
+    float chosen = -1;            // how good that looked
     int rest = 0;                 // ticks until a touch counts as a new contact
     V3 given;                     // where it sends the ball when it passes
     V3 spot;                      // where it waits for a pass, or its way to the ball at a Spanish kickoff
@@ -101,7 +104,7 @@ struct Bot {
     float gain = 0;               // and how hard
     int jumpFor = 8;              // ticks that a dodge holds its first jump, longer for a higher ball
     V3 lastBall;                  // how the ball went when it last looked, to notice a touch
-    uint8_t nerve = 0, style = 0; // drawn again at every touch: 0 to 99, below what a level manages it tries it
+    uint8_t nerve = 0, style = 0, style2 = 0; // drawn again at every touch: 0 to 99, below what a level manages it tries it
     uint32_t rng = 1;
     int8_t wing = 0;              // with four or five in a team: which one it is of those between the first and the last
     bool lastJump = false;        // whether it held the button a tick ago, for that flip
@@ -110,8 +113,8 @@ struct Bot {
     void think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots);
     void act(const Snapshot& s, int me);  // every tick
     void fresh(const Snapshot& s, int me);  // after a tick that gave it a flip reset: uses it at once
-    // After a tick in which it has hit the ball: turns the ball's new way a little towards the intended one, by up to 10 degrees
-    // on Legend and less below, and twice that for a pass to a person, a double tap or a shot at a bumper. Its speed stays what the hit made it
+    // After a tick in which it has hit the ball: turns the ball's new way a little towards the intended one, or to a goal, an
+    // opening or a team-mate that looks better now. By 2.5 degrees at most on Rookie and 35 on Mythic, and more for a pass to a person, a double tap or a shot at a bumper. Its speed stays what the hit made it
     void finish(Snapshot& s, const TickEvents& ev, float level);
 private:
     void play(const Snapshot& s, int me);

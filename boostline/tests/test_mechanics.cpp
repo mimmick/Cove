@@ -1,5 +1,6 @@
 // Handling against published Rocket League measurements, then every mechanic, driven by controller input alone.
 #include "../src/bot.h"
+#include "../src/foresight.h"
 #include <cstdio>
 #include <initializer_list>
 static int fails = 0;
@@ -606,6 +607,15 @@ static void pinball() {
     CHECK(turn[0] < 2 && turn[1] < turn[0] && turn[2] < turn[1] && turn[3] < turn[2] && turn[3] < 1.7f, "bots take a bend in %.2f s, %.2f, %.2f and %.2f from Rookie to Legend", turn[0], turn[1], turn[2], turn[3]);
     const int waved = steer(3, {0, -4000, 300}, {0, 1100, 0}, PI / 2, {0, 4500, 17}, 150, took2, speed), none = steer(0, {0, -4000, 300}, {0, 1100, 0}, PI / 2, {0, 4500, 17}, 150, took2, slow);
     CHECK(waved == 1 && !none && speed > slow + 200, "it lands in a wave dash, %.0f uu/s faster", speed - slow);
+    // What the bots think a situation is worth: the same for both teams with the sign turned round, and more near the other goal
+    {
+        Snapshot now = s; BallPath road; now.numCars = 2; now.cars[0] = now.cars[1] = me;
+        now.cars[0].team = 0; now.cars[1].team = 1; now.cars[0].pos = {0, -1000, 17}; now.cars[1].pos = {0, 1000, 17};
+        now.cars[0].vel = now.cars[1].vel = {};
+        auto worth = [&](float y, float vy, int team) { now.ballPos = {0, y, 93}; now.ballVel = {0, vy, 0}; predictBall(now, road); timeCars(now, road, 3); return foresight::value(now, road, team); };
+        const float good = worth(4000, 2000, 0), bad = worth(-4000, -2000, 0), theirs = worth(4000, 2000, 1);
+        CHECK(good > .3f && bad < -.3f && fabsf(good + theirs) < .001f, "a ball rolling into the other goal is worth %.2f, into its own %.2f, and %.2f to the others", good, bad, theirs);
+    }
     // A Boomer fills it, and the ceiling lets go at once
     in[0] = CarInput(); testSetCar(0, {0, arcade::boomerPos(0).y + 500, H - 17}, {0, -1400, 0}, -PI / 2, 0, PI); in[0].throttle = 1; testBoost(0, 5);
     int took = -1, loose = -1; float filled = 0;
