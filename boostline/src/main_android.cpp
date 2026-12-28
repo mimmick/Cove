@@ -1,6 +1,7 @@
 // Android shell: window, input, audio device and frame pacing. No Java.
 #include "audio.h"
 #include "devices.h"
+#include "../../lan/android.h"
 #include "game.h"
 #include "governor.h"
 #include <EGL/egl.h>
@@ -253,6 +254,7 @@ static void onEvents(android_app* app, android_poll_source*) {
 // ---- Lifecycle ------------------------------------------------------------
 static void fencesClear();
 static bool haveWindow = false, focused = false, resumed = false;
+static lan::Android network;
 static void onCmd(android_app* app, int32_t cmd) {
     switch (cmd) {
     case APP_CMD_WINDOW_RESIZED: {
@@ -273,7 +275,7 @@ static void onCmd(android_app* app, int32_t cmd) {
     case APP_CMD_GAINED_FOCUS: focused = true; devices::unbuffer(app->activity); game.resync(nowNs()); break;
     case APP_CMD_LOST_FOCUS: focused = false; forget = true; game.pause(); break;
     case APP_CMD_RESUME: resumed = true; audioStart(); break;
-    case APP_CMD_PAUSE: resumed = false; game.pause(); audioStop(); break;
+    case APP_CMD_PAUSE: resumed = false; game.pause(true); audioStop(); break;
     case APP_CMD_LOW_MEMORY: LOGI("system is low on memory"); break;
     }
 }
@@ -372,6 +374,7 @@ void android_main(android_app* app) {
     timeline.load();
     video.load();
     devices::init(app->activity);
+    network.init(app->activity);
     gfx::prepare();
     game.init(app->activity->internalDataPath, nowNs());
     LOGI("ready in %.1f ms", (nowNs() - t0) / 1e6);
@@ -389,7 +392,7 @@ void android_main(android_app* app) {
     bool late = false;
     int64_t work = 0, cost = 1000000000;  // time on the processor, and until the graphics chip is done too
     while (!app->destroyRequested) {
-        bool active = haveWindow && focused && resumed;
+        bool active = haveWindow && resumed && (focused || game.online());
 
         // 1. Frame limiter. It waits before input is read, so input stays fresh.
         int limit = FPS_LIMITS[cfg.i(S_FPS_LIMIT)];
@@ -402,7 +405,7 @@ void android_main(android_app* app) {
         // Skipped when frames take too long to make the next beat anyway
         if (active && !limit && cfg.on(S_VSYNC) && work < 11000000) {
             if (!beatAsked) { timeline.next(); beatAsked = true; }
-            for (int64_t end = nowNs() + 25000000; !beat && nowNs() < end && !app->destroyRequested && haveWindow && focused && resumed;) {
+            for (int64_t end = nowNs() + 25000000; !beat && nowNs() < end && !app->destroyRequested && haveWindow && resumed && (focused || game.online());) {
                 android_poll_source* src = nullptr;
                 if (ALooper_pollOnce(8, nullptr, nullptr, (void**)&src) >= 0 && src) src->process(app, src);
             }
@@ -431,7 +434,7 @@ void android_main(android_app* app) {
             if (r >= 0 && src) src->process(app, src);
             src = nullptr;
             if (app->destroyRequested) break;
-            active = haveWindow && focused && resumed;
+            active = haveWindow && resumed && (focused || game.online());
         }
         if (app->destroyRequested) break;
         if (!active) continue;
@@ -439,6 +442,7 @@ void android_main(android_app* app) {
         // 3. Physics and controls: every 120 Hz tick that is due
         int64_t a = nowNs();
         ticks += game.update(a);
+        network.keep(game.online());
         simTime += nowNs() - a;
 
         // 4. Graphics

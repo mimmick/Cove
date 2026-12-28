@@ -5,6 +5,7 @@
 #include "game.h"
 #include "governor.h"
 #include "platform.h"
+#include "../lan/lan.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
@@ -380,8 +381,28 @@ static struct Test {
         d.name = "Test pad";
         if (const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d)) pad = SDL_OpenJoystick(id);
         check(pad, "a gamepad to test with");
+        together();
         fprintf(report, "sound: %s\n", sound ? SDL_GetCurrentAudioDriver() : "no device here");
         began = nowNs();
+    }
+    // Two devices in one: whether they find each other through the network of this PC, and meet
+    void together() {
+        lan::Session a, b;
+        for (lan::Session* s : {&a, &b}) s->setup('T', 1);
+        b.locals = 1;
+        lan::Net net[8];
+        const int nets = lan::networks(net, 8);
+        fprintf(report, "networks: %d\n", nets);
+        if (!nets) return;
+        const bool open = a.host() && b.look();
+        for (const int64_t end = nowNs() + 6000000000; open && nowNs() < end && a.room.seats < 1;) {
+            if (b.role == lan::LOOKING && b.numFound) b.join(b.found[0].at);
+            a.update(nowNs(), false);
+            b.update(nowNs(), false);
+            SDL_Delay(2);
+        }
+        fprintf(report, "found %d as %s\n", b.numFound, b.numFound ? b.found[0].name : "-");
+        check(a.room.seats == 1, "a lobby on this network can be found and joined");
     }
     void press(int b, bool down) { SDL_SetJoystickVirtualButton(pad, b, down); }
     void frame() {
@@ -538,9 +559,9 @@ int main(int argc, char** argv) {
 
         // 2. Input and the window. Sleeps while minimised
         SDL_Event e;
-        if (hidden && SDL_WaitEvent(&e)) onEvent(e);
+        if (hidden && !game.online() && SDL_WaitEvent(&e)) onEvent(e);  // others may be waiting for this one
         while (SDL_PollEvent(&e)) onEvent(e);
-        if (hidden) continue;
+        if (hidden) { if (game.online()) ticks += game.update(nowNs()); continue; }
 
         // 3. Physics and controls: every tick that is due
         const int64_t a = nowNs();

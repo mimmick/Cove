@@ -17,9 +17,10 @@ build_abi() { # abi target flags
     mkdir -p $o
     {
         find $RS -name '*.cpp' | while read -r f; do echo "$BIN/clang++ $flags -std=c++20 -w -c $f -o $o/$(echo "$f" | tr / _).o"; done
-        for f in arena_mesh physics settings input audio bot game menu points replay replays render main_android; do
+        for f in arena_mesh physics settings input audio bot game menu online points replay replays render main_android; do
             echo "$BIN/clang++ $flags -std=c++20 -Wall -Wno-overloaded-virtual -Wno-null-arithmetic -Wno-null-conversion -Wno-reorder-ctor -I$GLUE -c src/$f.cpp -o $o/$f.o"
         done
+        echo "$BIN/clang++ $flags -std=c++20 -Wall -c ../lan/lan.cpp -o $o/lan.o"
         echo "$BIN/clang $flags -Wno-unused-parameter -c $GLUE/android_native_app_glue.c -o $o/glue.o"
     } | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{} || exit 255'
     mkdir -p $OUT/apk/lib/$abi

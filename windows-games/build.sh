@@ -40,10 +40,11 @@ build() { # folder name
     {
         find $rs -name '*.cpp' | while read -r f; do echo "$f $o/rs$(echo "${f#$rs}" | tr / _).o -w"; done
         for f in $src/*.cpp; do case $f in *main_android*) ;; *) echo "$f $o/$(basename "$f").o -w";; esac; done
+        echo "../lan/lan.cpp $o/lan.o -Wall"
         echo "main_windows.cpp $o/main_windows.o -Wall -I$src -I$S/include"
     } | while read -r f obj more; do
         # only what changed, or whose headers did
-        [ -n "${FORCE:-}" ] || [ ! -f "$obj" ] || [ -n "$(find "$f" $src build.sh -name '*.h' -newer "$obj" -o -samefile "$f" -newer "$obj")" ] || continue
+        [ -n "${FORCE:-}" ] || [ ! -f "$obj" ] || [ -n "$(find "$f" $src ../lan build.sh -name '*.h' -newer "$obj" -o -samefile "$f" -newer "$obj")" ] || continue
         echo "$CXX $flags $more -DEGL_NO_PLATFORM_SPECIFIC_TYPES -I$OUT/include -c $f -o $obj"
     done | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{}'
     convert ../$g/android/res/drawable-xhdpi/icon.png -background none -define icon:auto-resize=256,64,48,32,24,16 $o/icon.ico
@@ -56,7 +57,7 @@ build() { # folder name
   BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 } }
 RC
     x86_64-w64-mingw32-windres $o/game.rc -O coff -o $o/game.res.o
-    $CXX -mwindows -static -s -Wl,--gc-sections,--dynamicbase,--nxcompat,--high-entropy-va $o/*.o -o "$dir/$name.exe" -L$S/lib -Wl,-Bdynamic -lSDL3 -Wl,-Bstatic $OUT/libangle.a -lshell32
+    $CXX -mwindows -static -s -Wl,--gc-sections,--dynamicbase,--nxcompat,--high-entropy-va $o/*.o -o "$dir/$name.exe" -L$S/lib -Wl,-Bdynamic -lSDL3 -Wl,-Bstatic $OUT/libangle.a -lshell32 -lws2_32
     cp $S/bin/SDL3.dll $A/runtimes/win-x64/native/av_libglesv2.dll "$dir/"
     { echo "$name uses the following."; echo; echo "SDL"; cat $OUT/dep/SDL3-$SDL/LICENSE.txt; echo; echo "ANGLE"; cat $A/LICENSE; echo; echo "RocketSim"; cat $rs/LICENSE; echo; echo "Bullet"; cat $rs/libsrc/bullet3-3.24/LICENSE.txt; echo
       echo "Barlow Condensed"; cat ../boostline/third_party/BarlowCondensed-OFL.txt; } > "$dir/NOTICES.txt"

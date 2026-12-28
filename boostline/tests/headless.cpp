@@ -46,7 +46,7 @@ int main() {
     gfx::warm();
     run(6, true); shot("01-main");
     press(key::BTN_A); shot("02-play");
-    press(key::BTN_B); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");
+    press(key::BTN_B); for (int i = 0; i < 4; i++) press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");
     press(key::BTN_A); shot("04-controls"); press(key::BTN_A); shot("05-binds");
     press(key::BTN_A); run(.4f); shot("06-bind-wait"); press(key::BTN_L1); 
     if (cfg.bind[A_THROTTLE][0] != key::BTN_L1) printf("FAIL rebind\n"); else printf("ok   rebinding a button works\n");
@@ -54,7 +54,7 @@ int main() {
     press(key::BTN_B); press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("07-camera");
     press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("08-video");
     press(key::BTN_B); press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("09-help"); press(key::BTN_B);
-    press(key::DPAD_UP); press(key::DPAD_UP); press(key::DPAD_UP); press(key::DPAD_UP); press(key::BTN_A); press(key::BTN_A);
+    for (int i = 0; i < 5; i++) press(key::DPAD_UP); press(key::BTN_A); press(key::BTN_A);
     run(1.3f, true); shot("10-countdown");
     input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); input.push({now, key::BTN_R1, true, 1});
     run(2.6f, true); shot("11-kickoff"); run(.8f, true); shot("12-drive");
@@ -366,7 +366,7 @@ int main() {
             int pages = 0;
             auto enter = [&](int row, Screen s) { for (int i = 0; i < row; i++) tap(d, dn); tap(d, ok); pages += g.screen == s; };
             enter(0, SC_PLAY); tap(d, dn); tap(d, rt); const bool changed = cfg.i(S_TEAM_SIZE) == 1; tap(d, no);
-            enter(1, SC_JOIN); tap(d, no); enter(1, SC_FREE); tap(d, no); enter(1, SC_SETTINGS);
+            enter(1, SC_JOIN); tap(d, no); enter(1, SC_LAN); tap(d, no); enter(1, SC_FREE); tap(d, no); enter(1, SC_SETTINGS);
             enter(0, SC_CONTROLS); enter(0, SC_BINDS); tap(d, rt); tap(d, ok); const bool asks = g.waitBind > 0; tap(d, d == XB ? key::BTN_START : no); const bool cleared = !g.waitBind && !cfg.bind[0][1]; tap(d, no);
             enter(1, SC_DEVICES); if (d == TV) { key(TV, key::DPAD_LEFT, true); run(.1f, true); shot("41-devices"); key(TV, key::DPAD_LEFT, false); } tap(d, no); tap(d, no);
             enter(1, SC_CAMERA); tap(d, no); enter(1, SC_VIDEO); tap(d, no); enter(1, SC_AUDIO); tap(d, no); tap(d, no); enter(1, SC_HELP); tap(d, no);
@@ -374,7 +374,7 @@ int main() {
             tap(d, d == XB ? key::BTN_START : no); pages += g.screen == SC_PAUSE; if (d == TV) { run(.4f, true); shot("42-pause-free"); }
             enter(1, SC_DRILLS); tap(d, dn); tap(d, ok); run(.2f); const bool drilled = g.screen == SC_NONE && g.cur.ballPos.z > 300;
             tap(d, d == XB ? key::BTN_START : no); tap(d, dn); tap(d, dn); tap(d, ok); const bool cam = !g.players[0].ballCam; tap(d, no);
-            printf("%s %s reaches every page (%d of 13), changes a setting, clears a button, drills and switches the camera %d%d%d%d%d%d\n", pages == 13 && changed && asks && cleared && playing && drilled && cam ? "ok  " : "FAIL",
+            printf("%s %s reaches every page (%d of 14), changes a setting, clears a button, drills and switches the camera %d%d%d%d%d%d\n", pages == 14 && changed && asks && cleared && playing && drilled && cam ? "ok  " : "FAIL",
                    d == XB ? "gamepad" : d == KB ? "keyboard" : "remote", pages, changed, asks, cleared, playing, drilled, cam);
         }
         check(unshift(97) == key::BTN_A && unshift(105) == key::BTN_START && unshift(103) == key::BTN_R2, "a PlayStation pad without its driver");
@@ -407,7 +407,7 @@ int main() {
         g.adapt(0, .1f); const bool up = g.botLevel(1) > base && g.botLevel(0) == g.botLevel(1) + Game::MATES;
         for (int i = 0; i < 40; i++) g.adapt(1, .1f);
         const float low = g.botLevel(1); const bool down = low < base - .3f && low > base - .7f && g.botLevel(0) == base + Game::MATES;
-        g.numPlayers = 2; g.players[0].team = 0; g.players[1].team = 1; const bool both = g.botLevel(0) == base && g.botLevel(1) == base; g.numPlayers = 1; g.players[1] = Player();
+        g.who[g.cur.numCars - 1] = 2; const bool both = g.botLevel(0) == base && g.botLevel(1) == base; g.who[g.cur.numCars - 1] = 0;  // somebody on the other side
         cfg.save(); Settings kept; kept.load("/tmp"); cfg.v[S_FORM] = 0; cfg.save();
         printf("%s opponents adapt a little to the player, and it is remembered\n", even && up && down && both && kept.v[S_FORM] == -1 ? "ok  " : "FAIL");
         {   // After ten seconds without any input a bot drives, as good as those it plays against, and a touch of a stick ends that

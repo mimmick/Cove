@@ -54,6 +54,7 @@ public:
     int ahead(int64_t now);           // only those whose time is over already, while there is time to spare
     void render(int w, int h);
     void pause();                     // app lost focus
+    bool online() const { return false; }
     void resync(int64_t now);         // after a gap in time
     int frameLimit() const;           // frames a second, 0 for as many as the screen shows
     bool quit = false, videoChanged = false;
