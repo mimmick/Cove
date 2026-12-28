@@ -159,6 +159,14 @@ check('the selected preview becomes the tile',!!await until(()=>home.evaluate(()
 await home.evaluate(()=>Win.editArt(appIndex().get('tv.cove.player')));
 await home.click('text=Restore original artwork');
 check('reset restores the original tile',!!await until(async()=>await home.evaluate(()=>appIndex().get('tv.cove.player').icon)===original));
+if(process.env.GITHUB_ACTIONS==='true'&&process.env.COVE_VERIFY_GAMES==='1'){
+ await home.evaluate(()=>{tab=6;side=false;render();pos=items.findIndex(t=>t.id==='@check');openItem()});
+ check('Settings sees installed versions of both games from the Windows registry',!!await until(()=>home.evaluate(()=>{
+  const t=document.getElementById('winSheet').textContent;
+  return ['Boostline','Driftline'].every(name=>t.includes(name+' · Installed 0.3.2 · Available '))
+ }),45000));
+ await home.keyboard.press('Escape')
+}
 check('it covers the screen',await home.evaluate(()=>Math.abs(innerWidth-screen.width)<3));
 await home.evaluate(()=>{tab=6;side=false;pos=0;render()});await wait(500);desktop('cove-settings');
 await home.evaluate(()=>{tab=3;side=false;pos=0;render()});await wait(700);desktop('cove-games');

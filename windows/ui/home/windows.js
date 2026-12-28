@@ -212,9 +212,15 @@ const Win=(()=>{
    return
   }
   if(error){menu('Updates',[['Close']],{text:error});return}
-  if(!fresh.length){menu('Updates',[['Close']],{text:'Everything from Cove on this PC is up to date.'});return}
-  if(fresh.length===1){offer(fresh[0]);return}
-  menu('Updates',[...fresh.map(u=>[u.label+'  ·  '+u.installed+' → '+u.version,()=>offer(u)]),['Not now']])
+  const games=Object.keys(names).filter(id=>id.startsWith('io.github.'));
+  const status=games.map(id=>{
+   const u=list.find(row=>row.id===id);
+   if(!u)return names[id]+' · No matching Windows release';
+   return u.label+' · '+(u.installed?'Installed '+u.installed:'Not installed')+' · Available '+u.version
+  });
+  const rows=fresh.map(u=>[u.label+'  ·  '+u.installed+' → '+u.version,()=>offer(u)]);
+  for(const u of list)if(games.includes(u.id)&&!u.installed)rows.push(['Install '+u.label+' '+u.version,()=>offer(u)]);
+  menu('Updates',[...rows,['Close']],{text:[fresh.length?'Select an update to install.':'No newer versions found for installed apps.',...status].join('\n')})
  }
  const progress=(label,n)=>{bar.textContent=n===101?'Installing '+label+'…':n<100&&label?'Downloading '+label+'  ·  '+n+'%':''};
  const getPlayer=()=>get('tv.cove.player');

@@ -21,3 +21,5 @@ body.winIdle{cursor:none}
  pointer-events:none
 }
 #winSheet .artPreview{width:17vw;aspect-ratio:16/9;object-fit:cover;border-radius:.4vw;vertical-align:middle;margin-right:1.5vw}
+
+#winSheet .panel>p{white-space:pre-line}

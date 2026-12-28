@@ -76,6 +76,8 @@ jobs:
         timeout-minutes: 8
         run: ./test/packages.ps1
       - name: Use both apps
+        env:
+          COVE_VERIFY_GAMES: "1"
         timeout-minutes: 6
         run: |
           foreach ($app in "Cove", "CovePlayer") { Start-Process (Get-Item "target\packages\$app-Windows-*-setup.exe") "/S" -Wait }
