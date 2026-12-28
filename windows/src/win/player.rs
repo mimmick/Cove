@@ -74,7 +74,6 @@ struct State {
 }
 struct Player {
     bar_host: HWND,
-    page_host: HWND,
     expanded: Cell<bool>,
     arrow: Cell<bool>,
     last_mouse: Cell<Option<(i32,i32)>>,
@@ -134,8 +133,6 @@ impl Player {
         let width = bar.right - bar.left;
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::*;
-            let _ = SetWindowPos(self.page_host, Some(HWND_BOTTOM), 0, 0, r.right, r.bottom,
-                SWP_NOACTIVATE | SWP_SHOWWINDOW);
             let _ = SetWindowPos(self.bar_host, Some(HWND_TOP), bar.left, 0, width, bar.bottom,
                 SWP_NOACTIVATE | if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW });
         }
@@ -818,13 +815,12 @@ pub fn main() -> Result<()> {
             WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 1, 1,
             Some(hwnd), None, None, None)
     };
-    let page_host = host_window()?;
+    let page = View::new(&env, hwnd, 0xffffff)?;
     let bar_host = host_window()?;
-    let page = View::new(&env, page_host, 0xffffff)?;
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { page_host, bar_host, expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

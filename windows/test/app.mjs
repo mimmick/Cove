@@ -84,7 +84,7 @@ await web.goto('https://example.com/');check('general rules hide adverts too',aw
 await web.goto(site+'/watch');await web.click('#play');await wait(800);
 function visibleControl(name,arrow){
  const file=path.join(shots,name+'.png');
- const count=execFileSync('powershell',['-NoProfile','-Command',`Add-Type -AssemblyName System.Drawing;$b=[Drawing.Bitmap]::new('${file}');$count=0;$x0=${arrow?'[int]($b.Width/2)-22':'10'};for($x=$x0;$x -lt $x0+44;$x++){for($y=2;$y -lt 24;$y++){$c=$b.GetPixel($x,$y);if($c.R -gt ($c.G+12) -and $c.B -gt ($c.G+22)){$count++}}};$b.Dispose();$count`]);
+ const count=execFileSync('powershell',['-NoProfile','-Command',`Add-Type -AssemblyName System.Drawing;$b=[Drawing.Bitmap]::new('${file}');$count=0;$x0=${arrow?'[int]($b.Width/2)-22':'10'};for($x=$x0;$x -lt $x0+44;$x++){for($y=2;$y -lt 24;$y++){$c=$b.GetPixel($x,$y);if($c.R -gt ($c.G+12) -and $c.B -gt ($c.G+22)){$count++}}};$video=$b.GetPixel([int]($b.Width/2),[int]($b.Height/2));$b.Dispose();if($video.B -gt ($video.R+40) -and $video.G -gt ($video.R+15)){$count}else{0}`]);
  return Number(count.toString().trim())>100
 }
 await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));await wait(350);desktop('player-full');
