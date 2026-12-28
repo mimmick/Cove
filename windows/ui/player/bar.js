@@ -32,7 +32,7 @@ function show(title,parts,again){
  sheet.hidden=false;open=again||(()=>{});fit();sheet.scrollTop=0;
  (sheet.querySelector('[data-first]')||sheet.querySelector('button,input,textarea'))?.focus()
 }
-function shut(){if(!open)return false;open=null;sheet.hidden=true;sheet.replaceChildren();cove('panel',0);cove('leave');return true}
+function shut(){if(!open)return false;open=null;sheet.hidden=true;sheet.replaceChildren();cove('panel',0);if(padBar)$(selected).focus();else cove('leave');return true}
 const words=t=>{const p=document.createElement('p');p.textContent=t;return p};
 function list(items){
  const d=document.createElement('div');d.className='list';
@@ -124,7 +124,27 @@ function episode(){
 }
 function address(){if(open){open=null;sheet.hidden=true;cove('panel',0)}field.focus();field.select()}
 /** A press on a controller: 19 up, 20 down, 21 left, 22 right, 23 select, 4 back. */
+let padBar=false,selected='menu';
+function navigateBar(on){
+ padBar=on;
+ document.body.classList.toggle('padBar',on);
+ if(on){clearTimeout(tuckTimer);$(selected).focus()}
+ else restBar()
+}
+function barKey(k){
+ if(k===4||k===20){navigateBar(false);cove('tuck');return}
+ const list=[...bar.querySelectorAll('button,input')].filter(b=>!b.disabled&&b.offsetWidth);
+ let at=list.findIndex(b=>b.id===selected);
+ if(k===21||k===22)at=(at+(k===21?-1:1)+list.length)%list.length;
+ const b=list[at]||$('menu');
+ selected=b.id;b.focus();
+ if(k===23){
+  if(b===field){address();cove('keyboard')}
+  else b.click()
+ }
+}
 function key(k){
+ if(padBar&&!open){barKey(k);return}
  if(k===4){shut();return}
  const all=[...sheet.querySelectorAll('button,input,textarea')],at=document.activeElement;
  if(k===23){if(at.matches('button'))at.click();return}
@@ -146,7 +166,7 @@ $('form').onsubmit=e=>{e.preventDefault();const v=field.value;if(open)shut();cov
 field.onfocus=()=>field.select();field.onblur=()=>{field.value=now.edit||''};
 addEventListener('keydown',e=>{
  const k={ArrowUp:19,ArrowDown:20,ArrowLeft:21,ArrowRight:22}[e.key];
- if(e.key==='Escape'){e.preventDefault();if(!shut()){field.value=now.edit||'';cove('leave')}}
+ if(e.key==='Escape'){e.preventDefault();if(!shut()){if(padBar){barKey(4);return}field.value=now.edit||'';cove('leave')}}
  else if(k&&open&&!e.target.matches('input,textarea')){e.preventDefault();key(k)}
 });
 let width=innerWidth;
@@ -154,23 +174,22 @@ addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;fit()}});
 about=cove('ready');
 
 // In fullscreen the controls occupy a small top-center button until opened.
-let overlayMode=false,tuckTimer,hoverTimer;
+let overlayMode=false,tuckTimer;
 function restBar(delay=3000){
  clearTimeout(tuckTimer);
- if(overlayMode&&!open)tuckTimer=setTimeout(()=>{
-  if(!open&&overlayMode&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
+ if(overlayMode&&!open&&!padBar)tuckTimer=setTimeout(()=>{
+  if(!padBar&&!open&&overlayMode&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
  },delay)
 }
 function setOverlay(full){
  overlayMode=full;
+ if(!full&&padBar)navigateBar(false);
  restBar()
 }
 const reveal=$('reveal');
 reveal.onclick=()=>cove('reveal');
-reveal.onpointerenter=()=>{hoverTimer=setTimeout(()=>cove('reveal'),250)};
-reveal.onpointerleave=()=>clearTimeout(hoverTimer);
 addEventListener('pointermove',()=>restBar());
-addEventListener('pointerdown',()=>{clearTimeout(hoverTimer);restBar()});
+addEventListener('pointerdown',()=>restBar());
 document.documentElement.addEventListener('pointerleave',()=>restBar(850));
 field.addEventListener('blur',()=>restBar());
 addEventListener('blur',()=>restBar());

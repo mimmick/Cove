@@ -74,6 +74,7 @@ struct State {
 }
 struct Player {
     bar_host: HWND,
+    nav: Cell<bool>,
     expanded: Cell<bool>,
     arrow: Cell<bool>,
     last_mouse: Cell<Option<(i32,i32)>>,
@@ -352,6 +353,8 @@ impl Player {
     fn full(&self, on: bool) {
         use windows::Win32::UI::WindowsAndMessaging::{KillTimer,SetTimer};
         self.expanded.set(false);
+        self.nav.set(false);
+        pad::POINTER.store(self.s.borrow().panel==0.0,Ordering::Relaxed);
         self.arrow.set(on);
         window::full(self.window, on);
         unsafe {
@@ -365,12 +368,33 @@ impl Player {
         let here = self.s.borrow().url.clone();
         let mut out = Value::Null;
         match name {
+            "keyboard" => { open("osk.exe"); }
             "reveal" => self.reveal(),
             "tuck" if window::is_full() && self.s.borrow().panel == 0.0 => {
+                self.nav.set(false);
+                pad::POINTER.store(true, Ordering::Relaxed);
                 self.expanded.set(false);
                 self.arrow.set(false);
                 self.layout();
                 self.page.focus();
+            }
+            "testArrow" if std::env::var_os("COVE_TEST").is_some() => {
+                let action = word(0);
+                later(move |a| {
+                    use gilrs::Button::*;
+                    use pad::Press::*;
+                    match action.as_str() {
+                        "hover" => {
+                            let x = window::size(a.window).right / 2;
+                            a.cursor.borrow_mut().position = Some((x,12));
+                            a.pad(Motion(0,0,0),false);
+                        }
+                        "select" => { a.pad(Down(South),false); a.pad(Up(South),false); }
+                        "left" => a.pad(Arrow(21),false),
+                        "back" => a.pad(Down(East),false),
+                        _ => {}
+                    }
+                });
             }
             "testCursor" if std::env::var_os("COVE_TEST").is_some() => {
                 later(|a| {
@@ -387,7 +411,7 @@ impl Player {
             }
             "panel" => {
                 self.s.borrow_mut().panel = args[0].as_f64().unwrap_or(0.0).clamp(0.0, 4000.0);
-                pad::POINTER.store(args[0].as_f64().unwrap_or(0.0) == 0.0, Ordering::Relaxed);
+                pad::POINTER.store(!self.nav.get() && args[0].as_f64().unwrap_or(0.0) == 0.0, Ordering::Relaxed);
                 self.layout();
             }
             "leave" => self.page.focus(),
@@ -530,6 +554,7 @@ impl Player {
         use gilrs::Button::*;
         use pad::Press::*;
         let (panel, full) = { let s = self.s.borrow(); (s.panel > 0.0, s.video_full) };
+        let panel = panel || self.nav.get();
         if press == Gone || !window::in_front() || panel {
             self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(false),true);
             if press == Gone || !window::in_front() { return; }
@@ -543,6 +568,19 @@ impl Player {
             Motion(x,y,w) => {
                 self.cursor.borrow_mut().input(&self.page,&self.bar,x,y,w,None,false);
                 if let Some((x,y)) = self.cursor.borrow().position { self.edge(x,y); }
+            }
+            Down(South) if window::is_full() && self.arrow.get() && self.cursor.borrow().position.is_some_and(|(x,y)| {
+                let scale = window::scale(self.window);
+                let half = (27.0*scale).round() as i32;
+                let center = window::size(self.window).right / 2;
+                (center-half..center+half).contains(&x) && y < (26.0*scale).round() as i32
+            }) => {
+                self.nav.set(true);
+                pad::POINTER.store(false, Ordering::Relaxed);
+                self.cursor.borrow().hide();
+                self.reveal();
+                self.bar.focus();
+                self.bar.run("navigateBar(true)");
             }
             Down(South) | Up(South) => self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(press == Down(South)),false),
             Down(East) if full => self.page.run("document.exitFullscreen()"),
@@ -820,7 +858,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });
