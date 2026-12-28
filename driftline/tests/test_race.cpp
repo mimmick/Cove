@@ -65,6 +65,7 @@ int main(int argc, char** argv) {
             for (int g = 0; g < 4; g++) { printf("  %s", GRADE[g]); for (int p = 0; p < N; p++) if (r.bots[r.order[p]].grade == g) printf(" %d (%.1f)", p + 1, r.racer[r.order[p]].time); }
             printf("\n");
             for (int p = 1; p < N; p++) if (r.racer[r.order[p]].time < r.racer[r.order[p - 1]].time) { printf("FAIL places out of order\n"); ok = false; }
+            if (kicks < N * 5) { printf("FAIL the bots' drifts do not pay: %d in a whole race\n", kicks); ok = false; }
             if (done < N) { printf("FAIL not everyone finished\n"); ok = false; }
         }
     }
