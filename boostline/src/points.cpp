@@ -115,10 +115,10 @@ void Game::results() {
         }
         y += 16;
     }
-    static const char* const DO[][2] = {{"REMATCH", "MAIN MENU"}, {"REMATCH", "LOBBY"}, {"LEAVE", nullptr}};
+    static const char* const DO[][2] = {{"REMATCH", "MAIN MENU"}, {"REMATCH", "LOBBY"}, {"STAY", "LEAVE"}};
     const auto& words = DO[!net.on ? 0 : net.guest ? 2 : 1];
-    if (net.guest) text(640, 616, 32, W, "Waiting for the host");
-    for (int i = 0; i < 2 && words[i]; i++) {
+    if (net.guest) text(640, 676, 24, W, "The host decides what comes next", 1);
+    for (int i = 0; i < 2; i++) {
         const float x = 330 + i * 330.f;
         rect(x, 610, 300, 58, i == sel ? Y : rgba(C_INK, 235), -16);
         text(x + 142, 615, 40, i == sel ? INK : W, words[i], 1);
