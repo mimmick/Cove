@@ -2,7 +2,7 @@ name: Windows games
 on:
   workflow_dispatch:
   push:
-    branches-ignore: [main]
+    branches-ignore: [main, boostline-release-v1.25.0, boostline-bot-ai-overhaul]
     paths: ['windows-games/**', 'boostline/**', 'driftline/**', 'lan/**', '.github/workflows/windows-games.yml']
 permissions:
   contents: read

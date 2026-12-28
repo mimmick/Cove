@@ -709,7 +709,7 @@ static void pinball() {
     {   // The faster and higher it is, the less of that it gets, but for a defender
         float turned[3];
         for (int k = 0; k < 3; k++) {
-            Bot b; b.role = FIRST; b.intent = {0, Y, 330}; b.guard = k == 2;
+            Bot b; b.role = FIRST; b.intent = {0, Y, 330}; b.guard = k == 2; b.style2 = 100; // isolate the assist envelope from tactical shot selection
             TickEvents hit; hit.ballHit = 900; hit.lastTouch = 0;
             Snapshot now = s; now.holder = -1; now.ballPos = {0, -2000, 300}; now.ballVel = V3(.6f, .8f, .1f) * 1900;
             now.cars[0].vel = {0, k ? 2200.f : 0.f, 0}; now.cars[0].pos = {0, 0, k ? 1300.f : 17.f};
@@ -730,6 +730,21 @@ static void pinball() {
             most[level] = fmaxf(most[level], acosf(fminf(1, dot(norm(was), norm(now.ballVel)))) * 180 / PI);
         }
         CHECK(most[3] > 21 && most[3] < 23.1f && most[2] < 20.1f && most[1] < 12.1f && most[0] < 5.1f, "a pass to a player turns by at most %.1f, %.1f, %.1f and %.1f degrees", most[0], most[1], most[2], most[3]);
+    }
+    {   // Support contacts can choose a useful direction, but cannot add energy or exceed the original assist envelope.
+        float maxTurn=0, maxSpeedError=0;
+        for(int k=0;k<24;k++){
+            Bot b; b.role=SECOND; b.profile=31; b.touchPlan=5; b.guard=true; b.style2=0;
+            Snapshot now=s; now.holder=-1; now.ballPos={200,-1800,220};
+            now.ballVel=V3(sinf(k*.26f),cosf(k*.26f),.15f)*1800;
+            TickEvents hit;hit.ballHit=900;hit.lastTouch=0;
+            const V3 was=now.ballVel;
+            for(int t=0;t<5;t++) b.finish(now,hit,4);
+            maxTurn=fmaxf(maxTurn,acosf(clampf(dot(norm(was),norm(now.ballVel)),-1,1))*180/PI);
+            maxSpeedError=fmaxf(maxSpeedError,fabsf(len(was)-len(now.ballVel)));
+        }
+        CHECK(maxTurn<=35.1f && maxSpeedError<1 && maxTurn>1.f,
+              "support touch choices respect the existing 35-degree envelope (%.2f degrees, %.3f speed error)",maxTurn,maxSpeedError);
     }
     {   // A bot flips within a tenth of a second of a flip reset
         physics::newMatch(1, 1, body, .5f); testSetCar(1, {-3000, 5000, 17}, {}, 0, 0, 0); in[0] = in[1] = CarInput();
@@ -1035,25 +1050,65 @@ static void defence() {
         }
     }
     CHECK(saved[0] > N * .2f && saved[1] > N * .42f, "a goalkeeper on its own stops %d%% of hard shots on Rookie and %d%% on Legend", saved[0] * 100 / N, saved[1] * 100 / N);
-    // One comes back from an attack: it goes to the post away from the ball, and the one who was there moves up
-    int post = 0, up = 0, tries = 0;
+    // Under sustained pressure the elected keeper holds the far post. Field defenders may rotate independently.
+    int post = 0, up = 0, tries = 0, replaced = 0;
     for (int k = 0; k < 6; k++) {
         const float bx = (k & 1 ? 1 : -1) * (1100 + 300.f * (k / 2));
         physics::newMatch(3, 1, body, .5f); CarInput in[MAX_CARS] = {}; Bot b[MAX_CARS]; BallPath path;
         testSetCar(0, {bx, -1800, 17}, {0, -600, 0}, -PI / 2, 0, 0); testSetCar(1, {-bx, -5200, 17}, {}, PI / 2, 0, 0); testSetCar(2, {bx * .4f, -5800, 17}, {}, PI / 2, 0, 0); testSetCar(3, {0, 5000, 17}, {}, 0, 0, 0);
         b[0].role = FIRST; b[1].role = SECOND; b[2].role = THIRD;
         for (int i = 0; i < 6; i++) b[i].rng = 7 * k + i;
-        bool there = false, moved = false;
+        bool there = false, moved = false; int elected=-1;
         for (int t = 0; t < 420; t++) {
             physics::placeBall({bx, -3000, 93}, {}); physics::read(s);  // it stays where it is
             if (t % 4 == 0) { predictBall(s, path); timeCars(s, path, 2); sharePlans(s, path, b); for (int i = 0; i < 3; i++) b[i].think(s, path, i, 2, b); }
             for (int i = 0; i < 3; i++) { b[i].act(s, i); in[i] = b[i].out; }
             physics::tick(in, s, ev);
-            for (int i = 0; i < 3; i++) if (b[i].last) { there |= b[i].aimAt.x * bx < 0 && s.cars[i].pos.x * bx < 0 && s.cars[i].pos.y < 1400 - Y; moved |= i != 2; }
+            if(t>60 && path.anchor[0]>=0) {
+                const int i=path.anchor[0];
+                there |= b[i].aimAt.x * bx < 0 && s.cars[i].pos.x * bx < 0 && s.cars[i].pos.y < 1400 - Y;
+                if(elected>=0 && i!=elected) moved=true;
+                elected=i;
+            }
         }
         tries++; post += there; up += moved;
+        const int keeper=path.anchor[0];
+        if(keeper>=0) {
+            Snapshot demo=s;demo.cars[keeper].demoed=true;sharePlans(demo,path,b);
+            replaced+=path.anchor[0]>=0&&path.anchor[0]!=keeper;
+        }
     }
-    CHECK(post == tries && up >= tries - 2, "the last one back waits at the far post (%d of %d), and they take turns at it (%d)", post, tries, up);
+    CHECK(post == tries && up <= 1 && replaced==tries,
+        "the dedicated keeper stays at the far post (%d of %d), retains its role (%d rotations), and a demo triggers replacement (%d of %d)", post, tries, up,replaced,tries);
+    // A 5-car team keeps a keeper and spreads field support outside the protected area.
+    {
+        const uint8_t cars[10]={};
+        physics::newMatch(5,5,cars,.5f);
+        CarInput in[MAX_CARS]={};Bot b[MAX_CARS];BallPath p;
+        testSetCar(0,{0,500,17},{0,700,0},PI/2,0,0);
+        testSetCar(1,{-1700,-900,17},{},PI/2,0,0);
+        testSetCar(2,{1700,-1300,17},{},PI/2,0,0);
+        testSetCar(3,{0,-2200,17},{},PI/2,0,0);
+        testSetCar(4,{0,600-Y,17},{},PI/2,0,0);
+        for(int i=5;i<10;i++)testSetCar(i,{(i-7)*700.f,5000,17},{},-PI/2,0,0);
+        int good=0,wide=0;
+        for(int t=0;t<240;t++){
+            physics::placeBall({0,-2000,93},{});physics::read(s);
+            if(t%4==0){predictBall(s,p);timeCars(s,p,4);sharePlans(s,p,b);for(int i=0;i<5;i++)b[i].think(s,p,i,4,b);}
+            for(int i=0;i<5;i++){b[i].act(s,i);in[i]=b[i].out;}
+            physics::tick(in,s,ev);
+            if(t>100 && p.anchor[0]>=0){
+                int fieldInBox=0;float left=0,right=0;int k=p.anchor[0];
+                for(int i=0;i<5;i++)if(i!=k){
+                    fieldInBox+=arcade::inBox(0,s.cars[i].pos,0);
+                    left=fminf(left,s.cars[i].pos.x);right=fmaxf(right,s.cars[i].pos.x);
+                }
+                good+=s.cars[k].keeper&&fieldInBox==0;
+                wide+=right-left>2400;
+            }
+        }
+        CHECK(good>100 && wide>80, "5v5 retains a keeper without crowding the box (%d ticks) and spreads across the field (%d ticks)",good,wide);
+    }
     // Its own half fills the tank, and everyone can see that
     physics::newMatch(1, 1, body, .5f); CarInput in[MAX_CARS] = {};
     testSetCar(0, {1200, -3000, 17}, {}, 0, 0, 0); testSetCar(1, {1200, -2000, 17}, {}, 0, 0, 0); testBoost(0, 50); testBoost(1, 50); physics::placeBall({0, 0, 93}, {}); physics::tick(in, s, ev);

@@ -690,8 +690,17 @@ void overloaded(int i, TickEvents& ev) {
     cars[i]->noPickup = p.overload || p.reboot > 0;
 }
 // Lets go of the ceiling: just clear of it, where the wheels no longer reach, and on the way down
+#ifdef BOOSTLINE_TEST
+static uint32_t leagueSeed=0;
+void seedLeague(uint32_t seed) { leagueSeed=seed; }
+static uint32_t leagueRand() { leagueSeed=leagueSeed*1664525u+1013904223u; return leagueSeed; }
+#endif
 uint8_t drawTarget() {  // which one a bumper shoots at: the middle one half of the time
+    #ifdef BOOSTLINE_TEST
+    const int k = leagueSeed ? int((leagueRand()>>16)%4) : rs::Math::RandInt(0,4);
+#else
     const int k = rs::Math::RandInt(0, 4);
+#endif
     return k > 1 ? 1 : k ? 2 : 0;
 }
 void drop(int i) {
@@ -841,6 +850,9 @@ void physics::newMatch(int blue, int orange, const uint8_t* bodies, float dz, in
     kickoff();
 }
 
+#ifdef BOOSTLINE_TEST
+void testLeagueSeed(uint32_t seed) { seedLeague(seed); }
+#endif
 void physics::gravity(bool on) {
     rs::MutatorConfig rules = arena->GetMutatorConfig();
     const float g = on ? rs::RLConst::GRAVITY_Z : 0;
@@ -876,6 +888,10 @@ void physics::kickoff() {
     targetRest = 0;
     memset(bumpers.rest, 0, sizeof bumpers.rest);
     for (uint8_t& a : bumpers.aim) a = drawTarget();
+#ifdef BOOSTLINE_TEST
+    if(leagueSeed) arena->ResetToRandomKickoff(int(leagueRand()&0x7fffffff));
+    else
+#endif
     arena->ResetToRandomKickoff();
     scored = -1;
 }
