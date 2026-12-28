@@ -56,3 +56,8 @@ foreach ($app in "Cove", "CovePlayer") {
   Stop-Process -Name $app -Force
 }
 Get-AppxPackage "Cove.*" | Remove-AppxPackage
+
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:COVE_VERIFY_GAMES -eq '1') {
+  & "$PSScriptRoot\..\target\update-test.exe" --exact win::update::live_games --ignored --nocapture
+  Must ($LASTEXITCODE -eq 0) 'Cove upgrades both games from live GitHub assets'
+}

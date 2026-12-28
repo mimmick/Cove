@@ -71,6 +71,8 @@ jobs:
       - name: Give the desktop the size of a common screen
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size. $_" }
       - name: Install, update and remove both apps
+        env:
+          COVE_VERIFY_GAMES: "1"
         timeout-minutes: 8
         run: ./test/packages.ps1
       - name: Use both apps

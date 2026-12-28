@@ -124,3 +124,47 @@ fn local_installer() {
     let file = receive(owner, app, &release, |_| {}, &bytes[..]).unwrap();
     assert!(install(&file, app, &release.version));
 }
+
+/// Runs on the download worker after confirmation in Cove. NSIS can return
+/// without updating a locked game, so check the actual installation as well.
+pub fn install_game(path: &std::path::Path, app: &App, version: &str) -> Result<(),String> {
+    if !app.game || crate::STORE { return Err("Not a GitHub game install.".into()); }
+    let status = std::process::Command::new(path).arg("/S").status()
+        .map_err(|e| format!("Windows could not open the {} installer. {e}",app.label))?;
+    if !status.success() || super::home::version(app).as_deref() != Some(version) {
+        return Err(format!("{} {} was not installed. Close the game and retry.",app.label,version));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "downloads pinned public releases on a disposable Windows runner"]
+fn live_games() {
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(),Ok("true"));
+    let feed = list().unwrap();
+    for app in crate::release::APPS.iter().filter(|a| a.game) {
+        assert!(super::installed(app).is_none());
+        let hashes = match app.file {
+            "Boostline" => ["b0bbed194ad5e6a84d716bf52ac254c5f1f66888391bcb0ae59216f64c6cec28","656f97e7609f93bb8d085d1a76f49f78aa58b6023f98c3068525e1b903cfd5e7"],
+            "Driftline" => ["3db06007fb84eb54a106db29cb9e7c76e55ad4038d7bb167843ada40d86b6be6","944b4614d437b4003f9ea901a31bd877ba79c6b5954c0092b22a84f654db10d5"],
+            _ => continue,
+        };
+        for (i,hash) in hashes.iter().enumerate() {
+            let mut releases = feed.clone();
+            for row in releases.as_array_mut().unwrap() {
+                if let Some(files) = row["assets"].as_array_mut() {
+                    files.retain(|f| hashes[..=i].iter().any(|h| f["digest"]==format!("sha256:{h}")));
+                }
+            }
+            let r = newest(&releases,app,false).unwrap();
+            assert_eq!(r.sha256,*hash);
+            if i==1 {
+                assert!(crate::release::newer(&r.version,&super::home::version(app).unwrap()));
+            }
+            let file=download("Home",app,&r,|_|{}).unwrap();
+            install_game(&file,app,&r.version).unwrap();
+            println!("{} {} downloaded, verified and installed",app.label,r.version);
+        }
+    }
+}

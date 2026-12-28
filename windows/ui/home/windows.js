@@ -174,7 +174,7 @@ const Win=(()=>{
   wanted=id;toast('Looking for '+label+'…');ask('check',true)
  }
  function offer(u){
-  menu(u.label+' '+u.version,[[u.installed?'Update':'Install',()=>ask('install',u.id)],['Not now']],{text:(u.beta?'This is an experimental version. ':'')+'The download is '+megabytes(u.size)+' and is checked before it opens. '+(u.id==='tv.cove.launcher'?'Cove closes and opens again.':'Windows may ask if you trust it, because it is not signed yet.')})
+  menu(u.label+' '+u.version,[[u.installed?'Update':'Install',()=>ask('install',u.id)],['Not now']],{text:(u.beta?'This is an experimental version. ':'')+(u.id.startsWith('io.github.')?'Close the game first. Cove will install it after checking the download. ':'')+'The download is '+megabytes(u.size)+' and is checked before it opens. '+(u.id==='tv.cove.launcher'?'Cove closes and opens again.':'Windows may ask if you trust it, because it is not signed yet.')})
  }
  function updates(quiet,list,error){
   if(wanted){
@@ -192,7 +192,7 @@ const Win=(()=>{
   if(fresh.length===1){offer(fresh[0]);return}
   menu('Updates',[...fresh.map(u=>[u.label+'  ·  '+u.installed+' → '+u.version,()=>offer(u)]),['Not now']])
  }
- const progress=(label,n)=>{bar.textContent=n<100&&label?'Downloading '+label+'  ·  '+n+'%':''};
+ const progress=(label,n)=>{bar.textContent=n===101?'Installing '+label+'…':n<100&&label?'Downloading '+label+'  ·  '+n+'%':''};
  const getPlayer=()=>get('tv.cove.player');
  function service(name){
   menu(name+' is not installed',[['Look in the Microsoft Store',()=>ask('searchStore',name)],['Not now']],{text:'Install it from the Microsoft Store, then choose it here again.'})

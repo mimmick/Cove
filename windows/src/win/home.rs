@@ -59,6 +59,8 @@ struct State {
     tiles: Vec<Value>,
     revision: u64,
     scanning: bool,
+    installing: bool,
+    rescan: bool,
     scanned: i64,
     files: Vec<Value>,
     looking: bool,
@@ -240,7 +242,8 @@ impl Home {
     fn scan(&self, force: bool) {
         {
             let mut s = self.s.borrow_mut();
-            if s.scanning || !force && now() - s.scanned < 60_000 { return; }
+            if s.scanning { s.rescan |= force; return; }
+            if !force && now() - s.scanned < 60_000 { return; }
             s.scanning = true;
         }
         let known = self.s.borrow().tiles.iter().filter_map(|t| Some((t["id"].as_str()?.to_owned(), t.clone()))).collect::<HashMap<_, _>>();
@@ -263,6 +266,7 @@ impl Home {
                     changed
                 };
                 if changed { a.run("refresh()"); }
+                if a.s.borrow().rescan { a.s.borrow_mut().rescan = false; a.scan(true); return; }
                 let ids = a.s.borrow().tiles.iter().filter(|t| t["wide"] != true)
                     .filter_map(|t| t["id"].as_str()?.strip_prefix("steam:")?.parse().ok()).collect();
                 super::art::background(ids,a.saved.clone(),|id,art| later(move |a| {
@@ -774,21 +778,38 @@ impl Home {
     }
     fn install(&self, id: &str) {
         let Some(a) = release::app(id).filter(|_| !STORE) else { return };
+        if self.s.borrow().installing { self.toast("An install is already in progress."); return; }
+        self.s.borrow_mut().installing = true;
         let beta = self.beta(id);
         std::thread::spawn(move || {
             let done = update::find(a, beta).and_then(|r| r.ok_or(format!("{} has no Windows release yet.", a.label))).and_then(|r| {
-                update::download("Home", a, &r, move |n| later(move |h| h.run(&format!("Win.progress({},{n})", js(a.label))))).map(|f| (f, r.version))
+                if a.game && version(a).is_some_and(|old| !release::newer(&r.version,&old)) {
+                    return Err(format!("{} is already up to date.",a.label));
+                }
+                update::download("Home", a, &r, move |n| later(move |h| h.run(&format!("Win.progress({},{n})", js(a.label))))).and_then(|f| {
+                    if a.game {
+                        later(move |h| h.run(&format!("Win.progress({},101)",js(a.label))));
+                        update::install_game(&f,a,&r.version)?;
+                    }
+                    Ok((f,r.version))
+                })
             });
-            later(move |h| match done {
+            later(move |h| {
+                h.s.borrow_mut().installing = false;
+                match done {
                 Ok((f, version)) => {
                     h.run("Win.progress('',100)");
-                    if !update::install(&f, a, &version) {
+                    if a.game {
+                        h.scan(true);
+                        h.toast(&format!("{} {} installed.",a.label,version));
+                    } else if !update::install(&f, a, &version) {
                         h.toast("Windows could not open the installer.");
                     } else if a.id == release::HOME {
                         window::close();
                     }
                 }
                 Err(e) => h.run(&format!("Win.progress('',100);toast({})", js(&e))),
+                }
             });
         });
     }
@@ -819,7 +840,7 @@ fn strem(host: &str) -> bool {
     host.ends_with(".strem.io")
 }
 /// The version of one of Cove's other apps, as its installer wrote it down.
-fn version(a: &release::App) -> Option<String> {
+pub(super) fn version(a: &release::App) -> Option<String> {
     super::installed(a)?;
     apps::registry(windows::Win32::System::Registry::HKEY_CURRENT_USER, &format!("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}", a.file), "DisplayVersion").filter(|v| release::version(v).is_some())
 }
