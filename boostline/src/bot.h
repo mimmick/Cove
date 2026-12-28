@@ -14,6 +14,10 @@ struct BallPath {
     static constexpr float SOON = 1;
     V3 soon[MAX_CARS];
     float going[MAX_CARS] = {};
+    int8_t anchor[2] = {-1,-1}; // designated keeper for teams of three or more
+    bool anchorReady[2] = {}; // keeper can reasonably meet the imminent threat
+    float trust[MAX_CARS] = {};  // agreement between observable motion and the announced route
+
     float tempo = 1400;  // how fast the ball has been over the last few seconds
     int rush = 0;        // 1 when that is slow, so somebody had better do something, -1 when it is hectic and time to calm it down
     // Where car i will be in t seconds, for a bot of `team`: the other side's bots do not tell it, so it only sees how they move
@@ -74,6 +78,7 @@ struct Bot {
     Ruse ruse = R_NONE;
     uint8_t ruseLeft = 0;         // looks until it gives up on that last man
     int8_t squeeze = -1;          // the team-mate it is about to pinch the ball with, or -1
+    V3 squeezeDir, squeezePeerDir; // pair-specific approach directions; zero means the old fixed-angle route
     V3 squeezeAt;                 // where the ball should be then
     float squeezeSide = 1;        // from which side of the shot it comes
     int squeezeIn = 0;            // and in how many ticks they both have to be there
@@ -83,6 +88,15 @@ struct Bot {
     bool home = false, last = false;  // on its way back after its go, and the one who stays back
     bool guard = false;           // whether it defends, which all of them do better
     int8_t move = -1;             // the ground shot that a dodge plays, an index into MOVES, or -1 for a plain one
+    // Compact tactical plan, updated at a bounded rate rather than searching on every physics tick.
+    uint8_t learned = 0;        // 0 original, 1 general self-play, 2 large mixed-team self-play
+    uint8_t profile = 255;          // 255 = production; other profiles used only by the self-play league
+    uint8_t planTicks = 0;
+    int8_t receiver = -1;         // committed ball already in flight to a teammate
+    uint16_t receiveLeft = 0;     // physics ticks until the pass expires
+    int8_t bumperPlan = -1;
+    V3 planFrom, planTarget;
+    float planValue = -99;
     bool viaBumper = false;       // shooting at a bumper, for a breakaway
     bool twice = false;           // whether a flight starts with a second jump
     int parry = 0;                // ticks into a flip against a dangerous ball

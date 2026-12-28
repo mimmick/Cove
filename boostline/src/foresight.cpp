@@ -1,6 +1,8 @@
 #include "foresight.h"
 #ifndef NO_NET
 #include "foresight_net.h"
+#include "foresight_net_v2.h"
+#include "foresight_net_mixed.h"
 #endif
 #include <algorithm>
 
@@ -77,6 +79,47 @@ static float side(const float* in) {
         out += W3[k] * S3 * b[k];
     }
     return out;
+}
+// The same small int8 architecture; alternate weights learned from the new bots' self-play.
+static float sideV2(const float* in) {
+    namespace n=foresight_v2;
+    float a[n::H1], b[n::H2], out=n::W3[n::H2]*n::S3;
+    for(int k=0;k<n::H1;k++){
+        const int8_t* w=n::W1+k*(INPUTS+1);float x=w[INPUTS];
+        for(int i=0;i<INPUTS;i++)x+=w[i]*in[i];
+        a[k]=fmaxf(x*n::S1,0);
+    }
+    for(int k=0;k<n::H2;k++){
+        const int8_t* w=n::W2+k*(n::H1+1);float x=w[n::H1];
+        for(int i=0;i<n::H1;i++)x+=w[i]*a[i];
+        b[k]=fmaxf(x*n::S2,0);out+=n::W3[k]*n::S3*b[k];
+    }
+    return out;
+}
+float valueV2(const Snapshot& s, const BallPath& path, int team) {
+    float in[INPUTS],x[2];
+    for(int t=0;t<2;t++){look(s,path,t?1-team:team,in);x[t]=sideV2(in);}
+    return tanhf(x[0]-x[1]);
+}
+static float sideMixed(const float* in) {
+    namespace n=foresight_mixed;
+    float a[n::H1], b[n::H2], out=n::W3[n::H2]*n::S3;
+    for(int k=0;k<n::H1;k++){
+        const int8_t* w=n::W1+k*(INPUTS+1);float x=w[INPUTS];
+        for(int i=0;i<INPUTS;i++)x+=w[i]*in[i];
+        a[k]=fmaxf(x*n::S1,0);
+    }
+    for(int k=0;k<n::H2;k++){
+        const int8_t* w=n::W2+k*(n::H1+1);float x=w[n::H1];
+        for(int i=0;i<n::H1;i++)x+=w[i]*a[i];
+        b[k]=fmaxf(x*n::S2,0);out+=n::W3[k]*n::S3*b[k];
+    }
+    return out;
+}
+float valueMixed(const Snapshot& s, const BallPath& path, int team) {
+    float in[INPUTS],x[2];
+    for(int t=0;t<2;t++){look(s,path,t?1-team:team,in);x[t]=sideMixed(in);}
+    return tanhf(x[0]-x[1]);
 }
 float value(const Snapshot& s, const BallPath& path, int team) {
     float in[INPUTS], x[2];

@@ -37,6 +37,60 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 
 Boostline is a free, unofficial project. It is not connected to Psyonix or Epic Games and contains none of their files. RocketSim's author asks people not to sell games made with it, so please don't.
 
+## Bot tactics and training
+
+The bot controller now chooses a shot, a timed pass or a bumper/rebound setup with
+the same risk scale, evaluating approach angle, reachable receiving positions and
+opponent intercept times. A shared pass commitment survives the first touch, and
+the receiver adjusts to the actual ball path. Coordinated pinches can use each
+car's natural approach angle and a shared contact deadline rather than requiring
+two fixed approach lines. Defensive coverage and real teammate motion matter:
+an announced plan is blended with observed driving, and an independent player
+need not understand any bot signal. The existing trained dodge shots, aerials,
+recoveries and arcade mechanics are retained, with their original physics and
+shot-assist caps. A bounded tactical search and a convex mastery curve spread
+the decisions and mechanical opportunities across the five existing levels.
+Lower levels choose a conservative throttle/boost pace, without changing the
+car physics, boost supply or ball speed.
+Top-level strategies are selected per team size rather than assuming a duel
+and a ten-car match play the same way.
+
+Teams of three or more reserve a keeper under defensive pressure, with
+hysteresis and replacement if the keeper is demolished or leaves position.
+The keeper may advance during safe attacks instead of giving away a permanent
+extra attacker. Field players defend outside the goalkeeper box unless the
+predicted threat requires one designated helper.
+Support lanes and boost routing account for teammates, with stronger spacing
+constraints in four- and five-car teams. A human already holding the keeper
+position can fill that role without requiring an explicit command.
+
+The two additional tiny int8 value evaluators were trained from actual self-play
+records, including a separate set focused on mixed 4v4 and 5v5 teams. The offline
+league supports old/new opponents, heterogeneous teammates, and independent
+player-like proxy controllers. A proxy is not a real-human playtest, and a
+Rocket League rank cannot be inferred from these game-specific simulations.
+
+Reproduce or continue training (Linux, C++20, Python/numpy for model training):
+
+```bash
+tests/bot_league.sh                         # builds real-physics league
+build/botlab/league 5 300 12300 150 255 -1 4 4 0
+# size, seconds, seed, mirrored pairs, candidate, opponent, levels, mix (0/1/2)
+# -1 is frozen 1.24.0 baseline; 255 is production; profile+32/+64 selects learned weights
+python tests/evolve_bots.py --size 5 --incumbent 255 \
+  --candidates 19 31 51 63 94 95 --rounds 3 --pairs 50 --mix 1
+```
+
+The league records actual goals, passes received by the planned recipient,
+assists, wall/floor pinches, team-pinches, bumpers and intended bumper contacts.
+For larger teams it also records keeper occupancy, unnecessary box crowding,
+and average nearest-field-teammate distance.
+Generation selection requires a candidate to beat the incumbent and checks it
+against the frozen baseline. Keep holdout seeds separate from tuning. Run at
+least 150 mirrored pairs (300 matches) for each team size before a release.
+See [bot training and validation results](docs/bot-training-results.md) for the
+current candidate, remaining gaps, and full benchmark summary.
+
 ## How a frame works
 
 `src/main_android.cpp` does the same four things in order, every frame:
