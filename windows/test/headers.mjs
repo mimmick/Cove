@@ -13,7 +13,7 @@ try {
   await p.addInitScript(()=>{window.chrome??={};window.chrome.webview={hostObjects:{sync:{cove:{ask:()=>'{}'}}}}});
   await p.route('https://cove.invalid/**',route=>{
    const name=new URL(route.request().url()).pathname.slice(1);
-   if(!['bar.html','bar.js','bar.css','cove.css'].includes(name))return route.abort();
+   if(!['bar.html','bar.js','ask.js','bar.css','cove.css'].includes(name))return route.abort();
    return route.fulfill({path:path.resolve(name==='cove.css'?'ui/cove.css':'ui/player/'+name)});
   });
   await p.goto('https://cove.invalid/bar.html');
