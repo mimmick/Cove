@@ -16,11 +16,20 @@ use webview2_com::*;
 use windows::core::{Interface, Result, BOOL, HSTRING};
 use windows::Win32::Foundation::{HWND, RECT};
 
+#[path = "ask.rs"]
+mod ask;
+#[path = "strip.rs"]
+mod strip;
+#[path = "rest.rs"]
+mod rest;
+
 /// Cove's own start page and controls.
 const OWN: &str = "https://cove.invalid/";
 const START: &str = "https://cove.invalid/start.html";
 /// The version from GitHub opens FMHY at first, as on TVs. The Store version has no homepage of its own, like the one for Google Play.
 const HOMEPAGE: &str = if STORE { "" } else { "https://fmhy.net/" };
+/// Half the width of the arrow that opens the bar in full screen, and its height.
+const ARROW: (f64, f64) = (27.0, 26.0);
 /// Height of the bar.
 const BAR: f64 = 58.0;
 
@@ -71,13 +80,22 @@ struct State {
     counts: Value,
     manual: bool,
     began: Option<Instant>,
+    asking: ask::Asking,
+}
+impl State {
+    /// Cove's own controls have something open.
+    fn busy(&self) -> bool { self.panel > 0.0 || self.asking.open }
 }
 struct Player {
     bar_host: HWND,
     nav: Cell<bool>,
     expanded: Cell<bool>,
     arrow: Cell<bool>,
+    /// The middle of the arrow. It follows the mouse along the top.
+    arrow_x: Cell<i32>,
     last_mouse: Cell<Option<(i32,i32)>>,
+    rest: rest::Rest,
+    strip: strip::Strip,
     cursor: RefCell<super::cursor::Cursor>,
     window: HWND,
     page: View,
@@ -97,19 +115,27 @@ fn later(job: impl FnOnce(&Rc<Player>) + Send + 'static) {
     window::post(move || if let Some(a) = app() { job(&a) });
 }
 
-// The cursor may be above an embedded frame or a fullscreen video, neither of
+// The mouse may be above an embedded frame or a fullscreen video, neither of
 // which needs to run a page script to reveal trusted browser controls.
-unsafe extern "system" fn edge_timer(hwnd: HWND, _: u32, _: usize, _: u32) {
+unsafe extern "system" fn tick(hwnd: HWND, _: u32, _: usize, _: u32) {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::ScreenToClient;
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-    if !window::in_front() { return; }
     let Some(a) = app() else { return };
+    a.ask_due();
+    if !window::in_front() { return; }
     let mut p = POINT::default();
-    if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool()
-        && a.last_mouse.replace(Some((p.x,p.y))) != Some((p.x,p.y)) {
-        a.edge(p.x,p.y);
+    if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool() {
+        let moved = a.last_mouse.replace(Some((p.x,p.y))) != Some((p.x,p.y));
+        if moved { a.edge(p.x,p.y); }
+        a.rest.tick(moved, &a.page, &a.bar);
     }
+    a.strip_tick();
+}
+/// Looks at the mouse often enough to follow it in full screen, and seldom otherwise.
+fn watch_mouse(hwnd: HWND) {
+    use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+    unsafe { SetTimer(Some(hwnd), 43, if window::is_full() { 16 } else { 60 }, Some(tick)); }
 }
 
 impl Player {
@@ -117,42 +143,73 @@ impl Player {
     // changes bounds, so opening the toolbar never resizes the video.
     fn layout(&self) {
         let r = window::size(self.window);
-        let panel = self.s.borrow().panel;
+        let (panel, question) = { let s = self.s.borrow(); (s.panel, s.asking.height) };
         let scale = window::scale(self.window);
         let full = window::is_full();
         let mut bar = RECT { bottom: (((BAR + panel) * scale) as i32).min(r.bottom), ..r };
         if full && panel == 0.0 && !self.expanded.get() {
-            let half = (27.0 * scale).round() as i32;
-            bar.left = r.right / 2 - half;
-            bar.right = r.right / 2 + half;
-            bar.bottom = (26.0 * scale).round() as i32;
+            let half = (ARROW.0 * scale).round() as i32;
+            bar.left = self.arrow_left();
+            bar.right = bar.left + half * 2;
+            bar.bottom = (ARROW.1 * scale).round() as i32;
         }
         self.page.place(RECT { top: if full { 0 } else { bar.bottom }, ..r });
-        let show = !full || panel > 0.0 || self.expanded.get() || self.arrow.get();
+        let mut top = 0;
+        if question > 0.0 {
+            // A question sits in the middle of the page, above the video.
+            let width = ((f64::from(r.right) / scale * 0.9).min(580.0).floor() * scale).round() as i32;
+            let height = ((question * scale).round() as i32).min(r.bottom);
+            top = (r.bottom - height) / 2;
+            bar = RECT { left: (r.right - width) / 2, right: (r.right + width) / 2, bottom: height, ..r };
+        }
+        let show = question > 0.0 || !full || panel > 0.0 || self.expanded.get() || self.arrow.get();
         // WebView2 can raise its own child windows when focus changes. Keep
         // their parents separate so the page cannot cover the trusted controls.
         let width = bar.right - bar.left;
         unsafe {
             use windows::Win32::UI::WindowsAndMessaging::*;
-            let _ = SetWindowPos(self.bar_host, Some(HWND_TOP), bar.left, 0, width, bar.bottom,
+            let _ = SetWindowPos(self.bar_host, Some(HWND_TOP), bar.left, top, width, bar.bottom,
                 SWP_NOACTIVATE | if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW });
         }
         self.bar.place(RECT { left: 0, right: width, ..bar });
         self.bar.visible(show);
         self.bar.run(&format!("setOverlay({full})"));
     }
+    fn arrow_left(&self) -> i32 {
+        let half = (ARROW.0 * window::scale(self.window)).round() as i32;
+        (self.arrow_x.get() - half).clamp(0, (window::size(self.window).right - half * 2).max(0))
+    }
+    fn over_arrow(&self, x: i32, y: i32) -> bool {
+        let scale = window::scale(self.window);
+        let left = self.arrow_left();
+        window::is_full() && self.arrow.get() && (left..left + (ARROW.0 * scale).round() as i32 * 2).contains(&x) && y < (ARROW.1 * scale).round() as i32
+    }
     fn reveal(&self) {
         if window::is_full() && !self.expanded.replace(true) {
             self.arrow.set(false);
+            self.strip.hide();
             self.layout();
         }
     }
     fn edge(&self, x: i32, y: i32) {
-        if !window::is_full() || self.s.borrow().panel > 0.0 { return; }
+        if !window::is_full() || self.s.borrow().busy() || self.expanded.get() { return; }
         let scale = window::scale(self.window);
-        if (0..=(26.0*scale) as i32).contains(&y) && (0..window::size(self.window).right).contains(&x)
-            && !self.expanded.get() && !self.arrow.replace(true) {
-            self.layout();
+        if (0..=(ARROW.1*scale) as i32).contains(&y) && (0..window::size(self.window).right).contains(&x) {
+            self.arrow_x.set(x);
+            if self.arrow.replace(true) {
+                // Only the small window moves. Its page and the video stay as they are.
+                use windows::Win32::UI::WindowsAndMessaging::*;
+                unsafe {
+                    let _ = SetWindowPos(self.bar_host, None, self.arrow_left(), 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                    let _ = self.bar.area.NotifyParentWindowPositionChanged();
+                }
+                self.bar.run("restBar()");
+            } else {
+                self.layout();
+            }
+            self.strip_show();
+        } else if self.strip.over(x, y) {
+            self.strip_show();
         }
     }
     fn say(&self, words: &str) {
@@ -171,7 +228,7 @@ impl Player {
             "shortcut": s.shortcut.as_ref().map(|x| &x.1), "source": s.source.is_some(),
             "blocker": if !self.shield.usable() { "Check" } else if !self.shield.on() { "Off" } else if self.shield.open(&s.url) { "Off here" } else { "On" },
             "playing": s.playing, "position": s.clock.now(), "rate": if s.clock.since.is_some() { s.clock.rate } else { 0.0 }, "duration": s.clock.duration,
-            "season": s.season, "episode": s.episode, "counts": s.counts, "tracked": s.visit.is_some() && s.season > 0,
+            "season": s.detected().0, "episode": s.detected().1, "counts": s.counts, "tracked": s.visit.is_some() && s.season > 0, "media": s.source.is_none() && s.clock.duration > 0.0,
         });
         drop(s);
         self.bar.run(&format!("paint({state})"));
@@ -193,20 +250,22 @@ impl Player {
     /// Tells Cove what was watched. The titles stay on this PC.
     fn report(&self, leaving: bool) {
         let t = Instant::now();
+        self.save_late();
         let (playback, visit) = {
             let mut s = self.s.borrow_mut();
             let position = s.clock.now();
             let duration = s.clock.duration;
-            if s.clock.duration > 0.0 { s.viewing.progress(position, duration); }
+            s.note();
             // A title whose place was set by hand needs no guess from what the page calls it.
-            let playback = if s.manual || s.source.is_some() { None } else { s.viewing.report(t) };
+            let playback = if s.manual || s.source.is_some() || s.asking.declined || s.asking.quiet { None } else { s.viewing.report(t) };
             if s.playing && !leaving { s.viewing.play(t); }
             let visit = if leaving { s.visit.take() } else { None };
             let watched = s.viewing.watched(t).as_millis() as i64;
             let known = s.played && duration > 0.0;
             let elapsed = if known { ((position * 1000.0) as i64).max(1) } else if watched > 0 { watched } else { s.began.map_or(0, |b| b.elapsed().as_millis() as i64) };
             let visit = visit.map(|v| json!({"op": "visit", "visit": v, "elapsed": elapsed, "timedPlayback": known || watched > 0,
-                "manualS": if s.manual { s.season } else { 0 }, "manualE": if s.manual { s.episode } else { 0 }}));
+                "manualS": if s.manual { s.season } else { 0 }, "manualE": if s.manual { s.episode } else { 0 },
+                "steps": s.asking.steps, "declined": s.asking.declined, "answer": s.answer()}));
             (playback, visit)
         };
         for m in [playback, visit].into_iter().flatten() {
@@ -220,6 +279,7 @@ impl Player {
             return;
         }
         window::show(self.window);
+        if m["op"] != "front" { self.ask_drop(); }
         let url = m["url"].as_str().filter(|u| address::web(u)).map(str::to_owned);
         match m["op"].as_str() {
             Some("open") => {
@@ -234,6 +294,7 @@ impl Player {
                 s.episode = m["episode"].as_i64().unwrap_or(0).clamp(0, 9999);
                 s.counts = m["counts"].clone();
                 drop(s);
+                self.follow(&m["clues"]);
                 self.go(&url);
             }
             Some("source") => {
@@ -278,6 +339,7 @@ impl Player {
     fn silent(&self) {
         let mut s = self.s.borrow_mut();
         let t = Instant::now();
+        s.note();
         s.clock.position = s.clock.now();
         s.clock.since = None;
         s.playing = false;
@@ -301,6 +363,7 @@ impl Player {
                 self.silent();
             }
             self.s.borrow_mut().lines.insert(id.clone(), Line { name: name.into(), place });
+            self.rest.again();
             if name == "coveplayer" {
                 let site = address::host(m["url"].as_str().unwrap_or(""));
                 let lite = self.saved.flag(&format!("lite.{site}"), true);
@@ -318,11 +381,20 @@ impl Player {
             return;
         }
         let m = &m["m"];
+        if m["clues"].is_array() {
+            let video = self.s.borrow().video.as_ref() == Some(&id);
+            if name == "coveplayer" || name == "covemedia" && video { self.clues(&m["clues"]); }
+            return;
+        }
         match name.as_str() {
             "covesession" => {
                 let mut s = self.s.borrow_mut();
                 let t = Instant::now();
+                s.note();
                 s.viewing.named(m["title"].as_str().unwrap_or(""), m["album"].as_str().unwrap_or(""), t);
+                s.changed();
+                drop(s);
+                self.paint();
             }
             "covemedia" => {
                 if m["end"] == true {
@@ -339,11 +411,12 @@ impl Player {
                         s.video = Some(id);
                     }
                     let t = Instant::now();
-                    s.clock = Clock { position: p, duration: d, rate: m["r"].as_f64().unwrap_or(1.0), since: run.then_some(t) };
-                    s.viewing.progress(p, d);
+                    s.played_at(Clock { position: p, duration: d, rate: m["r"].as_f64().unwrap_or(1.0), since: run.then_some(t) });
+                    let started = play && !s.playing;
                     s.playing = play;
                     s.played |= play;
                     if play { s.viewing.play(t) } else { s.viewing.pause(t) }
+                    if started { s.changed(); }
                 }
                 self.paint();
             }
@@ -351,17 +424,16 @@ impl Player {
         }
     }
     fn full(&self, on: bool) {
-        use windows::Win32::UI::WindowsAndMessaging::{KillTimer,SetTimer};
         self.expanded.set(false);
         self.nav.set(false);
-        pad::POINTER.store(self.s.borrow().panel==0.0,Ordering::Relaxed);
+        pad::POINTER.store(!self.s.borrow().busy(),Ordering::Relaxed);
         self.arrow.set(on);
         window::full(self.window, on);
-        unsafe {
-            if window::is_full() { SetTimer(Some(self.window), 43, 90, Some(edge_timer)); }
-            else { let _ = KillTimer(Some(self.window),43); }
-        }
+        self.arrow_x.set(window::size(self.window).right / 2);
+        watch_mouse(self.window);
         self.layout();
+        self.strip.hide();
+        if window::is_full() { self.strip_show(); }
     }
     fn control(self: &Rc<Self>, name: &str, args: &Value) -> Value {
         let word = |i: usize| args[i].as_str().unwrap_or("").to_owned();
@@ -370,7 +442,7 @@ impl Player {
         match name {
             "keyboard" => { open("osk.exe"); }
             "reveal" => self.reveal(),
-            "tuck" if window::is_full() && self.s.borrow().panel == 0.0 => {
+            "tuck" if window::is_full() && !self.s.borrow().busy() => {
                 self.nav.set(false);
                 pad::POINTER.store(true, Ordering::Relaxed);
                 self.expanded.set(false);
@@ -385,7 +457,7 @@ impl Player {
                     use pad::Press::*;
                     match action.as_str() {
                         "hover" => {
-                            let x = window::size(a.window).right / 2;
+                            let x = window::size(a.window).right / 4;
                             a.cursor.borrow_mut().position = Some((x,12));
                             a.pad(Motion(0,0,0),false);
                         }
@@ -395,6 +467,11 @@ impl Player {
                         _ => {}
                     }
                 });
+            }
+            "testState" if std::env::var_os("COVE_TEST").is_some() => {
+                let r = self.strip.place();
+                out = json!({"arrow": self.arrow_left(), "shown": self.arrow.get(), "strip": self.strip.words(), "at": [r.left, r.top, r.right, r.bottom],
+                    "wide": window::size(self.window).right, "resting": self.rest.resting()});
             }
             "testCursor" if std::env::var_os("COVE_TEST").is_some() => {
                 later(|a| {
@@ -414,6 +491,7 @@ impl Player {
                 pad::POINTER.store(!self.nav.get() && args[0].as_f64().unwrap_or(0.0) == 0.0, Ordering::Relaxed);
                 self.layout();
             }
+            "front" => out = window::in_front().into(),
             "leave" => self.page.focus(),
             "go" => match address::resolve(&word(0), self.saved.flag("search.lite", true)) {
                 Some(url) => self.go(&url),
@@ -481,7 +559,9 @@ impl Player {
                 s.season = args[0].as_i64().unwrap_or(1).clamp(1, 999);
                 s.episode = args[1].as_i64().unwrap_or(1).clamp(1, 9999);
                 s.manual = true;
+                s.by_hand();
             }
+            _ if name.starts_with("ask") && name != "asked" => self.answered(name, args),
             "pin" => {
                 if !address::web(&here) || here.starts_with(OWN) {
                     self.say("Open a website first.");
@@ -553,7 +633,7 @@ impl Player {
     fn pad(&self, press: pad::Press, sony: bool) {
         use gilrs::Button::*;
         use pad::Press::*;
-        let (panel, full) = { let s = self.s.borrow(); (s.panel > 0.0, s.video_full) };
+        let (panel, full) = { let s = self.s.borrow(); (s.busy(), s.video_full) };
         let panel = panel || self.nav.get();
         if press == Gone || !window::in_front() || panel {
             self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(false),true);
@@ -569,12 +649,8 @@ impl Player {
                 self.cursor.borrow_mut().input(&self.page,&self.bar,x,y,w,None,false);
                 if let Some((x,y)) = self.cursor.borrow().position { self.edge(x,y); }
             }
-            Down(South) if window::is_full() && self.arrow.get() && self.cursor.borrow().position.is_some_and(|(x,y)| {
-                let scale = window::scale(self.window);
-                let half = (27.0*scale).round() as i32;
-                let center = window::size(self.window).right / 2;
-                (center-half..center+half).contains(&x) && y < (26.0*scale).round() as i32
-            }) => {
+            Down(South) if self.cursor.borrow().position.is_some_and(|(x,y)| self.strip.over_episode(x,y)) => self.edit_episode(true),
+            Down(South) if self.cursor.borrow().position.is_some_and(|(x,y)| self.over_arrow(x,y)) => {
                 self.nav.set(true);
                 pad::POINTER.store(false, Ordering::Relaxed);
                 self.cursor.borrow().hide();
@@ -624,9 +700,12 @@ impl window::Events for Events {
     fn active(&self, on: bool) {
         let Some(a) = app() else { return };
         if on {
-            if a.s.borrow().panel > 0.0 { a.bar.focus() } else { a.page.focus() }
+            if a.s.borrow().busy() { a.bar.focus() } else { a.page.focus() }
         } else {
             a.pad(pad::Press::Gone,false);
+            a.strip.hide();
+            // The pointer may be used here while another app is in front.
+            a.rest.tick(true, &a.page, &a.bar);
             a.report(false);
         }
     }
@@ -644,6 +723,7 @@ impl window::Events for Events {
 }
 
 fn frame(f: &ICoreWebView2Frame, name: &str) {
+    if let Some(a) = app() { a.rest.frame(f); }
     let ask: Rc<dyn Fn(&str, &str) -> String> = Rc::new(page_asks);
     let _ = View::share_frame(f, name, ask);
     let mut token = 0;
@@ -688,12 +768,14 @@ fn scripts(host: &str, secret: &str) -> String {
     all + "if(window===top&&/^https?:/.test(location.protocol)){\n" + text("player/feed.js") + "\n" + text("player/player.js") + "\n}})();"
 }
 fn shortcut_keys(a: &Rc<Player>, key: u32, alt: bool) -> bool {
+    // A question waits for its answer.
+    if a.s.borrow().asking.open && ![0x7a, 0x1b].contains(&key) { return false; }
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
     match VIRTUAL_KEY(key as u16) {
         VK_F11 if a.s.borrow().video_full => a.page.run("document.exitFullscreen()"),
         VK_F11 => a.full(!window::is_full()),
-        VK_ESCAPE if window::is_full() && !a.s.borrow().video_full && a.s.borrow().panel == 0.0 => a.full(false),
+        VK_ESCAPE if window::is_full() && !a.s.borrow().video_full && !a.s.borrow().busy() => a.full(false),
         VK_L if ctrl => { a.reveal(); a.bar.focus(); a.bar.run("address()") }
         VK_D if alt => { a.reveal(); a.bar.focus(); a.bar.run("address()") }
         VK_F6 => { a.reveal(); a.bar.focus(); a.bar.run("menu()") }
@@ -758,8 +840,11 @@ fn listen(page: &View, name: &str) -> Result<()> {
             {
                 let mut s = a.s.borrow_mut();
                 if url.starts_with("http") { s.top = url.clone(); }
+                let other = s.url != url;
+                s.note();
                 s.viewing.located(&url);
                 s.url = url;
+                s.moved(other);
             }
             a.paint();
             Ok(())
@@ -775,6 +860,7 @@ fn listen(page: &View, name: &str) -> Result<()> {
                 s.warned = if title == "Page blocked" && address::web(&url) { url } else { String::new() };
                 s.viewing.titled(&title);
                 s.title = title.clone();
+                s.changed();
             }
             window::title(a.window, &if title.is_empty() { "Cove Player".into() } else { format!("{title} – Cove Player") });
             a.paint();
@@ -858,7 +944,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), arrow: Cell::new(false), arrow_x: Cell::new(0), rest: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });
@@ -884,6 +970,7 @@ pub fn main() -> Result<()> {
     a.bar.serve(|r| if r.url.starts_with(OWN) { own_file(&r.url) } else { Answer::none() })?;
     a.bar.go("https://cove.invalid/bar.html");
     a.layout();
+    watch_mouse(hwnd);
     pad::POINTER.store(true, Ordering::Relaxed);
     pad::start("Player", |p, sony| later(move |a| a.pad(p, sony)));
     a.shield.prepare(|| later(|a| {

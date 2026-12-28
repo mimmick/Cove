@@ -61,3 +61,24 @@ input:focus,textarea:focus{border-color:#fff}
 .padBar :is(button,input,textarea):focus {
  outline:2px solid white;outline-offset:1px;background:white!important;color:#260345
 }
+
+/* A question about what is playing. It has the window to itself while it is open. */
+.asking :is(#bar,#sheet,#reveal,#note){display:none!important}
+#card{padding:22px 28px 24px;border:2px solid #8f63b8;background:linear-gradient(150deg,#4a1b70,var(--cove-base) 70%);line-height:1.35;overflow:auto;max-height:100vh}
+#card .badge{font-size:12px;letter-spacing:.14em;color:#94f7e2}
+#card h2{margin:8px 0 5px;font-size:25px;font-weight:600}
+#card p{margin:0 0 12px;font-size:17px;color:#ecdff7;white-space:pre-line}
+#card .why{margin:0 0 6px;padding-left:12px;border-left:4px solid;font-size:19px;font-weight:600}
+#card .why.l0{color:#94f7e2}#card .why.l1{color:#ffd796}#card .why.l2{color:#c3c8ff}
+#card button{display:block;width:100%;min-height:50px;margin-top:10px;padding:9px 14px;font-size:18px;background:var(--cove-panel)}
+#card button:hover{background:var(--cove-hover)}
+#card .pair{display:flex;gap:10px;margin-top:2px}#card .pair button{font-size:15px;min-height:44px;background:#40176099}
+#card .yes{display:flex;align-items:center;gap:12px}
+#card .ring{display:grid;place-items:center;flex:none;width:44px;height:44px;margin-top:10px;border-radius:50%;font-weight:600;background:radial-gradient(var(--cove-base) 58%,transparent 60%),conic-gradient(#94f7e2 var(--part),#ffffff40 0)}
+#card label{display:flex;align-items:center;gap:12px;min-height:46px;margin-top:10px;padding:0 14px;background:var(--cove-panel);border-radius:var(--cove-radius);cursor:pointer}
+#card label:focus-within{outline:2px solid #fff}
+#card [type=checkbox]{width:20px;height:20px;margin:0;accent-color:#94f7e2}
+#card .step{display:flex;align-items:center;gap:10px;margin-top:8px}#card .step b{width:90px;font-weight:400;color:#ecdff7}
+#card .step button{width:56px;margin:0;min-height:44px}#card .step input{width:110px;text-align:center;font-size:20px;padding:0 6px}
+#card .step input::-webkit-inner-spin-button{display:none}
+#card .rows{max-height:250px;overflow:auto}#card .rows button{min-height:44px;margin-top:4px;text-align:left}

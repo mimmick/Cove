@@ -321,11 +321,11 @@ impl Home {
         });
     }
     /// Opens a website in Cove Player. With a snapshot, the player says how long it was watched.
-    fn browse(&self, url: &str, label: &str, season: i64, episode: i64, counts: Value, snapshot: Option<Value>) {
-        for k in ["visit", "manualS", "manualE", "snapshot", "elapsed", "returned", "timedPlayback"] {
+    fn browse(&self, url: &str, label: &str, season: i64, episode: i64, counts: Value, snapshot: Option<Value>, clues: Value) {
+        for k in ["visit", "manualS", "manualE", "snapshot", "elapsed", "returned", "timedPlayback", "answer", "steps", "declined"] {
             self.saved.set(&format!("watch.{k}"), Value::Null);
         }
-        let mut m = json!({"op": "open", "url": url, "label": label, "season": season, "episode": episode, "counts": counts});
+        let mut m = json!({"op": "open", "url": url, "label": label, "season": season, "episode": episode, "counts": counts, "clues": clues});
         if let Some(s) = snapshot {
             let id = token();
             self.saved.set("watch.visit", id.as_str());
@@ -341,11 +341,12 @@ impl Home {
         let age = now() - self.saved.number("watch.returned");
         let (s, e) = (self.saved.number("watch.manualS"), self.saved.number("watch.manualE"));
         let timed = self.saved.flag("watch.timedPlayback", false);
-        for k in ["visit", "snapshot", "elapsed", "returned"] {
+        let (steps, declined, answer) = (self.saved.number("watch.steps"), self.saved.flag("watch.declined", false), self.saved.get("watch.answer"));
+        for k in ["visit", "snapshot", "elapsed", "returned", "answer"] {
             self.saved.set(&format!("watch.{k}"), Value::Null);
         }
-        if !(0..3_600_000).contains(&age) || elapsed < 60_000 && s == 0 || !v.is_object() { return String::new(); }
-        for (k, x) in [("manualS", s.into()), ("manualE", e.into()), ("steps", 0.into()), ("declined", false.into()), ("timedPlayback", timed.into()), ("elapsed", elapsed.into())] {
+        if !(0..3_600_000).contains(&age) || elapsed < 60_000 && s == 0 && steps == 0 && !answer.is_object() || !v.is_object() { return String::new(); }
+        for (k, x) in [("manualS", s.into()), ("manualE", e.into()), ("steps", steps.into()), ("declined", declined.into()), ("answer", answer), ("timedPlayback", timed.into()), ("elapsed", elapsed.into())] {
             v[k] = x;
         }
         v.to_string()
@@ -373,10 +374,15 @@ impl Home {
                 if id.is_empty() || m["visit"] != id.as_str() { return; }
                 let (s, e) = (m["manualS"].as_i64().unwrap_or(0), m["manualE"].as_i64().unwrap_or(0));
                 let manual = (1..=999).contains(&s) && (1..=9999).contains(&e);
-                let elapsed = m["elapsed"].as_i64().unwrap_or(0).max(i64::from(manual));
-                if !(1..=86_400_000).contains(&elapsed) || !manual && elapsed <= self.saved.number("watch.elapsed") { return; }
+                let answer = Some(&m["answer"]).filter(|a| a.is_object() && a.to_string().len() <= 1000).cloned().unwrap_or(Value::Null);
+                let told = manual || answer.is_object();
+                let elapsed = m["elapsed"].as_i64().unwrap_or(0).max(i64::from(told));
+                if !(1..=86_400_000).contains(&elapsed) || !told && elapsed <= self.saved.number("watch.elapsed") { return; }
                 self.saved.set("watch.manualS", if manual { s } else { 0 });
                 self.saved.set("watch.manualE", if manual { e } else { 0 });
+                self.saved.set("watch.answer", answer);
+                self.saved.set("watch.steps", m["steps"].as_i64().unwrap_or(0).clamp(0, 100));
+                self.saved.set("watch.declined", m["declined"] == true);
                 self.saved.set("watch.timedPlayback", m["timedPlayback"] == true);
                 self.saved.set("watch.elapsed", elapsed);
                 self.saved.set("watch.returned", now());
@@ -417,7 +423,7 @@ impl Home {
                 if address::web(url) {
                     let estimate = serde_json::from_str::<Value>(&self.saved.text("prefs", "{}")).ok().and_then(|p| p["watch"]["estimate"].as_bool()).unwrap_or(true);
                     let snapshot = estimate.then(|| json!({"site": id, "started": now()}));
-                    self.browse(url, t["name"].as_str().unwrap_or(""), season, episode, Value::Null, snapshot);
+                    self.browse(url, t["name"].as_str().unwrap_or(""), season, episode, Value::Null, snapshot, Value::Null);
                 }
             }
             return;
@@ -579,7 +585,7 @@ impl Home {
                 if address::web(&url) {
                     let (s, e) = (focus["season"].as_i64().unwrap_or(0), focus["episode"].as_i64().unwrap_or(0));
                     let track = s > 0 && focus["id"].as_str().is_some_and(catalog::valid);
-                    self.browse(&url, &word(1), s, e, focus["counts"].clone(), track.then_some(focus));
+                    self.browse(&url, &word(1), s, e, focus["counts"].clone(), track.then_some(focus), serde_json::from_str(&word(3)).unwrap_or(Value::Null));
                 }
                 Value::Null
             }

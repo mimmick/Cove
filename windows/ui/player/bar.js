@@ -8,21 +8,23 @@ const icons={back:'<path d="m15 18-6-6 6-6"/>',forward:'<path d="m9 18 6-6-6-6"/
  full:'<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',menu:'<path d="M4 5h16M4 12h16M4 19h16"/>'};
 for(const [id,path] of Object.entries(icons)){const b=$(id);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+path+'</svg>';if(b.title)b.ariaLabel=b.title.replace(/ \(.+/,'')}
 $('shield').append(document.createElement('span'));
-let now={},about={},open=null,ticking=0,noteTimer=0,base=0,since=0;
+let now={},about={},open=null,overlayMode=false,asking=null,ticking=0,noteTimer=0,base=0,since=0;
 
 function say(text){note.textContent=text;note.hidden=false;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{note.hidden=true},4500)}
 const time=s=>{s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s/60)%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(s%60).padStart(2,'0')};
 function clock(){
  const at=Math.min(now.duration||0,base+(performance.now()-since)/1000*(now.rate||0)),b=$('clock');
- b.hidden=!now.tracked;
- if(now.tracked)b.textContent='S'+now.season+' E'+now.episode+(now.duration>0?'  ·  '+time(at)+' / '+time(now.duration):'')
+ // In full screen this takes over from the strip at the top of the video.
+ const shown=now.tracked||overlayMode&&now.media;
+ b.hidden=!shown;
+ if(shown)b.textContent=(now.season>0?'S'+now.season+' E'+now.episode:'Set episode')+(now.duration>0?'  ·  '+time(at)+' / '+time(now.duration):'')
 }
 function paint(s){
  now=s;base=s.position;since=performance.now();
  if(document.activeElement!==field)field.value=s.edit;
  $('back').disabled=!s.back;$('forward').disabled=!s.forward;
  $('shield').lastChild.textContent=s.blocker;$('home').title=s.shortcut?'Back to '+s.shortcut:'Home (Alt+Home)';
- clearInterval(ticking);ticking=s.tracked&&s.rate>0?setInterval(clock,1000):0;clock()
+ clearInterval(ticking);ticking=(s.tracked||s.media)&&s.rate>0?setInterval(clock,1000):0;clock()
 }
 // The sheet takes the space it needs below the bar.
 function fit(){if(open){sheet.style.height='auto';const h=sheet.scrollHeight+2;sheet.style.height='';cove('panel',h)}}
@@ -111,6 +113,7 @@ function offer(o){
   row(['Install',()=>{shut();cove('install')}],['Not now',shut])])
 }
 function episode(){
+ if(!(now.season>0)){now.season=now.episode=1;cove('episode',1,1);clock()}
  const known=now.counts&&typeof now.counts==='object'?now.counts:{},most=Math.max(0,...Object.keys(known).map(Number)),count=s=>Number(known[s])||0;
  const set=(s,e)=>{
   if(e<1){if(s<2)return;s--;e=count(s)||1}
@@ -144,10 +147,12 @@ function barKey(k){
  }
 }
 function key(k){
- if(padBar&&!open){barKey(k);return}
+ if(asking&&k===4){askDone();return}
+ if(padBar&&!open&&!asking){barKey(k);return}
  if(k===4){shut();return}
- const all=[...sheet.querySelectorAll('button,input,textarea')],at=document.activeElement;
- if(k===23){if(at.matches('button'))at.click();return}
+ askWait();
+ const all=[...(asking?card:sheet).querySelectorAll('button,input,textarea')].filter(b=>!b.disabled),at=document.activeElement;
+ if(k===23){if(at.matches('button,[type=checkbox]'))at.click();else if(at.matches('input'))cove('keyboard');return}
  if(!all.includes(at)){all[0]?.focus();return}
  const r=at.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
  let best=null,least=Infinity;
@@ -166,23 +171,23 @@ $('form').onsubmit=e=>{e.preventDefault();const v=field.value;if(open)shut();cov
 field.onfocus=()=>field.select();field.onblur=()=>{field.value=now.edit||''};
 addEventListener('keydown',e=>{
  const k={ArrowUp:19,ArrowDown:20,ArrowLeft:21,ArrowRight:22}[e.key];
- if(e.key==='Escape'){e.preventDefault();if(!shut()){if(padBar){barKey(4);return}field.value=now.edit||'';cove('leave')}}
- else if(k&&open&&!e.target.matches('input,textarea')){e.preventDefault();key(k)}
+ if(e.key==='Escape'){e.preventDefault();if(asking){askDone();return}if(!shut()){if(padBar){barKey(4);return}field.value=now.edit||'';cove('leave')}}
+ else if(k&&(open||asking)&&!e.target.matches('input,textarea')){e.preventDefault();key(k)}
 });
 let width=innerWidth;
 addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;fit()}});
 about=cove('ready');
 
 // In fullscreen the controls occupy a small top-center button until opened.
-let overlayMode=false,tuckTimer;
+let tuckTimer;
 function restBar(delay=3000){
  clearTimeout(tuckTimer);
- if(overlayMode&&!open&&!padBar)tuckTimer=setTimeout(()=>{
+ if(overlayMode&&!open&&!padBar&&!asking)tuckTimer=setTimeout(()=>{
   if(!padBar&&!open&&overlayMode&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
  },delay)
 }
 function setOverlay(full){
- overlayMode=full;
+ if(overlayMode!==full){overlayMode=full;clock()}
  if(!full&&padBar)navigateBar(false);
  restBar()
 }

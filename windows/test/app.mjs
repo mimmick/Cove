@@ -17,6 +17,8 @@ async function until(f,ms=15000){const end=Date.now()+ms;for(;;){let v;try{v=awa
 function desktop(name){
  execFileSync('powershell',['-NoProfile','-Command',`Add-Type -A System.Windows.Forms,System.Drawing;$s=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$b=New-Object Drawing.Bitmap $s.Width,$s.Height;[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save('${path.join(shots,name+'.png')}')`]);
 }
+// The desktop's own mouse. Says whether Windows shows a pointer there now.
+const mouse=(x,y,rest=0)=>execFileSync('powershell',['-NoProfile','-Command',`Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class M{[StructLayout(LayoutKind.Sequential)]public struct I{public int s,f;public IntPtr c;public int x,y;}[DllImport("user32.dll")]public static extern bool SetProcessDPIAware();[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern bool GetCursorInfo(ref I i);public static string At(){I i=new I();i.s=Marshal.SizeOf(i);GetCursorInfo(ref i);return i.f+" "+(i.c!=IntPtr.Zero?"shown":"hidden");}}';[void][M]::SetProcessDPIAware();${x<0?'':`[void][M]::SetCursorPos(${x},${y});`}Start-Sleep -Milliseconds ${rest};[M]::At()`]).toString().trim();
 // A few pages with adverts, frames and a long video.
 const page=(title,body)=>`<!doctype html><meta charset=utf-8><title>${title}</title><body style="font:20px sans-serif">${body}`;
 const wav=(()=>{const n=8000*1500,b=Buffer.alloc(44+n,128);b.write('RIFF',0);b.writeUInt32LE(36+n,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(8000,28);b.writeUInt16LE(1,32);b.writeUInt16LE(8,34);b.write('data',36);b.writeUInt32LE(n,40);return b})();
@@ -90,6 +92,14 @@ function visibleControl(name,arrow){
 await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));await wait(350);desktop('player-full');
 check('fullscreen offers a toolbar arrow',!!await until(()=>bar.isVisible('#reveal')));
 check('the Windows desktop shows the arrow over video',visibleControl('player-full',true));
+const state=()=>bar.evaluate(()=>cove('testState'));
+let st=await state();check('the time and episode show over a fullscreen video',/^(Playing|Paused)  0:0\d S2 E3$/.test(st.strip),st.strip);
+const wideScreen=st.wide;
+for(const x of [300,wideScreen-400]){mouse(x,6,250);const now=await state();check('the arrow follows the mouse along the top',now.shown&&Math.abs(now.arrow+27-x)<8,JSON.stringify(now));if(x===300)desktop('player-full-arrow')}
+mouse(wideScreen/2,500,300);const moving=mouse(-1,0);const still=mouse(-1,0,4200);st=await state();
+check('the mouse pointer hides after a few seconds',moving.endsWith('shown')&&still.endsWith('hidden')&&st.resting,moving+', then '+still);
+check('the time goes away by itself',st.strip==='');
+const back=mouse(wideScreen/2+60,560,300);check('and the pointer comes back when it moves',back.endsWith('shown'),back);
 const padBarAction=arg=>bar.evaluate(k=>cove('testArrow',k),arg);
 await padBarAction('hover');await wait(500);
 check('hovering never opens the toolbar',await bar.isVisible('#reveal')&&!await bar.isVisible('#address'));
@@ -176,20 +186,35 @@ await home.evaluate(()=>Win.saver());await wait(5000);desktop('cove-gallery');aw
 check('the gallery closes',await home.evaluate(()=>!document.getElementById('winFrame')));
 
 // From My List to the player and back.
-await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];Cove.openTitle(t.url,t.name,JSON.stringify({id:t.id,filter:'All',counts:t.seasons,estimate:true,season:2,episode:3}),'{}')});
+await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];Cove.openTitle(t.url,t.name,JSON.stringify({id:t.id,filter:'All',counts:t.seasons,estimate:true,season:2,episode:3}),JSON.stringify({names:'2\x1f'+Array.from({length:13},(_,i)=>'Test part '+'abcdefghijklm'[i]+' of it').join('\x1f')+'\x1e',shelf:'',original:'',placed:false}))});
 let p2=await attach(9332);check('Cove opens a show in Cove Player',!!p2);
 bar=await find(p2,u=>u.endsWith('/bar.html'));web=await find(p2,u=>u.startsWith(site+'/watch'));listen(bar);
 check('the player shows the episode',await until(async()=>(await bar.textContent('#clock')).startsWith('S2 E3')),await bar.textContent('#clock'));
 await web.click('#play');check('and the play time',await until(async()=>/0:0[1-9] \/ 25:00/.test(await bar.textContent('#clock'))),await bar.textContent('#clock'));
-await bar.click('#clock');await wait(400);await bar.click('#sheet .row:nth-of-type(2) button:last-child');await wait(300);desktop('player-episode');
-check('the episode can be changed',(await bar.textContent('#clock')).startsWith('S2 E4'));
+// Android's episode questions.
+const asks=()=>until(()=>bar.evaluate(()=>asking&&document.querySelector('#card h2').textContent),9000);
+const paused=()=>web.evaluate(()=>v.paused);
+await web.click('#big');await wait(700);
+await web.evaluate(()=>{v.currentTime=1450});await wait(900);await web.evaluate(()=>{v.currentTime=1});
+let question=await asks();check('the next episode is noticed',question==='Did the next episode start?',question);
+check('playback waits for the answer',!!await until(paused,4000));await wait(400);desktop('player-ask-next');
+check('it says why it asks',(await bar.textContent('#card .why'))==='The video ended and started over');
+await bar.check('#card input[type=checkbox]');
+check('autoplay answers by itself',!!await until(()=>bar.evaluate(()=>!asking&&now.episode===4),20000),await bar.textContent('#clock'));
+check('and playback goes on',!!await until(async()=>!await paused(),4000));
+await web.evaluate(()=>document.exitFullscreen());await wait(500);
+await web.evaluate(()=>{navigator.mediaSession.metadata=new MediaMetadata({title:'Test Show S2 E7'})});
+question=await asks();check('another episode is recognized',question==='Are you watching S2 E7?',question);await wait(400);desktop('player-ask-match');
+await bar.evaluate(()=>key(23));check('a controller can answer',!!await until(async()=>(await bar.textContent('#clock')).startsWith('S2 E7'),5000),await bar.textContent('#clock'));
+await wait(500);await bar.click('#clock');await wait(400);await bar.click('#sheet .row:nth-of-type(2) button:last-child');await wait(300);desktop('player-episode');
+check('the episode can be changed',(await bar.textContent('#clock')).startsWith('S2 E8'));
 await bar.keyboard.press('Escape');
 await bar.click('#menu');await bar.click('text=Add this page to Cove');await wait(300);await bar.click('text="Add"');
 const pin=await until(()=>home.frames().find(f=>f.url().endsWith('/pin.html')));check('a page can become a tile',!!pin);
 await wait(900);desktop('cove-pin');
 await pin?.click('text=Save tile');check('the tile is saved',await until(()=>home.evaluate(()=>JSON.parse(Cove.sites()).length===1)));
 await p2.close();execFileSync('taskkill',['/IM','CovePlayer.exe']);
-check('Cove hears where you stopped',await until(()=>home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return t.season===2&&t.episode===4}),12000),await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return 'S'+t.season+' E'+t.episode}));
+check('Cove hears where you stopped',await until(()=>home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return t.season===2&&t.episode===8}),12000),await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return 'S'+t.season+' E'+t.episode}));
 await wait(700);desktop('cove-after');
 const again=spawn(path.join(bin,'Cove.exe'),[],{env});let second=false;again.on('exit',()=>{second=true});
 check('only one Cove runs at a time',await until(()=>second,8000));

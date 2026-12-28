@@ -80,8 +80,13 @@ impl Cursor {
             let _ = bar.area.Bounds(&mut controls);
             let _ = bar.area.IsVisible(&mut visible);
         }
-        // The narrow fullscreen control lives in a centered child window.
-        controls.left = (r.right - controls.right) / 2;
+        // The controls live in a child window, and the narrow fullscreen one follows the mouse.
+        let mut corner = POINT::default();
+        unsafe {
+            let mut host = HWND::default();
+            if bar.area.ParentWindow(&mut host).is_ok() { MapWindowPoints(Some(host), Some(owner), std::slice::from_mut(&mut corner)); }
+        }
+        controls.left = corner.x;
         controls.right += controls.left;
         let over_bar = self.held_bar.unwrap_or(visible.as_bool() && y < controls.bottom
             && (controls.left..controls.right).contains(&x));

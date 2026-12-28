@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct Viewing {
-    page: String,
-    media: String,
-    album: String,
-    file: String,
+    pub page: String,
+    pub media: String,
+    pub album: String,
+    pub file: String,
     since: Option<Instant>,
     total: Duration,
     session: Duration,
