@@ -73,6 +73,9 @@ struct State {
     began: Option<Instant>,
 }
 struct Player {
+    expanded: Cell<bool>,
+    arrow: Cell<bool>,
+    last_mouse: Cell<Option<(i32,i32)>>,
     cursor: RefCell<super::cursor::Cursor>,
     window: HWND,
     page: View,
@@ -92,17 +95,54 @@ fn later(job: impl FnOnce(&Rc<Player>) + Send + 'static) {
     window::post(move || if let Some(a) = app() { job(&a) });
 }
 
+// The cursor may be above an embedded frame or a fullscreen video, neither of
+// which needs to run a page script to reveal trusted browser controls.
+unsafe extern "system" fn edge_timer(hwnd: HWND, _: u32, _: usize, _: u32) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ScreenToClient;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    if !window::in_front() { return; }
+    let Some(a) = app() else { return };
+    let mut p = POINT::default();
+    if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool()
+        && a.last_mouse.replace(Some((p.x,p.y))) != Some((p.x,p.y)) {
+        a.edge(p.x,p.y);
+    }
+}
+
 impl Player {
+    // Fullscreen keeps the document at the screen size. Only the controls' WebView
+    // changes bounds, so opening the toolbar never resizes the video.
     fn layout(&self) {
-        self.cursor.borrow().hide();
         let r = window::size(self.window);
-        let (hidden, panel) = { let s = self.s.borrow(); (s.video_full || window::is_full() && s.panel == 0.0, s.panel) };
+        let panel = self.s.borrow().panel;
         let scale = window::scale(self.window);
-        let top = if hidden { 0 } else { (BAR * scale) as i32 };
-        let sheet = if hidden { 0 } else { (((BAR + panel) * scale) as i32).min(r.bottom) };
-        self.page.place(RECT { top: sheet.min(top.max(sheet)), ..r });
-        self.bar.place(RECT { bottom: sheet, ..r });
-        self.bar.visible(!hidden);
+        let full = window::is_full();
+        let mut bar = RECT { bottom: (((BAR + panel) * scale) as i32).min(r.bottom), ..r };
+        if full && panel == 0.0 && !self.expanded.get() {
+            let half = (27.0 * scale).round() as i32;
+            bar.left = r.right / 2 - half;
+            bar.right = r.right / 2 + half;
+            bar.bottom = (26.0 * scale).round() as i32;
+        }
+        self.page.place(RECT { top: if full { 0 } else { bar.bottom }, ..r });
+        self.bar.place(bar);
+        self.bar.visible(!full || panel > 0.0 || self.expanded.get() || self.arrow.get());
+        self.bar.run(&format!("setOverlay({full})"));
+    }
+    fn reveal(&self) {
+        if window::is_full() && !self.expanded.replace(true) {
+            self.arrow.set(false);
+            self.layout();
+        }
+    }
+    fn edge(&self, x: i32, y: i32) {
+        if !window::is_full() || self.s.borrow().panel > 0.0 { return; }
+        let scale = window::scale(self.window);
+        if (0..=(26.0*scale) as i32).contains(&y) && (0..window::size(self.window).right).contains(&x)
+            && !self.expanded.get() && !self.arrow.replace(true) {
+            self.layout();
+        }
     }
     fn say(&self, words: &str) {
         self.bar.run(&format!("say({})", js(words)));
@@ -300,7 +340,14 @@ impl Player {
         }
     }
     fn full(&self, on: bool) {
+        use windows::Win32::UI::WindowsAndMessaging::{KillTimer,SetTimer};
+        self.expanded.set(false);
+        self.arrow.set(on);
         window::full(self.window, on);
+        unsafe {
+            if window::is_full() { SetTimer(Some(self.window), 43, 90, Some(edge_timer)); }
+            else { let _ = KillTimer(Some(self.window),43); }
+        }
         self.layout();
     }
     fn control(self: &Rc<Self>, name: &str, args: &Value) -> Value {
@@ -308,6 +355,13 @@ impl Player {
         let here = self.s.borrow().url.clone();
         let mut out = Value::Null;
         match name {
+            "reveal" => self.reveal(),
+            "tuck" if window::is_full() && self.s.borrow().panel == 0.0 => {
+                self.expanded.set(false);
+                self.arrow.set(false);
+                self.layout();
+                self.page.focus();
+            }
             "testCursor" if std::env::var_os("COVE_TEST").is_some() => {
                 later(|a| {
                     use gilrs::Button::South;
@@ -335,6 +389,7 @@ impl Player {
             "forward" => unsafe { let _ = self.page.web.GoForward(); },
             "reload" => unsafe { let _ = self.page.web.Reload(); },
             "home" => self.home(),
+            "full" if self.s.borrow().video_full => self.page.run("document.exitFullscreen()"),
             "full" => self.full(!window::is_full()),
             "lite" => {
                 let on = !self.saved.flag("search.lite", true);
@@ -475,7 +530,10 @@ impl Player {
             return;
         }
         match press {
-            Motion(x,y,w) => self.cursor.borrow_mut().input(&self.page,&self.bar,x,y,w,None,false),
+            Motion(x,y,w) => {
+                self.cursor.borrow_mut().input(&self.page,&self.bar,x,y,w,None,false);
+                if let Some((x,y)) = self.cursor.borrow().position { self.edge(x,y); }
+            }
             Down(South) | Up(South) => self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(press == Down(South)),false),
             Down(East) if full => self.page.run("document.exitFullscreen()"),
             Down(East) => unsafe { let _ = self.page.web.GoBack(); },
@@ -485,13 +543,15 @@ impl Player {
             Down(RightTrigger) if full => { self.media("seek", 10); }
             Down(LeftTrigger) => unsafe { let _ = self.page.web.GoBack(); },
             Down(RightTrigger) => unsafe { let _ = self.page.web.GoForward(); },
-            Down(North) if !full => {
+            Down(North) => {
+                self.reveal();
                 self.bar.focus();
                 self.bar.run("address()");
                 // A controller has no keys, so bring up Windows' own keyboard.
                 open("osk.exe");
             }
-            Down(Start) if !full => {
+            Down(Start) => {
+                self.reveal();
                 self.bar.focus();
                 self.bar.run("menu()");
             }
@@ -583,11 +643,12 @@ fn shortcut_keys(a: &Rc<Player>, key: u32, alt: bool) -> bool {
     use windows::Win32::UI::Input::KeyboardAndMouse::*;
     let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
     match VIRTUAL_KEY(key as u16) {
+        VK_F11 if a.s.borrow().video_full => a.page.run("document.exitFullscreen()"),
         VK_F11 => a.full(!window::is_full()),
         VK_ESCAPE if window::is_full() && !a.s.borrow().video_full && a.s.borrow().panel == 0.0 => a.full(false),
-        VK_L if ctrl => { a.bar.focus(); a.bar.run("address()") }
-        VK_D if alt => { a.bar.focus(); a.bar.run("address()") }
-        VK_F6 => { a.bar.focus(); a.bar.run("menu()") }
+        VK_L if ctrl => { a.reveal(); a.bar.focus(); a.bar.run("address()") }
+        VK_D if alt => { a.reveal(); a.bar.focus(); a.bar.run("address()") }
+        VK_F6 => { a.reveal(); a.bar.focus(); a.bar.run("menu()") }
         VK_HOME if alt => a.home(),
         VK_T | VK_N if ctrl => {}
         _ => return false,
@@ -742,7 +803,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, hwnd, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

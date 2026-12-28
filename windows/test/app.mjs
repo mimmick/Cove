@@ -83,6 +83,10 @@ check('blocked pages show a warning',await until(async()=>(await web.title())===
 await web.goto('https://example.com/');check('general rules hide adverts too',await until(()=>web.evaluate(()=>{let d=document.querySelector('.adsbygoogle-wrapper');if(!d){d=document.createElement('div');d.className='adsbygoogle-wrapper';d.textContent='advert';document.body.append(d)}return getComputedStyle(d).display==='none'}),6000));
 await web.goto(site+'/watch');await web.click('#play');await wait(800);
 await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));desktop('player-full');
+check('fullscreen offers a toolbar arrow',!!await until(()=>bar.isVisible('#reveal')));
+await bar.evaluate(()=>document.getElementById('reveal').click());
+check('toolbar overlays the fullscreen video',!!await until(()=>bar.isVisible('#address'))&&await web.evaluate(()=>!!document.fullscreenElement&&innerHeight>=screen.height-1));
+desktop('player-full-toolbar');
 await web.evaluate(()=>document.exitFullscreen());check('and brings them back',await until(()=>web.evaluate(()=>innerHeight<screen.height-20)));
 await b.close();execFileSync('taskkill',['/IM','CovePlayer.exe']);
 check('it closes when asked',await until(()=>gone,8000));

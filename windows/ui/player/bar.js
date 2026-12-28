@@ -152,3 +152,25 @@ addEventListener('keydown',e=>{
 let width=innerWidth;
 addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;fit()}});
 about=cove('ready');
+
+// In fullscreen the controls occupy a small top-center button until opened.
+let overlayMode=false,tuckTimer,hoverTimer;
+function restBar(delay=3000){
+ clearTimeout(tuckTimer);
+ if(overlayMode&&!open)tuckTimer=setTimeout(()=>{
+  if(!open&&overlayMode&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
+ },delay)
+}
+function setOverlay(full){
+ overlayMode=full;
+ restBar()
+}
+const reveal=$('reveal');
+reveal.onclick=()=>cove('reveal');
+reveal.onpointerenter=()=>{hoverTimer=setTimeout(()=>cove('reveal'),250)};
+reveal.onpointerleave=()=>clearTimeout(hoverTimer);
+addEventListener('pointermove',()=>restBar());
+addEventListener('pointerdown',()=>{clearTimeout(hoverTimer);restBar()});
+document.documentElement.addEventListener('pointerleave',()=>restBar(850));
+field.addEventListener('blur',()=>restBar());
+addEventListener('blur',()=>restBar());

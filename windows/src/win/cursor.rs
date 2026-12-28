@@ -37,7 +37,7 @@ unsafe extern "system" fn draw(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 
 pub struct Cursor {
     dot: HWND,
-    position: Option<(i32,i32)>,
+    pub(super) position: Option<(i32,i32)>,
     held_bar: Option<bool>,
 }
 impl Cursor {
@@ -74,7 +74,14 @@ impl Cursor {
         self.position = Some((x,y));
         if cancel { self.hide(); }
         if button == Some(false) && self.held_bar.is_none() { return; }
-        let over_bar = self.held_bar.unwrap_or(y < bounds.top);
+        let mut controls = RECT::default();
+        let mut visible = windows::core::BOOL(0);
+        unsafe {
+            let _ = bar.area.Bounds(&mut controls);
+            let _ = bar.area.IsVisible(&mut visible);
+        }
+        let over_bar = self.held_bar.unwrap_or(visible.as_bool() && y < controls.bottom
+            && (controls.left..controls.right).contains(&x));
         let view = if over_bar { bar } else { page };
         let kind = match button {
             Some(true) => { self.held_bar = Some(over_bar); view.focus(); "mousePressed" }
@@ -83,7 +90,7 @@ impl Cursor {
             None => "mouseMoved",
         };
         let held = self.held_bar.is_some();
-        let mut data = json!({"type":kind,"x":if cancel {-100.0} else {x as f64/scale},
+        let mut data = json!({"type":kind,"x":if cancel {-100.0} else {(x-if over_bar {controls.left} else {0}) as f64/scale},
             "y":(y-if over_bar {0} else {bounds.top}) as f64/scale,
             "button":if button.is_some() || held {"left"} else {"none"},
             "buttons":if held {1} else {0},"clickCount":if button.is_some(){1}else{0}});
