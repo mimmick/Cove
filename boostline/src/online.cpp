@@ -334,6 +334,7 @@ void Game::netUpdate(int64_t now) {
     lan::Session& s = net.s;
     if (s.role == lan::OFF) return;
     s.update(now, net.on);
+    if (screen == SC_CODE && s.role == lan::JOINING) { depth = std::max(0, depth - 1); screen = SC_LAN; netEnter(); }  // there is a way to the host
     if (s.role == lan::OFF) {
         static const char* const WHY[] = {"", "The host has closed the lobby.", "The connection was lost.", "That lobby is full.", "The other device needs the same version of Boostline.", "No answer. Is it still open there?"};
         audio::play(SFX_WARN);

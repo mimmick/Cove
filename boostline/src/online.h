@@ -49,7 +49,7 @@ struct Online {
     static constexpr uint16_t VERSION = 1;  // changes with the physics, the cars, the arena and everything that is sent: only equal ones play together
     static constexpr int KEPT = 64;         // ticks that can be gone back to, and pieces of news that wait for whoever missed them
     static constexpr int AGAIN = 12;        // a guest sends each tick of input this many times
-    static constexpr int FAR = 24;          // the furthest a guest runs ahead of what it has heard
+    static constexpr int FAR = 40;          // the furthest a guest runs ahead of what it has heard
     lan::Session s;
     bool on = false, guest = false;         // a match between devices is running here
     uint16_t match = 0;

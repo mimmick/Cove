@@ -7,7 +7,7 @@ enum Kind : uint8_t { ACT, SLIDER, CHOICE };
 enum Act { AC_NONE, AC_PLAY, AC_START, AC_FREE, AC_START_FREE, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
            AC_BINDS, AC_RESUME, AC_LEAVE, AC_BACK, AC_REMATCH, AC_RESET_CAM, AC_RESET_CTL, AC_JOIN, AC_START_SPLIT,
            AC_CAM, AC_DRILLS, AC_SWAP, AC_DEVICES, AC_WINDOW, AC_STORE, AC_DRILL,  // AC_DRILL + 0 to 4
-           AC_LAN = AC_DRILL + 5, AC_HOST, AC_START_LAN, AC_LOBBY, AC_FOUND };  // AC_FOUND + which
+           AC_LAN = AC_DRILL + 5, AC_HOST, AC_START_LAN, AC_LOBBY, AC_HOST_CODE, AC_JOIN_CODE, AC_FOUND };  // AC_FOUND + which
 struct Item {
     const char* label;
     Kind kind;
@@ -44,7 +44,7 @@ const char* const ARENA[ARENAS] = {"Eclipse", "Last Level"};
 #define TEXT_(x) #x
 #define TEXT(x) TEXT_(x)
 
-const Item MAIN_[] = {DO("PLAY", AC_PLAY), DO("SPLIT SCREEN", AC_JOIN), DO("SAME WI-FI", AC_LAN), DO("FREE PLAY", AC_FREE), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
+Item MAIN_[] = {DO("PLAY", AC_PLAY), DO("SPLIT SCREEN", AC_JOIN), DO("SAME WI-FI", AC_LAN), DO("FREE PLAY", AC_FREE), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
 const Item PLAY_[] = {DO("START MATCH", AC_START), PICK("Teams", S_TEAM_SIZE, TEAMS), PICK("Bots", S_BOT_SKILL, SKILL),
                       SLIDE("Match length", S_MATCH_MIN, 1, 10, 1, "%.0f min"), PICK("Arena", S_ARENA, ARENA), PICK("Car", S_BODY, BODY)};
 const char* const SPLIT[] = {"Stacked", "Side by side"};
@@ -99,8 +99,9 @@ const Item PAUSE_SPLIT_[] = {DO("RESUME", AC_RESUME), DO("BALL CAMERA", AC_CAM),
 const Item RESULT_[] = {DO("REMATCH", AC_REMATCH), DO("MAIN MENU", AC_LEAVE)};
 const Item PAUSE_HOST_[] = {DO("RESUME", AC_RESUME), DO("BALL CAMERA", AC_CAM), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("END MATCH", AC_LOBBY)};
 const Item RESULT_HOST_[] = {DO("REMATCH", AC_START_LAN), DO("LOBBY", AC_LOBBY)}, RESULT_GUEST_[] = {DO("STAY", AC_NONE), DO("LEAVE", AC_LEAVE)};
-Item LAN_[9] = {DO("HOST A MATCH", AC_HOST)};  // and those of others, see Game::menuTick
+Item LAN_[11] = {DO("HOST A MATCH", AC_HOST), DO("HOST WITH A CODE", AC_HOST_CODE), DO("JOIN WITH A CODE", AC_JOIN_CODE)};  // and those of others, see Game::menuTick
 int lans = 1;
+int own() { return lan::service[0] ? 3 : 1; }  // of LAN_ are there without anybody else
 const Item HELP_[] = {DO("BACK", AC_BACK)};
 
 struct Page { const char* title; const Item* items; int n; };
@@ -110,7 +111,7 @@ bool shared = false;
 enum { ALONE, HOSTS, VISITS } part = ALONE;  // in a match between devices
 Page pageOf(Screen s) {
     switch (s) {
-    case SC_MAIN: return page("", MAIN_);
+    case SC_MAIN: if (lan::service[0]) MAIN_[2].label = "PLAY TOGETHER"; return page("", MAIN_);
     case SC_PLAY: return page("MATCH", PLAY_);
     case SC_SPLIT: return page("SPLIT SCREEN", SPLIT_);
     case SC_FREE: return page("FREE PLAY", FREE_);
@@ -119,8 +120,8 @@ Page pageOf(Screen s) {
     case SC_CAMERA: return page("CAMERA", CAMERA_);
     case SC_CONTROLS: return page("CONTROLS", CONTROLS_);
     case SC_AUDIO: return page("AUDIO", AUDIO_);
-    case SC_LAN: return {"SAME WI-FI", LAN_, lans};
-    case SC_LAN_MATCH: return page("SAME WI-FI", LAN_MATCH_);
+    case SC_LAN: return {lan::service[0] ? "PLAY TOGETHER" : "SAME WI-FI", LAN_, lans};
+    case SC_LAN_MATCH: return page(lan::service[0] ? "PLAY TOGETHER" : "SAME WI-FI", LAN_MATCH_);
     case SC_PAUSE: return part == HOSTS ? page("MATCH GOES ON", PAUSE_HOST_) : part == VISITS ? page("MATCH GOES ON", PAUSE_) : shared ? page("PAUSED", PAUSE_SPLIT_) : pausedIn == M_FREE ? page("PAUSED", PAUSE_FREE_) : page("PAUSED", PAUSE_);
     case SC_DRILLS: return page("BALL DRILLS", DRILLS_);
     case SC_DEVICES: return page("CONNECTED CONTROLLERS", HELP_);
@@ -149,6 +150,7 @@ void Game::open(Screen s) {
 void Game::back() {
     if (settingsDirty) { cfg.save(); settingsDirty = false; }
     if (screen == SC_LAN) { net.s.leave(); net.word[0] = 0; }
+    if (screen == SC_CODE) net.s.far.stop();
     if (depth) { screen = stack[--depth]; sel = selOf[screen]; enter = -1; }
     else if (screen == SC_PAUSE) { screen = SC_NONE; for (Player& p : players) p.jumpBlocked = true; }
     else if (screen == SC_RESULT && part == VISITS) sel = 1;  // the second press decides
@@ -210,6 +212,8 @@ void Game::activate(int act) {
         if (net.s.host()) netEnter();
         else { snprintf(net.word, sizeof net.word, "This device can't host right now."); netOpen(); }
         break;
+    case AC_HOST_CODE: activate(AC_HOST); net.s.openFar(); break;
+    case AC_JOIN_CODE: net.word[0] = 0; open(SC_CODE); break;
     case AC_FOUND: case AC_FOUND + 1: case AC_FOUND + 2: case AC_FOUND + 3: case AC_FOUND + 4: case AC_FOUND + 5: case AC_FOUND + 6: case AC_FOUND + 7: {
         const lan::Found& f = net.s.found[act - AC_FOUND];
         if (act - AC_FOUND >= net.s.numFound) break;
@@ -231,6 +235,7 @@ void Game::activate(int act) {
 void Game::menuKey(const InputEvent& press) {
     using namespace key;
     InputEvent e = press;
+    if (screen == SC_CODE && codeKey(e)) return;
     if (screen != SC_NONE && waitBind <= 0)  // WASD moves too
         e.code = e.code == W ? DPAD_UP : e.code == S ? DPAD_DOWN : e.code == A ? DPAD_LEFT : e.code == D ? DPAD_RIGHT : e.code;
     if (screen == SC_NONE) {
@@ -268,6 +273,15 @@ void Game::menuKey(const InputEvent& press) {
 }
 
 void Game::menuMove(int dx, int dy, bool repeat) {
+    if (screen == SC_CODE) {
+        constexpr int N = int(sizeof lan::LETTERS) - 1;
+        if (net.s.far.state == lan::Far::JOINING || net.s.far.state == lan::Far::LINKED) return;
+        if (!typed[0]) memset(typed, lan::LETTERS[0], lan::CODE);
+        if (dy) typed[sel] = lan::LETTERS[(int(strchr(lan::LETTERS, typed[sel]) - lan::LETTERS) + dy + N) % N];
+        if (dx && !repeat) sel = int(clampf(sel + dx, 0, lan::CODE - 1));
+        audio::play(SFX_MOVE);
+        return;
+    }
     if (screen == SC_BINDS) {
         if (dy) sel = repeat ? int(clampf(sel + dy, 0, A_COUNT - 1)) : (sel + dy + A_COUNT) % A_COUNT;
         if (dx) bindSlot = (bindSlot + dx + BIND_SLOTS) % BIND_SLOTS;
@@ -439,6 +453,57 @@ void Game::joinDraw() {
     reported(684);
 }
 
+// The code of a match in another home. Letters go up and down like on the wheels of a lock, or a keyboard types them
+bool Game::codeKey(const InputEvent& e) {
+    using namespace key;
+    if (e.code == BACK || e.code == ESCAPE || e.code == BTN_B || net.s.role == lan::OFF) return false;
+    if (!typed[0]) memset(typed, lan::LETTERS[0], lan::CODE);
+    if (net.s.far.state == lan::Far::JOINING || net.s.far.state == lan::Far::LINKED) return true;  // it is on its way
+    if (!e.gamepad && e.code >= A && e.code < A + 26) {
+        const char c = char('A' + e.code - A);
+        if (strchr(lan::LETTERS, c)) { typed[sel] = c; sel = std::min(sel + 1, lan::CODE - 1); bump = 1; audio::play(SFX_MOVE); } else audio::play(SFX_WARN);
+        return true;
+    }
+    if (e.code == DPAD_CENTER || e.code == ENTER || e.code == NUM_ENTER || e.code == BTN_A || e.code == BTN_START) {
+        audio::play(SFX_SELECT);
+        if (sel < lan::CODE - 1 && e.code != BTN_START && e.code != ENTER) { sel++; return true; }
+        net.s.joinFar(typed);
+        return true;
+    }
+    if (e.code < DPAD_UP || e.code > DPAD_RIGHT) return true;
+    navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
+    navY = (e.code == DPAD_DOWN) - (e.code == DPAD_UP);
+    navTime = .26f;
+    menuMove(navX, navY, false);
+    return true;
+}
+void Game::codeDraw() {
+    using namespace gfx;
+    const uint32_t W = rgba(C_WHITE), INK = rgba(C_INK), Y = rgba(C_YELLOW), DIM = rgba(0xa9a5cc);
+    const lan::Far& f = net.s.far;
+    const bool busy = f.state == lan::Far::JOINING || f.state == lan::Far::LINKED;
+    constexpr int N = int(sizeof lan::LETTERS) - 1;
+    char t[96];
+    text(200 - enter * 40, 40, 72, W, "JOIN WITH A CODE");
+    rect(200 - enter * 40, 126, 90, 7, Y, -2);
+    for (int i = 0; i < lan::CODE; i++) {
+        const float x = 640 + (i - (lan::CODE - 1) * .5f) * 150;
+        const bool s = i == sel && !busy;
+        const char c = typed[0] ? typed[i] : lan::LETTERS[0];
+        const int at = int(strchr(lan::LETTERS, c) - lan::LETTERS);
+        const char now[2] = {c}, above[2] = {lan::LETTERS[(at + N - 1) % N]}, below[2] = {lan::LETTERS[(at + 1) % N]};
+        rect(x - 62, 270, 124, 140, s ? Y : rgba(0x2b2566), 0);
+        text(x, 282, 110, s ? INK : W, now, 1);
+        if (s) { text(x, 212, 44, DIM, above, 1); text(x, 420, 44, DIM, below, 1); }
+    }
+    static const char* const WHY[] = {"", "The internet can't be reached right now.", "There is no match with this code.", "The host has another version of Boostline. Update both.",
+                                      "No way to that home was found. Try again, or let the other side host.", "That match is full, or there were too many tries. Wait a minute."};
+    if (busy) { snprintf(t, sizeof t, "Connecting%.*s", int(time * 3) % 4, "..."); text(640, 510, 40, W, t, 1); }
+    else if (f.state == lan::Far::FAILED) text(640, 510, 32, Y, WHY[f.trouble], 1);
+    text(640, 614, 26, W, "The host sees the code at the top of their lobby, and in the menu during a match.", 1);
+    text(640, 648, 26, DIM, TV_PC("Up and down change the letter     OK goes on     A keyboard types it", "Type the letters, then Enter     On a controller, up and down change the letter"), 1);
+}
+
 // Everyone who is in, on every device: the blue team above the orange one
 void Game::lobbyDraw() {
     using namespace gfx;
@@ -453,6 +518,16 @@ void Game::lobbyDraw() {
         snprintf(t, sizeof t, "Connecting%.*s", int(time * 3) % 4, "...");
         text(640, 320, 44, W, t, 1);
         return;
+    }
+    if (s.role == lan::HOST && s.far.state != lan::Far::OFF) {
+        const bool open = s.far.state == lan::Far::OPEN;
+        if (open) {
+            char spaced[2 * lan::CODE] = "";
+            for (int i = 0; i < lan::CODE; i++) { spaced[2 * i] = s.far.code[i]; if (i) spaced[2 * i - 1] = ' '; }
+            text(536, 44, 34, DIM, "CODE");
+            text(610, 24, 68, Y, spaced);
+        } else if (s.far.state == lan::Far::FAILED) text(640, 48, 30, Y, "No code right now. The internet can't be reached.", 1);
+        else { snprintf(t, sizeof t, "Getting a code%.*s", int(time * 3) % 4, "..."); text(536, 44, 34, DIM, t); }
     }
     if (s.role == lan::HOST) snprintf(t, sizeof t, "Others find it as \"%s\"", r.name[0]); else snprintf(t, sizeof t, "Hosted by \"%s\"", r.name[0]);
     text(1236, 62, 26, DIM, t, 2);
@@ -500,8 +575,8 @@ void Game::menuTick() {
     int x = 0, y = 0;
     if (screen == SC_JOIN || screen == SC_LOBBY) { joinTick(); if (screen == SC_LOBBY) netPicks(); return; }
     if (screen == SC_LAN) {  // the others that are open
-        lans = 1 + net.s.numFound;
-        for (int i = 1; i < lans; i++) LAN_[i] = DO(net.s.found[i - 1].name, AC_FOUND + i - 1);
+        lans = std::min(own() + net.s.numFound, 9);
+        for (int i = own(); i < lans; i++) LAN_[i] = DO(net.s.found[i - own()].name, AC_FOUND + i - own());
         sel = std::min(sel, lans - 1);
     }
     if (screen != SC_NONE) {
@@ -587,6 +662,7 @@ void Game::menuDraw() {
     } else rect(0, 0, 1280, 720, rgba(C_INK, 150));
     if (screen == SC_JOIN) { joinDraw(); return; }
     if (screen == SC_LOBBY) { lobbyDraw(); return; }
+    if (screen == SC_CODE) { codeDraw(); return; }
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = pageOf(screen);
@@ -624,6 +700,10 @@ void Game::menuDraw() {
             const Item& it = p.items[i];
             text(72 - in * (1 + i * .3f), 316 + i * 58.f + 5, 42, i == sel ? INK : W, it.label);
             if (it.id == AC_CAM) text(424, 316 + i * 58.f + 5, 42, i == sel ? INK : Y, players[menuBy].ballCam ? "ON" : "OFF", 2);
+        }
+        if (screen == SC_PAUSE && part == HOSTS && net.s.far.state == lan::Far::OPEN) {
+            snprintf(t, sizeof t, "CODE  %s", net.s.far.code);
+            text(72, 640, 34, Y, t);
         }
         if (screen == SC_PAUSE && (gone || input.anyLost())) {  // a controller switched off, ran flat or is being swapped
             rect(520, 250, 700, 150, rgba(C_INK, 235), -20);
@@ -744,8 +824,8 @@ void Game::menuDraw() {
             text(860 + x, y + 23 - big / 2, big, fg, it.names[cfg.i(Setting(it.id))], 1);
             text(664 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), "<");
             text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
-        } else if (screen == SC_LAN && i) {
-            const lan::Found& f = net.s.found[i - 1];
+        } else if (screen == SC_LAN && i >= own()) {
+            const lan::Found& f = net.s.found[i - own()];
             if (f.version != Online::VERSION) snprintf(t, sizeof t, "Other version"); else snprintf(t, sizeof t, "%d %s", f.people, f.playing ? "playing" : "in the lobby");
             text(1062 + x, y + 6, 34, s ? INK : DIM, t, 2);
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
@@ -753,14 +833,14 @@ void Game::menuDraw() {
     const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && (!hdrScreen || hdrSlow) ? hdrScreen ? "Turned off, because it was too slow on this device. You can pick it again." : "Not here: it needs Android 14 and a screen that takes HLG." : p.items[sel].tip;
     if (tip) text(200, top + 12 + p.n * pitch, 26, DIM, tip);
     if (screen == SC_LAN) {
-        const float y = top + 16 + std::max(p.n, 2) * pitch;
-        if (p.n == 1) {
+        const float y = top + 16 + std::max(p.n, own() + 1) * pitch;
+        if (p.n == own()) {
             snprintf(t, sizeof t, "Looking for others%.*s", int(time * 2) % 4, "...");
-            text(212, top + pitch + 6, 34, DIM, t);
+            text(212, top + own() * pitch + 6, 34, DIM, t);
         }
         if (net.word[0]) text(200, y, 28, Y, net.word);
         text(200, 614, 26, W, "Android TVs and Windows PCs can play together. One hosts, the others join.");
-        text(200, 648, 26, DIM, "Everyone needs to be on the same Wi-Fi or cable network, with this page open. No internet or account needed.");
+        text(200, 648, 26, DIM, lan::service[0] ? "On the same Wi-Fi, others see your match here. Friends in other homes join with a code. No account needed." : "Everyone needs to be on the same Wi-Fi or cable network, with this page open. No internet or account needed.");
     }
     if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the cars that Game::render draws
         static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp",

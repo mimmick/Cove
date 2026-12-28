@@ -10,6 +10,7 @@ VERSION=0.3.0
 SDL=3.2.28 SDL_SUM=a907ad1bbae159929e6ce280fbdd1752e712b9fd1db25291ef3a98fb747cbfbc
 ANGLE=2.1.27548.20260419 ANGLE_SUM=76d67901097e9173d155efc4c2b7d2c8e3122f2c2e0415028eb0c88478a386f9
 CXX=x86_64-w64-mingw32-g++-posix
+J=../lan/third_party/libjuice
 OUT=build; mkdir -p $OUT/dep $OUT/out
 
 fetch() { # url file sha256
@@ -40,13 +41,14 @@ build() { # folder name
     {
         find $rs -name '*.cpp' | while read -r f; do echo "$f $o/rs$(echo "${f#$rs}" | tr / _).o -w"; done
         for f in $src/*.cpp; do case $f in *main_android*) ;; *) echo "$f $o/$(basename "$f").o -w";; esac; done
-        echo "../lan/lan.cpp $o/lan.o -Wall"
+        for f in lan far web; do echo "../lan/$f.cpp $o/lan_$f.o -Wall -DJUICE_STATIC -D_WIN32_WINNT=0x0A00 -DCODES_URL=\\\"${CODES_URL:-}\\\""; done
         echo "main_windows.cpp $o/main_windows.o -Wall -I$src -I$S/include"
     } | while read -r f obj more; do
         # only what changed, or whose headers did
         [ -n "${FORCE:-}" ] || [ ! -f "$obj" ] || [ -n "$(find "$f" $src ../lan build.sh -name '*.h' -newer "$obj" -o -samefile "$f" -newer "$obj")" ] || continue
         echo "$CXX $flags $more -DEGL_NO_PLATFORM_SPECIFIC_TYPES -I$OUT/include -c $f -o $obj"
     done | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{}'
+    for f in $J/src/*.c; do [ -f "$o/juice_$(basename "$f").o" ] || echo "${CXX/g++/gcc} -O2 -DNDEBUG -w -D_WIN32_WINNT=0x0A00 -DWIN32_LEAN_AND_MEAN -DJUICE_STATIC -DUSE_NETTLE=0 -DNO_SERVER -I$J/include/juice -I$J/include -c $f -o $o/juice_$(basename "$f").o"; done | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{}'
     convert ../$g/android/res/drawable-xhdpi/icon.png -background none -define icon:auto-resize=256,64,48,32,24,16 $o/icon.ico
     local v=${VERSION//./,},0
     cat > $o/game.rc <<RC
@@ -57,7 +59,7 @@ build() { # folder name
   BLOCK "VarFileInfo" { VALUE "Translation", 0x409, 1200 } }
 RC
     x86_64-w64-mingw32-windres $o/game.rc -O coff -o $o/game.res.o
-    $CXX -mwindows -static -s -Wl,--gc-sections,--dynamicbase,--nxcompat,--high-entropy-va $o/*.o -o "$dir/$name.exe" -L$S/lib -Wl,-Bdynamic -lSDL3 -Wl,-Bstatic $OUT/libangle.a -lshell32 -lws2_32
+    $CXX -mwindows -static -s -Wl,--gc-sections,--dynamicbase,--nxcompat,--high-entropy-va $o/*.o -o "$dir/$name.exe" -L$S/lib -Wl,-Bdynamic -lSDL3 -Wl,-Bstatic $OUT/libangle.a -lshell32 -lws2_32 -lwinhttp -lbcrypt
     cp $S/bin/SDL3.dll $A/runtimes/win-x64/native/av_libglesv2.dll "$dir/"
     { echo "$name uses the following."; echo; echo "SDL"; cat $OUT/dep/SDL3-$SDL/LICENSE.txt; echo; echo "ANGLE"; cat $A/LICENSE; echo; echo "RocketSim"; cat $rs/LICENSE; echo; echo "Bullet"; cat $rs/libsrc/bullet3-3.24/LICENSE.txt; echo
       echo "Barlow Condensed"; cat ../boostline/third_party/BarlowCondensed-OFL.txt; } > "$dir/NOTICES.txt"

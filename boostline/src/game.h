@@ -10,7 +10,7 @@
 enum Mode : uint8_t { M_MENU, M_MATCH, M_FREE };
 enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER, P_REPLAY };
 enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE, SC_JOIN, SC_SPLIT, SC_DRILLS, SC_DEVICES,
-                        SC_LAN, SC_LOBBY, SC_LAN_MATCH };
+                        SC_LAN, SC_LOBBY, SC_LAN_MATCH, SC_CODE };
 
 // Someone at the screen: their controller, their car, and the camera that follows it
 struct Player {
@@ -171,6 +171,9 @@ private:
     void netCorrect();
     void netOver();
     void lobbyDraw();
+    bool codeKey(const InputEvent& e);
+    void codeDraw();
+    char typed[lan::CODE + 1] = "";     // the code on SC_CODE, which stays for the next time
     Online net;
     void botNames(char (*names)[12]);
     void naming(int car, const char* bot);

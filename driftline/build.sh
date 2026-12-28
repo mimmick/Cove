@@ -21,7 +21,8 @@ build_abi() { # abi target flags
         for f in track physics tricks race bot settings input audio cars world render game hud menu online main_android; do
             echo "$BIN/clang++ $flags -std=c++20 -Wall -Wno-overloaded-virtual -Wno-null-arithmetic -Wno-null-conversion -Wno-reorder-ctor -I$GLUE -c src/$f.cpp -o $o/$f.o"
         done
-        echo "$BIN/clang++ $flags -std=c++20 -Wall -c ../lan/lan.cpp -o $o/lan.o"
+        for f in lan far web; do echo "$BIN/clang++ $flags -std=c++20 -Wall -DJUICE_STATIC -DCODES_URL='\"${CODES_URL:-}\"' -c ../lan/$f.cpp -o $o/lan_$f.o"; done
+        for f in ../lan/third_party/libjuice/src/*.c; do echo "$BIN/clang $flags -w -DJUICE_STATIC -DUSE_NETTLE=0 -DNO_SERVER -I../lan/third_party/libjuice/include/juice -I../lan/third_party/libjuice/include -c $f -o $o/juice_$(basename $f).o"; done
         echo "$BIN/clang $flags -Wno-unused-parameter -c $GLUE/android_native_app_glue.c -o $o/glue.o"
     } | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{} || exit 255'
     mkdir -p $OUT/apk/lib/$abi

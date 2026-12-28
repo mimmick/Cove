@@ -14,6 +14,8 @@ compile() {
     clang++ $F -c "$1" -o "$o"
 }
 export -f compile
+J=../lan/third_party/libjuice
+for f in $J/src/*.c; do [ -f "$O/juice_$(basename "$f").o" ] || echo "$f"; done | xargs -r -P "$(nproc)" -I{} sh -c "clang -O2 -w -DJUICE_STATIC -DUSE_NETTLE=0 -I$J/include/juice -I$J/include -c {} -o $O/juice_\$(basename {}).o"
 { find ../boostline/third_party/RocketSim -name '*.cpp'; ls src/*.cpp tests/*.cpp ../lan/*.cpp | grep -v main_android; } | xargs -P "$(nproc)" -I{} bash -c 'compile {}'
 RS=$(ls $O/*RocketSim*.o)
 what=${1:-all}
@@ -27,5 +29,5 @@ case $what in all|enter) clang++ $RS $O/src_track_cpp.o $O/tests_test_enter_cpp.
 case $what in all|ramps) clang++ $SIM $O/src_race_cpp.o $O/src_bot_cpp.o $O/tests_test_ramps_cpp.o -o $O/ramps; each ramps; ! grep -q FAIL $O/ramps.*.log;; esac
 case $what in all|race) clang++ $SIM $O/src_race_cpp.o $O/src_bot_cpp.o $O/tests_test_race_cpp.o -o $O/race; each race "${2:-}"; ! grep -q FAIL $O/race.*.log;; esac
 case $what in pack) clang++ $SIM $O/src_race_cpp.o $O/src_bot_cpp.o $O/tests_test_pack_cpp.o -o $O/pack; each pack "${2:-}";; esac  # to compare, not to pass
-case $what in all|game) clang++ $RS $O/src_*.o $O/___lan_lan_cpp.o $O/tests_headless_cpp.o -lEGL -lGLESv2 -lpthread -o $O/game; EGL_PLATFORM=surfaceless $O/game ${2:-} | tee $O/log; ! grep -q FAIL $O/log;; esac
-case $what in all|net) clang++ $RS $O/src_*.o $O/___lan_lan_cpp.o $O/tests_test_net_cpp.o -lEGL -lGLESv2 -lpthread -o $O/net; EGL_PLATFORM=surfaceless $O/net ${2:-};; esac
+case $what in all|game) clang++ $RS $O/src_*.o $O/___lan_{lan,far,web}_cpp.o $O/juice_*.o $O/tests_headless_cpp.o -lEGL -lGLESv2 -lpthread -o $O/game; EGL_PLATFORM=surfaceless $O/game ${2:-} | tee $O/log; ! grep -q FAIL $O/log;; esac
+case $what in all|net) clang++ $RS $O/src_*.o $O/___lan_{lan,far,web}_cpp.o $O/juice_*.o $O/tests_test_net_cpp.o -lEGL -lGLESv2 -lpthread -o $O/net; EGL_PLATFORM=surfaceless $O/net ${2:-};; esac
