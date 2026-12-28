@@ -18,9 +18,9 @@ try {
   });
   await p.goto('https://cove.invalid/bar.html');
   await p.evaluate(()=>paint({tracked:true,season:12,episode:15,duration:5400,position:100,rate:0,blocker:'On',edit:'https://example.com'}));
-  for(const width of [1200,900,701,640,530,427,320]){
+  for(const width of [1200,1000,900,701,640,530,427,320]){
    await p.setViewportSize({width,height:400});
-   const ok=await p.evaluate(()=>bar.scrollWidth<=innerWidth&&bar.offsetHeight===58&&[...bar.querySelectorAll('button,input')].every(x=>x.getBoundingClientRect().right<=innerWidth&&x.offsetWidth>0));
+   const ok=await p.evaluate(()=>bar.scrollWidth<=innerWidth&&bar.offsetHeight===58&&[...bar.querySelectorAll('button,input')].filter(x=>x.offsetWidth).every(x=>x.getBoundingClientRect().right<=innerWidth)&&['back','home','address','full','menu'].every(id=>$(id).offsetWidth>0));
    if(!ok)throw Error('Toolbar overflow at '+width+' scale '+scale);
   }
   await p.setViewportSize({width:1200,height:675});

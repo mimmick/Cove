@@ -1,13 +1,13 @@
 'use strict';
 const cove=(name,...args)=>{const s=chrome.webview.hostObjects.sync.cove.ask(name,JSON.stringify(args));return s?JSON.parse(s):null};
 const $=id=>document.getElementById(id),bar=$('bar'),sheet=$('sheet'),note=$('note'),field=$('address');
-// Icons are from Lucide (ISC License).
-const icons={back:'<path d="m15 18-6-6 6-6"/>',forward:'<path d="m9 18 6-6-6-6"/>',reload:'<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
- home:'<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
- shield:'<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
- full:'<path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/>',menu:'<path d="M4 5h16M4 12h16M4 19h16"/>'};
-for(const [id,path] of Object.entries(icons)){const b=$(id);b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+path+'</svg>';if(b.title)b.ariaLabel=b.title.replace(/ \(.+/,'')}
-$('shield').append(document.createElement('span'));
+// The same drawings as the TV version, and one more from Lucide (ISC License) for full screen.
+const icons={back:'M21,12H3M11,4L3,12L11,20',forward:'M3,12H21M13,4L21,12L13,20',home:'M3,10L12,2.8L21,10V21H14.6V14H9.4V21H3Z',reload:'M20,10A8.2,8.2 0,1 0,19.2,16M20,4V10H14',
+ tile:'M3,3H10V10H3ZM3,14H10V21H3ZM14,14H21V21H14ZM14,6.5H21M17.5,3V10',full:'M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3',
+ menu:'M12,5h0.01M12,12h0.01M12,19h0.01',power:'M12,2V11M6.5,5.8A8.5,8.5 0,1 0,17.5,5.8'};
+for(const [id,path] of Object.entries(icons))$(id).innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
+for(const b of bar.querySelectorAll('[title]'))b.ariaLabel=b.title.replace(/ \(.+/,'');
+{const i=document.createElement('i');i.textContent='Ad blocker · ';$('shield').append(i,document.createElement('span'))}
 let now={},about={},open=null,overlayMode=false,asking=null,ticking=0,noteTimer=0,base=0,since=0;
 
 function say(text){note.textContent=text;note.hidden=false;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{note.hidden=true},4500)}
@@ -22,7 +22,7 @@ function clock(){
 function paint(s){
  now=s;base=s.position;since=performance.now();
  if(document.activeElement!==field)field.value=s.edit;
- $('back').disabled=!s.back;$('forward').disabled=!s.forward;
+ $('back').disabled=!s.back;$('forward').hidden=!s.forward;$('tile').disabled=!s.url;
  $('shield').lastChild.textContent=s.blocker;$('home').title=s.shortcut?'Back to '+s.shortcut:'Home (Alt+Home)';
  clearInterval(ticking);ticking=(s.tracked||s.media)&&s.rate>0?setInterval(clock,1000):0;clock()
 }
@@ -166,6 +166,7 @@ function key(k){
  best?.focus();best?.scrollIntoView({block:'nearest'})
 }
 $('back').onclick=()=>{shut();cove('back')};$('forward').onclick=()=>{shut();cove('forward')};$('reload').onclick=()=>{shut();cove('reload')};$('home').onclick=()=>{shut();cove('home')};
+$('updates').onclick=()=>{shut();cove('update')};$('tile').onclick=pin;$('power').onclick=()=>cove('exit');
 $('full').onclick=()=>{shut();cove('full')};$('menu').onclick=menu;$('clock').onclick=()=>open?shut():episode();$('shield').onclick=()=>open?shut():blocker();
 $('form').onsubmit=e=>{e.preventDefault();const v=field.value;if(open)shut();cove('go',v)};
 field.onfocus=()=>field.select();field.onblur=()=>{field.value=now.edit||''};

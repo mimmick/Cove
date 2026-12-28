@@ -492,6 +492,7 @@ impl Player {
                 self.layout();
             }
             "front" => out = window::in_front().into(),
+            "exit" => window::close(),
             "leave" => self.page.focus(),
             "go" => match address::resolve(&word(0), self.saved.flag("search.lite", true)) {
                 Some(url) => self.go(&url),

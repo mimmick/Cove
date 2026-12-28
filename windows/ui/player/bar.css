@@ -4,8 +4,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--cove-base);color
 [hidden]{display:none!important}
 #bar{display:flex;align-items:center;gap:4px;height:58px;padding:0 10px}
 button{font:inherit;color:inherit;border:0;background:none;border-radius:var(--cove-radius);cursor:pointer;outline:0}
-#bar button{display:flex;align-items:center;justify-content:center;gap:7px;height:42px;min-width:42px;padding:0 9px;flex:none}
-#bar button.wide{padding:0 13px;background:var(--cove-panel)}
 button:hover{background:var(--cove-hover)}button:focus-visible{background:var(--cove-focus)!important;color:#19002b}button:disabled{opacity:.3;pointer-events:none}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 form{flex:1;min-width:90px;margin:0 6px}
@@ -23,31 +21,41 @@ input:focus,textarea:focus{border-color:#fff}
 #sheet pre{margin:8px;white-space:pre-wrap;color:#ecdff7;font:14px/1.5 "Segoe UI",sans-serif;user-select:text}
 #note{position:fixed;left:50%;top:8px;transform:translateX(-50%);max-width:80vw;padding:10px 20px;border-radius:var(--cove-radius);background:var(--cove-focus);color:#19002b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 #bar{background:linear-gradient(110deg,#390d58,var(--cove-base) 60%);color:white}
-#bar .brand{font-size:26px;margin:0 14px 0 6px}
-#bar .brand span{font-size:16px;vertical-align:3px;margin-left:3px}
-#bar button.wide:hover{background:var(--cove-hover)}
 #clock{white-space:nowrap;overflow:hidden;max-width:32vw}
-@media(max-width:900px){
- #bar{padding:0 5px;gap:2px}
- #bar .brand{font-size:21px;margin:0 5px}
- #bar .brand span{font-size:13px}
- #bar button,#bar button.wide{padding:0 5px;min-width:34px}
- #shield span{display:none}
- #clock{font-size:12px}
- form{min-width:65px;margin:0 2px}
- #address{padding:0 7px}
+/* Glass buttons with the TV version's colors and sizes: round ones first, then square ones. */
+body :is(#bar,#sheet,#card) button{border:1px solid #cdeaff58;background:linear-gradient(#5f829f60,#25335534)}
+body :is(#bar,#sheet,#card) button:hover{border-color:#9dfff7d4;background:linear-gradient(#5699a7b6,#245779bd)}
+body :is(#bar,#sheet,#card) button:focus-visible{border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
+#bar{gap:6px;padding:0 12px}
+#bar button{display:flex;align-items:center;justify-content:center;flex:none;height:46px;min-width:46px;padding:0 13px;border-radius:10px;white-space:nowrap}
+#bar button:has(svg){width:46px;padding:0}
+#bar button.round{border-radius:50%;border-color:#deefff77;background:linear-gradient(#496a8670,#131b3580)}
+#bar button.round:hover{border-color:#9dfff7d4;background:linear-gradient(#5699a7b6,#245779bd)}
+#bar svg{width:24px;height:24px;stroke-width:2.15}
+#bar #shield i{font-style:normal;white-space:pre}
+#bar #menu svg{stroke-width:3.8}
+#bar #power{color:#ff6878}
+body #bar #power:focus-visible{color:#a20c28!important}
+#bar form{margin:0}
+#bar #address{height:46px;padding:0 14px;border:1px solid #cdeaff58;border-radius:10px;background:linear-gradient(#5f829f60,#25335534)}
+#bar #address:focus{border-color:#9dfff7;background:#19002b}
+#bar #address::placeholder{color:#ffffffc0}
+.padBar #bar :is(button,input):focus{outline:0;transform:scale(1.045);border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
+.padBar #bar #power:focus{color:#a20c28!important}
+/* What does not fit is still in the menu. */
+@media(max-width:1100px){#bar :is(#updates,#tile){display:none}}
+@media(max-width:800px){
+ #bar{gap:3px;padding:0 5px}
+ #bar button{height:40px;min-width:38px;padding:0 7px;font-size:13px}
+ #bar button:has(svg){width:38px}
+ #bar svg{width:20px;height:20px}
+ #bar #address{height:40px;padding:0 8px}
+ #bar #shield i{display:none}
+ #bar #clock{max-width:76px;justify-content:flex-start}
 }
-@media(max-width:700px){#bar .brand{display:none}}
-@media(max-width:530px){
- #bar button,#bar button.wide{min-width:28px;padding:0 3px}
- #clock{max-width:65px;justify-content:flex-start!important}
+@media(max-width:560px){
+ #bar :is(#shield,#power,#reload,#clock){display:none}
  #sheet .list{grid-template-columns:1fr}
-}
-@media(max-width:380px){
- #bar{gap:0;padding:0 2px}
- #bar button,#bar button.wide{min-width:24px;padding:0 2px}
- #clock{max-width:44px}
- form{min-width:38px}
 }
 
 #reveal{display:none}

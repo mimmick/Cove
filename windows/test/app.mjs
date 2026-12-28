@@ -18,7 +18,7 @@ function desktop(name){
  execFileSync('powershell',['-NoProfile','-Command',`Add-Type -A System.Windows.Forms,System.Drawing;$s=[Windows.Forms.Screen]::PrimaryScreen.Bounds;$b=New-Object Drawing.Bitmap $s.Width,$s.Height;[Drawing.Graphics]::FromImage($b).CopyFromScreen(0,0,0,0,$b.Size);$b.Save('${path.join(shots,name+'.png')}')`]);
 }
 // The desktop's own mouse. Says whether Windows shows a pointer there now.
-const mouse=(x,y,rest=0)=>execFileSync('powershell',['-NoProfile','-Command',`Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class M{[StructLayout(LayoutKind.Sequential)]public struct I{public int s,f;public IntPtr c;public int x,y;}[DllImport("user32.dll")]public static extern bool SetProcessDPIAware();[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern bool GetCursorInfo(ref I i);public static string At(){I i=new I();i.s=Marshal.SizeOf(i);GetCursorInfo(ref i);return i.f+" "+(i.c!=IntPtr.Zero?"shown":"hidden");}}';[void][M]::SetProcessDPIAware();${x<0?'':`[void][M]::SetCursorPos(${x},${y});`}Start-Sleep -Milliseconds ${rest};[M]::At()`]).toString().trim();
+const mouse=(x,y,rest=0)=>execFileSync('powershell',['-NoProfile','-Command',`Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class M{[StructLayout(LayoutKind.Sequential)]public struct I{public int s,f;public IntPtr c;public int x,y;}[DllImport("user32.dll")]public static extern bool SetProcessDPIAware();[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(int f,int x,int y,int d,IntPtr e);[DllImport("user32.dll")]public static extern bool GetCursorInfo(ref I i);public static string At(){I i=new I();i.s=Marshal.SizeOf(i);GetCursorInfo(ref i);return i.f==2?"no mouse":i.c!=IntPtr.Zero?"shown":"hidden";}}';[void][M]::SetProcessDPIAware();${x<0?'':`[void][M]::SetCursorPos(${x-1},${y});[M]::mouse_event(1,1,0,0,[IntPtr]::Zero);[void][M]::SetCursorPos(${x},${y});`}Start-Sleep -Milliseconds ${rest};[M]::At()`]).toString().trim();
 // A few pages with adverts, frames and a long video.
 const page=(title,body)=>`<!doctype html><meta charset=utf-8><title>${title}</title><body style="font:20px sans-serif">${body}`;
 const wav=(()=>{const n=8000*1500,b=Buffer.alloc(44+n,128);b.write('RIFF',0);b.writeUInt32LE(36+n,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(8000,28);b.writeUInt16LE(1,32);b.writeUInt16LE(8,34);b.write('data',36);b.writeUInt32LE(n,40);return b})();
@@ -96,10 +96,14 @@ const state=()=>bar.evaluate(()=>cove('testState'));
 let st=await state();check('the time and episode show over a fullscreen video',/^(Playing|Paused)  0:0\d S2 E3$/.test(st.strip),st.strip);
 const wideScreen=st.wide;
 for(const x of [300,wideScreen-400]){mouse(x,6,250);const now=await state();check('the arrow follows the mouse along the top',now.shown&&Math.abs(now.arrow+27-x)<8,JSON.stringify(now));if(x===300)desktop('player-full-arrow')}
-mouse(wideScreen/2,500,300);const moving=mouse(-1,0);const still=mouse(-1,0,4200);st=await state();
-check('the mouse pointer hides after a few seconds',moving.endsWith('shown')&&still.endsWith('hidden')&&st.resting,moving+', then '+still);
+// Windows draws no pointer on a computer without a mouse, so what the page asks for counts as well.
+const asked=()=>web.evaluate(()=>getComputedStyle(v).cursor==='none'?'hidden':'shown');
+const pointer=async(x,y,rest)=>[mouse(x,y,rest),await asked()];
+const right=(got,want)=>got[1]===want&&(got[0]===want||got[0]==='no mouse');
+const moving=await pointer(wideScreen/2,500,300),still=await pointer(-1,0,4200);st=await state();
+check('the mouse pointer hides after a few seconds',right(moving,'shown')&&right(still,'hidden')&&st.resting,moving+', then '+still);
 check('the time goes away by itself',st.strip==='');
-const back=mouse(wideScreen/2+60,560,300);check('and the pointer comes back when it moves',back.endsWith('shown'),back);
+const back=await pointer(wideScreen/2+60,560,300);check('and the pointer comes back when it moves',right(back,'shown'),back);
 const padBarAction=arg=>bar.evaluate(k=>cove('testArrow',k),arg);
 await padBarAction('hover');await wait(500);
 check('hovering never opens the toolbar',await bar.isVisible('#reveal')&&!await bar.isVisible('#address'));
