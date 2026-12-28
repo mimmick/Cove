@@ -27,6 +27,7 @@ struct Shot {   // something loose on the track
     uint8_t bounces = 0;
     float s = 0, lat = 0, vs = 0, vlat = 0, age = 0;
     float fly = 0;      // what is left of its way through the air, from 1 to 0, when it has been thrown ahead
+    float drifts = 0;   // how fast one that follows the road moves across it, for a guest
     V3 pos, n;
 };
 constexpr int MAX_SHOTS = 32;
@@ -142,6 +143,11 @@ public:
     float late(const Hazard& z, float t) const { const size_t n = &z - track.hazards.data(); return n < toss.size() ? toss[n].late(t) : 0; }
     std::vector<uint8_t> away;                                    // which of them have nobody near: those move every third tick only
     uint32_t hauled = 0;                                          // ticks
+    // Between devices, see online.h. A guest follows what the host decides: nobody is hit, wins an item or finishes here
+    bool guest = false;
+    void follow(KartInput* in, RaceEvents& ev, bool again, bool still);  // again: a tick that has been before. still: the clock has yet to start
+    void wire(lan::Wire& w, int ahead);                           // all but the cars. ahead: how many ticks ago it was so
+    void drive(int i, bool human);                                // somebody takes a car over from a bot, or leaves it to one
     float gap(const Shot& q, const Kart& k) const;                // how far in front of a loose thing a car is
     float there(const Hazard& z) const { return Feature::present(z.laps, phase); }
     static float distance(const Track& t, float from, float to);  // along the track, the short way round
@@ -151,9 +157,11 @@ private:
     Shot& shoot(ItemKind k, int owner, float ahead, float vs, float vlat, int target = -1);
     void settle(Shot& q);         // from the road into a route, or out of one, where it has got to
     void moveShots(RaceEvents& ev);
+    void fly(Shot& q);            // and what they do without anybody near, for a guest
+    void layWalls();
     void moveWalls(RaceEvents& ev);
     void dangers(RaceEvents& ev);
-    void haul();                  // moves the car carriers, and whatever rides on the traffic
+    void haul(bool again = false);  // moves the car carriers, and whatever rides on the traffic
     void modules(RaceEvents& ev);
     void places();
     void read();                  // how the best of the players is doing

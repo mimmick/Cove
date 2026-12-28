@@ -1,5 +1,6 @@
 #pragma once
 #include "track.h"
+#include "../../lan/lan.h"
 
 // One car and what it is doing. Everything the race, the bots and the renderer need.
 struct Kart {
@@ -95,4 +96,9 @@ void deflect(int i, V3 vel);                     // sends it another way at once
 void put(int i, V3 pos, const Basis& b, V3 vel);  // somewhere else at once: for tests
 void lose(int i, KartEvents& ev);                // takes it off the track, to come back a moment later
 CarShape shape(int body);
+// For races between devices: all that the cars are doing right now, to go back to. `to` holds momentSize() bytes
+size_t momentSize();
+void save(void* to);
+void load(const void* from);
+void wire(lan::Wire& w, int car);                // and one car, for others or from the host
 }

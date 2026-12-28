@@ -1,5 +1,6 @@
 #pragma once
 #include "audio.h"
+#include "online.h"
 #include "render.h"
 #include "settings.h"
 #include <atomic>
@@ -7,7 +8,7 @@
 
 enum Mode : uint8_t { M_MENU, M_CUP, M_SINGLE, M_TRIAL };
 enum Phase : uint8_t { P_LOADING, P_INTRO, P_RACE, P_OVER };
-enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_PADS, SC_COUNT };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_PADS, SC_LAN, SC_LOBBY, SC_COUNT };
 
 enum Tip : uint8_t { TIP_NONE, TIP_TRICK, TIP_HOVER, TIP_DRIFT, TIP_BOOST, TIP_REVERSE, TIP_COUNT };
 
@@ -29,6 +30,7 @@ struct Player {
     int way = 0;
     bool upHeld = false;              // Up was already down as the car left the ground
     bool auto_ = false;               // a drift the game started by itself
+    bool away = false;                // in a race between devices, a bot drives until something is pressed
     bool blocked = false;             // OK that closed a menu does not also use an item
     float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
     char note[44] = "";               // what just happened to it
@@ -39,7 +41,8 @@ struct Player {
     float tipTime = 0, tipWait = 0, stuck = 0;
     uint8_t tipSeen[TIP_COUNT] = {};
 };
-constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};
+constexpr uint32_t PLAYER_COLOR[lan::SEATS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff, 0xff9d5c, 0x5ce1ff, 0xd8ff5c, 0xff8f8f, 0x8fb4ff, 0xf0b3ff};  // by the number of the player
+constexpr int NUM_NAMES = 40;         // of the bots
 
 struct Stats2 { float fps = 0, simMs = 0, lagMs = 0; int ticks = 0; };
 
@@ -53,8 +56,8 @@ public:
     int update(int64_t now);          // returns ticks run
     int ahead(int64_t now);           // only those whose time is over already, while there is time to spare
     void render(int w, int h);
-    void pause();                     // app lost focus
-    bool online() const { return false; }
+    void pause(bool gone = false);    // app lost focus, or left the screen altogether
+    bool online() const { return net.s.role != lan::OFF; }  // talks to other devices, so it has to go on
     void resync(int64_t now);         // after a gap in time
     int frameLimit() const;           // frames a second, 0 for as many as the screen shows
     bool quit = false, videoChanged = false;
@@ -73,14 +76,50 @@ public:
     Race race;
     void start(Mode m, int trackId);
     bool loading() const { return busy; }
+    Online net;
+    uint8_t who[MAX_CARS] = {};       // which player drives each car, from 1. 0: a bot
 private:
+    // Races between devices (online.cpp)
+    void netOpen();
+    void netEnter();
+    bool netTaken(int colour, const Player* but) const;
+    void netAdd(int32_t device);
+    void netRemove(int p);
+    void netPicks();
+    void netOff();
+    void netLobby();
+    void netEnd();
+    void netLeave(const char* word = nullptr);
+    int netSpare() const;
+    bool netSeat(int machine);
+    void netStart(Mode m, int trackId);
+    void netRules();
+    void netReset();
+    void netCars();
+    void netBegin();
+    void netWho(const uint8_t* now);
+    void netSeats();
+    void netUpdate(int64_t now);
+    void netPacket(int machine, lan::Wire& w);
+    void netSend();
+    bool netTick();
+    const Drive& netDrive(int car) const;
+    void netLog();
+    void netOwn();
+    void netInputs(uint32_t frame);
+    void netKeep(uint32_t frame);
+    void netPredict();
+    void netCorrect();
+    void naming(int car);
+    int64_t step() const;             // how long a tick lasts
     void tick();
     void next();
     void load(int id, bool mirror);
     void loaded();
     void line();                      // everyone to the grid
     void control(int p, KartInput& c);
-    int driver(int car) const { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return p; return -1; }  // -1 for a bot
+    int driver(int car) const { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return p; return -1; }  // -1 for a bot, and for a player at another screen
+    int number(int car) const { return net.on ? who[car] - 1 : driver(car); }  // of the player who drives it, wherever they are, or -1
     void layout();
     float loud(V3 p) const;
     void events(const RaceEvents& ev);
@@ -116,11 +155,12 @@ private:
     void joinMove(Player& p, int dx, int dy);
     void joinTick();
     void joinDraw();
+    void lobbyDraw();
     void padsTick();
     void padsDraw();
     void close();
     int joined() const { int n = 0; for (const Player& p : players) n += p.in; return n; }
-    bool allReady() const { for (const Player& p : players) if (p.in && !p.ready) return false; return joined() > 1; }
+    bool allReady(int least = 2) const { for (const Player& p : players) if (p.in && !p.ready) return false; return joined() >= least; }
     bool menuCovers() const { return screen != SC_NONE && screen != SC_MAIN && screen != SC_PAUSE && screen != SC_RESULT; }
     void activate(int act);
 
@@ -130,7 +170,7 @@ private:
     RaceEvents ev;
     KartInput in[MAX_CARS];
     float overTime = 0, loadTime = 0, lineTime = 0;
-    uint8_t bodies[MAX_CARS] = {}, colours[MAX_CARS] = {};
+    uint8_t bodies[MAX_CARS] = {}, colours[MAX_CARS] = {}, bot[MAX_CARS] = {};  // bot: the name of whoever drives when no player does
     char names[MAX_CARS][12] = {};
     int points[MAX_CARS] = {}, gained[MAX_CARS] = {};
     int cup = 0, leg = 0;                          // which cup, and which of its four races

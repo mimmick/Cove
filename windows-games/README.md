@@ -14,6 +14,8 @@ What differs in the games themselves is marked with `PC`, `TV_PC` or `_WIN32`, s
 Windows 10 (1903) or later, 64 bit. Xbox, PlayStation and most other controllers work, up to four of them, or the keyboard. The mouse does nothing.
 F11 or Alt+Enter switches between the full screen and a window. Settings, records and `log.txt` are in `%APPDATA%\Boostline` and `%APPDATA%\Driftline`. HDR is not there yet.
 
+Both games have SAME WI-FI in their menu, for matches and races with other PCs and with TVs that run the Android version. Both need the same version of the game itself, which is the number on its main menu there. If Windows asks about the firewall, allow private networks: a PC that hosts needs it.
+
 ## Microsoft Store
 
 The `.msix` files are not signed, because the Store signs what it publishes. Windows does not install them by a double click before that: use the installer to try a game.

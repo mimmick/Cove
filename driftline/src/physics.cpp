@@ -1033,3 +1033,115 @@ CarShape physics::shape(int body) {
     auto w = [](const rs::Vec& a) { return V3(a.x, a.y, a.z); };
     return {w(c.hitboxSize), w(c.hitboxPosOffset), w(c.frontWheels.connectionPointOffset), w(c.backWheels.connectionPointOffset), c.frontWheels.wheelRadius, c.backWheels.wheelRadius};
 }
+
+// ---- Between devices ----------------------------------------------------------
+namespace {
+struct Moment {
+    struct Own { rs::CarState state; rs::CarControls controls; Kart kart; Mind mind; } car[MAX_CARS];
+    bool held;
+};
+void turnIo(lan::Wire& w, rs::RotMat& m) {  // a turn in four numbers of two bytes
+    float q[4] = {};
+    if (!w.in) {
+        btQuaternion t;
+        btMatrix3x3(m).getRotation(t);
+        q[0] = t.x(); q[1] = t.y(); q[2] = t.z(); q[3] = t.w();
+    }
+    for (float& x : q) w.part<int16_t>(x, 32767);
+    if (!w.in) return;
+    btQuaternion t(q[0], q[1], q[2], q[3]);
+    if (t.length2() < .5f) t = btQuaternion::getIdentity();
+    m = btMatrix3x3(t.normalized());
+}
+void moveIo(lan::Wire& w, rs::Vec& p, float k) { w.part<int16_t>(p.x, k); w.part<int16_t>(p.y, k); w.part<int16_t>(p.z, k); }
+template <class... B> void bits(lan::Wire& w, B&... b) {
+    static_assert(sizeof...(b) <= 16);
+    uint16_t all = 0;
+    int k = 0;
+    if (!w.in) ((all |= uint16_t(b ? 1 << k : 0), k++), ...);
+    w(all);
+    k = 0;
+    if (w.in) ((b = all >> k++ & 1), ...);
+}
+void out(int i) {  // whether the engine leaves this car alone
+    auto& s = cars[i]->_internalState;
+    s.isDemoed = karts[i].gone > 0 || karts[i].ride > 0;
+    s.demoRespawnTimer = s.isDemoed ? 9 : 0;
+}
+}  // namespace
+
+size_t physics::momentSize() { return sizeof(Moment); }
+void physics::save(void* to) {
+    Moment& m = *static_cast<Moment*>(to);
+    for (int i = 0; i < numCars; i++) m.car[i] = {cars[i]->GetState(), cars[i]->controls, karts[i], mind[i]};
+    m.held = held;
+}
+void physics::load(const void* from) {
+    const Moment& m = *static_cast<const Moment*>(from);
+    for (int i = 0; i < numCars; i++) {
+        cars[i]->SetState(m.car[i].state);
+        cars[i]->controls = m.car[i].controls;
+        karts[i] = m.car[i].kart;
+        mind[i] = m.car[i].mind;
+    }
+    held = m.held;
+}
+void physics::wire(lan::Wire& w, int i) {
+    rs::Car& c = *cars[i];
+    rs::CarState s = c.GetState();
+    Kart& k = karts[i];
+    Mind& m = mind[i];
+    w(s.pos.x); w(s.pos.y); w(s.pos.z);
+    if (w.in) for (float* x : {&s.pos.x, &s.pos.y, &s.pos.z}) *x = clampf(*x, -300000, 300000);
+    if (!w.in) s.vel = {k.vel.x, k.vel.y, k.vel.z};  // while it is off the track or carried only this one counts
+    moveIo(w, s.vel, 6); moveIo(w, s.angVel, 4000); turnIo(w, s.rotMat);
+    for (float* x : {&k.down.x, &k.down.y, &k.down.z}) w.part<int8_t>(*x, 127);
+    w.part<uint16_t>(k.boost, 600);
+    w.part<uint16_t>(k.pace, 30000);
+    w.part<int16_t>(k.arc, 3e7f);
+    w(k.progress);
+    float safe = m.lastSafe;
+    w.part<uint16_t>(safe, .2f);
+    w(k.data); w(k.moves);
+    bits(w, k.dry, k.charging, k.onGround, k.boosting, k.supersonic, k.hover, k.rough, k.mag, k.tumble, k.perfect, m.hopHeld, m.hopping, m.wasGround);
+    uint8_t a = uint8_t((k.drift + 1) | (k.askSide + 1) << 2 | (k.askPitch + 1) << 4 | (k.way > 0) << 6), b = uint8_t(k.tier | k.stunt << 2 | k.casts << 4);
+    w(a); w(b);
+    w.part<uint8_t>(s.handbrakeVal, 255);
+    uint16_t at = uint16_t(k.at.i);
+    Track::Place was = k.at;
+    w(at); w(was.cut); w(was.j);
+    // Clocks that stand still take no room
+    struct Some { float* v; float k; };
+    const Some some[] = {{&k.driftTime, 2000}, {&k.free, 2000}, {&k.air, 2000}, {&k.trick, 2000}, {&k.stuntTime, 2000}, {&k.land, 2000}, {&k.spin, 2000}, {&k.spun, 2000}, {&k.safe, 2000}, {&k.gone, 2000},
+                         {&k.charge, 2000}, {&k.slow, 2000}, {&k.start, 2000}, {&k.virus, 2000}, {&k.ride, 2000}, {&k.coil, 2000}, {&m.hop, 2000}, {&m.off, 2000}, {&m.stuck, 2000}, {&m.align, 2000}, {&m.dashWait, 2000},
+                         {&m.tipped, 2000}, {&m.ramp, 2000}, {&m.launch, 2000}, {&m.kick, 100}, {&m.keep, 2000}, {&m.kept, 15}, {&m.flung, 2000}, {&m.look, 2000}, {&m.swing, 10000}};
+    uint32_t has = 0;
+    if (!w.in) for (size_t j = 0; j < sizeof some / sizeof *some; j++) has |= uint32_t(lrintf(*some[j].v * some[j].k) != 0) << j;
+    w(has);
+    for (size_t j = 0; j < sizeof some / sizeof *some; j++) {
+        if (!(has >> j & 1)) { if (w.in) *some[j].v = 0; }
+        else if (some[j].v == &m.swing) w.part<int16_t>(*some[j].v, some[j].k);
+        else w.part<uint16_t>(*some[j].v, some[j].k);
+    }
+    if (!w.in) return;
+    const int cut = was.cut;
+    if (at >= track->n() || cut < -1 || cut >= int(track->cuts.size()) || (cut >= 0 && (was.j < 0 || was.j >= int(track->cuts[cut].sample.size())))) { w.ok = false; return; }
+    k.drift = int8_t(std::min(a & 3, 2) - 1); k.askSide = int8_t(std::min(a >> 2 & 3, 2) - 1); k.askPitch = int8_t(std::min(a >> 4 & 3, 2) - 1); k.way = a >> 6 & 1 ? 1 : -1;
+    k.tier = b & 3; k.stunt = b >> 2 & 3; k.casts = b >> 4;
+    k.data = uint8_t(std::min<int>(k.data, FULL_DATA));
+    k.boost = fminf(k.boost, MAX_BOOST);
+    k.down = norm(k.down);
+    m.lastSafe = fminf(safe, track->length - 1);
+    const V3 pos(s.pos.x, s.pos.y, s.pos.z), vel(s.vel.x, s.vel.y, s.vel.z);
+    s.isOnGround = k.onGround;
+    if (k.gone > 0) s.vel = rs::Vec();
+    c.SetState(s);
+    out(i);
+    k.pos = pos; k.vel = vel;
+    k.rot = {{s.rotMat.forward.x, s.rotMat.forward.y, s.rotMat.forward.z}, {s.rotMat.right.x, s.rotMat.right.y, s.rotMat.right.z}, {s.rotMat.up.x, s.rotMat.up.y, s.rotMat.up.z}};
+    was.i = at;
+    const float lat = k.at.lat;
+    k.at = track->locate(pos, was);
+    if (k.ride > 0) { k.at.up = 40; if (fabsf(k.at.lat) > 3000) k.at.lat = lat; }
+    m.before = vel;
+}

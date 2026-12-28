@@ -98,7 +98,7 @@ const Item DRILLS_[] = {DO("Bring the ball back", AC_DRILL + 4), DO("Lob", AC_DR
 const Item PAUSE_SPLIT_[] = {DO("RESUME", AC_RESUME), DO("BALL CAMERA", AC_CAM), DO("SWAP CONTROLLERS", AC_SWAP), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE MATCH", AC_LEAVE)};
 const Item RESULT_[] = {DO("REMATCH", AC_REMATCH), DO("MAIN MENU", AC_LEAVE)};
 const Item PAUSE_HOST_[] = {DO("RESUME", AC_RESUME), DO("BALL CAMERA", AC_CAM), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("END MATCH", AC_LOBBY)};
-const Item RESULT_HOST_[] = {DO("REMATCH", AC_START_LAN), DO("LOBBY", AC_LOBBY)}, RESULT_GUEST_[] = {DO("LEAVE", AC_LEAVE)};
+const Item RESULT_HOST_[] = {DO("REMATCH", AC_START_LAN), DO("LOBBY", AC_LOBBY)}, RESULT_GUEST_[] = {DO("STAY", AC_NONE), DO("LEAVE", AC_LEAVE)};
 Item LAN_[9] = {DO("HOST A MATCH", AC_HOST)};  // and those of others, see Game::menuTick
 int lans = 1;
 const Item HELP_[] = {DO("BACK", AC_BACK)};
@@ -149,6 +149,7 @@ void Game::back() {
     if (screen == SC_LAN) { net.s.leave(); net.word[0] = 0; }
     if (depth) { screen = stack[--depth]; sel = selOf[screen]; enter = -1; }
     else if (screen == SC_PAUSE) { screen = SC_NONE; for (Player& p : players) p.jumpBlocked = true; }
+    else if (screen == SC_RESULT && part == VISITS) sel = 1;  // the second press decides
     else if (screen == SC_RESULT) activate(part == HOSTS ? AC_LOBBY : AC_LEAVE);
     else if (screen == SC_MAIN) sel = int(sizeof MAIN_ / sizeof *MAIN_) - 1;  // highlight Quit
 }

@@ -268,9 +268,9 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
         const int i = race.order[n];
         const Kart& k = s->kart[i];
         const V3 m = onMap(k.pos), p = P(m.x, m.y);
-        const int d = driver(i);
+        const int d = number(i);
         gfx::arc(p.x, p.y, 0, d >= 0 ? 10 : 7, 0, 2 * PI, rgba(d >= 0 ? C_WHITE : C_INK));
-        gfx::arc(p.x, p.y, 0, d >= 0 ? 7 : 5, 0, 2 * PI, rgba(d >= 0 && numPlayers > 1 ? PLAYER_COLOR[d] : COLOURS[colours[i]].neon));
+        gfx::arc(p.x, p.y, 0, d >= 0 ? 7 : 5, 0, 2 * PI, rgba(d >= 0 && (numPlayers > 1 || net.on) ? PLAYER_COLOR[d] : COLOURS[colours[i]].neon));
     }
 }
 
@@ -296,7 +296,7 @@ void Game::nameplates(const Snapshot& s, const Player& p) {
         for (int k = 0; k < shown; k++) free &= fabsf(plate[k].x - x) > (plate[k].w + w) / 2 || fabsf(plate[k].y - y) > (plate[k].h + size) * .65f;
         if (!free) continue;
         plate[shown++] = {x, y, w, size};
-        const int a = int(255 * clampf((2600 - z) / 600, 0, 1)), d2 = driver(i);
+        const int a = int(255 * clampf((2600 - z) / 600, 0, 1)), d2 = number(i);
         gfx::rect(x - w / 2, y - size * 1.3f, w, size * 1.2f, rgba(C_INK, a * 170 / 255), -4);
         gfx::rect(x - w / 2 - 4, y - size * .14f, w, 3, rgba(COLOURS[colours[i]].neon, a), 0);
         gfx::text(x - 2, y - size * 1.24f, size, rgba(d2 >= 0 ? PLAYER_COLOR[d2] : C_WHITE, a), names[i], 1);
@@ -487,7 +487,7 @@ void Game::hud(const Snapshot& s, Player& p) {
                 rect(EDGE, y, 5, 32, rgba(COLOURS[colours[i]].neon), -6);
                 snprintf(t, sizeof t, "%d", n + 1);
                 text(EDGE + 24, y + 4, 24, own ? ink : rgba(DIM), t, 1);
-                text(EDGE + 42, y + 4, 24, own ? ink : white, names[i]);
+                text(EDGE + 42, y + 4, 24, own ? ink : number(i) >= 0 ? rgba(PLAYER_COLOR[number(i)]) : white, names[i]);
                 if (race.racer[i].item && !own) itemIcon(race.racer[i].item, EDGE + 188, y + 16, 28, 230, time);
             }
     }
@@ -524,8 +524,13 @@ void Game::hud(const Snapshot& s, Player& p) {
     }
     tips(p);
     if (numPlayers > 1) {  // whose view this is
-        snprintf(t, sizeof t, "P%d", int(&p - players) + 1);
-        text(LEFT + 116, EDGE - 6, 34, rgba(PLAYER_COLOR[&p - players]), t);
+        const int n = std::max(0, number(p.car));
+        snprintf(t, sizeof t, "P%d", n + 1);
+        text(LEFT + 116, EDGE - 6, 34, rgba(PLAYER_COLOR[n]), t);
+    }
+    if (p.away) {
+        rect(midX - 190, H - EDGE - 150, 380, 40, rgba(C_INK, 215), -10);
+        text(midX - 4, H - EDGE - 147, 28, rgba(C_YELLOW), "A bot drives. Press anything", 1);
     }
 }
 
@@ -542,6 +547,7 @@ void Game::board(const Snapshot& s) {
         if (mode == M_CUP) snprintf(t, sizeof t, "%s   RACE %d OF 4%s", CUPS[cup], leg + 1, mirror ? "   MIRRORED" : "");
         else snprintf(t, sizeof t, "%s%s", mode == M_TRIAL ? "TIME TRIAL" : "SINGLE RACE", mirror ? "   MIRRORED" : "");
         text(x + 2, 596, 28, rgba(C_YELLOW), t);
+        if (net.waiting) { snprintf(t, sizeof t, "Waiting for the others%.*s", int(time * 3) % 4, "..."); text(1230, 596, 26, rgba(C_WHITE), t, 2); return; }
         text(1230, 596, 24, rgba(DIM), "skips", 2);
         const uint16_t c = input.onRemote ? key::DPAD_CENTER : input.onPad ? key::BTN_A : key::W;
         keyCap(1176 - keyCap(0, 0, 28, c, input.make, 0), 595, 28, c, input.make);

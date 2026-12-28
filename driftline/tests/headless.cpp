@@ -154,8 +154,8 @@ int main(int argc, char** argv) {
             int bad = 0, seen = 0;
             auto visit = [&](int downs, Screen want) { g.sel = 0; for (int i = 0; i < downs; i++) press(k.down, k.pad, 40); press(k.yes, k.pad, 40); bad += g.screen != want; seen++; };
             auto leave = [&](Screen want) { press(k.no, k.pad, 40); bad += g.screen != want; };
-            visit(0, SC_SETUP); leave(SC_MAIN); visit(1, SC_SETUP); leave(SC_MAIN); visit(2, SC_SETUP); leave(SC_MAIN); visit(3, SC_JOIN); leave(SC_MAIN); visit(5, SC_HELP); leave(SC_MAIN);
-            visit(4, SC_SETTINGS); visit(0, SC_CONTROLS); visit(0, SC_BINDS); leave(SC_CONTROLS); visit(1, SC_PADS); leave(SC_CONTROLS); leave(SC_SETTINGS);
+            visit(0, SC_SETUP); leave(SC_MAIN); visit(1, SC_SETUP); leave(SC_MAIN); visit(2, SC_SETUP); leave(SC_MAIN); visit(3, SC_JOIN); leave(SC_MAIN); visit(6, SC_HELP); leave(SC_MAIN); visit(4, SC_LAN); leave(SC_MAIN);
+            visit(5, SC_SETTINGS); visit(0, SC_CONTROLS); visit(0, SC_BINDS); leave(SC_CONTROLS); visit(1, SC_PADS); leave(SC_CONTROLS); leave(SC_SETTINGS);
             visit(1, SC_CAMERA); leave(SC_SETTINGS); visit(2, SC_VIDEO); leave(SC_SETTINGS); visit(3, SC_AUDIO); leave(SC_SETTINGS); leave(SC_MAIN);
             check(!bad, "a %s reaches and leaves all %d menus", k.name, seen);
         }
@@ -187,11 +187,11 @@ int main(int argc, char** argv) {
         press(DPAD_DOWN); press(BTN_A);
         press(BTN_A, true, 1); press(BTN_A, true, 2); press(BTN_A, true, 3); press(DPAD_RIGHT, true, 3); press(DPAD_DOWN, true, 3); press(BTN_A, true, 1); shot("05-join");
         press(BTN_A, true, 2); press(BTN_A, true, 3); press(BTN_A, true, 1); shot("06-split-setup");
-        press(BTN_B); press(BTN_B, true, 4); press(DPAD_DOWN); press(BTN_A); shot("07-settings");
+        press(BTN_B); press(BTN_B, true, 4); press(DPAD_DOWN); press(BTN_A); shot("06-same-wifi"); press(BTN_B); press(DPAD_DOWN); press(BTN_A); shot("07-settings");
         press(BTN_A); shot("08-controls"); press(BTN_A); shot("09-binds"); press(BTN_B); press(BTN_B);
         for (int i = 0; i < 2; i++) press(DPAD_DOWN);
         press(BTN_A); shot("10-video"); press(BTN_B); press(BTN_B); press(DPAD_DOWN); press(BTN_A); shot("11-help"); press(BTN_B);
-        for (int i = 0; i < 5; i++) press(DPAD_UP);
+        for (int i = 0; i < 6; i++) press(DPAD_UP);
         press(BTN_A); press(BTN_A);  // a cup
         run(1.6f, true); shot("20-intro"); press(BTN_A); run(1.9f, true); shot("21-countdown");
         g.autopilot = true;

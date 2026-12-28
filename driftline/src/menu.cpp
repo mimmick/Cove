@@ -7,7 +7,8 @@
 namespace {
 enum Kind : uint8_t { ACT, SLIDER, CHOICE };
 enum Act { AC_NONE, AC_CUP, AC_SINGLE, AC_TRIAL, AC_JOIN, AC_START, AC_SETTINGS, AC_HELP, AC_QUIT, AC_VIDEO, AC_CAMERA, AC_CONTROLS, AC_AUDIO,
-           AC_BINDS, AC_RESUME, AC_AGAIN, AC_LEAVE, AC_BACK, AC_NEXT, AC_CHANGE, AC_PADS, AC_RESET_CAM, AC_RESET_CTL, AC_WINDOW, AC_STORE };
+           AC_BINDS, AC_RESUME, AC_AGAIN, AC_LEAVE, AC_BACK, AC_NEXT, AC_CHANGE, AC_PADS, AC_RESET_CAM, AC_RESET_CTL, AC_WINDOW, AC_STORE,
+           AC_LAN, AC_HOST, AC_LOBBY, AC_FOUND };  // AC_FOUND + which
 struct Item {
     const char* label;
     Kind kind;
@@ -56,7 +57,7 @@ const char* const RACES[] = {"Grand Prix", "Single race"};
 #define TEXT_(x) #x
 #define TEXT(x) TEXT_(x)
 
-const Item MAIN_[] = {DO("GRAND PRIX", AC_CUP), DO("SINGLE RACE", AC_SINGLE), DO("TIME TRIAL", AC_TRIAL), DO("SPLIT SCREEN", AC_JOIN), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
+const Item MAIN_[] = {DO("GRAND PRIX", AC_CUP), DO("SINGLE RACE", AC_SINGLE), DO("TIME TRIAL", AC_TRIAL), DO("SPLIT SCREEN", AC_JOIN), DO("SAME WI-FI", AC_LAN), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("QUIT", AC_QUIT)};
 #define RIVALS PICK("Rivals", S_BOT_SKILL, SKILL, "They adapt a little to how you drive, from race to race.")
 #define COMMON PICK("Speed", S_CLASS, SPEED)
 #define CAR PICK("Mirror", S_MIRROR, OFF_ON), PICK("Vehicle", S_BODY, VEHICLE), PICK("Colour", S_COLOUR, COLOUR)
@@ -96,22 +97,33 @@ const Item RESULT_[] = {DO("RACE AGAIN", AC_AGAIN), DO("CHANGE RACE", AC_CHANGE)
 const Item RESULT_CUP_[] = {DO("NEXT", AC_NEXT)};
 const Item PODIUM_[] = {DO("RACE AGAIN", AC_AGAIN), DO("MAIN MENU", AC_LEAVE)};
 const Item HELP_[] = {DO("BACK", AC_BACK)};
+// Between devices
+const Item PAUSE_HOST_[] = {DO("RESUME", AC_RESUME), DO("CONTROLLERS", AC_PADS), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("END FOR ALL", AC_LOBBY)};
+const Item PAUSE_GUEST_[] = {DO("RESUME", AC_RESUME), DO("CONTROLLERS", AC_PADS), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE", AC_LEAVE)};
+const Item RESULT_HOST_[] = {DO("RACE AGAIN", AC_AGAIN), DO("LOBBY", AC_LOBBY)};  // the podium as well
+const Item RESULT_GUEST_[] = {DO("STAY", AC_NONE), DO("LEAVE", AC_LEAVE)};
+Item LAN_[9] = {DO("HOST A RACE", AC_HOST)};  // and those of others, see Game::menuTick
+int lans = 1;
+enum { ALONE, HOSTS, VISITS } part = ALONE;
 
 struct Page { const char* title; const Item* items; int n; };
 template <int N> constexpr Page page(const char* t, const Item (&i)[N]) { return {t, i, N}; }
+bool meeting = false;  // in a lobby
 Page pageOf(Screen s, Mode setup, bool split, Mode mode) {
+    const char* const title = meeting ? "SAME WI-FI" : "SPLIT SCREEN";
     switch (s) {
     case SC_MAIN: return page("", MAIN_);
-    case SC_SETUP: return split ? cfg.i(S_SPLIT_RACE) ? page("SPLIT SCREEN", SPLIT_ONE_) : page("SPLIT SCREEN", SPLIT_CUP_)
+    case SC_SETUP: return split ? cfg.i(S_SPLIT_RACE) ? page(title, SPLIT_ONE_) : page(title, SPLIT_CUP_)
                                 : setup == M_CUP ? page("GRAND PRIX", CUP_) : setup == M_SINGLE ? page("SINGLE RACE", SINGLE_) : page("TIME TRIAL", TRIAL_);
     case SC_SETTINGS: { Page p = page("SETTINGS", SETTINGS_); if (PC && !pc::store) p.n--; return p; }
     case SC_VIDEO: return page("VIDEO", VIDEO_);
     case SC_CAMERA: return page("CAMERA", CAMERA_);
     case SC_CONTROLS: return page("CONTROLS", CONTROLS_);
     case SC_AUDIO: return page("AUDIO", AUDIO_);
-    case SC_PAUSE: return mode == M_CUP ? page("PAUSED", PAUSE_CUP_) : page("PAUSED", PAUSE_);
-    case SC_RESULT: return mode == M_CUP ? page("", RESULT_CUP_) : page("", RESULT_);
-    case SC_PODIUM: return page("", PODIUM_);
+    case SC_LAN: return {"SAME WI-FI", LAN_, lans};
+    case SC_PAUSE: return part == HOSTS ? page("RACE GOES ON", PAUSE_HOST_) : part == VISITS ? page("RACE GOES ON", PAUSE_GUEST_) : mode == M_CUP ? page("PAUSED", PAUSE_CUP_) : page("PAUSED", PAUSE_);
+    case SC_RESULT: return part == VISITS ? page("", RESULT_GUEST_) : part == HOSTS && mode != M_CUP ? page("", RESULT_HOST_) : mode == M_CUP ? page("", RESULT_CUP_) : page("", RESULT_);
+    case SC_PODIUM: return part == HOSTS ? page("", RESULT_HOST_) : part == VISITS ? page("", RESULT_GUEST_) : page("", PODIUM_);
     case SC_HELP: return page("HOW TO PLAY", HELP_);
     default: return {"", nullptr, 0};
     }
@@ -137,6 +149,8 @@ void Game::open(Screen s) {
     if (screen != SC_NONE && depth < 6) { selOf[screen] = sel; stack[depth++] = screen; }
     if (s == SC_MAIN || s == SC_PAUSE || s == SC_RESULT || s == SC_PODIUM) depth = 0;
     screen = s;
+    meeting = net.s.active();
+    part = !net.on ? ALONE : net.guest ? VISITS : HOSTS;
     sel = scroll = bindSlot = 0;
     waitBind = 0;
     enter = 1;
@@ -148,14 +162,18 @@ void Game::close() {
 }
 void Game::back() {
     if (settingsDirty) { cfg.save(); settingsDirty = false; }
+    if (screen == SC_LAN) { net.s.leave(); net.word[0] = 0; }
     if (depth) { screen = stack[--depth]; sel = selOf[screen]; enter = -1; }
     else if (screen == SC_PAUSE) { screen = SC_NONE; for (Player& p : players) p.blocked = true; }
-    else if (screen == SC_RESULT) { if (mode == M_CUP) activate(AC_NEXT); else activate(AC_LEAVE); }
-    else if (screen == SC_PODIUM) activate(AC_LEAVE);
+    else if ((screen == SC_RESULT || screen == SC_PODIUM) && part == VISITS) sel = 1;  // the second press decides
+    else if (screen == SC_RESULT) { if (mode == M_CUP) activate(AC_NEXT); else activate(part == HOSTS ? AC_LOBBY : AC_LEAVE); }
+    else if (screen == SC_PODIUM) activate(part == HOSTS ? AC_LOBBY : AC_LEAVE);
     else if (screen == SC_MAIN) sel = int(sizeof MAIN_ / sizeof *MAIN_) - 1;  // highlight Quit
 }
 
 void Game::activate(int act) {
+    const bool lobby = net.s.role == lan::HOST;
+    auto race_ = [&](Mode m, int id) { if (lobby) netStart(m, id); else start(m, id); };
     switch (act) {
     case AC_CUP: case AC_SINGLE: case AC_TRIAL: setup = act == AC_CUP ? M_CUP : act == AC_SINGLE ? M_SINGLE : M_TRIAL; setupSplit = false; open(SC_SETUP); break;
     case AC_JOIN:
@@ -166,7 +184,8 @@ void Game::activate(int act) {
         break;
     case AC_START: {
         Mode m = setup;
-        if (setupSplit) {  // close the gaps, in case someone in the middle left
+        if (lobby) m = cfg.i(S_SPLIT_RACE) ? M_SINGLE : M_CUP;
+        else if (setupSplit) {  // close the gaps, in case someone in the middle left
             m = cfg.i(S_SPLIT_RACE) ? M_SINGLE : M_CUP;
             numPlayers = 0;
             for (int p = 0; p < MAX_PLAYERS; p++)
@@ -180,7 +199,7 @@ void Game::activate(int act) {
         cup = cfg.i(S_CUP);
         leg = 0;
         mode = M_MENU;
-        start(m, m == M_CUP ? cup * 4 : cfg.i(S_TRACK));
+        race_(m, m == M_CUP ? cup * 4 : cfg.i(S_TRACK));
         break;
     }
     case AC_AGAIN: {  // a cup starts over from its first race
@@ -188,14 +207,14 @@ void Game::activate(int act) {
         close();
         leg = 0;
         mode = M_MENU;
-        start(m, m == M_CUP ? cup * 4 : trackId);
+        race_(m, m == M_CUP ? cup * 4 : trackId);
         break;
     }
     case AC_NEXT:
-        if (leg == 3) { screen = SC_NONE; open(SC_PODIUM); audio::play(SFX_WIN); break; }
+        if (leg == 3) { screen = SC_NONE; net.podium = net.on; open(SC_PODIUM); audio::play(SFX_WIN); break; }
         leg++;
         close();
-        start(M_CUP, cup * 4 + leg);
+        race_(M_CUP, cup * 4 + leg);
         break;
     case AC_SETTINGS: open(SC_SETTINGS); break;
     case AC_HELP: open(SC_HELP); break;
@@ -209,7 +228,22 @@ void Game::activate(int act) {
     case AC_WINDOW: if (pc::fullscreen) pc::fullscreen(); break;
     case AC_STORE: if (pc::store) pc::store(); break;
     case AC_RESUME: case AC_BACK: back(); break;
+    case AC_LAN: net.word[0] = 0; open(SC_LAN); netOpen(); break;
+    case AC_HOST:
+        if (net.s.host()) netEnter();
+        else { snprintf(net.word, sizeof net.word, "This device can't host right now."); netOpen(); }
+        break;
+    case AC_FOUND: case AC_FOUND + 1: case AC_FOUND + 2: case AC_FOUND + 3: case AC_FOUND + 4: case AC_FOUND + 5: case AC_FOUND + 6: case AC_FOUND + 7: {
+        const lan::Found& f = net.s.found[act - AC_FOUND];
+        if (act - AC_FOUND >= net.s.numFound) break;
+        if (f.version != Online::VERSION) { audio::play(SFX_WARN); snprintf(net.word, sizeof net.word, "%s has another version of Driftline. Update both.", f.name); break; }
+        net.s.join(f.at);
+        netEnter();
+        break;
+    }
+    case AC_LOBBY: netEnd(); break;
     case AC_CHANGE: case AC_LEAVE: {
+        if (net.on) { netLeave(); break; }
         const bool split = numPlayers > 1;
         mode = M_MENU;
         phase = P_LOADING;
@@ -247,7 +281,7 @@ void Game::menuKey(const InputEvent& ev) {
         audio::play(SFX_SELECT);
         return;
     }
-    if (screen == SC_JOIN && joinKey(e)) return;
+    if ((screen == SC_JOIN || screen == SC_LOBBY) && joinKey(e)) return;
     if (screen == SC_PADS && e.code >= DPAD_UP && e.code <= DPAD_RIGHT) return;  // see padsTick
     if (e.code >= DPAD_UP && e.code <= DPAD_RIGHT) {  // move on the press itself, so a quick tap is never missed
         navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
@@ -310,7 +344,12 @@ bool Game::joinKey(const InputEvent& e) {
     const int p = input.owner(e.dev);
     const bool yes = e.code == BTN_A || e.code == DPAD_CENTER || e.code == ENTER || e.code == NUM_ENTER || e.code == SPACE || e.code == BTN_START;
     const bool no = e.code == BACK || e.code == ESCAPE || e.code == BTN_B;
+    const bool lobby = screen == SC_LOBBY;
     if (p < 0) {
+        if (lobby) {
+            if (yes && net.s.active()) { audio::play(SFX_JOIN); netAdd(e.dev); }
+            return true;
+        }
         if (no) return false;  // someone who is not in goes back to the menu
         if (!yes) return true;
         for (int i = 0; i < MAX_PLAYERS; i++)
@@ -332,10 +371,12 @@ bool Game::joinKey(const InputEvent& e) {
     }
     Player& k = players[p];
     if (yes) {
-        if (allReady()) { audio::play(SFX_SELECT); open(SC_SETUP); }
+        if (lobby ? k.ready && allReady(1) && net.s.role == lan::HOST : allReady()) { audio::play(SFX_SELECT); setupSplit = true; open(SC_SETUP); }
         else { k.ready = !k.ready || e.code == BTN_START; audio::play(k.ready ? SFX_COUNT_GO : SFX_BACK); }
     } else if (no) {
-        if (k.ready) k.ready = false; else { k = Player(); input.assign(p, Input::NOBODY); }
+        if (k.ready) k.ready = false;
+        else if (lobby) { netRemove(p); if (!joined()) { audio::play(SFX_BACK); netLeave(); return true; } }
+        else { k = Player(); input.assign(p, Input::NOBODY); }
         audio::play(SFX_BACK);
     } else if (e.code >= DPAD_UP && e.code <= DPAD_RIGHT) {
         k.navX = (e.code == DPAD_RIGHT) - (e.code == DPAD_LEFT);
@@ -343,6 +384,7 @@ bool Game::joinKey(const InputEvent& e) {
         k.navTime = .3f;
         joinMove(k, k.navX, k.navY);
     }
+    if (lobby) netPicks();
     return true;
 }
 void Game::joinMove(Player& p, int dx, int dy) {
@@ -352,7 +394,7 @@ void Game::joinMove(Player& p, int dx, int dy) {
         for (bool taken = true; taken;) {
             p.colour = uint8_t((p.colour + dy + NUM_COLOURS) % NUM_COLOURS);
             taken = false;
-            for (const Player& k : players) taken |= &k != &p && k.in && k.colour == p.colour;
+            if (screen == SC_LOBBY) taken = netTaken(p.colour, &p); else for (const Player& k : players) taken |= &k != &p && k.in && k.colour == p.colour;
         }
     audio::play(SFX_MOVE);
 }
@@ -362,6 +404,7 @@ void Game::joinTick() {
         Player& p = players[i];
         const Pad& k = input.player[i];
         if (!p.in) continue;
+        if (input.gone[i] && screen == SC_LOBBY) { audio::play(SFX_BACK); netRemove(i); if (!joined()) { netLeave(); return; } i--; continue; }
         if (input.gone[i]) { p = Player(); input.assign(i, Input::NOBODY); audio::play(SFX_BACK); continue; }  // its controller was switched off
         int x, y;
         k.nav(x, y, true);
@@ -431,6 +474,57 @@ void Game::joinDraw() {
     text(640, 682, 22, copies > 1 ? Y : DIM, m, 1);
 }
 
+// Everyone who is in, on every device
+void Game::lobbyDraw() {
+    using namespace gfx;
+    const uint32_t W = rgba(C_WHITE), INK = rgba(C_INK), Y = rgba(C_YELLOW), DIM = rgba(DIM_);
+    const lan::Session& s = net.s;
+    const lan::Room& r = s.room;
+    char t[96];
+    const float in = enter * 40;
+    text(44 - in, 26, 64, W, s.role == lan::HOST ? "YOUR LOBBY" : "LOBBY");
+    rect(44 - in, 100, 90, 7, Y, -2);
+    if (!s.active()) {
+        snprintf(t, sizeof t, "Connecting%.*s", int(time * 3) % 4, "...");
+        text(640, 320, 44, W, t, 1);
+        return;
+    }
+    if (s.role == lan::HOST) snprintf(t, sizeof t, "Others find it as \"%s\"", r.name[0]); else snprintf(t, sizeof t, "Hosted by \"%s\"", r.name[0]);
+    text(1196, 62, 26, DIM, t, 2);
+    for (int i = 0; i < lan::SEATS; i++) {
+        const float x = 44 + i % 5 * 232.f, y = 126 + i / 5 * 236.f, mid = x + 112;
+        if (i >= r.seats) { rect(x, y, 224, 220, rgba(0x1f1a4e), 0); continue; }
+        const lan::Seat& a = r.seat[i];
+        const bool ours = a.machine == s.mine;
+        const uint32_t own = PLAYER_COLOR[i];
+        const int body = a.is.body % NUM_BODIES, colour = a.is.extra % NUM_COLOURS;
+        if (ours) rect(x - 4, y - 4, 232, 228, rgba(own), 0);
+        rect(x, y, 224, 220, rgba(ROW_), 0);
+        rect(x, y, 224, 34, rgba(own, ours ? 255 : 170), 0);
+        snprintf(t, sizeof t, "PLAYER %d", i + 1);
+        text(mid, y + 2, 28, INK, t, 1);
+        rect(x + 5, y + 39, 214, 100, rgba(mix(COLOURS[colour].paint, 0x14122b, .72f)), 0);
+        text(mid, y + 141, 26, W, VEHICLE[body], 1);
+        if (ours && !a.is.ready) { text(x + 12, y + 141, 26, rgba(own), "<"); text(x + 212, y + 141, 26, rgba(own), ">", 2); }
+        float h = 18;
+        if (const float w = textWidth(h, r.name[a.machine]); w > 208) h *= 208 / w;
+        text(mid, y + 168, h, DIM, r.name[a.machine], 1);
+        rect(x, y + 190, 224, 30, a.is.ready ? rgba(own) : rgba(0x1f1a4e), 0);
+        text(mid, y + 190, 25, a.is.ready ? INK : DIM, a.is.ready ? "READY" : ours ? "" : "choosing", 1);
+        if (ours && !a.is.ready) { const Pad& k = input.player[a.local]; prompt(mid, y + 192, 24, W, k.make, {{yesKey(k), ""}, {0, "when ready"}}); }
+    }
+    if (s.role == lan::HOST && allReady(1)) {
+        const float k = 6 * sinf(time * 5);
+        rect(340 - k, 606, 600 + 2 * k, 56, Y, -16);
+        prompt(640, 614, 38, INK, input.make, {{0, "PRESS"}, {yesKey(input), ""}, {0, "TO GO ON"}});
+        text(640, 672, 22, DIM, "You don't have to wait for the others. Whoever comes later takes over from a bot.", 1);
+        return;
+    }
+    if (r.match) text(640, 612, 32, Y, "A race is on. You are in the next one.", 1);
+    else if (s.role == lan::GUEST && allReady(1)) text(640, 612, 32, Y, "Waiting for the host to start", 1);
+    prompt(620, 660, 24, DIM, input.make, {{0, "Left / right  changes vehicle     Up / down  changes colour    "}, {noKey(input), ""}, {0, "leaves     Another controller joins with"}, {key::BTN_A, ""}});
+}
+
 // What is connected, and who plays with it. In split screen each device moves itself to another player
 void Game::padsTick() {
     for (Device& d : input.devices) {
@@ -480,6 +574,12 @@ void Game::menuTick() {
     using namespace key;
     int x = 0, y = 0;
     if (screen == SC_JOIN) { joinTick(); return; }
+    if (screen == SC_LOBBY) { joinTick(); if (screen == SC_LOBBY) netPicks(); return; }
+    if (screen == SC_LAN) {  // the others that are open
+        lans = 1 + net.s.numFound;
+        for (int i = 1; i < lans; i++) LAN_[i] = DO(net.s.found[i - 1].name, AC_FOUND + i - 1);
+        sel = std::min(sel, lans - 1);
+    }
     if (screen == SC_PADS) { padsTick(); return; }
     if (screen != SC_NONE) {
         input.nav(x, y);
@@ -539,10 +639,12 @@ void Game::menuDraw() {
         rect(1264, 0, 5, 720, rgba(NEON[1]), 190);
     } else rect(0, 0, 1280, 720, rgba(C_INK, screen == SC_RESULT ? 90 : 150));
     if (screen == SC_JOIN) { joinDraw(); return; }
+    if (screen == SC_LOBBY) { lobbyDraw(); return; }
     if (screen == SC_PADS) { padsDraw(); return; }
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = PAGE;
+        const float TOP = 306, PITCH = p.n > 7 ? 49 : 54;
         if (screen == SC_MAIN) {
             text(66, 56, 124, W, "DRIFT");
             text(66, 156, 124, Y, "LINE");
@@ -551,14 +653,14 @@ void Game::menuDraw() {
             text(1236, 684, 20, rgba(C_WHITE, 170), "VERSION " TEXT(VERSION_NAME), 2);
         } else {
             rect(-60, 0, 540, 720, rgba(C_INK, 235), 90);
-            text(66, 130, 96, W, p.title);
+            text(66, 130, part == ALONE ? 96 : 76, W, p.title);
             rect(70, 246, 120, 8, Y, -2);
         }
-        rect(46 - in * (1 + sel * .3f), glide(308 + sel * 54.f), 330, 52, Y, -14);
-        for (int i = 0; i < p.n; i++) text(72 - in * (1 + i * .3f), 308 + i * 54.f + 5, 38, i == sel ? INK : W, p.items[i].label);
+        rect(46 - in * (1 + sel * .3f), glide(TOP + sel * PITCH), 330, PITCH - 2, Y, -14);
+        for (int i = 0; i < p.n; i++) text(72 - in * (1 + i * .3f), TOP + i * PITCH + 4, 38, i == sel ? INK : W, p.items[i].label);
         if (screen == SC_MAIN && input.gamepads() > 1) {  // beside Split Screen, for whoever wonders why both drive one car
             snprintf(t, sizeof t, "%d GAMEPADS: RACE EACH OTHER", input.gamepads());
-            const float y = 308 + 3 * 54.f + 11, w = textWidth(24, t) + 36;
+            const float y = TOP + 3 * PITCH + 9, w = textWidth(24, t) + 36;
             rect(384, y, w, 32, rgba(NEON[0]), -9);
             text(384 + w / 2 - 3, y + 2, 24, INK, t, 1);
         }
@@ -661,7 +763,17 @@ void Game::menuDraw() {
             text(860 + x, y + 23 - big / 2, big, fg, it.names[cfg.i(Setting(it.id))], 1);
             text(664 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), "<");
             text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
+        } else if (screen == SC_LAN && i) {
+            const lan::Found& f = net.s.found[i - 1];
+            if (f.version != Online::VERSION) snprintf(t, sizeof t, "Other version"); else snprintf(t, sizeof t, "%d %s", f.people, f.playing ? "racing" : "in the lobby");
+            text(1062 + x, y + 6, 34, s ? INK : DIM, t, 2);
         } else text(1046 + x, y + 6, 34, s ? INK : rgba(0x6d63b8), ">");
+    }
+    if (screen == SC_LAN) {
+        if (p.n == 1) { snprintf(t, sizeof t, "Looking for others%.*s", int(time * 2) % 4, "..."); text(212, 228, 34, DIM, t); }
+        if (net.word[0]) text(200, 182 + std::max(p.n, 2) * 56.f, 28, Y, net.word);
+        text(200, 614, 26, W, "Android TVs and Windows PCs can race together. One hosts, the others join.");
+        text(200, 648, 24, DIM, "Everyone needs to be on the same Wi-Fi or cable network, with this page open. No internet or account needed.");
     }
     if (const char* tip = p.items[sel].kind == CHOICE && p.items[sel].id == S_HDR && (hdrSlow || !hdrScreen) ? hdrSlow ? "Races ran slowly with it here, so it was switched off." : "This device does not offer the kind of HDR that games can use." : p.items[sel].tip)
         text(200, 178 + p.n * 56.f, 26, DIM, tip);
@@ -763,9 +875,10 @@ void Game::resultDraw() {
         text(72 - in, 26, 54, W, cup ? CUPS[this->cup] : TRACKS[trackId].name);
         if (cup) { snprintf(t, sizeof t, "RACE %d OF 4", leg + 1); text(1210 - in, 42, 30, Y, t, 2); }
         for (int n = 0; n < race.cars; n++) {  // in two columns
-            const int i = race.order[n], d = driver(i);
+            const int i = race.order[n], d = number(i);
+            const bool own = driver(i) >= 0;
             const float x = (n < 8 ? 62 : 654) - in * (1 + n * .2f), y = 100 + n % 8 * 60.f;
-            rect(x, y, 566, 52, d >= 0 ? rgba(numPlayers > 1 ? PLAYER_COLOR[d] : C_YELLOW, 240) : rgba(C_INK, 215), -12);
+            rect(x, y, 566, 52, d >= 0 ? rgba(numPlayers > 1 || net.on ? PLAYER_COLOR[d] : C_YELLOW, own ? 250 : 190) : rgba(C_INK, 215), -12);
             rect(x, y, 6, 52, rgba(COLOURS[colours[i]].neon), -12);
             const uint32_t fg = d >= 0 ? INK : W;
             snprintf(t, sizeof t, "%d", n + 1); text(x + 40, y + 6, 38, fg, t, 1);
@@ -777,6 +890,7 @@ void Game::resultDraw() {
     }
     for (int i = 0; i < p.n; i++) {
         const float w = 250, x = 640 + (i - (p.n - 1) * .5f) * 270 - w / 2;
+        if (!i && part == VISITS) text(640, 668, 24, W, mode == M_CUP ? "The host starts the next race" : "The host decides what comes next", 1);
         rect(x, 604, w, 58, i == sel ? Y : rgba(C_INK, 235), -14);
         text(x + w / 2 - 5, 611, 38, i == sel ? INK : W, p.items[i].label, 1);
     }
@@ -798,15 +912,15 @@ void Game::podiumDraw() {
         rect(X[n] - 140, top, 280, H[n], rgba(0x241f5e)); rect(X[n] - 140, top, 280, 6, rgba(C[n]));
         snprintf(t, sizeof t, "%d", n + 1);
         text(X[n], top + H[n] / 2 - 32, 66, rgba(C[n]), t, 1);
-        text(X[n], 474, 32, driver(i) >= 0 ? Y : W, names[i], 1);
+        text(X[n], 474, 32, number(i) >= 0 ? Y : W, names[i], 1);
         snprintf(t, sizeof t, "%d points", points[i]); text(X[n], 508, 24, DIM, t, 1);
     }
     for (int n = 3; n < MAX_CARS; n++) {
         const int i = by[n];
         const float x = (n < 10 ? 48 : 133) + (n - 3) % 7 * 170.f, y = n < 10 ? 538 : 574;
-        rect(x, y, 162, 32, driver(i) >= 0 ? Y : rgba(ROW_), -7);
-        snprintf(t, sizeof t, "%d  %s", n + 1, names[i]); text(x + 12, y + 4, 21, driver(i) >= 0 ? INK : W, t);
-        snprintf(t, sizeof t, "%d", points[i]); text(x + 150, y + 4, 21, driver(i) >= 0 ? INK : DIM, t, 2);
+        rect(x, y, 162, 32, number(i) >= 0 ? Y : rgba(ROW_), -7);
+        snprintf(t, sizeof t, "%d  %s", n + 1, names[i]); text(x + 12, y + 4, 21, number(i) >= 0 ? INK : W, t);
+        snprintf(t, sizeof t, "%d", points[i]); text(x + 150, y + 4, 21, number(i) >= 0 ? INK : DIM, t, 2);
     }
     const Page p = PAGE;
     for (int i = 0; i < p.n; i++) {
@@ -823,7 +937,9 @@ void Game::podiumDraw() {
 // Cars drawn over a finished page
 void Game::previews() {
     const float w = time * .8f;
-    if (screen == SC_JOIN)
+    if (screen == SC_LOBBY) {
+        if (net.s.active()) for (int i = 0; i < net.s.room.seats; i++) { const lan::Choice& c = net.s.room.seat[i].is; gfx::preview(c.body % NUM_BODIES, c.extra % NUM_COLOURS, 2.5f + time * .7f, 52 + i % 5 * 232.f, 166 + i / 5 * 236.f, 208, 98, c.ready); }
+    } else if (screen == SC_JOIN)
         for (int i = 0; i < MAX_PLAYERS; i++) { if (players[i].in) gfx::preview(players[i].body, players[i].colour, 2.5f + time * .7f, 52 + i * 300.f, 256, 276, 150, players[i].ready); }
     else if (screen == SC_SETUP && !setupSplit) gfx::preview(cfg.i(S_BODY), cfg.i(S_COLOUR), 2.5f + w, 700, 440, 300, 230, true);
     else if (screen == SC_MAIN) gfx::preview(cfg.i(S_BODY), cfg.i(S_COLOUR), 2.6f + .35f * sinf(time * .4f), 560, 330, 700, 380, true, .5f + .5f * sinf(time * .5f));

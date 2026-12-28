@@ -4,7 +4,7 @@
 #include <cstdio>
 
 static constexpr int64_t SEC = 1000000000;
-static int64_t tickNs() { return SEC / TICK_RATE; }
+int64_t Game::step() const { return int64_t(float(SEC / TICK_RATE) * net.pace); }
 constexpr float IN_STEP = .85f;  // how much of the newest tick a picture should show, see update()
 static int maxCatchUp() { return int(.2f / realDt); }  // 200 ms: below 5 fps the game slows down instead of freezing
 static constexpr float PI = float(M_PI), D = PI / 180, INTRO = 6;  // seconds of flying round the track before the countdown
@@ -86,21 +86,27 @@ static const char* const BOT_NAMES[] = {
     "JINX", "LASER", "QUASAR", "RIPTIDE", "SABLE", "TEMPO", "VANDAL", "ONYX", "ZENITH", "APEX", "BYTE", "CIPHER",
     "DYNAMO", "EMBER", "FLUX", "GIZMO", "STRIDER", "INDIGO", "KARMA", "LUMEN", "MIRAGE", "NEBULA", "OZONE", "PRISM",
     "ROGUE", "STATIC", "TALON", "ULTRA"};
-static constexpr int NUM_NAMES = int(sizeof BOT_NAMES / sizeof *BOT_NAMES);
+static_assert(sizeof BOT_NAMES / sizeof *BOT_NAMES == NUM_NAMES);
+void Game::naming(int i) {
+    if (!who[i]) snprintf(names[i], sizeof names[i], "%s", BOT_NAMES[bot[i]]);
+    else if (net.on || numPlayers > 1) snprintf(names[i], sizeof names[i], "PLAYER %d", who[i]);
+    else snprintf(names[i], sizeof names[i], "YOU");
+}
 
 void Game::start(Mode m, int id) {
     const bool next = m == M_CUP && mode == M_CUP && leg > 0;  // the same rivals through a whole cup
     mode = m;
     trackId = id;
-    mirror = cfg.on(S_MIRROR);
-    if (numPlayers == 1) { players[0].body = uint8_t(cfg.i(S_BODY)); players[0].colour = uint8_t(cfg.i(S_COLOUR)); }
+    mirror = net.guest ? net.line.mirror : cfg.on(S_MIRROR);
+    if (numPlayers == 1 && !net.on) { players[0].body = uint8_t(cfg.i(S_BODY)); players[0].colour = uint8_t(cfg.i(S_COLOUR)); }
     rng ^= uint32_t(tickTime / 1000) | 1;  // so that races differ
     if (!rng) rng = 7;
-    if (!next) {
+    if (!net.on) for (int i = 0; i < MAX_CARS; i++) { who[i] = uint8_t(i < numPlayers ? i + 1 : 0); if (i < numPlayers) { bodies[i] = players[i].body; colours[i] = players[i].colour; } }
+    if (!next && !net.guest) {  // a guest has it all from the host
         memset(points, 0, sizeof points);
         uint64_t used = 0;
         uint32_t colour = 0, body = 0;
-        for (int p = 0; p < numPlayers; p++) { colour |= 1 << players[p].colour; body |= 1 << players[p].body; }
+        for (int i = 0; i < MAX_CARS; i++) if (who[i]) { colour |= 1 << colours[i]; body |= 1 << bodies[i]; }
         auto pick = [&](int n, uint32_t& taken) {
             if (__builtin_popcount(taken) >= n) taken = 0;
             int k;
@@ -109,15 +115,12 @@ void Game::start(Mode m, int id) {
             return uint8_t(k);
         };
         for (int i = 0; i < MAX_CARS; i++) {
-            const bool human = i < numPlayers;
-            bodies[i] = human ? players[i].body : pick(NUM_BODIES, body);
-            colours[i] = human ? players[i].colour : pick(NUM_COLOURS, colour);
+            if (!who[i]) { bodies[i] = pick(NUM_BODIES, body); colours[i] = pick(NUM_COLOURS, colour); }
             int k;
             do k = int((rnd() + 1) * .5f * NUM_NAMES) % NUM_NAMES; while (used >> k & 1);
             used |= 1ull << k;
-            if (!human) snprintf(names[i], sizeof names[i], "%s", BOT_NAMES[k]);
-            else if (numPlayers > 1) snprintf(names[i], sizeof names[i], "PLAYER %d", i + 1);
-            else snprintf(names[i], sizeof names[i], "YOU");
+            bot[i] = uint8_t(k);
+            naming(i);
         }
     }
     input.playing = numPlayers > 1 ? numPlayers : 0;
@@ -137,20 +140,21 @@ void Game::line() {
     int by[MAX_CARS];
     for (int i = 0; i < n; i++) by[i] = i;
     std::stable_sort(by, by + n, [&](int a, int b) {
-        const bool ha = a < numPlayers, hb = b < numPlayers;
+        const bool ha = who[a], hb = who[b];
         return leg && mode == M_CUP ? points[a] != points[b] ? points[a] > points[b] : ha < hb : ha < hb;
     });
     for (int i = 0; i < n; i++) slots[by[i]] = uint8_t(i);
-    for (int p = 0; p < numPlayers && p < n; p++) human[p] = true;
+    for (int i = 0; i < n; i++) human[i] = who[i];
+    const int cls = net.guest ? net.line.cls : cfg.i(S_CLASS), skill = net.guest ? net.line.skill : cfg.i(S_BOT_SKILL);
     race.level = cfg.v[S_LEVEL + cfg.i(S_BOT_SKILL)];
-    race.start(n, bodies, slots, human, cfg.i(S_CLASS), cfg.i(S_BOT_SKILL), mode == M_TRIAL, rng, mode == M_CUP && leg > 0);
+    race.start(n, bodies, slots, human, cls, skill, mode == M_TRIAL, rng, mode == M_CUP && leg > 0);
     race.clock = -3.6f - INTRO;
     race.copy(cur);
     prev = cur;
     layout();
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
-        k.car = p;
+        if (!net.on) k.car = p;
         k.pad = numPlayers > 1 ? &input.player[p] : &input.solo;
         k.fresh = true;
         k.blocked = true;
@@ -160,7 +164,8 @@ void Game::line() {
         k.tip = TIP_NONE;
         k.tipTime = k.tipWait = 0;
         for (uint8_t& n : k.tipSeen) n = 0;
-        k.place = float(slots[p]);
+        k.place = float(slots[k.car]);
+        k.away = false;
     }
     for (Particle& p : parts) p.life = 0;
     for (Shock& s : shocks) s.t = 9;
@@ -194,7 +199,7 @@ void Game::layout() {
 
 // One tick, with everything that was pressed before it ends
 void Game::next() {
-    tickTime += tickNs();
+    tickTime += step();
     InputEvent e;
     while (input.popBefore(tickTime, e)) {
         const bool fresh = !(e.code & AXIS_FLAG) && e.value > 0 && !input.down(e);
@@ -211,12 +216,13 @@ void Game::next() {
 
 int Game::ahead(int64_t now) {
     int n = 0;
-    if (!busy) for (; tickTime + tickNs() <= now && n < maxCatchUp(); n++) next();
+    if (!busy) for (; tickTime + step() <= now && n < maxCatchUp(); n++) next();
     return n;
 }
 
 int Game::update(int64_t now) {
     if (busy && done) { loaded(); resync(now); }
+    netUpdate(now);
     int n = 0;
     // Ticks run as soon as the time they cover begins, with every input known so far. The picture can
     // then show the present moment inside the newest tick, instead of trailing it by a whole tick.
@@ -224,13 +230,14 @@ int Game::update(int64_t now) {
         next();
         if (++n == maxCatchUp()) { tickTime = now; break; }
     }
-    alpha = clampf(1 - float(tickTime - now) / tickNs(), 0, 1);
+    netSend();
+    alpha = clampf(1 - float(tickTime - now) / step(), 0, 1);
     frameDt = clampf(float(now - lastFrame) / SEC, 0, .1f);
     // Where the screen shows a picture for every tick, or for every second one, the two fall into step: each tick then ends just
     // after its picture is begun, so that this picture shows nearly all of what the buttons did in it. It gets there by going
     // 1% faster or slower for a moment
     const float each = frameDt * TICK_RATE;
-    if (inStep && n && fabsf(each - roundf(each)) < .12f && each < 4.5f) tickTime -= int64_t(clampf(IN_STEP - alpha, -.01f, .01f) * tickNs());
+    if (inStep && n && fabsf(each - roundf(each)) < .12f && each < 4.5f) tickTime -= int64_t(clampf(IN_STEP - alpha, -.01f, .01f) * step());
     lastFrame = now;
     return n;
 }
@@ -350,14 +357,16 @@ void Game::tick() {
     menuTick();
     if (tickCount % 2 == 0) sound();
     const bool racing = mode != M_MENU && phase != P_LOADING && !busy;
-    if (!racing || (screen != SC_NONE && screen != SC_RESULT)) return;
+    if (!racing || (screen != SC_NONE && screen != SC_RESULT && !net.on) || (net.on && !netTick())) return;  // a race with others goes on behind the menus
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
         if (k.noteTime > 0) k.noteTime -= realDt;
         advise(k);
     }
     // Pressing a button skips the flight round the track
-    if (phase == P_INTRO && race.clock < -4 && screen == SC_NONE)
+    if (net.on && !net.guest && phase == P_INTRO && race.clock < -4 && !net.waiting)
+        for (int i = 0; i < race.cars; i++) if (const KartInput& c = netDrive(i).c; c.item) { race.clock = -3.6f; for (int p = 0; p < numPlayers; p++) players[p].blocked = true; }
+    if (phase == P_INTRO && race.clock < -4 && screen == SC_NONE && !net.guest && !net.waiting)
         for (int p = 0; p < numPlayers; p++) {
             const bool any = players[p].pad->held(A_ITEM) || players[p].pad->held(A_GAS) || players[p].pad->held(A_BOOST);
             if (any && !players[p].blocked) { race.clock = -3.6f; players[p].blocked = true; }
@@ -365,10 +374,15 @@ void Game::tick() {
         }
     const float before = race.clock;
     prev = cur;
-    if (phase != P_INTRO || race.clock >= -3.6f) for (int p = 0; p < numPlayers; p++) control(p, in[players[p].car]);
-    ev = RaceEvents();
-    race.tick(in, ev);
-    race.copy(cur);
+    if (net.guest) { netOwn(); netPredict(); }
+    else {
+        if (net.on) for (int i = 0; i < race.cars; i++) if (who[i] && driver(i) < 0) in[i] = race.clock >= -3.6f ? netDrive(i).c : KartInput();
+        if (phase != P_INTRO || race.clock >= -3.6f) for (int p = 0; p < numPlayers; p++) if (screen == SC_NONE || !net.on) control(p, in[players[p].car]); else in[players[p].car] = KartInput();
+        ev = RaceEvents();
+        if (!net.waiting) race.tick(in, ev);
+        race.copy(cur);
+        if (net.on) netLog();
+    }
     if (race.clock < 0)
         for (int p = 0; p < numPlayers; p++) {  // it can be heard and felt when the engine is where it should be
             const float now = race.revs[players[p].car];
@@ -379,11 +393,11 @@ void Game::tick() {
             if (now > Race::REV_SOME) players[p].shake = fmaxf(players[p].shake, now >= Race::REV_BEST ? .3f : .16f);
         }
     if (race.clock < 0 && race.clock >= -3 && floorf(before) != floorf(race.clock)) audio::play(SFX_COUNT_LOW);
-    if (before < 0 && race.clock >= 0) { audio::play(SFX_COUNT_GO); phase = P_RACE; }
+    if (net.guest ? phase == P_INTRO && race.clock >= 0 : before < 0 && race.clock >= 0) { audio::play(SFX_COUNT_GO); phase = P_RACE; }
     events(ev);
     effects();
     springs();
-    if (phase == P_RACE && race.humansDone()) {
+    if (phase == P_RACE && !net.guest && race.humansDone()) {
         overTime += realDt;
         if (overTime > 3.4f) over();
     } else if (phase == P_OVER) overTime += realDt;
@@ -391,14 +405,14 @@ void Game::tick() {
 
 // Everyone at the screen is done: places, points and records are settled
 void Game::over() {
-    race.finish();
+    if (net.guest) overTime = 3.4f; else race.finish();
     phase = P_OVER;
     for (int p = 0; p < race.cars; p++) {
         const int i = race.order[p];
         gained[i] = mode == M_CUP ? POINTS[p] : 0;
         points[i] += gained[i];
     }
-    if (mode != M_TRIAL && !autopilot) {
+    if (mode != M_TRIAL && !autopilot && !net.on) {
         cfg.v[S_LEVEL + race.skill] = race.learn();
         cfg.save();
     }
@@ -412,7 +426,7 @@ void Game::over() {
         if (newLap) lap = r.best;
         if (newRace || newLap) records.save();
     }
-    if (mode == M_CUP && leg == 3 && !autopilot) {
+    if (mode == M_CUP && leg == 3 && !autopilot && !net.on) {
         int best = MAX_CARS;
         for (int p = 0; p < numPlayers; p++) {
             int place = 1;
@@ -922,7 +936,7 @@ void Game::render(int w, int h) {
 }
 
 void Game::world() {
-    const bool frozen = screen != SC_NONE && screen != SC_RESULT;
+    const bool frozen = screen != SC_NONE && screen != SC_RESULT && !net.on;
     Scene sc{};
     sc.race = &race;
     sc.s = blend(prev, cur, frozen ? 1 : alpha, race.cars);
@@ -976,11 +990,12 @@ void Game::world() {
         if (numPlayers == 4 || !side) seam(0, 360, 1280, 0); else if (numPlayers == 3) seam(640, 360, 640, 0);
         if (numPlayers == 4 || side) seam(640, 0, 0, 720); else if (numPlayers == 3) seam(640, 360, 0, 360);
     }
-    if (screen != SC_RESULT) board(sc.s);
+    if (screen != SC_RESULT && (!net.on || screen == SC_NONE)) board(sc.s);
 }
 
-void Game::pause() {
+void Game::pause(bool gone) {
     input.releaseAll();
-    if (mode != M_MENU && screen == SC_NONE && phase != P_LOADING) open(SC_PAUSE);
+    if (gone && net.s.active()) netLeave("You left, because the game was no longer on the screen.");  // nobody could reach it there
+    if (mode != M_MENU && screen == SC_NONE && phase != P_LOADING && !net.on) open(SC_PAUSE);
     if (settingsDirty) { cfg.save(); settingsDirty = false; }
 }

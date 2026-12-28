@@ -6,7 +6,7 @@
 # Needs: apt install g++-mingw-w64-x86-64 nsis imagemagick libegl-dev libgles-dev curl unzip
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=0.2.0
+VERSION=0.3.0
 SDL=3.2.28 SDL_SUM=a907ad1bbae159929e6ce280fbdd1752e712b9fd1db25291ef3a98fb747cbfbc
 ANGLE=2.1.27548.20260419 ANGLE_SUM=76d67901097e9173d155efc4c2b7d2c8e3122f2c2e0415028eb0c88478a386f9
 CXX=x86_64-w64-mingw32-g++-posix

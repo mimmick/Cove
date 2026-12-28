@@ -126,6 +126,8 @@ void Race::herd() {
     int n[PACKS] = {};
     for (int i = 0; i < cars; i++) if (!racer[i].human && !racer[i].done) { const int p = bots[i].pack; at[p][n[p]++] = physics::kart(i).progress; }
     for (int p = 0; p < packs; p++) if (n[p]) { std::nth_element(at[p], at[p] + n[p] / 2, at[p] + n[p]); pack[p].at = at[p][n[p] / 2]; }
+    for (int p = packs - 1; p >= 0; p--)  // one that players have taken over is taken to be where it belongs
+        if (pack[p].size <= 0) pack[p].at = p + 1 < packs ? pack[p + 1].at + (pack[p + 1].gap + 2.1f) * CLASS_BASE[speedClass] * 1.12f * tempo : pack[p - 1].at;
     // Whoever has lost their own pack for good joins the one they are closest to, as long as the first stays the smallest
     if (clock < 25 || ticks % 24) return;
     for (int i = 0; i < cars; i++) {
@@ -355,7 +357,9 @@ void Race::moveShots(RaceEvents& ev) {
                         }
                     }
                 }
-                q.lat += clampf(to - q.lat, -1300 * DT, 1300 * DT);
+                const float by = clampf(to - q.lat, -1300 * DT, 1300 * DT);
+                q.lat += by;
+                q.drifts = by / DT;
                 q.lat = clampf(q.lat, -room, room);
                 if (q.age > (q.kind == IT_PURGE ? 40 : 14)) { ev.add(FX_CUT, q.owner, q.pos, q.kind); q.kind = IT_NONE; continue; }
             }
@@ -399,25 +403,28 @@ void Race::moveShots(RaceEvents& ev) {
 
 constexpr float HEAD_ON = .62f;  // the sine of the angle, 38 degrees, from which a light wall spins a car out
 
+void Race::layWalls() {
+    if (ticks % LightWall::TICKS) return;
+    for (int i = 0; i < cars; i++) {
+        const Kart& k = physics::kart(i);
+        LightWall& w = walls[i];
+        LightWall::Post& o = w.post[w.head];
+        w.head = (w.head + 1) % LightWall::N;
+        const bool item = racer[i].walling > 0, on = lays(i);
+        o.kind = on ? item ? 2 : 1 : 0;
+        o.until = clock + (item ? 4.9f : .585f) / tempo;
+        if (o.kind) w.lit = o.until;
+        o.up = k.rot.u;
+        o.r = k.rot.r;
+        o.p = k.pos - k.rot.f * 70 - k.rot.u * 17;
+        if (w.lit < clock) continue;
+        w.lo = V3(1e9f, 1e9f, 1e9f); w.hi = V3(-1e9f, -1e9f, -1e9f);
+        for (const LightWall::Post& q : w.post)
+            if (q.kind && q.until >= clock) { w.lo = {fminf(w.lo.x, q.p.x), fminf(w.lo.y, q.p.y), fminf(w.lo.z, q.p.z)}; w.hi = {fmaxf(w.hi.x, q.p.x), fmaxf(w.hi.y, q.p.y), fmaxf(w.hi.z, q.p.z)}; }
+    }
+}
 void Race::moveWalls(RaceEvents& ev) {
-    if (ticks % LightWall::TICKS == 0)
-        for (int i = 0; i < cars; i++) {
-            const Kart& k = physics::kart(i);
-            LightWall& w = walls[i];
-            LightWall::Post& o = w.post[w.head];
-            w.head = (w.head + 1) % LightWall::N;
-            const bool item = racer[i].walling > 0, on = lays(i);
-            o.kind = on ? item ? 2 : 1 : 0;
-            o.until = clock + (item ? 4.9f : .585f) / tempo;
-            if (o.kind) w.lit = o.until;
-            o.up = k.rot.u;
-            o.r = k.rot.r;
-            o.p = k.pos - k.rot.f * 70 - k.rot.u * 17;
-            if (w.lit < clock) continue;
-            w.lo = V3(1e9f, 1e9f, 1e9f); w.hi = V3(-1e9f, -1e9f, -1e9f);
-            for (const LightWall::Post& q : w.post)
-                if (q.kind && q.until >= clock) { w.lo = {fminf(w.lo.x, q.p.x), fminf(w.lo.y, q.p.y), fminf(w.lo.z, q.p.z)}; w.hi = {fmaxf(w.hi.x, q.p.x), fmaxf(w.hi.y, q.p.y), fmaxf(w.hi.z, q.p.z)}; }
-        }
+    layWalls();
     for (int i = 0; i < cars; i++) {
         Kart& k = physics::kart(i);
         if (k.gone > 0 || k.ride > 0 || k.spin > 0) continue;
@@ -582,12 +589,12 @@ Race::Danger Race::danger(const Hazard& z, float t, int part) const {
     return o;
 }
 
-void Race::haul() {
+void Race::haul(bool again) {
     int n = 0;
     if (toss.size() != track.hazards.size()) toss.assign(track.hazards.size(), Toss());
     for (const Hazard& z : track.hazards) {
         if (!z.carries()) continue;
-        const Danger d = traffic.empty() ? danger(z, clock - realDt) : traffic[first[&z - track.hazards.data()]];  // where the last tick left it
+        const Danger d = again || traffic.empty() ? danger(z, clock - realDt) : traffic[first[&z - track.hazards.data()]];  // where the last tick left it
         V3 go = d.rot.f * fabsf(z.period), spin;
         if (platform(z.kind)) {  // how it moves in this tick
             const Danger e = danger(z, clock);
@@ -597,13 +604,14 @@ void Race::haul() {
         Toss& q = toss[&z - track.hazards.data()];
         if (z.kind == HZ_TANKER && clock - q.at < Toss::AIR + Toss::REST + Toss::BACK) {
             go = (danger(z, clock).pos - d.pos) * TICK_HZ;
-            if (!q.solid && !q.flies(clock, 0)) {  // it does not come down on anybody: it waits until they have left
+            if (!guest && !q.solid && !q.flies(clock, 0)) {  // it does not come down on anybody: it waits until they have left
                 q.solid = true;
                 for (int i = 0; i < cars; i++) { const V3 p = physics::kart(i).pos - d.pos; q.solid &= fabsf(dot(p, d.rot.f)) > z.len + 90 || fabsf(dot(p, d.rot.r)) > z.w + 90 || fabsf(dot(p, d.rot.u)) > z.h + 60; }
             }
         }
         physics::carrier(n++, q.solid ? z.deck() : -1, d.pos, d.rot, go, spin);
     }
+    if (again) return;  // the rest is only to be seen
     const bool all = traffic.empty();
     if (all) first.resize(track.hazards.size());
     size_t at = 0;
@@ -971,4 +979,140 @@ void Race::copy(Snapshot& s) const {
     for (int i = 0; i < MAX_SHOTS; i++) s.shot[i] = shots[i].pos;
     s.clock = clock;
     s.phase = phase;
+}
+
+// ---- Between devices ----------------------------------------------------------
+void Race::drive(int i, bool human) {
+    Racer& r = racer[i];
+    if (r.human == human) return;
+    r.human = human;
+    Bot& b = bots[i];
+    if (human) { if (packs) pack[b.pack].size--; return; }
+    const uint32_t dice = b.rng;
+    const Grade grade = b.grade;
+    b = Bot();
+    b.rng = dice;
+    b.grade = grade;
+    b.deal(int(dice % Bot::TEMPERS), skill);
+    if (!packs) return;
+    const float x = physics::kart(i).progress;
+    for (int p = 1; p < packs; p++) if (fabsf(x - pack[p].at) < fabsf(x - pack[b.pack].at)) b.pack = uint8_t(p);
+    pack[b.pack].size++;
+}
+
+void Race::fly(Shot& q) {
+    const Sample k = track.on(q.way, q.s);
+    const float room = fmaxf(120, k.half - 60);
+    q.age += DT;
+    if (q.kind != IT_GLITCH || q.fly > 0) {
+        q.s += q.vs * DT;
+        q.lat += (q.vlat + q.drifts) * DT;
+        if (q.kind == IT_GLITCH) {
+            q.fly = fmaxf(0, q.fly - DT / .62f);
+            if (q.fly <= 0) q.vs = q.vlat = 0;
+        } else if (q.kind == IT_DISC && q.lat * q.vlat > 0 && fabsf(q.lat) > room && !(k.flags & (q.lat < 0 ? TF_OPEN_L : TF_OPEN_R))) q.vlat = -q.vlat;
+        if (q.kind != IT_DISC) q.lat = clampf(q.lat, -room, room);
+    }
+    if (q.way < 0) q.s = track.wrapS(q.s); else settle(q);
+    const Sample at = track.on(q.way, q.s);
+    q.n = track.normal(at, clampf(q.lat, -at.half, at.half));
+    q.pos = track.surface(at, q.lat) + q.n * (q.kind == IT_PURGE ? 170 : q.kind == IT_GLITCH ? 38 + 760 * q.fly * (1 - q.fly) : 45);
+}
+
+void Race::follow(KartInput* in, RaceEvents& ev, bool again, bool still) {
+    if (!still) { clock += realDt; phase.age += realDt; }
+    running = clock >= 0;
+    physics::hold(!running);
+    for (int i = 0; i < cars; i++) if (stall[i] > 0) { in[i].throttle = 0; in[i].boost = false; }
+    haul(again);
+    physics::now(clock, phase);
+    physics::tick(in, ev);
+    if (again) return;
+    ticks++;
+    for (Shot& q : shots) if (q.kind) fly(q);
+    if (running) layWalls();
+    auto less = [](float& t, float by) { t = fmaxf(0, t - by); };
+    for (int i = 0; i < cars; i++) {
+        Racer& r = racer[i];
+        physics::kart(i).spill = 0;
+        revs[i] = !running && in[i].throttle > .3f ? revs[i] + realDt : 0;
+        less(stall[i], realDt); less(r.roll, realDt); less(r.shield, realDt); less(r.warn, realDt * 2);
+        if (clock >= NO_WALLS) less(r.walling, DT);
+    }
+    for (float& t : cubeWait) less(t, realDt);
+    for (float& t : dataWait) less(t, realDt);
+    for (float& t : lure) less(t, realDt);
+    for (Drop& d : drops) if (d.age < DROP_LIFE) d.age += realDt;
+}
+
+void Race::wire(lan::Wire& w, int ahead) {
+    // The order first, since everything else goes by it
+    uint8_t place[MAX_CARS];
+    uint32_t seen = 0;
+    for (int i = 0; i < cars; i++) { place[i] = racer[i].place; w(place[i]); if (place[i] < cars) seen |= 1u << place[i]; }
+    if (seen != (1u << cars) - 1) w.ok = false;
+    if (!w.ok) return;
+    for (int i = 0; i < cars; i++) {
+        Racer& r = racer[i];
+        r.place = place[i];
+        order[place[i]] = i;
+        uint8_t item = uint8_t(r.item | r.spare << 4), more = uint8_t(std::min<int>(r.count, 3) | std::min<int>(r.spares, 3) << 2 | r.done << 4 | r.wrongWay << 5 | r.lap << 6);
+        w(item); w(more);
+        w.part<uint8_t>(r.roll, 150); w.part<uint8_t>(r.shield, 20); w.part<uint8_t>(r.walling, 60); w.part<uint8_t>(r.warn, 200); w.part<uint8_t>(stall[i], 200); w.part<int8_t>(r.draft, 40);
+        w(r.time); w(r.lapStart); w(r.best); w(r.last);
+        if (!w.in) continue;
+        r.item = ItemKind(std::min(item & 15, IT_COUNT - 1)); r.spare = ItemKind(std::min(item >> 4, IT_COUNT - 1));
+        r.count = more & 3; r.spares = more >> 2 & 3; r.done = more >> 4 & 1; r.wrongWay = more >> 5 & 1; r.lap = more >> 6;
+    }
+    static_assert(LAPS <= 3 && IT_COUNT <= 16);
+    // What is not there just now: boxes, modules and trojans. The host says when they are back
+    auto gone = [&](float* wait, int n, float most, float fades) {
+        for (int i = 0; i < n; i += 8) {
+            uint8_t b = 0;
+            if (!w.in) for (int j = 0; j < 8 && i + j < n; j++) b |= uint8_t((wait[i + j] > 0) << j);
+            w(b);
+            if (w.in) for (int j = 0; j < 8 && i + j < n; j++) { float& t = wait[i + j]; t = b >> j & 1 ? t > 0 ? fmaxf(t, fades) : most : fminf(t, fades); }
+        }
+    };
+    gone(cubeWait, int(std::min<size_t>(track.cubes.size(), 160)), 1.6f, .35f);
+    gone(dataWait, int(std::min<size_t>(track.data.size(), Track::MAX_DATA)), 5, .3f);
+    gone(lure, 64, 4, .1f);
+    for (int i = 0; i < MAX_DROPS; i += 8) {
+        uint8_t b = 0;
+        if (!w.in) for (int j = 0; j < 8; j++) b |= uint8_t((drops[i + j].age < DROP_LIFE) << j);
+        w(b);
+        if (w.in) for (int j = 0; j < 8; j++) if (!(b >> j & 1) && drops[i + j].age > .6f) drops[i + j].age = 99;  // the newest may not have been heard of there
+    }
+    // Machines of the traffic that are in the air, or late because of it
+    uint8_t n = 0;
+    auto up = [&](const Toss& q) { return !q.solid || clock - q.at < Toss::AIR + Toss::REST + Toss::BACK + 1; };
+    if (!w.in) for (const Toss& q : toss) n += up(q);
+    w(n);
+    if (w.in) { for (Toss& q : toss) q = Toss(); }
+    for (int k = 0, j = 0; k < n; k++, j++) {
+        if (!w.in) while (!up(toss[size_t(j)])) j++;
+        uint8_t no = uint8_t(j), how = 0;
+        w(no);
+        if (no >= toss.size()) { w.ok = false; return; }
+        Toss& q = toss[no];
+        how = uint8_t(q.part | (q.turn > 0) << 4 | q.solid << 5);
+        w(q.at); w.part<uint16_t>(q.lag, 2000); w(how);
+        if (w.in) { q.part = how & 15; q.turn = how >> 4 & 1 ? 1 : -1; q.solid = how >> 5 & 1; }
+    }
+    // What is loose on the track
+    uint32_t has = 0;
+    if (!w.in) for (int i = 0; i < MAX_SHOTS; i++) has |= uint32_t(shots[i].kind != IT_NONE) << i;
+    w(has);
+    for (int i = 0; i < MAX_SHOTS; i++) {
+        Shot& q = shots[i];
+        if (!(has >> i & 1)) { q.kind = IT_NONE; continue; }
+        uint8_t kind = q.kind;
+        w(kind); w(q.owner); w(q.target); w(q.way); w(q.s);
+        w.part<int16_t>(q.lat, 4); w.part<int16_t>(q.vs, 4); w.part<int16_t>(q.vlat, 4); w.part<int16_t>(q.drifts, 4); w.part<uint8_t>(q.fly, 255); w.part<uint8_t>(q.age, 4);
+        if (!w.in) continue;
+        if (!w.ok || kind < IT_DISC || kind >= IT_COUNT || q.owner < 0 || q.owner >= cars || q.target < -1 || q.target >= cars || q.way < -1 || q.way >= int(track.cuts.size())) { q = Shot(); w.ok = false; return; }
+        q.kind = ItemKind(kind);
+        q.s = q.way < 0 ? track.wrapS(q.s) : clampf(q.s, 0, track.cuts[size_t(q.way)].length);
+        for (int k = 0; k < std::max(ahead, 1); k++) fly(q);
+    }
 }
