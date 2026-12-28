@@ -308,6 +308,15 @@ impl Player {
         let here = self.s.borrow().url.clone();
         let mut out = Value::Null;
         match name {
+            "testCursor" if std::env::var_os("COVE_TEST").is_some() => {
+                later(|a| {
+                    use gilrs::Button::South;
+                    use pad::Press::*;
+                    for event in [Motion(10,10,0), Down(South), Up(South), Motion(0,0,-120)] {
+                        a.pad(event,false);
+                    }
+                });
+            }
             "ready" => {
                 self.paint();
                 out = json!({"version": VERSION, "store": STORE, "homepage": HOMEPAGE, "uses": self.homepage(), "lite": self.saved.flag("search.lite", true)});

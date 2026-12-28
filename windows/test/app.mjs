@@ -60,7 +60,19 @@ check('advert boxes are hidden',!!await hidden(web));
 const inner=await until(()=>web.frames().find(f=>f.url().includes('/frame')));
 check('also in frames',!!inner&&!!await hidden(inner));
 check('pages cannot see Cove’s names',await web.evaluate(()=>!('cove-shield' in window)&&!('cove-line' in window)&&!('native' in window)));
+await web.evaluate(()=>{
+ const target=document.createElement('button');
+ target.id='padTarget';target.style='position:fixed;inset:0;width:100%;height:100%;z-index:99999;background:transparent;border:0';
+ for(const event of ['mousemove','click','wheel'])target.addEventListener(event,e=>{if(e.isTrusted)target.dataset[event]='ok'});
+ document.body.append(target);
+});
+await bar.evaluate(()=>cove('testCursor'));
+check('controller cursor sends real WebView motion, click and wheel events',!!await until(()=>web.evaluate(()=>{
+ const d=document.querySelector('#padTarget').dataset;
+ return d.mousemove&&d.click&&d.wheel
+})));
 desktop('player');
+await web.evaluate(()=>document.querySelector('#padTarget').remove());
 await bar.click('#menu');await wait(700);desktop('player-menu');
 check('the menu opens',await bar.isVisible('#sheet h2'));await bar.keyboard.press('Escape');
 await web.click('#popup');check('new windows open in the same page',await until(()=>web.url().endsWith('/third')));
@@ -94,6 +106,21 @@ check('Player starts ahead of regular apps and stays where moved',await home.eva
  const kept=order.at(-1)===player;
  order=before;save();refresh();
  return kept;
+}));
+check('Home filters apps and All Apps can hide, restore and pin them',await home.evaluate(()=>{
+ const a=apps.find(t=>!t.site&&!t.get&&!t.storeGame&&!t.storeMedia&&t.id!=='tv.cove.player');
+ if(!a)return false;
+ const shown=section=>{tab=section;side=false;render();return items.includes(a)};
+ const choose=name=>{
+  pos=items.indexOf(a);side=false;options();opt=menu.findIndex(r=>r[0]===name);
+  if(opt<0)throw Error(name);
+  action(23);
+ };
+ if(shown(0)||!shown(2))return false;
+ choose('Add to Home');if(!shown(0))return false;
+ choose('Hide app');refresh();if(shown(0)||!shown(2)||!libraryTiles.hidden.has(a.id))return false;
+ choose('Unhide app');if(!shown(0))return false;
+ choose('Remove from Home');return !shown(0)&&shown(2)
 }));
 check('it covers the screen',await home.evaluate(()=>Math.abs(innerWidth-screen.width)<3));
 await home.evaluate(()=>{tab=6;side=false;pos=0;render()});await wait(500);desktop('cove-settings');

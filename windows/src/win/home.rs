@@ -421,6 +421,7 @@ impl Home {
         let target = self.s.borrow().targets.get(id).cloned();
         let done = match target {
             Some(Target::App(app)) => open(&format!("shell:AppsFolder\\{app}")),
+            Some(Target::Epic(game)) => open(&format!("com.epicgames.launcher://apps/{game}?action=launch&silent=true")),
             Some(Target::Steam(game)) => open(&format!("steam://rungameid/{game}")),
             Some(Target::Get) => {
                 self.get(id);

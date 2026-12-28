@@ -3,6 +3,7 @@ pub mod address;
 pub mod catalog;
 pub mod release;
 pub mod steam;
+pub mod stores;
 pub mod viewing;
 
 /// True in the package made for the Microsoft Store.

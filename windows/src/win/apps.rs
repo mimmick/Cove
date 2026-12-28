@@ -18,6 +18,7 @@ pub enum Target {
     /// Something in the Start menu, by the name Windows gives it.
     App(String),
     Steam(u32),
+    Epic(String),
     /// One of Cove's own apps that is not installed.
     Get,
 }
@@ -127,6 +128,38 @@ fn drawn(item: &IShellItem, side: i32) -> Option<RgbaImage> {
 fn steam_folder() -> Option<PathBuf> {
     registry(HKEY_CURRENT_USER, "Software\\Valve\\Steam", "SteamPath").map(PathBuf::from).filter(|p| p.is_dir())
 }
+// The shell's display name alone cannot distinguish a Store game from a utility.
+unsafe fn store_game(item: &IShellItem, app: &str) -> bool {
+    if crate::stores::game_path(app) { return true; }
+    let Ok(detail) = item.cast::<IShellItem2>() else { return false };
+    let property = |name: &str| {
+        let key = PropertiesSystem::PSGetPropertyKeyFromName(&HSTRING::from(name)).ok()?;
+        Some(webview2_com::take_pwstr(detail.GetString(&key).ok()?))
+    };
+    if app.contains('!') {
+        return property("System.AppUserModel.PackageInstallPath")
+            .is_some_and(|path| !path.is_empty() && PathBuf::from(path).join("MicrosoftGame.config").is_file());
+    }
+    property("System.Link.TargetParsingPath").is_some_and(|path| crate::stores::game_path(&path))
+}
+
+fn epic_games() -> Vec<(String,String,Option<String>)> {
+    let Some(base) = std::env::var_os("ProgramData") else { return vec![] };
+    let root = PathBuf::from(base).join("Epic/EpicGamesLauncher/Data/Manifests");
+    let Ok(entries) = std::fs::read_dir(root) else { return vec![] };
+    entries.flatten().filter_map(|entry| {
+        let file = entry.path();
+        if file.extension()? != "item" || entry.metadata().ok()?.len() > 2_000_000 { return None; }
+        let data: Value = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        let (id,name) = crate::stores::epic(&data)?;
+        let root = PathBuf::from(data["InstallLocation"].as_str()?);
+        let exe = root.join(data["LaunchExecutable"].as_str()?);
+        if !exe.starts_with(&root) || !exe.is_file() { return None; }
+        let item: Option<IShellItem> = unsafe { SHCreateItemFromParsingName(&HSTRING::from(exe.as_os_str()), None).ok() };
+        Some((id.into(),name.into(),item.as_ref().and_then(icon)))
+    }).collect()
+}
+
 /// Reads everything. Takes a moment, so it runs away from the window's thread. `known` holds tiles from last time, by id.
 pub fn scan(known: &HashMap<String, Value>) -> Found {
     let mut found = Found { tiles: Vec::new(), targets: HashMap::new() };
@@ -181,6 +214,12 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
             });
         }
     }
+    let mut epic_names = Vec::new();
+    for (game,name,image) in epic_games() {
+        let id = format!("epic:{game}");
+        epic_names.push(name.to_lowercase());
+        add(id.clone(), Target::Epic(game), &mut || json!({"id":id,"name":name,"game":true,"icon":image}));
+    }
     let _ = (|| -> windows::core::Result<()> {
         unsafe {
             let folder: IShellItem = SHCreateItemFromParsingName(&HSTRING::from("shell:AppsFolder"), None)?;
@@ -207,11 +246,14 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
                 if name == "Cove" && (app.ends_with("!Cove") || app.ends_with("\\Cove.exe")) {
                     continue;
                 }
+                if epic_names.contains(&name.to_lowercase()) && store_game(&item,&app) { continue; }
                 let own = release::APPS.iter().find(|a| a.label == name && a.id != release::HOME);
                 let service = SERVICES.iter().find(|(_, names)| names.contains(&name.as_str()));
                 let id = own.map(|a| a.id).or(service.map(|s| s.0)).map_or_else(|| app.clone(), str::to_owned);
                 add(id.clone(), Target::App(app.clone()), &mut || {
                     let mut tile = json!({"id": id, "name": name, "icon": icon(&item)});
+                    tile["storeMedia"] = crate::stores::media(&name,&app).into();
+                    tile["storeGame"] = store_game(&item,&app).into();
                     if let Some(own) = own {
                         dress(&mut tile, own);
                     }
@@ -230,6 +272,11 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
             }
             tile
         });
+    }
+    for tile in &mut found.tiles {
+        if matches!(tile["id"].as_str().and_then(|id| found.targets.get(id)), Some(Target::Steam(_) | Target::Epic(_))) {
+            tile["storeGame"] = true.into();
+        }
     }
     found
 }

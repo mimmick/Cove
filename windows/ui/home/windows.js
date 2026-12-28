@@ -255,6 +255,42 @@ const Win=(()=>{
   render();
  };
 }
+// Keep the full saved order. Filtering only changes which tiles are rendered.
+const libraryTiles=(()=>{
+ const read=key=>new Set(JSON.parse(localStorage.getItem('windows.'+key)||'[]'));
+ const hidden=read('hidden'),added=read('added'),removed=read('removed');
+ const persist=()=>{
+  for(const [key,set] of Object.entries({hidden,added,removed}))
+   localStorage.setItem('windows.'+key,JSON.stringify([...set]));
+ };
+ const home=a=>!hidden.has(a.id)&&!removed.has(a.id)&&
+  (a.site||a.id==='tv.cove.player'||a.storeGame||a.storeMedia||added.has(a.id));
+ function visible(list,section){
+  if(section===2)return list.slice().sort(byName);
+  return list.filter(a=>section===0?home(a):!hidden.has(a.id));
+ }
+ function choices(a){
+  const id=a.id;
+  if(hidden.has(id))return [['Unhide app',()=>{hidden.delete(id);persist()}]];
+  const rows=[];
+  if(home(a)){
+   rows.push(['Move on Home',()=>{
+    tab=0;move=id;backup=order.slice();
+    const map=appIndex();
+    pos=order.filter(key=>map.has(key)&&home(map.get(key))).indexOf(id)
+   }]);
+   rows.push(['Remove from Home',()=>{added.delete(id);removed.add(id);persist()}]);
+  }else rows.push(['Add to Home',()=>{removed.delete(id);added.add(id);persist()}]);
+  rows.push(['Hide app',()=>{hidden.add(id);persist();toast('Hidden · Restore from All Apps')}]);
+  return rows
+ }
+ function reorder(next){
+  const from=order.indexOf(move),to=order.indexOf(items[next]?.id);
+  if(from>=0&&to>=0)order.splice(to,0,order.splice(from,1)[0])
+ }
+ return {visible,choices,reorder,hidden}
+})();
+menus[2]='All Apps';
 inputDevice('keyboard');
 refresh();
 Cove.ask('loaded');

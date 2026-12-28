@@ -13,3 +13,10 @@
 #winBar{position:fixed;left:50%;bottom:4vw;transform:translateX(-50%);z-index:21;padding:1vw 2vw;border-radius:.45vw;background:#150124;font-size:1.55vw}
 #winBar:empty{display:none}
 body.winIdle{cursor:none}
+
+.tile.hiddenApp::after {
+ content:"Hidden";position:absolute;top:.55vw;right:.55vw;z-index:3;
+ background:#260345ed;color:white;border:1px solid #ffffff80;
+ padding:.24vw .72vw;border-radius:1vw;font:600 1.1vw "Segoe UI",sans-serif;
+ pointer-events:none
+}

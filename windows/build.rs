@@ -64,6 +64,12 @@ fn main() {
         ("<style id=\"sharedStyles\">", "<link rel=\"stylesheet\" href=\"windows.css\"><style id=\"sharedStyles\">"),
         ("\nrefresh()\n</script>", "\n</script><script src=\"windows.js\"></script>"),
         ("'No launchable apps found.'", "Cove.appsRevision()?'No launchable apps found.':'Looking for your apps…'"),
+        ("if(tab===0)myList.resumeTile(items);", "items=libraryTiles.visible(items,tab);if(tab===0)myList.resumeTile(items);"),
+        ("['Move on Home',()=>{tab=0;pos=order.indexOf(id);move=id;backup=order.slice()}]", "...libraryTiles.choices(a)"),
+        ("order.splice(next,0,order.splice(pos,1)[0])", "libraryTiles.reorder(next)"),
+        ("d.index=start+j;", "d.classList.toggle('hiddenApp',tab===2&&libraryTiles.hidden.has(item.id));d.index=start+j;"),
+        ("b.game===a.game", "b.storeMedia===a.storeMedia&&b.storeGame===a.storeGame&&b.game===a.game"),
+        ("if(a.game||", "if(a.storeGame)return 'Games';if(a.storeMedia)return 'Media';if(a.game||"),
         // Work tools are often called emulators too.
         ("|ppsspp|emulator|", "|ppsspp|pcsx2|rpcs3|ryujinx|cemu|xemu|bluestacks|"),
         ("OK to check Cove TV and browser updates", "OK to check for updates"),
