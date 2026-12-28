@@ -73,6 +73,8 @@ struct State {
     began: Option<Instant>,
 }
 struct Player {
+    bar_host: HWND,
+    page_host: HWND,
     expanded: Cell<bool>,
     arrow: Cell<bool>,
     last_mouse: Cell<Option<(i32,i32)>>,
@@ -126,8 +128,19 @@ impl Player {
             bar.bottom = (26.0 * scale).round() as i32;
         }
         self.page.place(RECT { top: if full { 0 } else { bar.bottom }, ..r });
-        self.bar.place(bar);
-        self.bar.visible(!full || panel > 0.0 || self.expanded.get() || self.arrow.get());
+        let show = !full || panel > 0.0 || self.expanded.get() || self.arrow.get();
+        // WebView2 can raise its own child windows when focus changes. Keep
+        // their parents separate so the page cannot cover the trusted controls.
+        let width = bar.right - bar.left;
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::*;
+            let _ = SetWindowPos(self.page_host, Some(HWND_BOTTOM), 0, 0, r.right, r.bottom,
+                SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            let _ = SetWindowPos(self.bar_host, Some(HWND_TOP), bar.left, 0, width, bar.bottom,
+                SWP_NOACTIVATE | if show { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW });
+        }
+        self.bar.place(RECT { left: 0, right: width, ..bar });
+        self.bar.visible(show);
         self.bar.run(&format!("setOverlay({full})"));
     }
     fn reveal(&self) {
@@ -799,11 +812,19 @@ pub fn main() -> Result<()> {
     let shield = Shield::new(saved.clone());
     let env = environment(&folder.join("Browser"), 9332)?;
     // Pages without a color of their own expect white, as in every browser.
-    let page = View::new(&env, hwnd, 0xffffff)?;
-    let bar = View::new(&env, hwnd, 0x260345)?;
+    let host_window = || unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::*;
+        CreateWindowExW(WINDOW_EX_STYLE(0), windows::core::w!("STATIC"), None,
+            WS_CHILD | WS_CLIPSIBLINGS | WS_CLIPCHILDREN, 0, 0, 1, 1,
+            Some(hwnd), None, None, None)
+    };
+    let page_host = host_window()?;
+    let bar_host = host_window()?;
+    let page = View::new(&env, page_host, 0xffffff)?;
+    let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { page_host, bar_host, expanded: Cell::new(false), arrow: Cell::new(false), last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

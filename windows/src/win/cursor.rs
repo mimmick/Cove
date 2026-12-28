@@ -80,6 +80,9 @@ impl Cursor {
             let _ = bar.area.Bounds(&mut controls);
             let _ = bar.area.IsVisible(&mut visible);
         }
+        // The narrow fullscreen control lives in a centered child window.
+        controls.left = (r.right - controls.right) / 2;
+        controls.right += controls.left;
         let over_bar = self.held_bar.unwrap_or(visible.as_bool() && y < controls.bottom
             && (controls.left..controls.right).contains(&x));
         let view = if over_bar { bar } else { page };

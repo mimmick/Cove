@@ -82,11 +82,18 @@ await web.goto(site+'/blocked').catch(()=>{});
 check('blocked pages show a warning',await until(async()=>(await web.title())==='Page blocked'));desktop('player-warning');
 await web.goto('https://example.com/');check('general rules hide adverts too',await until(()=>web.evaluate(()=>{let d=document.querySelector('.adsbygoogle-wrapper');if(!d){d=document.createElement('div');d.className='adsbygoogle-wrapper';d.textContent='advert';document.body.append(d)}return getComputedStyle(d).display==='none'}),6000));
 await web.goto(site+'/watch');await web.click('#play');await wait(800);
-await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));desktop('player-full');
+function visibleControl(name,arrow){
+ const file=path.join(shots,name+'.png');
+ const count=execFileSync('powershell',['-NoProfile','-Command',`Add-Type -AssemblyName System.Drawing;$b=[Drawing.Bitmap]::new('${file}');$count=0;$x0=${arrow?'[int]($b.Width/2)-22':'10'};for($x=$x0;$x -lt $x0+44;$x++){for($y=2;$y -lt 24;$y++){$c=$b.GetPixel($x,$y);if($c.R -gt ($c.G+12) -and $c.B -gt ($c.G+22)){$count++}}};$b.Dispose();$count`]);
+ return Number(count.toString().trim())>100
+}
+await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));await wait(350);desktop('player-full');
 check('fullscreen offers a toolbar arrow',!!await until(()=>bar.isVisible('#reveal')));
+check('the Windows desktop shows the arrow over video',visibleControl('player-full',true));
 await bar.evaluate(()=>document.getElementById('reveal').click());
 check('toolbar overlays the fullscreen video',!!await until(()=>bar.isVisible('#address'))&&await web.evaluate(()=>!!document.fullscreenElement&&innerHeight>=screen.height-1));
-desktop('player-full-toolbar');
+await wait(350);desktop('player-full-toolbar');
+check('the Windows desktop shows the toolbar over video',visibleControl('player-full-toolbar',false));
 await web.evaluate(()=>document.exitFullscreen());check('and brings them back',await until(()=>web.evaluate(()=>innerHeight<screen.height-20)));
 await b.close();execFileSync('taskkill',['/IM','CovePlayer.exe']);
 check('it closes when asked',await until(()=>gone,8000));
