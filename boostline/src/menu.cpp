@@ -111,7 +111,7 @@ bool shared = false;
 enum { ALONE, HOSTS, VISITS } part = ALONE;  // in a match between devices
 Page pageOf(Screen s) {
     switch (s) {
-    case SC_MAIN: if (lan::service[0]) MAIN_[2].label = "PLAY TOGETHER"; return page("", MAIN_);
+    case SC_MAIN: MAIN_[2].label = lan::service[0] ? "PLAY TOGETHER" : "SAME WI-FI"; return page("", MAIN_);
     case SC_PLAY: return page("MATCH", PLAY_);
     case SC_SPLIT: return page("SPLIT SCREEN", SPLIT_);
     case SC_FREE: return page("FREE PLAY", FREE_);
@@ -579,6 +579,7 @@ void Game::menuTick() {
         for (int i = own(); i < lans; i++) LAN_[i] = DO(net.s.found[i - own()].name, AC_FOUND + i - own());
         sel = std::min(sel, lans - 1);
     }
+    if (screen == SC_CODE && (input.keyDown(W) || input.keyDown(A) || input.keyDown(S) || input.keyDown(D))) return;  // W, A, S and D are letters here
     if (screen != SC_NONE) {
         x = input.navX();
         y = input.navY();
@@ -840,7 +841,7 @@ void Game::menuDraw() {
         }
         if (net.word[0]) text(200, y, 28, Y, net.word);
         text(200, 614, 26, W, "Android TVs and Windows PCs can play together. One hosts, the others join.");
-        text(200, 648, 26, DIM, lan::service[0] ? "On the same Wi-Fi, others see your match here. Friends in other homes join with a code. No account needed." : "Everyone needs to be on the same Wi-Fi or cable network, with this page open. No internet or account needed.");
+        text(200, 648, 26, DIM, lan::service[0] ? "On the same Wi-Fi, others see your match here. Friends elsewhere join with a code." : "Everyone needs to be on the same Wi-Fi or cable network, with this page open. No internet or account needed.");
     }
     if (screen == SC_PLAY || screen == SC_FREE) {  // plates behind the cars that Game::render draws
         static const char* const about[NUM_BODIES] = {"Quick to turn", "Flat, big hits", "Low and stable", "All-rounder", "Tall and heavy", "Long and sharp",

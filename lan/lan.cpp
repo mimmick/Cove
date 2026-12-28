@@ -8,6 +8,8 @@
 #endif
 #include <winsock2.h>
 #include <ws2tcpip.h>
+#undef far  // words that Windows took in the days of 16 bits
+#undef FAR
 using socklen_t = int;
 #else
 #include <arpa/inet.h>
