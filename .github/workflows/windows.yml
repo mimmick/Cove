@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: windows-${{ github.ref }}
+  group: windows-${{ github.ref }}-${{ github.ref_name == 'claude/project-thread-0wz5ip' && github.sha || 'latest' }}
   cancel-in-progress: true
 jobs:
   build:
@@ -32,6 +32,17 @@ jobs:
       - run: cargo check --locked --target x86_64-pc-windows-gnu
       - run: cargo check --locked --target x86_64-pc-windows-gnu --features store
       - run: ./build.sh
+      - name: Build isolated updater test
+        run: |
+          cargo test --locked --lib --no-run --target x86_64-pc-windows-gnu --message-format=json | python3 -c 'import json,sys,shutil; exe=next(j["executable"] for j in map(json.loads,sys.stdin) if j.get("executable") and j["profile"]["test"]); shutil.copy(exe,"target/update-test.exe")'
+          cp target/store/package-Cove/WebView2Loader.dll target/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: updater-test
+          path: |
+            windows/target/update-test.exe
+            windows/target/WebView2Loader.dll
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: Cove-Windows
@@ -53,6 +64,10 @@ jobs:
         with:
           name: Cove-Windows
           path: windows/target/packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: updater-test
+          path: windows/target
       - name: Give the desktop the size of a common screen
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size. $_" }
       - name: Install, update and remove both apps

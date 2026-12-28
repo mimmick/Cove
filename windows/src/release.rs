@@ -1,6 +1,5 @@
 //! Finds the newest Windows release of each app in the repository's public release list.
-//! Windows tags start with "windows-", so the TV apps, which look for tags that start with
-//! "home-v", "player-v" and so on, never see them, and this never sees theirs.
+//! A TV release may also carry independently versioned Windows installers.
 use serde_json::Value;
 
 pub struct App {
@@ -61,17 +60,21 @@ pub fn newest(list: &Value, app: &App, beta: bool) -> Option<Release> {
         if r["draft"].as_bool().unwrap_or(true) || pre && !beta {
             continue;
         }
-        let Some(v) = r["tag_name"].as_str().and_then(|t| t.strip_prefix(app.prefix)) else { continue };
-        if version(v).is_none() || best.as_ref().is_some_and(|b| !newer(v, &b.version)) {
+        let Some(tag) = r["tag_name"].as_str() else { continue };
+        if tag.is_empty() || matches!(tag, "." | "..") || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)) {
             continue;
         }
-        let name = format!("{}-Windows-{v}-x64-setup.exe", app.file);
-        let url = format!("https://github.com/{REPOSITORY}/releases/download/{}{v}/{name}", app.prefix);
+        let prefix = format!("{}-Windows-", app.file);
         for f in r["assets"].as_array().into_iter().flatten() {
+            let Some(name) = f["name"].as_str() else { continue };
+            let Some(v) = name.strip_prefix(&prefix).and_then(|s| s.strip_suffix("-x64-setup.exe")) else { continue };
+            if version(v).is_none() || best.as_ref().is_some_and(|b| !newer(v, &b.version)) {
+                continue;
+            }
+            let url = format!("https://github.com/{REPOSITORY}/releases/download/{tag}/{name}");
             let size = f["size"].as_u64().unwrap_or(0);
             let hash = f["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).unwrap_or("");
-            if f["name"] == name.as_str()
-                && f["state"] == "uploaded"
+            if f["state"] == "uploaded"
                 && f["browser_download_url"].as_str().is_some_and(|u| u.eq_ignore_ascii_case(&url))
                 && (1..=LARGEST).contains(&size)
                 && hash.len() == 64
@@ -98,7 +101,7 @@ mod tests {
         let list = json!([
             entry("windows-home-v0.10.0", "Cove-Windows-0.10.0-x64-setup.exe", true),
             entry("windows-home-v0.9.0", "Cove-Windows-0.9.0-x64-setup.exe", false),
-            entry("home-v9.9.9", "Cove-Windows-9.9.9-x64-setup.exe", false),
+            entry("home-v9.9.9", "Cove-9.9.9.apk", false),
             entry("windows-player-v3.0.0", "CovePlayer-Windows-3.0.0-x64-setup.exe", false),
             entry("windows-home-v2.0.0", "Cove-2.0.0.apk", false),
         ]);
@@ -129,5 +132,16 @@ mod tests {
     fn versions() {
         assert!(newer("0.10.0", "0.9.9") && !newer("1.0.0", "1.0.0") && !newer("x", "1.0.0"));
         assert!(version("1.2").is_none() && version("1.2.3.4").is_none() && version("1.+2.3").is_none());
+    }
+    #[test]
+    fn combined_game_releases() {
+        let mut game = entry("game-v1.26.0", "Boostline-Windows-0.3.2-x64-setup.exe", false);
+        game["assets"].as_array_mut().unwrap().push(json!({"name":"Boostline-1.26.0-arm64-v8a.apk"}));
+        let old = entry("windows-game-v0.2.0", "Boostline-Windows-0.2.0-x64-setup.exe", false);
+        assert_eq!(newest(&json!([old]), &APPS[2], false).unwrap().version, "0.2.0");
+        let list = json!([old, game, entry("driftline-v2.10.0","Driftline-Windows-0.3.2-x64-setup.exe",false),
+            entry("game-v9.0.0","Boostline-9.0.0.apk",false),entry("other","CovePlayer-Windows-4.0.0-x64-setup.exe",false)]);
+        for a in &APPS[2..] { assert_eq!(newest(&list,a,false).unwrap().version, "0.3.2"); }
+        assert!(newest(&list,&APPS[0],true).is_none());
     }
 }

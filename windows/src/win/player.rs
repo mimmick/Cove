@@ -441,10 +441,10 @@ impl Player {
         std::thread::spawn(|| {
             let Some(own) = release::app(release::PLAYER) else { return };
             let done = update::find(own, true).and_then(|r| r.filter(|r| release::newer(&r.version, VERSION)).ok_or("You have the newest version.".to_owned())).and_then(|r| {
-                update::download(own, &r, |n| later(move |a| a.say(&format!("Downloading… {n}%"))))
+                update::download("Player", own, &r, |n| later(move |a| a.say(&format!("Downloading… {n}%")))).map(|f| (f, r.version))
             });
             later(move |a| match done {
-                Ok(f) if update::install(&f, false) => window::close(),
+                Ok((f, v)) if update::install(&f, own, &v) => window::close(),
                 Ok(_) => a.say("Windows could not open the installer."),
                 Err(e) => a.say(&e),
             });
@@ -715,6 +715,7 @@ pub fn main() -> Result<()> {
     if link::send(link::PLAYER, &first.clone().unwrap_or_else(|| json!({"op": "show"}))) {
         return Ok(());
     }
+    if !STORE { update::startup("Player"); }
     let hwnd = window::create(&window::Look { class: window::PLAYER_CLASS, title: "Cove Player", back: 0x321e10 })?;
     window::maximize(hwnd);
     let folder = data("Player");
@@ -768,7 +769,7 @@ pub fn main() -> Result<()> {
             shield.refresh();
         });
     }));
-    if !STORE { std::thread::spawn(update::tidy); }
+
     drop(a);
     let _ = now();
     window::run();

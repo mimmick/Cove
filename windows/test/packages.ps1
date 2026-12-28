@@ -21,7 +21,15 @@ foreach ($app in "Cove", "CovePlayer") {
   Shot "installed-$app"
   # Installing over the running app closes it and opens it again.
   $old = (Get-Process $app).Id
-  Must ((Finish $setup "/S /RELAUNCH") -eq 0) "$app installs again"; Start-Sleep 5
+  $env:COVE_TEST_INSTALLER = $setup.FullName
+  & "$PSScriptRoot\..\target\update-test.exe" --exact win::update::local_installer --ignored
+  Must ($LASTEXITCODE -eq 0) "$app accepts a verified installer and rejects a damaged copy"
+  Remove-Item Env:COVE_TEST_INSTALLER
+  for ($i=0; $i -lt 60; $i++) {
+    Start-Sleep -Milliseconds 500
+    if (Get-Process $app -ErrorAction SilentlyContinue | Where-Object Id -ne $old) { break }
+  }
+  Start-Sleep 3
   $new = Get-Process $app -ErrorAction SilentlyContinue
   Must ($new -and $new.Id -ne $old) "$app updates itself while it runs"
   # The uninstaller asks the app to close.

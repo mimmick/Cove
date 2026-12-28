@@ -731,12 +731,12 @@ impl Home {
         let beta = self.beta(id);
         std::thread::spawn(move || {
             let done = update::find(a, beta).and_then(|r| r.ok_or(format!("{} has no Windows release yet.", a.label))).and_then(|r| {
-                update::download(a, &r, move |n| later(move |h| h.run(&format!("Win.progress({},{n})", js(a.label)))))
+                update::download("Home", a, &r, move |n| later(move |h| h.run(&format!("Win.progress({},{n})", js(a.label))))).map(|f| (f, r.version))
             });
             later(move |h| match done {
-                Ok(f) => {
+                Ok((f, version)) => {
                     h.run("Win.progress('',100)");
-                    if !update::install(&f, a.game) {
+                    if !update::install(&f, a, &version) {
                         h.toast("Windows could not open the installer.");
                     } else if a.id == release::HOME {
                         window::close();
@@ -807,6 +807,7 @@ pub fn main() -> Result<()> {
     if link::send(link::HOME, &first.clone().unwrap_or_else(|| json!({"op": "show"}))) {
         return Ok(());
     }
+    if !STORE { update::startup("Home"); }
     let hwnd = window::create(&window::Look { class: window::HOME_CLASS, title: "Cove", back: 0 })?;
     let folder = data("Home");
     let saved = Arc::new(Prefs::open(folder.join("settings.json")));
@@ -857,7 +858,7 @@ pub fn main() -> Result<()> {
             later(|a| a.check(true));
         });
     }
-    if !STORE { std::thread::spawn(update::tidy); }
+
     drop(a);
     window::run();
     Ok(())

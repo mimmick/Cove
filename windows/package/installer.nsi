@@ -54,6 +54,15 @@ VIAddVersionKey "LegalCopyright" ""
     IntOp $1 $1 + 1
     IntCmp $1 60 0 again 0
     MessageBox MB_OK|MB_ICONEXCLAMATION "${TITLE} is still open. Close it, then try again." /SD IDOK
+    IfSilent 0 noRestart
+    ${GetParameters} $0
+    ClearErrors
+    ${GetOptions} $0 "/RELAUNCH" $1
+    IfErrors noRestart
+    FindWindow $0 "${WINDOW}"
+    StrCmp $0 0 0 noRestart
+    Exec '"$INSTDIR\${APP}.exe"'
+  noRestart:
     SetErrorLevel 2
     Quit
   free:
