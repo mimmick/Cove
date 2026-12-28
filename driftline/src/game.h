@@ -8,7 +8,7 @@
 
 enum Mode : uint8_t { M_MENU, M_CUP, M_SINGLE, M_TRIAL };
 enum Phase : uint8_t { P_LOADING, P_INTRO, P_RACE, P_OVER };
-enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_PADS, SC_LAN, SC_LOBBY, SC_COUNT };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_SETUP, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_PODIUM, SC_HELP, SC_JOIN, SC_PADS, SC_LAN, SC_LOBBY, SC_CODE, SC_COUNT };
 
 enum Tip : uint8_t { TIP_NONE, TIP_TRICK, TIP_HOVER, TIP_DRIFT, TIP_BOOST, TIP_REVERSE, TIP_COUNT };
 
@@ -156,6 +156,9 @@ private:
     void joinTick();
     void joinDraw();
     void lobbyDraw();
+    bool codeKey(const InputEvent& e);
+    void codeDraw();
+    char typed[lan::CODE + 1] = "";     // the code on SC_CODE, which stays for the next time
     void padsTick();
     void padsDraw();
     void close();

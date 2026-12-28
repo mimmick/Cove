@@ -307,6 +307,7 @@ void Game::netUpdate(int64_t now) {
     lan::Session& s = net.s;
     if (s.role == lan::OFF) return;
     s.update(now, net.on);
+    if (screen == SC_CODE && s.role == lan::JOINING) { depth = std::max(0, depth - 1); screen = SC_LAN; netEnter(); }  // there is a way to the host
     if (s.role == lan::OFF) {
         static const char* const WHY[] = {"", "The host has closed the lobby.", "The connection was lost.", "That lobby is full.", "The other device needs the same version of Driftline.", "No answer. Is it still open there?"};
         audio::play(SFX_WARN);
@@ -414,13 +415,14 @@ void Game::netSend() {
     // All the cars, in as few packets as they fit into
     uint8_t cars[Online::PARTS][lan::PACKET];
     int size[Online::PARTS] = {}, parts = 1;
+    const int most = net.s.far.links() ? lan::FARTHEST : lan::PACKET;
     for (int i = 0; i < race.cars; i++) {
         uint8_t one[256], no = uint8_t(i);
         Wire w(one, sizeof one, false);
         w(no);
         io(w, in[i]);
         physics::wire(w, i);
-        if (size[parts - 1] + w.size() > lan::PACKET - 60) { if (parts == Online::PARTS) break; parts++; }
+        if (size[parts - 1] + w.size() > most - 60) { if (parts == Online::PARTS) break; parts++; }
         memcpy(cars[parts - 1] + size[parts - 1], one, size_t(w.size()));
         size[parts - 1] += w.size();
     }

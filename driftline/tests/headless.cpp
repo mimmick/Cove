@@ -179,6 +179,28 @@ int main(int argc, char** argv) {
         check(last && got < 200, "four restless sticks leave room for a button press");
         forget();
     }
+    if (what.empty() || what == "codes") {   // the pages for join codes, with nobody at the other end
+        strcpy(lan::service, "http://127.0.0.1:9");
+        g.open(SC_MAIN); for (int i = 0; i < 4; i++) press(key::DPAD_DOWN); shot("50-together-main"); press(key::BTN_A); run(.5f, true); shot("51-together");
+        const bool list = g.screen == SC_LAN;
+        press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A);
+        const bool page = g.screen == SC_CODE;
+        press(key::DPAD_DOWN); press(key::BTN_A); press(key::DPAD_UP); press(key::DPAD_RIGHT); press(key::A + 'K' - 'A', false); press(key::A + 'A' - 'A', false); shot("52-code");
+        const bool typed = !strcmp(g.typed, "CZKBB") && g.sel == 3;
+        press(key::BTN_START);
+        const bool asks = g.net.s.far.state == lan::Far::JOINING;
+        for (int i = 0; i < 100 && g.net.s.far.state == lan::Far::JOINING; i++) { usleep(20000); run(.1f); }
+        run(.1f, true); shot("53-code-failed");
+        const bool fails = g.net.s.far.state == lan::Far::FAILED && g.net.s.far.trouble == lan::Far::NO_SERVICE;
+        press(key::BTN_B); const bool back = g.screen == SC_LAN && g.net.s.far.state == lan::Far::OFF;
+        press(key::DPAD_UP); press(key::BTN_A);
+        const bool lobby = g.screen == SC_LOBBY && g.net.s.role == lan::HOST && g.net.s.far.state == lan::Far::ASKING;
+        g.net.s.far.state = lan::Far::OPEN; strcpy(g.net.s.far.code, "KWXRT"); run(.1f, true); shot("54-code-lobby");
+        press(key::BTN_B); press(key::BTN_B);
+        check(list && page && typed && asks && fails && back && lobby && g.net.s.role == lan::OFF, "join codes: list %d, page %d, typed %d (%s), asks %d, fails %d, back %d, lobby %d", list, page, typed, g.typed, asks, fails, back, lobby);
+        lan::service[0] = 0;
+        g.screen = SC_NONE; g.open(SC_MAIN); run(.5f, true);
+    }
     if (what.empty() || what == "shots") {
         run(1, true); shot("01-main");
         press(BTN_A); shot("02-cup"); press(BTN_B);
