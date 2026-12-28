@@ -11,7 +11,7 @@ const Win=(()=>{
   const panel=el(box,'panel'+(s.long?' long':'')),title=document.createElement('strong');title.textContent=s.title;panel.append(title);
   if(s.text){const p=document.createElement('p');p.textContent=s.text;if(s.long){const w=el(panel,'rows text');w.append(p);s.scroll=w}else panel.append(p)}
   if(s.input){
-   const i=s.field=document.createElement('input');i.value=s.input.value||'';i.maxLength=s.input.cap;i.placeholder=s.input.hint||'';i.spellcheck=false;
+   const i=s.field=document.createElement('input');if(s.input.secret)i.type='password';i.value=s.input.value||'';i.maxLength=s.input.cap;i.placeholder=s.input.hint||'';i.spellcheck=false;
    i.onkeydown=e=>{
     if(e.key==='Enter'){e.preventDefault();s.at=0;pick()}
     else if(e.key==='Escape'){e.preventDefault();back()}
@@ -71,6 +71,19 @@ const Win=(()=>{
  const g={mode:0,idle:3,speed:2,clock:0,date:true,units:1,city:'',lat:0,lon:0,credit:true,fit:false,album:'',names:false,...JSON.parse(localStorage.getItem('gallery')||'{}')};
  const keep=()=>localStorage.setItem('gallery',JSON.stringify(g));
  let last=Date.now(),told=0,pointer=0;
+ function tileArt(){
+  const on=ask('steamArt'),key=ask('gridKey');
+  const select=()=>menu('Choose a tile',[...apps.filter(a=>!a.site&&!a.get).sort(byName).map(a=>[a.name,()=>{
+   const pick=n=>{if(ask('gridArt',a.id,n))toast(n==='reset'?'Restoring local artwork…':'Looking for artwork…');else toast('Add your SteamGridDB key first.')};
+   menu(a.name,[...(key?[0,1,2].map(n=>['Use picture '+(n+1),()=>pick(n)]):[]),['Reset picture',()=>pick('reset')],['Back',select]],{back:select,text:'Choosing a picture sends this Steam ID or app name to SteamGridDB. Name searches require one exact match.'})
+  }]),['Back',tileArt]],{back:tileArt});
+  menu('Tile artwork',[
+   ['Steam downloads · '+(on?'On':'Off'),()=>{ask('steamArt',!on);tileArt()}],
+   [key?'Replace SteamGridDB key':'Add SteamGridDB key',()=>show({title:'SteamGridDB personal key',input:{secret:true,cap:128,need:true},items:[['Save',v=>{if(!ask('gridKey',v))toast('Could not save the key.');tileArt()}],['Cancel',tileArt]]})],
+   ...(key?[['Remove SteamGridDB key',()=>{if(!ask('gridKey',''))toast('Could not remove the key.');tileArt()}]]:[]),
+   ['Choose or reset a picture',select],['Done']
+  ],{text:'Steam can look up missing game art by ID. SteamGridDB is optional and only searches when you choose a picture. Its key is saved in Windows Credential Locker.'})
+ }
  function used(){last=Date.now();if(last-told>500){told=last;ask('touched')}}
  for(const type of ['keydown','pointerdown','wheel','pointermove'])addEventListener(type,e=>{
   if(type==='pointermove'){if(!e.movementX&&!e.movementY)return;pointer=Date.now();document.body.classList.remove('winIdle')}
@@ -208,7 +221,7 @@ const Win=(()=>{
   const groups=[
    ['Appearance',[['@look','Appearance','◐'],['@grid','Grid · '+layoutName(layout),'▦'],['@tileStyle','Visual styles','◈'],['@dash','Dashboard','▥']]],
    ['Home',[['@banners','Banners','▤'],['@sports','Sports banner','★'],['@cinema','Movies & TV','✦'],['@watch','Continue watching','▷']]],
-   ['Media',[['@files','Scan local media','♫'],['@gallery','Gallery settings','▧'],['@ambient','Start screensaver','☾']]],
+   ['Media',[['@art','Tile artwork','▧'],['@files','Scan local media','♫'],['@gallery','Gallery settings','▧'],['@ambient','Start screensaver','☾']]],
    ['This PC',[['@full','Full screen: '+(ask('isFull')?'On':'Off'),'⛶'],['@startup','Open with Windows: '+(starts?'On':'Off'),'⏻'],['@settings','Windows settings','⚙'],['@quit','Close Cove','✕']]],
    [info.store?'Microsoft Store':'Updates',own],
    ['History',[['@clear','Clear recents','↺']]]];
@@ -217,7 +230,7 @@ const Win=(()=>{
  };
  const openPage=openItem;
  const flip=k=>{ask('setOption',k,!(ask('option',k)??(k==='auto')));render()};
- const own={'@full':()=>{ask('full');setTimeout(render,60)},'@startup':()=>{choosing=true;ask('startup',!starts)},'@settings':()=>Cove.launch('@settings'),'@quit':leave,
+ const own={'@art':tileArt,'@full':()=>{ask('full');setTimeout(render,60)},'@startup':()=>{choosing=true;ask('startup',!starts)},'@settings':()=>Cove.launch('@settings'),'@quit':leave,
   '@check':()=>{toast('Checking for updates…');ask('check',false)},'@channel':()=>channel(false),'@browserChannel':()=>channel(true),'@auto':()=>flip('auto'),'@mute':()=>flip('mute'),
   '@store':streaming,'@about':()=>menu('Privacy and notices',[['Close']],{text:ask('about'),long:true})};
  openItem=()=>{const f=own[items[pos]?.id];if(f)f();else openPage()};

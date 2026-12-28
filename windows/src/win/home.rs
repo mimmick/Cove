@@ -94,18 +94,18 @@ pub fn start(m: &Value) -> bool {
 fn to_player(m: &Value) -> bool {
     link::send(link::PLAYER, m) || super::player::start(m)
 }
-fn cache() -> PathBuf {
+pub(super) fn cache() -> PathBuf {
     let dir = data("Home").join("cache");
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
 /// A name for a cached address.
-fn named(url: &str) -> String {
+pub(super) fn named(url: &str) -> String {
     use sha2::{Digest, Sha256};
     Sha256::digest(url).iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
 /// Removes what was used longest ago until the folder is small enough.
-fn trim(dir: &Path, bytes: u64) {
+pub(super) fn trim(dir: &Path, bytes: u64) {
     let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok().map(|m| (m.modified().ok(), m.len(), f.path()))).collect();
     all.sort_by(|a, b| b.0.cmp(&a.0));
     let mut size = 0;
@@ -114,11 +114,11 @@ fn trim(dir: &Path, bytes: u64) {
         if size > bytes { let _ = std::fs::remove_file(path); }
     }
 }
-fn young(path: &Path, days: u64) -> Option<Vec<u8>> {
+pub(super) fn young(path: &Path, days: u64) -> Option<Vec<u8>> {
     let age = std::fs::metadata(path).ok()?.modified().ok()?.elapsed().unwrap_or_default();
     (age.as_secs() < days * 86_400).then(|| std::fs::read(path).ok()).flatten().filter(|d| !d.is_empty())
 }
-fn fetch(url: &str, limit: usize, allowed: impl Fn(&str) -> bool) -> std::result::Result<Vec<u8>, String> {
+pub(super) fn fetch(url: &str, limit: usize, allowed: impl Fn(&str) -> bool) -> std::result::Result<Vec<u8>, String> {
     let mut out = Vec::new();
     net::stream(url, allowed)?.take(limit as u64 + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
     if out.len() > limit { Err("Too large".into()) } else { Ok(out) }
@@ -245,7 +245,8 @@ impl Home {
         }
         let known = self.s.borrow().tiles.iter().filter_map(|t| Some((t["id"].as_str()?.to_owned(), t.clone()))).collect::<HashMap<_, _>>();
         std::thread::spawn(move || {
-            let found = apps::scan(&known);
+            let mut found = apps::scan(&known);
+            for tile in &mut found.tiles { super::art::cached(tile); }
             let kept = json!({"version": VERSION, "tiles": found.tiles}).to_string();
             let _ = prefs::write(&data("Home").join("tiles.json"), kept.as_bytes());
             later(move |a| {
@@ -262,6 +263,17 @@ impl Home {
                     changed
                 };
                 if changed { a.run("refresh()"); }
+                let ids = a.s.borrow().tiles.iter().filter(|t| t["wide"] != true)
+                    .filter_map(|t| t["id"].as_str()?.strip_prefix("steam:")?.parse().ok()).collect();
+                super::art::background(ids,a.saved.clone(),|id,art| later(move |a| {
+                    let mut state = a.s.borrow_mut();
+                    if let Some(t) = state.tiles.iter_mut().find(|t| t["id"] == id && t["wide"] != true) {
+                        super::art::apply(t,art);
+                        state.revision += 1;
+                        drop(state);
+                        a.run("refresh()");
+                    }
+                }));
             });
         });
     }
@@ -455,6 +467,39 @@ impl Home {
         let result = |ticket: i64| move |d: &str| format!("myList.result({ticket},{})", js(d));
         match name {
             "ready" => json!({"version": VERSION, "store": STORE, "packaged": store::family().is_some()}),
+            "steamArt" => {
+                if let Some(enabled) = args[0].as_bool() {
+                    self.saved.set("tiles.steam",enabled);
+                    if enabled { self.scan(true); }
+                }
+                self.saved.flag("tiles.steam",false).into()
+            }
+            "gridKey" => {
+                if let Some(v) = args[0].as_str() {
+                    return (v.len()<=128 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)) && super::art::key(Some(v)).is_ok()).into();
+                }
+                super::art::key(None).is_ok().into()
+            }
+            "gridArt" => {
+                let id = word(0);
+                let Some(name) = self.s.borrow().tiles.iter().find(|t| t["id"]==id)
+                    .and_then(|t| t["name"].as_str()).map(str::to_owned) else { return false.into() };
+                if args[1] == "reset" {
+                    super::art::reset(&id);
+                    self.scan(true);
+                    return true.into();
+                }
+                let Ok(key) = super::art::key(None) else {return false.into()};
+                let index = number(1).clamp(0,9) as usize;
+                std::thread::spawn(move || {
+                    let result = super::art::choose(&id,&name,&key,index);
+                    later(move |a| {
+                        if result.is_some() { a.scan(true); a.toast("Artwork saved."); }
+                        else { a.toast("No matching picture. Check your key or try another picture."); }
+                    });
+                });
+                true.into()
+            }
             // Every script of the page is there now.
             "loaded" => {
                 self.ready.set(true);

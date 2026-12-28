@@ -1,3 +1,4 @@
+pub mod art;
 pub mod apps;
 pub mod home;
 pub mod link;

@@ -68,8 +68,17 @@ fn edge(image: &DynamicImage) -> Option<String> {
     }
     png(&DynamicImage::ImageRgb8(two), ImageFormat::Png)
 }
-fn banner(data: &[u8]) -> Option<(String, String)> {
-    let image = DynamicImage::ImageRgb8(image::load_from_memory(data).ok()?.resize_exact(480, 270, FilterType::Triangle).to_rgb8());
+pub(super) fn banner(data: &[u8]) -> Option<(String, String)> {
+    let reader = image::ImageReader::new(Cursor::new(data)).with_guessed_format().ok()?;
+    let (w,h) = reader.into_dimensions().ok()?;
+    if w < 128 || h < 80 || u64::from(w)*u64::from(h) > 16_000_000 { return None; }
+    let src = image::load_from_memory(data).ok()?;
+    let mut image = DynamicImage::ImageRgb8(src.resize_to_fill(480,270,FilterType::Triangle).to_rgb8());
+    if w*10 < h*14 || w*10 > h*23 {
+        image = image.blur(14.);
+        let center = src.resize(480,270,FilterType::Triangle).to_rgb8();
+        image::imageops::overlay(image.as_mut_rgb8()?, &center, (480-center.width() as i64)/2, (270-center.height() as i64)/2);
+    }
     Some((png(&image, ImageFormat::Jpeg)?, edge(&image)?))
 }
 /// Windows puts an icon that is too small for the size asked in the middle of a thin frame.
@@ -124,9 +133,18 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     let mut add = |id: String, target: Target, make: &mut dyn FnMut() -> Value| {
         if found.targets.contains_key(&id) {
+            if matches!(target, Target::Steam(_)) {
+                if let Some(tile) = found.tiles.iter_mut().find(|t| t["id"] == id && t["wide"] != true) {
+                    let shell = make();
+                    if shell["icon"].is_string() {
+                        tile["icon"] = shell["icon"].clone();
+                        tile["source"] = "start".into();
+                    }
+                }
+            }
             return;
         }
-        let tile = known.get(&id).filter(|t| t["icon"].is_string() && t["get"].as_bool().unwrap_or(false) == (target == Target::Get)).cloned().unwrap_or_else(&mut *make);
+        let tile = known.get(&id).filter(|t| !matches!(target, Target::Steam(_)) && t["source"] != "online" && t["icon"].is_string() && t["get"].as_bool().unwrap_or(false) == (target == Target::Get)).cloned().unwrap_or_else(&mut *make);
         found.tiles.push(tile);
         found.targets.insert(id, target);
     };
@@ -135,10 +153,29 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
             let key = format!("steam:{id}");
             add(key.clone(), Target::Steam(id), &mut || {
                 let mut tile = json!({"id": key, "name": name, "game": true});
-                if let Some((art, edge)) = steam::picture(&folder, id).and_then(|p| std::fs::read(p).ok()).and_then(|d| banner(&d)) {
-                    tile["icon"] = art.into();
-                    tile["edge"] = edge.into();
-                    tile["wide"] = true.into();
+                for (path, small) in steam::pictures(&folder, id) {
+                    let Ok(meta) = path.metadata() else { continue };
+                    if meta.len() > 8 << 20 { continue; }
+                    let stamp = format!("{:?}-{}-{:?}", path, meta.len(), meta.modified().ok());
+                    if let Some(old) = known.get(&key).filter(|t| t["source"] == stamp && t["name"] == name && t["icon"].is_string()) {
+                        return old.clone();
+                    }
+                    let Ok(bytes) = std::fs::read(path) else { continue };
+                    if small {
+                        if let Ok(img) = image::load_from_memory(&bytes) {
+                            if let Some(icon) = png(&img.thumbnail(128,128),ImageFormat::Png) {
+                                tile["icon"] = icon.into();
+                                tile["source"] = stamp.into();
+                                break;
+                            }
+                        }
+                    } else if let Some((art, edge)) = banner(&bytes) {
+                        tile["icon"] = art.into();
+                        tile["edge"] = edge.into();
+                        tile["wide"] = true.into();
+                        tile["source"] = stamp.into();
+                        break;
+                    }
                 }
                 tile
             });
