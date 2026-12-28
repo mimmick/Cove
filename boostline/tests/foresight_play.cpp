@@ -1,0 +1,108 @@
+// Lets the bots play each other and writes down what src/foresight.cpp sees of each moment, then who scored next and when.
+// tests/train_foresight.py learns from it. In order: a seed, the number of matches and the file to write.
+#include "../src/foresight.h"
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+using namespace field;
+int main(int, char** v) {
+    physics::init();
+    const int sd = atoi(v[1]), M = atoi(v[2]);
+    FILE* f = fopen(v[3], "wb");
+    uint32_t rng = sd * 7919 + 1;
+    auto rnd = [&] {
+        rng = rng * 1664525 + 1013904223;
+        return (rng >> 16) / 65536.f;
+    };
+    constexpr int NI = foresight::INPUTS;
+    struct Rec {
+        float in[2][NI];
+        float t;
+        int own;
+        int kind;
+    };
+    for (int m = 0; m < M; m++) {
+        const int n = 1 + (sd + m) % 3;
+        uint8_t body[10];
+        for (int i = 0; i < 10; i++)
+            body[i] = (i * 5 + m * 3 + sd) % 16;
+        physics::newMatch(n, n, body, .5f, 0);
+        const float lv[2] = {1.f + 3 * rnd(), 1.f + 3 * rnd()};
+        Snapshot s;
+        TickEvents ev;
+        CarInput in[MAX_CARS] = {};
+        Bot b[MAX_CARS];
+        for (int i = 0; i < 2 * n; i++)
+            b[i].rng = 77 * (i + 1) + 1000 * sd + 91 * m;
+        BallPath p;
+        physics::read(s);
+        std::vector<Rec> hold;
+        int lt = 0;
+        for (int t = 0; t < 120 * 300; t++) {
+            const bool hit = ev.lastTouch >= 0 && ev.ballHit > 150 && t - lt > 20;
+            if (t % 4 == 0 || (ev.lastTouch >= 0 && ev.ballHit > 100)) {
+                predictBall(s, p);
+                timeCars(s, p, 2.5f);
+                sharePlans(s, p, b);
+                for (int i = 0; i < 2 * n; i++)
+                    b[i].think(s, p, i, lv[i >= n], b);
+            }
+            if (hit || t % 48 == 0) {
+                if (hit) {
+                    lt = t;
+                    // now and then the ball goes somewhere else, so that it learns about more than what the bots do
+                    if (rnd() < .35f) {
+                        const float a = (rnd() - .5f) * 1.6f, z = (rnd() - .5f) * 900;
+                        V3 w = s.ballVel;
+                        s.ballVel = V3(w.x * cosf(a) - w.y * sinf(a), w.x * sinf(a) + w.y * cosf(a), w.z + z);
+                        physics::turnBall(s.ballVel);
+                        predictBall(s, p);
+                        timeCars(s, p, 2.5f);
+                    } else {
+                        predictBall(s, p);
+                        timeCars(s, p, 2.5f);
+                    }
+                }
+                if (s.holder < 0 && len(flat(s.ballPos)) > 5) {
+                    Rec r;
+                    for (int k : {0, 1})
+                        foresight::look(s, p, k, r.in[k]);
+                    r.t = t;
+                    r.own = -1;
+                    r.kind = hit;
+                    hold.push_back(r);
+                }
+            }
+            for (int i = 0; i < 2 * n; i++) {
+                b[i].act(s, i);
+                in[i] = b[i].out;
+            }
+            physics::tick(in, s, ev);
+            for (int i = 0; i < 2 * n; i++)
+                if (ev.reset >> i & 1)
+                    b[i].fresh(s, i);
+            if (ev.lastTouch >= 0)
+                b[ev.lastTouch].finish(s, ev, lv[ev.lastTouch >= n]);
+            if (ev.goalFor >= 0) {
+                for (Rec& r : hold) {
+                    r.own = ev.goalFor;
+                    r.t = (t - r.t) / 120;
+                    fwrite(&r, sizeof r, 1, f);
+                }
+                hold.clear();
+                physics::kickoff();
+                physics::read(s);
+                for (int i = 0; i < 2 * n; i++)
+                    b[i].dodge = b[i].air = 0;
+            }
+        }
+        // the rest of a match without a goal: only what is long over counts, as nobody scoring
+        for (Rec& r : hold)
+            if ((120 * 300 - r.t) / 120 > 12) {
+                r.t = 99;
+                r.own = 0;
+                fwrite(&r, sizeof r, 1, f);
+            }
+    }
+    fclose(f);
+}
