@@ -63,7 +63,7 @@ fn main() {
         ("<title>Cove TV</title>", "<title>Cove</title><script src=\"bridge.js\"></script>"),
         ("<style id=\"sharedStyles\">", "<link rel=\"stylesheet\" href=\"windows.css\"><style id=\"sharedStyles\">"),
         ("\nrefresh()\n</script>", "\n</script><script src=\"windows.js\"></script>"),
-        ("'No launchable apps found.'", "Cove.appsRevision()?'No launchable apps found.':'Looking for your apps…'"),
+        ("'No launchable apps found.'", "Cove.appsRevision()?'Home is empty. Open All Apps and hold OK to add an app.':'Looking for your apps…'"),
         ("if(tab===0)myList.resumeTile(items);", "items=libraryTiles.visible(items,tab);if(tab===0)myList.resumeTile(items);"),
         ("['Move on Home',()=>{tab=0;pos=order.indexOf(id);move=id;backup=order.slice()}]", "...libraryTiles.choices(a)"),
         ("order.splice(next,0,order.splice(pos,1)[0])", "libraryTiles.reorder(next)"),

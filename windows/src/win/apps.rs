@@ -133,7 +133,8 @@ unsafe fn store_game(item: &IShellItem, app: &str) -> bool {
     if crate::stores::game_path(app) { return true; }
     let Ok(detail) = item.cast::<IShellItem2>() else { return false };
     let property = |name: &str| {
-        let key = PropertiesSystem::PSGetPropertyKeyFromName(&HSTRING::from(name)).ok()?;
+        let mut key = Default::default();
+        PropertiesSystem::PSGetPropertyKeyFromName(&HSTRING::from(name), &mut key).ok()?;
         Some(webview2_com::take_pwstr(detail.GetString(&key).ok()?))
     };
     if app.contains('!') {
