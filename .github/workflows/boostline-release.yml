@@ -1,0 +1,165 @@
+name: Boostline paired release
+# Only this deliberately named release branch may publish. Normal AI/Windows
+# development builds do not create a release or access signing credentials.
+on:
+  push:
+    branches: [boostline-release-v1.25.0]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: boostline-release-v1.25.0
+  cancel-in-progress: false
+jobs:
+  native-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q clang libegl-dev libgles-dev libgl1-mesa-dri
+      - name: Physics, mechanics, game and networking
+        run: boostline/tests/run.sh
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64 nsis imagemagick libegl-dev libgles-dev
+      - run: windows-games/build.sh boostline
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boostline-windows
+          path: windows-games/build/out
+          if-no-files-found: error
+  windows-qa:
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: boostline-windows
+          path: out
+      - name: Install, exercise 5v5 Legend, package and uninstall
+        shell: powershell
+        run: windows-games/try.ps1 -Game Boostline
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boostline-windows-qa
+          path: test
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      signed: ${{ steps.package.outputs.signed }}
+      source: ${{ steps.package.outputs.source }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android native tools
+        run: sdkmanager "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35"
+      - name: Build and verify both TV ABIs
+        id: package
+        shell: bash
+        env:
+          BOOSTLINE_KEYSTORE_B64: ${{ secrets.BOOSTLINE_KEYSTORE_B64 }}
+          KEY_PASS: ${{ secrets.BOOSTLINE_KEY_PASS }}
+          EXPECT_CERT: f7dd0ae341fbd3bc7b34871061f0b665866dd15b856e8f4d59070837dba14eac
+        run: |
+          set -euo pipefail
+          export NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          export PLATFORM="$ANDROID_HOME/platforms/android-35"
+          signed=false
+          source="$GITHUB_SHA"
+          # Optional offline-signing handoff: the only staged files are already
+          # signed public installer bytes, never a private key or password.
+          if test -f release-staging/source.sha; then
+            source="$(cat release-staging/source.sha)"
+            [[ "$source" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$source" "$GITHUB_SHA"
+            test -z "$(git diff --name-only "$source" "$GITHUB_SHA" | grep -v '^release-staging/' || true)"
+            mkdir -p boostline/build
+            for abi in armeabi-v7a arm64-v8a; do
+              cat release-staging/"$abi".part-* > boostline/build/Boostline-1.25.0-"$abi".apk
+            done
+            (cd boostline/build && sha256sum -c ../../release-staging/SHA256SUMS.txt)
+            signed=true
+          elif [[ -n "$BOOSTLINE_KEYSTORE_B64" && -n "$KEY_PASS" ]]; then
+            umask 077
+            export KEYSTORE="$RUNNER_TEMP/boostline-release.p12"
+            trap 'rm -f "$KEYSTORE"' EXIT
+            printf %s "$BOOSTLINE_KEYSTORE_B64" | base64 -d > "$KEYSTORE"
+            boostline/build.sh
+            signed=true
+          else
+            UNSIGNED=1 boostline/build.sh
+          fi
+          for abi in armeabi-v7a arm64-v8a; do
+            apk="boostline/build/Boostline-1.25.0-$abi.apk"
+            if [[ "$signed" == false ]]; then apk="${apk%.apk}-unsigned.apk"; fi
+            unzip -tq "$apk"
+            unzip -Z1 "$apk" | grep -Fx "lib/$abi/libboostline.so"
+            "$BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
+            "$BUILD_TOOLS/aapt" dump badging "$apk" | grep -F "name='io.github.mimmick.boostline' versionCode='28' versionName='1.25.0'"
+            if [[ "$signed" == true ]]; then
+              cert=$("$BUILD_TOOLS/apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+              test "$cert" = "$EXPECT_CERT"
+            fi
+          done
+          echo "signed=$signed" >> "$GITHUB_OUTPUT"
+          echo "source=$source" >> "$GITHUB_OUTPUT"
+          mkdir -p signing-tool
+          cp "$BUILD_TOOLS/lib/apksigner.jar" signing-tool/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boostline-android
+          path: boostline/build/Boostline-1.25.0-*.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boostline-signing-tool
+          path: signing-tool/apksigner.jar
+          if-no-files-found: error
+  publish:
+    needs: [native-qa, windows-qa, android]
+    if: github.ref == 'refs/heads/boostline-release-v1.25.0' && needs.android.outputs.signed == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: boostline-android
+          path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: boostline-windows
+          path: windows
+      - name: Publish the paired, tested Boostline release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.android.outputs.source }}
+        run: |
+          set -euo pipefail
+          test ! -e release/Boostline-1.25.0-arm64-v8a-unsigned.apk
+          cp windows/Boostline-Windows-0.3.1-x64-setup.exe release/
+          (cd release && sha256sum Boostline-1.25.0-arm64-v8a.apk Boostline-1.25.0-armeabi-v7a.apk Boostline-Windows-0.3.1-x64-setup.exe > SHA256SUMS.txt)
+          gh release create game-v1.25.0 release/Boostline-1.25.0-arm64-v8a.apk release/Boostline-1.25.0-armeabi-v7a.apk release/Boostline-Windows-0.3.1-x64-setup.exe release/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --title "Boostline 1.25.0" --latest=false --notes-file boostline/docs/release-1.25.0.md
