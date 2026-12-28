@@ -236,7 +236,6 @@ int Game::update(int64_t now) {
 }
 
 constexpr float STEER_BUILDS = .55f;  // seconds until a direction that is held steers as sharply as it can
-constexpr float CALM = .7f;           // how much of the front wheels' turn a player gets while not drifting
 
 // Turns what is held down into driving. A TV remote has only keys, and many send one at a time, so
 // with one the car accelerates by itself, holds its lane when nothing is pressed, and starts a drift when
@@ -297,7 +296,7 @@ void Game::control(int p, KartInput& c) {
     }
     c.steer = me.steer;
     // On the ground, and not drifting or starting to. All of it is there at walking pace, to turn round with
-    if (k.onGround && !k.drift && !c.hop) c.steer *= lerpf(1, CALM, clampf(len(k.vel) / 700, 0, 1));
+    if (k.onGround && !k.drift && !c.hop) c.steer *= calm(len(k.vel));
 
     const int way = stick > .5f ? 1 : stick < -.5f ? -1 : 0;
     me.heldFor = way && way == me.way ? me.heldFor + realDt : 0;

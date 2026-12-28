@@ -57,6 +57,7 @@ constexpr int FULL_DATA = 16;  // modules a car can carry. A hit knocks out half
 // The arcs a drift can hold, as 1 / radius: with the stick pulled against it, let go, and pushed into it
 constexpr float DRIFT_WIDE = 1 / 12000.f, DRIFT_MID = 1 / 3650.f, DRIFT_TIGHT = 1 / 1660.f;
 constexpr float STEER = .845f;  // how much of the front wheels' lock a full stick uses
+inline float calm(float speed) { return lerpf(1, .7f, clampf(speed / 700, 0, 1)); }  // how much of that a driver gets while not drifting, player or bot
 inline float driftArc(float stick) { return stick < 0 ? lerpf(DRIFT_MID, DRIFT_WIDE, -stick) : lerpf(DRIFT_MID, DRIFT_TIGHT, stick); }
 // The tyres let go as a drift begins and bite again while it is held: it starts loose and wide, and tightens
 // over about two seconds, though never all the way. t: how long it has been held

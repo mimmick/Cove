@@ -17,7 +17,7 @@ const ItemInfo ITEMS[IT_COUNT] = {
 namespace {
 constexpr float CAR = 95;
 const float& DT = TICK_DT;
-constexpr float EVEN[3] = {.888f, 1.01f, 1.085f};  // how fast bots are, by difficulty
+constexpr float EVEN[3] = {.82f, .94f, .995f};  // how fast bots are, by difficulty
 struct Odds { ItemKind kind; uint8_t count, at[5]; };  // for the first, then the next quarter, the middle, the back and the very last. Most of all it is speed
 constexpr Odds ODDS[] = {{IT_DISC, 1, {72, 60, 39, 15, 0}},
                          {IT_DISC, 3, {9, 36, 42, 24, 6}},
