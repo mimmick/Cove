@@ -73,6 +73,7 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           log-accepted-android-sdk-licenses: false
+          packages: platform-tools
       - name: Install Android native tools
         run: sdkmanager "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35"
       - name: Build and verify both TV ABIs

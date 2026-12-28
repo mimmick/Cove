@@ -709,7 +709,7 @@ static void pinball() {
     {   // The faster and higher it is, the less of that it gets, but for a defender
         float turned[3];
         for (int k = 0; k < 3; k++) {
-            Bot b; b.role = FIRST; b.intent = {0, Y, 330}; b.guard = k == 2;
+            Bot b; b.role = FIRST; b.intent = {0, Y, 330}; b.guard = k == 2; b.style2 = 100; // isolate the assist envelope from tactical shot selection
             TickEvents hit; hit.ballHit = 900; hit.lastTouch = 0;
             Snapshot now = s; now.holder = -1; now.ballPos = {0, -2000, 300}; now.ballVel = V3(.6f, .8f, .1f) * 1900;
             now.cars[0].vel = {0, k ? 2200.f : 0.f, 0}; now.cars[0].pos = {0, 0, k ? 1300.f : 17.f};
