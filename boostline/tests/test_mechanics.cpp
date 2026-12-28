@@ -731,6 +731,21 @@ static void pinball() {
         }
         CHECK(most[3] > 21 && most[3] < 23.1f && most[2] < 20.1f && most[1] < 12.1f && most[0] < 5.1f, "a pass to a player turns by at most %.1f, %.1f, %.1f and %.1f degrees", most[0], most[1], most[2], most[3]);
     }
+    {   // Support contacts can choose a useful direction, but cannot add energy or exceed the original assist envelope.
+        float maxTurn=0, maxSpeedError=0;
+        for(int k=0;k<24;k++){
+            Bot b; b.role=SECOND; b.profile=31; b.touchPlan=5; b.guard=true; b.style2=0;
+            Snapshot now=s; now.holder=-1; now.ballPos={200,-1800,220};
+            now.ballVel=V3(sinf(k*.26f),cosf(k*.26f),.15f)*1800;
+            TickEvents hit;hit.ballHit=900;hit.lastTouch=0;
+            const V3 was=now.ballVel;
+            for(int t=0;t<5;t++) b.finish(now,hit,4);
+            maxTurn=fmaxf(maxTurn,acosf(clampf(dot(norm(was),norm(now.ballVel)),-1,1))*180/PI);
+            maxSpeedError=fmaxf(maxSpeedError,fabsf(len(was)-len(now.ballVel)));
+        }
+        CHECK(maxTurn<=35.1f && maxSpeedError<1 && maxTurn>1.f,
+              "support touch choices respect the existing 35-degree envelope (%.2f degrees, %.3f speed error)",maxTurn,maxSpeedError);
+    }
     {   // A bot flips within a tenth of a second of a flip reset
         physics::newMatch(1, 1, body, .5f); testSetCar(1, {-3000, 5000, 17}, {}, 0, 0, 0); in[0] = in[1] = CarInput();
         put({0, 0, 1200}, {0, 300, 0}); testSpent(); physics::placeBall({0, 0, 1050}, {0, 300, 60});

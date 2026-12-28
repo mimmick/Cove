@@ -92,6 +92,7 @@ struct Bot {
     // Compact tactical plan, updated at a bounded rate rather than searching on every physics tick.
     uint8_t learned = 0;        // 0 original, 1 general self-play, 2 large mixed-team self-play
     uint8_t squadPlan = 0;    // optional large-team tactical refinements
+    uint8_t touchPlan = 0;    // bounded contact-direction refinements
     uint8_t profile = 255;          // 255 = production; other profiles used only by the self-play league
     uint8_t planTicks = 0;
     int8_t receiver = -1;         // committed ball already in flight to a teammate

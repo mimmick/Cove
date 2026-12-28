@@ -64,6 +64,12 @@ Support lanes and boost routing account for teammates, with stronger spacing
 constraints in four- and five-car teams. A human already holding the keeper
 position can fill that role without requiring an explicit command.
 
+The highest-capacity teams additionally screen contact directions within the existing
+arcade assist envelope, including useful secondary-player touches. They select
+clear shooting lanes, early reachable contacts and emergency help for a keeper
+who cannot intercept the ball in time. They do not receive faster balls or
+stronger physical inputs than the existing difficulty allows.
+
 The two additional tiny int8 value evaluators were trained from actual self-play
 records, including a separate set focused on mixed 4v4 and 5v5 teams. The offline
 league supports old/new opponents, heterogeneous teammates, and independent
@@ -77,6 +83,7 @@ tests/bot_league.sh                         # builds real-physics league
 build/botlab/league 5 300 12300 150 255 -1 4 4 0
 # size, seconds, seed, mirrored pairs, candidate, opponent, levels, mix (0/1/2)
 # -1 is frozen 1.24.0 baseline; 255 is production; profile+32/+64 selects learned weights
+# 815 is the validated large-team contact-search/rotation policy (4v4 or 5v5).
 python tests/evolve_bots.py --size 5 --incumbent 255 \
   --candidates 19 31 51 63 94 95 --rounds 3 --pairs 50 --mix 1
 ```
@@ -89,7 +96,8 @@ Generation selection requires a candidate to beat the incumbent and checks it
 against the frozen baseline. Keep holdout seeds separate from tuning. Run at
 least 150 mirrored pairs (300 matches) for each team size before a release.
 See [bot training and validation results](docs/bot-training-results.md) for the
-current candidate, remaining gaps, and full benchmark summary.
+initial candidate and its benchmark summary. See also [large-team competitive
+validation](docs/bot-competitive-results.md) for full-length follow-up matches.
 
 ## How a frame works
 

@@ -1,7 +1,7 @@
 # Bot AI training candidate — December 28, 2026
 
 Base: Boostline 1.24.0 (e55ec1c4ed66713f45904014a62216cfde5cf204).
-This is a development candidate, not a signed Android/Windows release.
+This records the initial development candidate, before the full-length large-team competitive follow-up. See [large-team validation](bot-competitive-results.md) for the updated policy and results.
 
 ## Training
 - Compared 32 tactical profiles and two additional learned value evaluators in real Boostline physics, with mirrored starts and seeds.
@@ -10,7 +10,7 @@ This is a development candidate, not a signed Android/Windows release.
 - Rejected a permanent keeper and an overly restrictive sweeper: they lost too much offensive pressure. Soft defensive box reservation, emergency help and dynamic support separation retain normal field rotation.
 - Final production profiles (1v1 through 5v5): 25+general net, 22, 19, 31, 19. The ground pace cap applies only to sub-Legend bots, changing controls rather than physics.
 
-## Legend vs frozen 1.24.0
+## Initial candidate: Legend vs frozen 1.24.0
 Mirrored independent seeds. The 1v1/2v2 full-length series used the frozen earlier binary (no later top-tier behavior changes for these sizes); 3v3–5v5 used the final top-tier logic before lower-tier pace calibration, which does not affect Legend. W/D/L is new bot vs original. The 1v1/2v2 series has 300 five-minute games per size; the 3v3–5v5 series has 150 two-minute games per size. Do not compare raw goal totals between sizes at different durations.
 
 | Mode | W/D/L | Goals new : old | Completed passes | Team pinches | Planned bumper contacts |

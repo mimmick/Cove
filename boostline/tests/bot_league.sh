@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Compile the frozen revision and current bots into one real-physics, renderer-free executable.
 # Usage: tests/bot_league.sh [size seconds first_seed pairs profile_a profile_b level_a level_b [mix]]
-# -1 is the original; 0..31 are candidate profiles; add 32 for general learned weights, 64 for mixed-team learned weights; 255 is the current production selection.
+# -1 is the original; 0..31 are candidate profiles; add 32 for general learned weights, 64 for mixed-team learned weights; 255 is reserved for the current production selection.
+# 96..191, 200..711 (except 255): tactical masks; 800..839: contact/portfolio experiments.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 O=build/botlab

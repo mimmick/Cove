@@ -89,10 +89,20 @@ static void match(int n, int seconds, int seed, int orientation, int a, int b, f
                 bots[i].squadPlan=uint8_t((selected-96)%32);
                 bots[i].learned=selected>=128&&selected<160?2:0;
             }
-            if(selected>=200&&selected<712){
+            if(selected>=200&&selected<712&&selected!=255){
                 bots[i].profile=n==4?31:19;
                 bots[i].squadPlan=uint8_t((selected-200)%256);
                 bots[i].learned=selected>=456?2:0;
+            }
+            if(selected>=800&&selected<840) {
+                bots[i].profile=n==4?31:19;
+                bots[i].touchPlan=uint8_t((selected-800)%8);
+                bots[i].squadPlan=selected>=808&&selected<816?240:selected>=816&&selected<824?50:0;
+                if(selected>=824&&selected<832) bots[i].learned=2;
+                if(selected>=832) { // heterogeneous teams, explicit profile slots
+                    constexpr uint8_t pool[]={31,19,22,7,20};
+                    bots[i].profile=pool[i%n];
+                }
             }
             bots[i].human=mix&&carPolicy[i]<0;
             old[i].human=mix&&carPolicy[i]!=-1;

@@ -599,8 +599,12 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         int count=0;for(int i=0;i<s.numCars;i++) count+=s.cars[i].team==c.team;
         // Selected by mirrored self-play tournaments; the solo game rewards different habits from 5v5.
         constexpr uint8_t winning[5]={25,22,19,31,19};
-        profile=winning[std::clamp(count-1,0,4)];
+        const int mode=std::clamp(count-1,0,4);
+        profile=winning[mode];
         learned=count==1;
+        // Re-elected separately in the full-length 4v4/5v5 league. The additional
+        // touch choices share the same arcade-assist envelope; no physics changes.
+        if(mode>=3) { squadPlan=240; touchPlan=7; }
     }
     const Tactics& tune = policy(profile);
     const float ability = mastery(level);
@@ -1765,7 +1769,7 @@ float Bot::ease(const CarView& c) const {
     return guard ? 1 : fmaxf(1 - .45f * len(c.vel) / 2300 - .45f * c.pos.z / 1800, .15f);
 }
 void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
-    if (ev.ballHit < 60 || ev.hit == HIT_TEAM || ev.bumper >= 0 || ev.flung >= 0 || s.holder >= 0 || (air && flight == F_PINCH) || role != FIRST) return;
+    if (ev.ballHit < 60 || ev.hit == HIT_TEAM || ev.bumper >= 0 || ev.flung >= 0 || s.holder >= 0 || (air && flight == F_PINCH) || (role != FIRST && !(touchPlan&4))) return;
     if (!rest) {  // by how many degrees it can still correct its shot. More than anything else, this is what sets the levels apart
         static constexpr float BEND[BOT_SKILLS] = {2.5f, 6, 13, 23, 35};
         const float most = between(BEND, level);
@@ -1793,7 +1797,7 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
     };
     V3 best = v;
     float turn = 0;
-    const bool meant = sent(intent, best, turn);
+    const bool meant = role==FIRST && sent(intent, best, turn);
     // Then it looks ahead: what would become of the ball if it went for a corner of the goal, a team-mate or an open side instead?
     static constexpr float AHEAD[BOT_SKILLS] = {0, 32, 58, 83, 100};
     if (fresh && bend > 1 && style2 < between(AHEAD, level) && (profile>=5 || !(meant && (pass>=0 || viaBumper)))) {
@@ -1820,10 +1824,38 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
             // Direct scoring threat, territory and first access all matter. Especially avoid gifts in our own half.
             const float threat=theirGoal>0 ? .58f*clampf(.55f+(theirs-path.goalTime)*.55f,.15f,1.3f) :
                 theirGoal<0 ? -.80f*clampf(.55f+(ours-path.goalTime)*.55f,.2f,1.3f) : 0;
+            if(touchPlan&2) {
+                // Prioritize a real open shot and the race to the next touch. Do not
+                // reward territory if the other team reaches the ball first.
+                const float end=clampf(p.y*side/Y,-1,1);
+                const float open=path.goal==1-team?clampf((theirs-path.goalTime)*1.4f+.25f,0,1):0;
+                const float danger=path.goal==team?clampf((ours-path.goalTime)*1.4f+.4f,.15f,1):0;
+                return .36f*neural+.61f*possession+.12f*progress+.12f*end+1.05f*open-1.35f*danger;
+            }
             if(squadPlan&16) return .72f*neural+.36f*possession+.16f*progress+1.15f*threat;
             return .56f*neural+.28f*possession+.23f*progress+threat;
         };
         float most = worth(best) + (!meant ? 0 : pass >= 0 && toPlayer ? .12f : profile>=5 && pass>=0 ? .10f : profile>=5 && viaBumper ? .08f : .021f);  // a reason to change its mind
+        if(touchPlan&1) {
+            // Sometimes the physical hit is already better than the planned
+            // correction. Consider leaving it alone, and search the *same*
+            // angular budget available to the normal arcade assist.
+            if(const float q=worth(v);q>most){most=q;best=v;turn=0;}
+            const V3 h=norm(flat(now)), tangent(-h.y,h.x,0);
+            if(len(h)>.1f) {
+                const V3 pitch=norm(V3(0,0,1)-now*now.z);
+                for(float f:{-.98f,-.5f,.5f,.98f}) {
+                    const float a=bend*DEG*f;
+                    const V3 w=(now*cosf(a)+tangent*sinf(a))*speed;
+                    if(const float q=worth(w);q>most){most=q;best=w;turn=fabsf(a)/DEG;}
+                }
+                for(float f:{-.8f,.8f}) {
+                    const float a=bend*DEG*f;
+                    const V3 w=(now*cosf(a)+pitch*sinf(a))*speed;
+                    if(const float q=worth(w);q>most){most=q;best=w;turn=fabsf(a)/DEG;}
+                }
+            }
+        }
         auto consider = [&](V3 to) {
             V3 w;
             float t;
