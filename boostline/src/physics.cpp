@@ -47,6 +47,7 @@ int keeperOf[2] = {-1, -1};              // the goalkeeper of each team
 struct Hold { int by = -1, rest = 0, safe = 0, team = 0; float left = 0, flip = 9; V3 at, way, arm; } hold;  // the ball in a goalkeeper's hands: where it sits on the car, the way it is held out in the air, and where it is now, from the car
 bool spare[MAX_CARS];                    // a goalkeeper's second flip in the air
 float grow[MAX_CARS] = {1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
+bool copy = false;                       // see physics::replica
 float boomerBack[arcade::BOOMERS];        // seconds until each one is there again
 uint8_t targetsHit[2];
 int lastBy = -1, bumperRest = 0, targetRest = 0;  // the rests are ticks
@@ -453,7 +454,9 @@ void keepers() {
     }
 }
 // Whether the holder and the ball can touch. In its hands, and for a moment after, they do not
+bool parted[MAX_CARS];
 void apart(int i, bool on) {
+    parted[i] = on;
     auto &c = cars[i]->_rigidBody, &b = arena->ball->_rigidBody;
     c.setIgnoreCollisionCheck(&b, on);
     b.setIgnoreCollisionCheck(&c, on);
@@ -1152,7 +1155,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
     }
     demoMask = boomMask = 0;
     memset(demoBy, -1, sizeof demoBy);
-    dangerBall(ev);
+    if (!copy) dangerBall(ev);
     for (int i = 0; i < numCars; i++) wheels[i].begin(i);
     arena->Step(1);
     for (int i = 0; i < numCars; i++) if (kept[i] >= 0) boostBefore[i] = cars[i]->_internalState.boost = kept[i];
@@ -1229,7 +1232,7 @@ void physics::tick(const CarInput* in, Snapshot& o, TickEvents& ev) {
         else onWheels[i] = false;
     }
     if (touched) ev.ballHit = dv; else if (dv > 120 && !held && ev.flung < 0) ev.ballBounce = dv;
-    lightWalls(o, ev);
+    if (!copy) lightWalls(o, ev);
     if (!wallsOff) pinballParts(o, ev);
     readPowers(o);
     ev.demoed = demoMask;
@@ -1245,6 +1248,155 @@ CarShape physics::shape(int body) {
 }
 V3 physics::padPos(int i) { return v(arena->GetBoostPads()[i]->config.pos); }
 bool physics::padBig(int i) { return arena->GetBoostPads()[i]->config.isBig; }
+
+// ---- Between devices ----------------------------------------------------------
+namespace {
+struct Moment {
+    struct Own {
+        rs::CarState state;
+        rs::CarControls controls;
+        bool boomer, noPickup;
+    } car[MAX_CARS];
+    rs::BallState ball;
+    bool stuck;
+    struct { bool on; float wait; uint32_t by; } pad[NUM_PADS];
+    uint64_t tick;
+};
+// Everything in this file that changes while a match runs, apart from the light walls
+template <class F> void each(F f) {
+    f(demoMask); f(boomMask); f(demoBy); f(wasJumping); f(wasDemoed); f(wasGrounded); f(onWheels); f(lastHitTick); f(sinceDodge); f(wasFlipped); f(wasDoubled); f(slideTime); f(safe);
+    f(magnet); f(power); f(dangerBy); f(dangerLain); f(danger); f(keeperOf); f(hold); f(spare); f(grow); f(boomerBack); f(targetsHit); f(lastBy); f(bumperRest); f(targetRest); f(bumpers);
+    f(pinch); f(squeeze); f(roofTime);
+}
+void reshape(int i) {  // makes the hitbox as large as grow says
+    rs::Car& c = *cars[i];
+    c._childHitboxShape = btBoxShape(c.config.hitboxSize * UU_TO_BT * (.5f * grow[i]));
+    btTransform t;
+    t.setIdentity();
+    const V3 off = boxOff(i) * UU_TO_BT;
+    t.setOrigin(btVector3(off.x, off.y, off.z));
+    c._compoundShape.updateChildTransform(0, t);
+}
+void hands() {  // only the ball in a goalkeeper's hands, or just out of them, passes through a car
+    for (int i = 0; i < numCars; i++) {
+        const bool on = i == hold.by || (hold.by < 0 && hold.rest > TICK_HZ * 2 / 3 && parted[i]);
+        if (parted[i] != on) apart(i, on);
+    }
+}
+// A turn in four numbers of two bytes
+void turnIo(lan::Wire& w, rs::RotMat& m) {
+    float q[4] = {};
+    if (!w.in) {
+        btQuaternion t;
+        btMatrix3x3(m).getRotation(t);
+        q[0] = t.x(); q[1] = t.y(); q[2] = t.z(); q[3] = t.w();
+    }
+    for (float& x : q) w.part<int16_t>(x, 32767);
+    if (!w.in) return;
+    btQuaternion t(q[0], q[1], q[2], q[3]);
+    if (t.length2() < .5f) t = btQuaternion::getIdentity();
+    m = btMatrix3x3(t.normalized());
+}
+void placeIo(lan::Wire& w, rs::Vec& p) {
+    w(p.x); w(p.y); w(p.z);
+    if (w.in) { p.x = clampf(p.x, -5500, 5500); p.y = clampf(p.y, -9000, 9000); p.z = clampf(p.z, -200, 3000); }
+}
+void moveIo(lan::Wire& w, rs::Vec& p, float k) { w.part<int16_t>(p.x, k); w.part<int16_t>(p.y, k); w.part<int16_t>(p.z, k); }
+void v3Io(lan::Wire& w, V3& p, float k) { w.part<int16_t>(p.x, k); w.part<int16_t>(p.y, k); w.part<int16_t>(p.z, k); }
+template <class... B> void bits(lan::Wire& w, B&... b) {
+    static_assert(sizeof...(b) <= 16);
+    uint16_t all = 0;
+    int k = 0;
+    if (!w.in) ((all |= uint16_t(b ? 1 << k : 0), k++), ...);
+    w(all);
+    k = 0;
+    if (w.in) ((b = all >> k++ & 1), ...);
+}
+void carNo(lan::Wire& w, int& i) { int8_t n = int8_t(i); w(n); i = n >= 0 && n < numCars ? n : -1; }
+}  // namespace
+
+void physics::dodgeDeadzone(int car, float dz) { cars[car]->config.dodgeDeadzone = clampf(dz, .05f, 1); }
+void physics::replica(bool on) { copy = on; }
+size_t physics::momentSize() {
+    size_t n = sizeof(Moment);
+    each([&](auto& x) { n += sizeof x; });
+    return (n + alignof(Moment) - 1) / alignof(Moment) * alignof(Moment);  // so that many of them fit behind one another
+}
+void physics::save(void* to) {
+    Moment& m = *static_cast<Moment*>(to);
+    for (int i = 0; i < numCars; i++) m.car[i] = {cars[i]->GetState(), cars[i]->controls, cars[i]->boomer, cars[i]->noPickup};
+    m.ball = arena->ball->GetState();
+    m.stuck = arena->ball->_groundStickApplied;
+    const auto& pads = arena->GetBoostPads();
+    for (int i = 0; i < NUM_PADS; i++) m.pad[i] = {pads[i]->_internalState.isActive, pads[i]->_internalState.cooldown, pads[i]->_internalState.prevLockedCarID};
+    m.tick = arena->tickCount;
+    char* p = static_cast<char*>(to) + sizeof(Moment);
+    each([&](auto& x) { memcpy(p, static_cast<const void*>(&x), sizeof x); p += sizeof x; });
+}
+void physics::load(const void* from) {
+    const Moment& m = *static_cast<const Moment*>(from);
+    float size[MAX_CARS];
+    memcpy(size, grow, sizeof size);
+    const char* p = static_cast<const char*>(from) + sizeof(Moment);
+    each([&](auto& x) { memcpy(static_cast<void*>(&x), p, sizeof x); p += sizeof x; });
+    for (int i = 0; i < numCars; i++) {
+        cars[i]->SetState(m.car[i].state);
+        cars[i]->controls = m.car[i].controls;
+        cars[i]->boomer = m.car[i].boomer;
+        cars[i]->noPickup = m.car[i].noPickup;
+        if (size[i] != grow[i]) reshape(i);
+    }
+    arena->ball->SetState(m.ball);
+    arena->ball->_groundStickApplied = m.stuck;
+    const auto& pads = arena->GetBoostPads();
+    for (int i = 0; i < NUM_PADS; i++) { auto& s = pads[i]->_internalState; s.isActive = m.pad[i].on; s.cooldown = m.pad[i].wait; s.prevLockedCarID = m.pad[i].by; }
+    arena->tickCount = m.tick;
+    hands();
+}
+
+void physics::wire(lan::Wire& w) {
+    bool floats = wallsOff;
+    bits(w, floats);
+    if (w.in) gravity(!floats);
+    // The ball, and what becomes of it
+    rs::BallState b = arena->ball->GetState();
+    placeIo(w, b.pos); moveIo(w, b.vel, 5); moveIo(w, b.angVel, 4000); turnIo(w, b.rotMat);
+    if (w.in) arena->ball->SetState(b);
+    carNo(w, hold.by); carNo(w, dangerBy); carNo(w, keeperOf[0]); carNo(w, keeperOf[1]); carNo(w, lastBy);
+    if (hold.by >= 0) { w.part<uint16_t>(hold.left, 1000); v3Io(w, hold.at, 50); v3Io(w, hold.arm, 50); v3Io(w, hold.way, 30000); if (w.in) hold.team = hold.by >= blueCars; }
+    w.part<uint16_t>(danger, 1000);
+    if (w.in && dangerBy < 0) danger = 0;
+    w(targetsHit[0]); w(targetsHit[1]);
+    for (float& t : boomerBack) w.part<uint8_t>(t, 10);
+    for (float& t : bumpers.rest) w.part<uint8_t>(t, 16);
+    for (uint8_t& a : bumpers.aim) { w(a); if (a >= arcade::TARGETS) a = 1; }
+    uint64_t on = 0;
+    const auto& pads = arena->GetBoostPads();
+    for (int i = 0; i < NUM_PADS; i++) on |= uint64_t(pads[i]->_internalState.isActive) << i;
+    w(on);
+    if (w.in) for (int i = 0; i < NUM_PADS; i++) {  // a pad comes back when the host says so
+        auto& s = pads[i]->_internalState;
+        s.isActive = on >> i & 1;
+        s.cooldown = s.isActive ? 0 : fmaxf(s.cooldown, 1);
+    }
+    for (int i = 0; i < numCars; i++) {
+        rs::Car& c = *cars[i];
+        rs::CarState s = c.GetState();
+        Power& p = power[i];
+        placeIo(w, s.pos); moveIo(w, s.vel, 10); moveIo(w, s.angVel, 4000); turnIo(w, s.rotMat);
+        bits(w, s.isOnGround, s.hasJumped, s.hasDoubleJumped, s.hasFlipped, s.isFlipping, s.isJumping, s.isBoosting, s.isSupersonic, s.isAutoFlipping, s.isDemoed, s.lastControls.jump, p.aura, p.overload, spare[i], c.noPickup, onWheels[i]);
+        w.part<uint16_t>(s.boost, 300);
+        for (float* t : {&s.jumpTime, &s.flipTime, &s.airTimeSinceJump, &s.boostingTime, &s.supersonicTime, &s.demoRespawnTimer, &p.boomer, &p.reboot}) w.part<uint16_t>(*t, 2000);
+        w.part<uint8_t>(s.handbrakeVal, 255);
+        w.part<int16_t>(s.flipRelTorque.x, 10000); w.part<int16_t>(s.flipRelTorque.y, 10000);
+        if (!w.in) continue;
+        if (s.isDemoed) s.demoRespawnTimer = fmaxf(s.demoRespawnTimer, .5f);  // only the host knows where it comes back
+        c.SetState(s);
+        c.boomer = p.boomer > 0;
+        wasDemoed[i] = s.isDemoed;
+    }
+    if (w.in) hands();
+}
 #ifdef BOOSTLINE_TEST
 void testPower(int i, bool aura, bool overload, float boomer, float reboot) { power[i].aura = aura; power[i].overload = overload; power[i].boomer = boomer; power[i].reboot = reboot; }
 void testDanger(int by) { dangerBy = by; danger = arcade::DANGER_TIME; }
