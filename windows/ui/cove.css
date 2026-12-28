@@ -1,0 +1,14 @@
+:root{
+ --cove-base:#260345;
+ --cove-panel:#401760;
+ --cove-hover:#582776;
+ --cove-line:#ffffff52;
+ --cove-font:"Segoe UI",Arial,sans-serif;
+ --cove-radius:clamp(4px,.45vw,9px);
+ --cove-focus:#fff;
+ --cove-ink:#260345;
+}
+body header{font-family:var(--cove-font);border-bottom:1px solid var(--cove-line)}
+header .brand{font-weight:700;letter-spacing:-.06em;white-space:nowrap}
+header .brand span{font-weight:400;letter-spacing:0}
+body button:focus-visible,body #winSheet .rows .active{background:var(--cove-focus)!important;color:var(--cove-ink)!important;border-radius:var(--cove-radius)}

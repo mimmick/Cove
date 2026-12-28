@@ -716,7 +716,7 @@ pub fn main() -> Result<()> {
         return Ok(());
     }
     if !STORE { update::startup("Player"); }
-    let hwnd = window::create(&window::Look { class: window::PLAYER_CLASS, title: "Cove Player", back: 0x321e10 })?;
+    let hwnd = window::create(&window::Look { class: window::PLAYER_CLASS, title: "Cove Player", back: 0x450326 })?;
     window::maximize(hwnd);
     let folder = data("Player");
     let saved = Arc::new(Prefs::open(folder.join("settings.json")));
@@ -724,7 +724,7 @@ pub fn main() -> Result<()> {
     let env = environment(&folder.join("Browser"), 9332)?;
     // Pages without a color of their own expect white, as in every browser.
     let page = View::new(&env, hwnd, 0xffffff)?;
-    let bar = View::new(&env, hwnd, 0x101e32)?;
+    let bar = View::new(&env, hwnd, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
     let a = Rc::new(Player { window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });

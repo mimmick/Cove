@@ -58,6 +58,7 @@ fn main() {
     let font = ("Roboto,Arial,sans-serif", "\"Segoe UI\",Roboto,Arial,sans-serif");
 
     p.begin("HOME");
+    p.file("home/cove.css", "ui/cove.css");
     p.text("home/index.html", &tv("index.html"), &[
         ("<title>Cove TV</title>", "<title>Cove</title><script src=\"bridge.js\"></script>"),
         ("<style id=\"sharedStyles\">", "<link rel=\"stylesheet\" href=\"windows.css\"><style id=\"sharedStyles\">"),
@@ -95,6 +96,7 @@ fn main() {
     p.end();
 
     p.begin("PLAYER");
+    p.file("player/cove.css", "ui/cove.css");
     p.folder("player", "ui/player");
     p.folder("page", "ui/page");
     for f in ["bridge.js", "shield.js"] {
