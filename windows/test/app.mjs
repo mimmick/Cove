@@ -87,6 +87,14 @@ check('it finds the installed apps',!!tiles,tiles?tiles.length+' apps, '+tiles.f
 console.log('      '+(tiles||[]).map(t=>t[1]).join(', '));
 check('Cove Player has a tile',!!tiles?.some(t=>t[0]==='tv.cove.player'));
 await wait(6000);desktop('cove');
+check('Player starts ahead of regular apps and stays where moved',await home.evaluate(()=>{
+ const player='tv.cove.player',before=order.slice();
+ if(order.find(id=>!appIndex().get(id)?.site)!==player)return false;
+ order=order.filter(id=>id!==player).concat(player);save();refresh();
+ const kept=order.at(-1)===player;
+ order=before;save();refresh();
+ return kept;
+}));
 check('it covers the screen',await home.evaluate(()=>Math.abs(innerWidth-screen.width)<3));
 await home.evaluate(()=>{tab=6;side=false;pos=0;render()});await wait(500);desktop('cove-settings');
 await home.evaluate(()=>{tab=3;side=false;pos=0;render()});await wait(700);desktop('cove-games');

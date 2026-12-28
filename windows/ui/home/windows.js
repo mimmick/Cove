@@ -223,6 +223,25 @@ const Win=(()=>{
  openItem=()=>{const f=own[items[pos]?.id];if(f)f();else openPage()};
  return {input,gallery,saver:startSaver,leave,service,pin,source,get,getPlayer,updates,progress,startup,albums,used}
 })();
+// The shared page inserts Continue watching independently. Preserve every
+// existing saved position, including positions the user chose before upgrading.
+{
+ const refreshPage=refresh, player='tv.cove.player', flag='windows.playerPlaced.v1';
+ let placed=localStorage.getItem(flag)==='1'||(prefs.order||[]).includes(player);
+ refresh=function(){
+  refreshPage();
+  if(placed||!order.includes(player))return;
+  const map=appIndex();
+  order=order.filter(id=>id!==player);
+  let at=0;
+  while(at<order.length&&map.get(order[at])?.site)at++;
+  order.splice(at,0,player);
+  placed=true;
+  save();
+  localStorage.setItem(flag,'1');
+  render();
+ };
+}
 inputDevice('keyboard');
 refresh();
 Cove.ask('loaded');
