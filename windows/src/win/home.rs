@@ -849,7 +849,7 @@ pub fn main() -> Result<()> {
     a.layout();
     a.view.go(&format!("{OWN}index.html"));
     a.scan(true);
-    pad::start(|p, sony| later(move |a| a.pad(p, sony)));
+    pad::start("Home", |p, sony| later(move |a| a.pad(p, sony)));
     let due = a.saved.flag("update.auto", true) && now() - a.saved.number("update.checked") > 20 * 3_600_000;
     if due {
         std::thread::spawn(|| {

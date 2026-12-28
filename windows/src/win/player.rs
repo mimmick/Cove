@@ -753,7 +753,7 @@ pub fn main() -> Result<()> {
     a.bar.go("https://cove.invalid/bar.html");
     a.layout();
     pad::POINTER.store(true, Ordering::Relaxed);
-    pad::start(|p, sony| later(move |a| a.pad(p, sony)));
+    pad::start("Player", |p, sony| later(move |a| a.pad(p, sony)));
     a.shield.prepare(|| later(|a| {
         a.ready.set(true);
         a.paint();

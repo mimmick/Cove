@@ -29,6 +29,8 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 nsis
       - run: rustup target add x86_64-pc-windows-gnu
       - run: ./get-art.sh && cargo test --locked
+      - run: cargo check --locked --target x86_64-pc-windows-gnu
+      - run: cargo check --locked --target x86_64-pc-windows-gnu --features store
       - run: ./build.sh
       - uses: actions/upload-artifact@v4
         with:

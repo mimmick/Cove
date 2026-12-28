@@ -31,7 +31,7 @@ sha2 = "0.10"
 url = "2"
 
 [target.'cfg(windows)'.dependencies]
-gilrs = "0.11"
+gilrs = { version = "0.11", default-features = false, features = ["xinput"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 ureq = { version = "3", default-features = false, features = ["native-tls", "gzip"] }
 webview2-com = "0.39"

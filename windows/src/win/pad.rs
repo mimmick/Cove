@@ -50,9 +50,16 @@ pub fn click(down: bool) {
 }
 
 /// Runs on a thread of its own until the app closes. The second value says whether it is a PlayStation controller.
-pub fn start(heard: impl Fn(Press, bool) + Send + 'static) {
+pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
     std::thread::spawn(move || {
-        let Ok(mut all) = GilrsBuilder::new().build() else { return };
+        let mut all = match GilrsBuilder::new().build() {
+            Ok(all) => all,
+            Err(error) => {
+                let _ = std::fs::write(super::data(app).join("controller.log"), format!("XInput initialization failed: {error}"));
+                return;
+            }
+        };
+        let trace = std::env::var_os("COVE_PAD_TRACE").is_some();
         let (mut arrow, mut since, mut steps) = (0, Instant::now(), 0u64);
         let (mut rest_x, mut rest_y, mut wheel, mut speed) = (0f32, 0f32, 0f32, 0f32);
         let mut sony = false;
@@ -68,6 +75,14 @@ pub fn start(heard: impl Fn(Press, bool) + Send + 'static) {
             }
             front = now_front;
             if let Some(Event { id, event, .. }) = event {
+                if trace {
+                    use std::io::Write;
+                    let path = super::data(app).join("controller.log");
+                    if path.metadata().map_or(0, |m| m.len()) > 131072 { let _ = std::fs::remove_file(&path); }
+                    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                        let _ = writeln!(file, "{id:?} {event:?} foreground={front}");
+                    }
+                }
                 used = Some(id);
                 sony = all.gamepad(id).vendor_id() == Some(0x054c);
                 match event {
