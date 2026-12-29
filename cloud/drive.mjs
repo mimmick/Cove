@@ -9,12 +9,22 @@ export async function syncDrive(access,incoming,send=fetch){
   let r;
   try{r=await send(url,{method,body,redirect:'error',headers:{Authorization:'Bearer '+access,'Content-Type':type}})}catch{throw Error('COVE-DRIVE-NETWORK')}
   if(!r.ok){
-   const error=(await r.json().catch(()=>({})))?.error;
-   const reasons=[...(error?.errors||[]),...(error?.details||[])].map(x=>x?.reason);
+   const error=(await r.json().catch(()=>null))?.error;
+   const reasons=[...(Array.isArray(error?.errors)?error.errors:[]),...(Array.isArray(error?.details)?error.details:[])].map(x=>x?.reason);
+   const has=(...values)=>reasons.some(x=>values.includes(x));
    if(reasons.some(x=>['accessNotConfigured','SERVICE_DISABLED','API_DISABLED'].includes(x)))throw Error('COVE-DRIVE-API-DISABLED');
    if(r.status===401)throw Error('COVE-GOOGLE-GRANT');
    if(r.status===429||reasons.some(x=>['rateLimitExceeded','userRateLimitExceeded','dailyLimitExceeded','RATE_LIMIT_EXCEEDED'].includes(x)))throw Error('COVE-DRIVE-QUOTA');
-   if(r.status===403)throw Error('COVE-DRIVE-PERMISSION');
+   if(r.status===403){
+    if(has('insufficientScopes','insufficientPermissions','ACCESS_TOKEN_SCOPE_INSUFFICIENT'))throw Error('COVE-DRIVE-SCOPE');
+    if(has('storageQuotaExceeded','STORAGE_QUOTA_EXCEEDED'))throw Error('COVE-DRIVE-STORAGE');
+    if(has('domainPolicy','domainPolicyViolation','ORG_RESTRICTION_VIOLATION','ACCESS_BLOCKED_BY_ADMIN'))throw Error('COVE-DRIVE-POLICY');
+    if(has('appNotAuthorizedToFile','insufficientFilePermissions','notSupportedForAppDataFolderFiles'))throw Error('COVE-DRIVE-FILE-PERMISSION');
+    if(has('accountDisabled','accountDeleted','accountUnverified'))throw Error('COVE-DRIVE-ACCOUNT');
+    if(!error)throw Error('COVE-DRIVE-403-NONJSON');
+    const operation=method==='POST'?'CREATE':method==='PATCH'?'UPDATE':url.includes('alt=media')?'READ':'LIST';
+    throw Error('COVE-DRIVE-403-'+operation)
+   }
    if(r.status===400)throw Error('COVE-DRIVE-REQUEST');
    throw Error('COVE-DRIVE-UPSTREAM')
   }
