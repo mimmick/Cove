@@ -171,7 +171,8 @@ function barKey(k){
 }
 const byPad=()=>document.body.classList.contains('pad');
 // A mouse in use takes the highlight away again.
-addEventListener('pointermove',e=>{if((e.movementX||e.movementY)&&Date.now()-padAt>300)document.body.classList.remove('pad')});
+let mouseAt='';
+addEventListener('pointermove',e=>{const at=e.screenX+' '+e.screenY;if(mouseAt&&at!==mouseAt)document.body.classList.remove('pad');mouseAt=at});
 function key(k,sony=padSony){
  padAt=Date.now();padSony=sony;document.body.classList.add('pad');
  if(open&&steer){steer(k);return}

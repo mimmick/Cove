@@ -241,6 +241,7 @@ question=await asks();check('another episode is recognized',question==='Are you 
 const focused=()=>bar.evaluate(()=>{const e=document.activeElement;return e.ariaLabel?e.ariaLabel+' '+e.value:e.textContent});
 for(const p of [['arrow',20],['arrow',20],['a']])await pad(...p);
 check('a controller reaches the season',!!await until(async()=>await focused()==='Season 2',4000),await focused());await wait(300);desktop('player-ask-pad');
+check('the selected field is lit',await bar.evaluate(()=>getComputedStyle(document.activeElement).borderTopColor)==='rgb(210, 255, 248)');
 await pad('a');for(let i=0;i<3;i++)await pad('arrow',19);
 check('up changes the episode',!!await until(async()=>await focused()==='Episode 7',4000),await focused());
 await pad('a');await pad('a');check('a controller can answer',!!await until(async()=>(await bar.textContent('#clock')).startsWith('S2 E7'),5000),await bar.textContent('#clock'));

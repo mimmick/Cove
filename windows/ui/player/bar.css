@@ -86,8 +86,10 @@ body #bar #power:focus-visible{color:#a20c28!important}
 #card .step input::-webkit-inner-spin-button{display:none}
 #card .rows{max-height:250px;overflow:auto}#card .rows button{min-height:44px;margin-top:4px;text-align:left}
 
-/* A controller always sees where it is, also right after a mouse was used. */
-#card button:focus,.pad #sheet button:focus{border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
+/* A controller always sees where it is, also right after a mouse was used. A pointer left on another button does not light it. */
+.pad :is(#bar,#sheet,#card) button:hover{border-color:#cdeaff58;background:linear-gradient(#5f829f60,#25335534)}
+.pad #bar #source:hover{border-color:#81ffbf;background:linear-gradient(#4ee693,#22c87c)}
+.pad #card button:focus,.pad #sheet button:focus{border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
 #card .step input:focus{border-color:#d2fff8;background:linear-gradient(#66ddda55,#66ddda33)}
 #sheet .steer{margin:10px 8px;font-size:34px;font-weight:600;color:#91f4da}
 
