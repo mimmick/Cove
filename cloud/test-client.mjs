@@ -57,6 +57,9 @@ assert.equal(requests.at(-1).host,'the-lineup');
 assert.equal(requests.at(-1).body.code,'ABCDEFGHIJKL');
 const owner='a'.repeat(43);
 run(`CoveProfiles.result('claim',{host:'the-lineup',owner:'${owner}'})`);
+interval();assert.equal(requests.at(-1).op,'claim');
+click('Enable automatic merging');choose('Enable two-way merge');
+run('menu=null');
 interval();assert.equal(requests.at(-1).op,'sync');
 assert(!JSON.stringify(requests.at(-1)).includes('private.example'));
 const cloud=JSON.parse(JSON.stringify(requests.at(-1).body.save));
@@ -73,3 +76,5 @@ assert.equal(requests.at(-1).op,'claim');
 assert.equal(requests.at(-1).host,'the-lineup');
 assert.equal(requests.at(-1).body.code,'ABCDEFGHJKLM');
 console.log('Client migration, switch, restart, offline revision, trusted endpoint, short/full code pairing, deferred sync and disconnect passed');
+
+await import('../android-test/tests/profiles.cjs');
