@@ -98,6 +98,8 @@ struct Player {
     /// A controller was used last, and whether it is Sony's.
     by_pad: Cell<Option<bool>>,
     updating: Cell<bool>,
+    /// The controls show what a controller selected.
+    lit: Cell<bool>,
     rest: rest::Rest,
     typing: keys::Typing,
     strip: strip::Strip,
@@ -133,7 +135,7 @@ unsafe extern "system" fn tick(hwnd: HWND, _: u32, _: usize, _: u32) {
     let mut p = POINT::default();
     if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool() {
         let moved = a.last_mouse.replace(Some((p.x,p.y))) != Some((p.x,p.y));
-        if moved { a.by_pad.set(None); a.edge(p.x,p.y); }
+        if moved { a.by_pad.set(None); a.unlit(); a.edge(p.x,p.y); }
         a.rest.tick(moved, &a.page, &a.bar);
     }
     a.strip_tick();
@@ -626,6 +628,8 @@ impl Player {
             });
         });
     }
+    /// A pointer moved, so what it points at is lit instead.
+    fn unlit(&self) { if self.lit.replace(false) { self.bar.run("byPointer()"); } }
     fn pad(&self, press: pad::Press, sony: bool) {
         use gilrs::Button::*;
         use pad::Press::*;
@@ -647,11 +651,13 @@ impl Player {
         }
         if panel {
             let k = match press { Arrow(k) => k, Down(South) => 23, Down(East) | Down(Start) => 4, _ => return };
+            self.lit.set(true);
             self.bar.run(&format!("key({k},{sony})"));
             return;
         }
         match press {
             Motion(x,y,w) => {
+                self.unlit();
                 self.cursor.borrow_mut().input(&self.page,&self.bar,x,y,w,None,false);
                 if let Some((x,y)) = self.cursor.borrow().position { self.edge(x,y); }
             }
@@ -960,7 +966,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), by_pad: Cell::new(None), updating: Cell::new(false), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), by_pad: Cell::new(None), updating: Cell::new(false), lit: Cell::new(false), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

@@ -125,6 +125,8 @@ function steerEpisode(over){
  const draw=()=>{big.textContent='S'+s+' E'+e};draw();
  const leave=()=>{shut();if(over){navigateBar(false);cove('tuck')}};
  show('What are you watching?',[big,words('Up and down: episode   ·   Left and right: season   ·   '+names[0]+': save   ·   '+names[1]+': cancel')]);
+ // Only the number changes, so nothing else is lit.
+ document.activeElement?.blur();
  steer=k=>{
   if(k===4){leave();return}
   if(k===23){now.season=s;now.episode=e;cove('episode',s,e);leave();return}
@@ -170,9 +172,8 @@ function barKey(k){
  }
 }
 const byPad=()=>document.body.classList.contains('pad');
-// A mouse in use takes the highlight away again.
-let mouseAt='';
-addEventListener('pointermove',e=>{const at=e.screenX+' '+e.screenY;if(mouseAt&&at!==mouseAt)document.body.classList.remove('pad');mouseAt=at});
+// Called when a pointer really moves. A page also hears of a move when a question opens under a resting mouse.
+function byPointer(){document.body.classList.remove('pad')}
 function key(k,sony=padSony){
  padAt=Date.now();padSony=sony;document.body.classList.add('pad');
  if(open&&steer){steer(k);return}

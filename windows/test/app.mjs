@@ -242,6 +242,7 @@ const focused=()=>bar.evaluate(()=>{const e=document.activeElement;return e.aria
 for(const p of [['arrow',20],['arrow',20],['a']])await pad(...p);
 check('a controller reaches the season',!!await until(async()=>await focused()==='Season 2',4000),await focused());await wait(300);desktop('player-ask-pad');
 check('the selected field is lit',await bar.evaluate(()=>getComputedStyle(document.activeElement).borderTopColor)==='rgb(210, 255, 248)');
+mouse(-1,0,300);check('a resting mouse lights nothing else',await bar.evaluate(()=>byPad()&&[...document.querySelectorAll('#card button:hover')].every(b=>getComputedStyle(b).borderTopColor==='rgba(205, 234, 255, 0.345)')),await bar.evaluate(()=>document.body.className+' '+[...document.querySelectorAll('#card button:hover')].map(b=>getComputedStyle(b).borderTopColor)));
 await pad('a');for(let i=0;i<3;i++)await pad('arrow',19);
 check('up changes the episode',!!await until(async()=>await focused()==='Episode 7',4000),await focused());
 await pad('a');await pad('a');check('a controller can answer',!!await until(async()=>(await bar.textContent('#clock')).startsWith('S2 E7'),5000),await bar.textContent('#clock'));
@@ -251,7 +252,8 @@ await web.click('#big');await wait(700);
 for(const [k,want] of [[20,'S2 E6'],[19,'S2 E7']]){
  await bar.evaluate(()=>cove('testArrow','hover'));st=await until(async()=>{const s=await state();return s.strip&&s},4000);
  if(st)await pad('at',st.at[2]-30,st.at[1]+27);
- const opened=await until(()=>bar.evaluate(()=>!!steer),4000);await pad('arrow',k);await wait(300);if(k===20)desktop('player-steer');await pad('a');
+ const opened=await until(()=>bar.evaluate(()=>!!steer),4000);await pad('arrow',k);await wait(300);
+ check('only the episode shows the choice',await bar.evaluate(()=>document.activeElement===document.body));if(k===20)desktop('player-steer');await pad('a');
  check('a controller sets '+want+' over a fullscreen video',!!opened&&!!await until(async()=>(await bar.textContent('#clock')).startsWith(want),4000)&&!!await until(async()=>!(await state()).open,3000),await bar.textContent('#clock'))
 }
 await web.evaluate(()=>document.exitFullscreen());await wait(500);
