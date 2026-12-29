@@ -148,3 +148,5 @@ body[data-gap="2"] :is(#ribbons,#library .libGrid){gap:.54vw}
 #grid .watchTile.coverPending:before{content:"";position:absolute;right:6%;top:17%;width:31%;height:66%;background:center/contain no-repeat url("resume.svg");opacity:.54;pointer-events:none}
 #grid .tile.watchTile img.watchPoster{opacity:.93;-webkit-mask-image:linear-gradient(90deg,transparent,#000 50%);pointer-events:none}
 #grid .tile.watchTile img.watchPoster.wideArt{object-fit:cover;object-position:center;width:60%}
+
+#library .heroAction.action1.togetherReady{background:#71f2d0;color:#062923;box-shadow:0 0 0 .15vw white,0 .18vw .9vw #001d2080}

@@ -830,6 +830,7 @@ const myList=(()=>{
   ]
  }
  function mouseList(node,set){
+  if(!node.classList.contains('action1'))resetWatch();
   if(!side&&node.classList.contains('lit'))return;
   if(side){clearTimeout(autoTimer);autoTimer=setTimeout(refreshOne,1300)}
   side=false;set();scrollSummary();if(adjusting){adjusting=false;paintEdit()}mouseFocus(node,'lit',root);
@@ -882,12 +883,67 @@ const myList=(()=>{
   else{filter=bar()[button];cursor=0}
   draw()
  }
+ let togetherId=null,pressTimer;
+ function resetWatch(){
+  clearTimeout(pressTimer);
+  if(!togetherId)return;
+  togetherId=null;
+  const play=root.querySelector('.action1.togetherReady');
+  if(play){
+   play.classList.remove('togetherReady');
+   play.lastChild.textContent='Watch';
+   play.setAttribute('aria-label',play.normalLabel);
+   if(!side&&row===2&&button===1&&!dialog)hintFor($('#hint'),cardHint(selected()))
+  }
+ }
+ function armWatch(t,play){
+  if(!play||dialog||side||row!==2||button!==1||selected()?.id!==t.id||primary(t)!=='Watch')return;
+  togetherId=t.id;
+  play.classList.add('togetherReady');
+  play.lastChild.textContent='Watch Together';
+  play.setAttribute('aria-label','Watch Together');
+  hintFor($('#hint'),cardHint(t))
+ }
+ function watchClick(t){
+  if(togetherId!==t.id)return launch(t);
+  resetWatch();
+  if(!CoveProfiles.partners().length){
+   hintFor($('#hint'),cardHint(t));
+   return toast('Create a second profile in Settings → Profiles first')
+  }
+  open('together')
+ }
+ function watchPointer(t,play){
+  play.normalLabel=play.getAttribute('aria-label');
+  let consumed=false;
+  play.onpointerdown=e=>{
+   if(e.button!==0||!e.isPrimary)return;
+   consumed=false;clearTimeout(pressTimer);
+   play.mouseFocus();
+   pressTimer=setTimeout(()=>{
+    if(!play.isConnected)return;
+    armWatch(t,play);consumed=togetherId===t.id
+   },[550,350,800][dash.hold]??550)
+  };
+  play.onpointerup=()=>clearTimeout(pressTimer);
+  play.onpointercancel=()=>resetWatch();
+  play.onpointerleave=e=>{
+   if(e.pointerType==='mouse'||e.buttons)resetWatch()
+  };
+  play.oncontextmenu=e=>e.preventDefault();
+  play.addEventListener('click',e=>{
+   if(consumed&&e.detail){consumed=false;e.preventDefault();e.stopImmediatePropagation()}
+  },true);
+  if(togetherId===t.id)armWatch(t,play)
+ }
+ window.addEventListener('blur',resetWatch);
  function primary(t){return t?.url||t?.preferred||t?.app?'Watch':'Set source'}
  function posterHint(){
   const top=cursor<3?'All':'Previous row';
   return 'OK for '+(list()[cursor]?.id===selectedId?primary(selected()):'preview')+'   ·   ↑ '+top+'   ·   Hold OK to edit'
  }
  function cardHint(t){
+  if(togetherId&&togetherId===t?.id&&button===1)return 'OK to choose a profile   ·   Move away to cancel';
   if(adjusting)return '↑ ↓ Episode   ·   ← → Season   ·   OK for menu   ·   Back to finish';
   if(button===3)return '↑ '+primary(t)+'   ·   OK to toggle description   ·   ↓ or → Progress';
   if(button===2)return (t?.type==='series'?'OK to adjust':'OK for watched status')+'   ·   ↑ or ← Description   ·   → '+(shelfStart+3<list().length?'Bottom row':'Top row');
@@ -921,6 +977,7 @@ const myList=(()=>{
  }
  let shelfStart=0,searchStart=0;
  function focusCard(){
+  if(row!==2||button!==1)resetWatch();
   scrollSummary();
   const poster=root.querySelectorAll('.libPoster')[cursor-shelfStart],action=root.querySelector('.action'+button);
   if(!poster||!action){draw();return}
@@ -941,6 +998,7 @@ const myList=(()=>{
   cursor=Math.min(cursor,Math.max(0,titles.length-1));
   if(row!==2||button!==2||side||dialog)adjusting=false;
   if(!searching&&!titles.some(x=>x.id===selectedId))selectedId=preferred(titles)?.id;
+  if(side||row!==2||button!==1||dialog||searching||selectedId!==togetherId||primary(selected())!=='Watch')resetWatch();
   const expanded=!searching&&!dialog&&titles.length>0;
   root.classList.toggle('expanded',expanded);
   const dense=searching&&titles.length>5,capacity=expanded?6:dense?14:5;
@@ -1014,8 +1072,9 @@ const myList=(()=>{
      updateGuard();
      const edit=control(hero,0,'Edit title','',()=>open('edit'));
      edit.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 16L16 4l4 4L8 20H4zM13 7l4 4" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-width="2"/></svg>';
-     const play=control(hero,1,'Open '+t.name,t.url||t.preferred||t.app?'Watch':'Set source',()=>launch(t));
+     const play=control(hero,1,'Open '+t.name,primary(t),()=>watchClick(t));
      play.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 3L21 12 6 21Z"/></svg>');
+     if(primary(t)==='Watch')watchPointer(t,play);
      const selector=control(tools,2,series?'Choose season and episode':'Update watched status',series?'S'+t.season+' E'+t.episode:t.watched?'Watched':'Unwatched',()=>activate(t));
      if(series){
       el(hero,'episodeTotal',total?total+(total===1?' episode total':' episodes total'):'Episode count unavailable');
@@ -1074,7 +1133,7 @@ const myList=(()=>{
   if(adjusting)paintEdit();
   reused.clear();artTimer=setTimeout(pump,160);autoTimer=setTimeout(refreshOne,1300)
  }
- function key(k){
+ function key(k,longPress=false){
   pendingDisney=null;
   const titles=list(),t=row===2?selected():titles[cursor],wasGrid=row===1;
   if(adjusting&&!dialog){
@@ -1114,8 +1173,8 @@ const myList=(()=>{
    else if(button===3&&k===19)button=1;
    else if(k===19){row=0;button=bar().indexOf('All');draw();return}
    else if(k===20)button=button===1||button===0?3:2;
-   else if(k===82){open('edit');return}
-   else if(k===23){if(button===3)root.querySelector('.action3').click();else if(button===1)launch(t);else if(button===2)activate(t);else open('edit');return}
+   else if(k===82){if(longPress&&button===1&&primary(t)==='Watch')armWatch(t,root.querySelector('.action1'));else open('edit');return}
+   else if(k===23){if(button===3)root.querySelector('.action3').click();else if(button===1)watchClick(t);else if(button===2)activate(t);else open('edit');return}
    focusCard();return
   }
   if(k===4){
@@ -1156,6 +1215,7 @@ const myList=(()=>{
   draw()
  }
  function leave(){
+  resetWatch();
   scrollKey="";cardActive=false;cancelAnimationFrame(scrollFrame);
   adjusting=false;selectedId=null;revealed='';
   pendingDisney=null;
@@ -1167,6 +1227,7 @@ const myList=(()=>{
   leave();clearTimeout(visitTimer);clearTimeout(detectTimer);pending.clear();callbacks.clear();flights.clear();checking.clear();retry.clear();busy='';matchIndex=null;proposal=null;confirming=null;unknown=null;filter='All';saved=JSON.parse(api.library());invalidateLibrary();revision=api.sourceRevision?.();
  }
  function visible(v){
+  if(!v)resetWatch();
   if(typeof CoveProfiles!=='undefined')CoveProfiles.visibility(v);
   online=v;homeState();if(!v){adjusting=false;clearTimeout(coverDelay);clearTimeout(coverRetry);coverTarget=null;flights.clear();pendingDisney=null;detecting=false;backfills=0}
   if(!v){for(const id of pending)retry.delete(id);pending.clear();checking.clear();callbacks.clear();busy='';clearTimeout(autoTimer);clearTimeout(artTimer)}

@@ -348,7 +348,7 @@ function press(k){
  remoteFocus();
  sportInput();
  pauseDrift();
- if([23,66,96].includes(k)){if(held)return;held=true;timer=setTimeout(()=>{if(tab===7&&!side){held=false;myList.key(82);return}if(studio||editLook||editor)return;if(banner>=0){held=false;openStudio(banner);return}if(!side&&!menu&&items[pos]?.id==='@resume'){held=false;myList.cancelBrowse();watchOptions();return}if(!side&&!menu&&!move&&items[pos]&&!items[pos].type&&!items[pos].glyph){held=false;options()}},[550,350,800][dash.hold])}
+ if([23,66,96].includes(k)){if(held)return;held=true;timer=setTimeout(()=>{if(tab===7&&!side){held=false;myList.key(82,true);return}if(studio||editLook||editor)return;if(banner>=0){held=false;openStudio(banner);return}if(!side&&!menu&&items[pos]?.id==='@resume'){held=false;myList.cancelBrowse();watchOptions();return}if(!side&&!menu&&!move&&items[pos]&&!items[pos].type&&!items[pos].glyph){held=false;options()}},[550,350,800][dash.hold])}
  else action(k===97?4:k===99?82:k)
 }
 function releaseOK(){sportInput();clearTimeout(timer);if(held){held=false;action(23)}}

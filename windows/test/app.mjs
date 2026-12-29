@@ -316,6 +316,24 @@ profileOrigin=await home.evaluate(()=>performance.timeOrigin);
 await home.evaluate(()=>{opt=menu.findIndex(r=>r[0]==='Switch profile');action(23)});
 check('switching back restores the prior episode',!!await until(()=>home.evaluate(origin=>performance.timeOrigin!==origin&&CoveProfiles.name()==='Home'&&JSON.parse(Cove.library())[0]?.episode===8,profileOrigin).catch(()=>false),10000));
 
+// A hold changes the focused action without opening playback on release.
+await home.evaluate(()=>{
+ tab=7;side=false;render();myList.resume(JSON.parse(Cove.library())[0]);press(96)
+});
+await wait(950);
+check('holding Watch arms Watch Together until deselected',await home.evaluate(()=>{
+ releaseOK();
+ const play=()=>document.querySelector('#library .action1');
+ const armed=play()?.textContent==='Watch Together'&&play().classList.contains('togetherReady');
+ myList.key(22);
+ const reset=play()?.textContent==='Watch'&&!play().classList.contains('togetherReady');
+ myList.key(21);
+ return armed&&reset
+}));
+await home.locator('#library .action1').click({delay:950,timeout:5000});
+check('pointer release waits for a separate click',await home.evaluate(()=>document.querySelector('#library .action1')?.textContent==='Watch Together'));
+await home.locator('#library .action1').click({timeout:5000});
+check('second click opens the partner picker',await home.evaluate(()=>document.querySelector('.libControls')?.textContent.includes('Watch with QA guest')));
 const again=spawn(path.join(bin,'Cove.exe'),[],{env});let second=false;again.on('exit',()=>{second=true});
 check('only one Cove runs at a time',await until(()=>second,8000));
 await b.close();execFileSync('taskkill',['/IM','Cove.exe']);check('Cove closes when asked',await until(()=>closed,8000));
