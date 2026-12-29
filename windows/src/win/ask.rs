@@ -313,7 +313,6 @@ impl Player {
         }
         pad::POINTER.store(!self.nav.get(), Ordering::Relaxed);
         self.expanded.set(false);
-        self.arrow.set(false);
         self.layout();
         if resume {
             self.page.focus();

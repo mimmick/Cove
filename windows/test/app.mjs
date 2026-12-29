@@ -104,16 +104,21 @@ await web.goto('https://example.com/');check('general rules hide adverts too',aw
 await web.goto(site+'/watch');await web.click('#play');await wait(800);
 function visibleControl(name,arrow){
  const file=path.join(shots,name+'.png');
- const count=execFileSync('powershell',['-NoProfile','-Command',`Add-Type -AssemblyName System.Drawing;$b=[Drawing.Bitmap]::new('${file}');$count=0;$x0=${arrow?'[int]($b.Width/2)-22':'10'};for($x=$x0;$x -lt $x0+44;$x++){for($y=2;$y -lt 24;$y++){$c=$b.GetPixel($x,$y);if($c.R -gt ($c.G+12) -and $c.B -gt ($c.G+22)){$count++}}};$video=$b.GetPixel([int]($b.Width/2),[int]($b.Height/2));$b.Dispose();if($video.B -gt ($video.R+40) -and $video.G -gt ($video.R+15)){$count}else{0}`]);
+ const count=execFileSync('powershell',['-NoProfile','-Command',`Add-Type -AssemblyName System.Drawing;$b=[Drawing.Bitmap]::new('${file}');$count=0;$x0=${arrow?'[int]($b.Width/2)-22':'10'};for($x=$x0;$x -lt $x0+44;$x++){for($y=2;$y -lt 24;$y++){$c=$b.GetPixel($x,$y);if(${arrow?'$c.R -lt 60 -and $c.G -lt 60 -and $c.B -gt 35 -and $c.B -lt 80':'$c.R -gt ($c.G+12) -and $c.B -gt ($c.G+22)'}){$count++}}};$video=$b.GetPixel([int]($b.Width/2),[int]($b.Height/2));$b.Dispose();if($video.B -gt ($video.R+40) -and $video.G -gt ($video.R+15)){$count}else{0}`]);
  return Number(count.toString().trim())>100
 }
 await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));await wait(350);desktop('player-full');
-check('fullscreen offers a toolbar arrow',!!await until(()=>bar.isVisible('#reveal')));
-check('the Windows desktop shows the arrow over video',visibleControl('player-full',true));
 const state=()=>bar.evaluate(()=>cove('testState'));
-let st=await state();check('the time and episode show over a fullscreen video',/^(Playing|Paused)  0:0\d S2 E3$/.test(st.strip),st.strip);
-const wideScreen=st.wide;
+let st=await state();const wideScreen=st.wide;
+check('a fullscreen video starts with nothing over it',!st.shown&&!st.strip,JSON.stringify(st));
+mouse(Math.round(wideScreen/2),6,250);st=await state();desktop('player-full-top');
+check('the arrow shows at the top edge',st.shown);
+check('the Windows desktop shows the arrow over video',visibleControl('player-full-top',true));
+check('the time and episode show over a fullscreen video',/^(Playing|Paused)  0:0\d S2 E3$/.test(st.strip),st.strip);
 for(const x of [300,wideScreen-400]){mouse(x,6,250);const now=await state();check('the arrow follows the mouse along the top',now.shown&&Math.abs(now.arrow+27-x)<8,JSON.stringify(now));if(x===300)desktop('player-full-arrow')}
+mouse(300,200,250);st=await state();check('the arrow leaves with the mouse, and the time stays',!st.shown&&!!st.strip,JSON.stringify(st));
+mouse(st.at[2]-30,st.at[1]+27,250);st=await state();desktop('player-full-hover');check('the episode lights up under the mouse',st.hot,JSON.stringify(st));
+mouse(st.at[0]+30,st.at[1]+27,250);st=await state();check('and only there',!st.hot&&!!st.strip,JSON.stringify(st));
 // Windows draws no pointer on a computer without a mouse, so what the page asks for counts as well.
 const asked=()=>web.evaluate(()=>getComputedStyle(v).cursor==='none'?'hidden':'shown');
 const pointer=async(x,y,rest)=>[mouse(x,y,rest),await asked()];
@@ -124,7 +129,7 @@ check('the time goes away by itself',st.strip==='');
 const back=await pointer(wideScreen/2+60,560,300);check('and the pointer comes back when it moves',right(back,'shown'),back);
 const padBarAction=arg=>bar.evaluate(k=>cove('testArrow',k),arg);
 await padBarAction('hover');await wait(500);
-check('hovering never opens the toolbar',await bar.isVisible('#reveal')&&!await bar.isVisible('#address'));
+check('hovering never opens the toolbar',(await state()).shown&&!await bar.isVisible('#address'));
 await padBarAction('select');
 check('A on the arrow focuses menu navigation',!!await until(()=>bar.evaluate(()=>padBar&&document.activeElement.id==='menu')));
 check('toolbar overlays the fullscreen video',!!await until(()=>bar.isVisible('#address'))&&await web.evaluate(()=>!!document.fullscreenElement&&innerHeight>=screen.height-1));
@@ -252,6 +257,13 @@ for(const minimize of ['','CovePlayer']){
  const after=await until(()=>front()==='CovePlayer'&&'CovePlayer',8000);
  check('Watch brings an open player forward'+(minimize?' from the taskbar':''),before&&after,before+', then '+(after||front()));
 }
+// Choosing a page as the source of a title in My List.
+await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];Cove.browseSource(t.id,'{}','')});
+check('choosing a source shows Set Source in place of the tile button',!!await until(async()=>await bar.isVisible('#source')&&!await bar.isVisible('#tile'),6000));
+await wait(1200);desktop('player-source');
+await until(()=>bar.isEnabled('#source'));await bar.click('#source');
+check('and it goes to Cove',!!await until(()=>home.evaluate(()=>/(Replace|Set) source for/.test(document.getElementById('winSheet').textContent)),6000));
+await home.keyboard.press('Escape');
 const running=()=>execFileSync('tasklist',['/FI','IMAGENAME eq CovePlayer.exe','/NH']).toString().includes('CovePlayer.exe');
 const ran=running();await bar.click('#power',{noWaitAfter:true}).catch(()=>{});
 check('the power button ends Cove Player',ran&&!!await until(()=>!running(),6000));

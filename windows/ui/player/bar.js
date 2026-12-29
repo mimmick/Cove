@@ -24,6 +24,8 @@ function paint(s){
  now=s;base=s.position;since=performance.now();
  if(document.activeElement!==field)field.value=s.edit;
  $('back').disabled=!s.back;$('forward').hidden=!s.forward;$('tile').disabled=!s.url;
+ // While a title waits for its page, the TV version's green button takes the tile's place.
+ $('tile').hidden=!!s.source;$('source').hidden=!s.source;$('source').disabled=!s.url;
  $('shield').lastChild.textContent=s.blocker;$('home').title=s.shortcut?'Back to '+s.shortcut:'Home (Alt+Home)';
  clearInterval(ticking);ticking=(s.tracked||s.media)&&s.rate>0?setInterval(clock,1000):0;clock()
 }
@@ -169,7 +171,7 @@ function key(k,sony=padSony){
  best?.focus();best?.scrollIntoView({block:'nearest'})
 }
 $('back').onclick=()=>{shut();cove('back')};$('forward').onclick=()=>{shut();cove('forward')};$('reload').onclick=()=>{shut();cove('reload')};$('home').onclick=()=>{shut();cove('home')};
-$('updates').onclick=()=>{shut();cove('update')};$('tile').onclick=pin;$('power').onclick=()=>cove('exit');
+$('updates').onclick=()=>{shut();cove('update')};$('tile').onclick=pin;$('source').onclick=()=>{shut();cove('source')};$('power').onclick=()=>cove('exit');
 $('full').onclick=()=>{shut();cove('full')};$('menu').onclick=menu;$('clock').onclick=()=>open?shut():episode();$('shield').onclick=()=>open?shut():blocker();
 $('form').onsubmit=e=>{e.preventDefault();const v=field.value;if(open)shut();cove('go',v)};
 field.onfocus=()=>field.select();field.onblur=()=>{field.value=now.edit||''};
@@ -208,7 +210,7 @@ function padLine(){if(Date.now()-padAt<1500&&document.activeElement.matches(LINE
 
 // In fullscreen the controls occupy a small top-center button until opened.
 let tuckTimer;
-function restBar(delay=3000){
+function restBar(delay=7000){
  clearTimeout(tuckTimer);
  if(overlayMode&&!open&&!padBar&&!asking&&!Keys.on)tuckTimer=setTimeout(()=>{
   if(!padBar&&!open&&overlayMode&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
@@ -219,10 +221,7 @@ function setOverlay(full){
  if(!full&&padBar)navigateBar(false);
  restBar()
 }
-const reveal=$('reveal');
-reveal.onclick=()=>cove('reveal');
 addEventListener('pointermove',()=>restBar());
 addEventListener('pointerdown',()=>restBar());
-document.documentElement.addEventListener('pointerleave',()=>restBar(850));
 field.addEventListener('blur',()=>restBar());
 addEventListener('blur',()=>restBar());

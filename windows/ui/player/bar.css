@@ -40,6 +40,9 @@ body #bar #power:focus-visible{color:#a20c28!important}
 #bar #address{height:46px;padding:0 14px;border:1px solid #cdeaff58;border-radius:10px;background:linear-gradient(#5f829f60,#25335534)}
 #bar #address:focus{border-color:#9dfff7;background:#19002b}
 #bar #address::placeholder{color:#ffffffc0}
+#bar #source{min-width:124px;border-color:#81ffbf;background:linear-gradient(#4ee693,#22c87c);color:#032c20;font-weight:700}
+#bar #source:hover{border-color:#fff;background:linear-gradient(#61edab,#30cf84)}
+#bar #source:focus-visible,.padBar #bar #source:focus{border-color:#fff!important;background:linear-gradient(#a1ffce,#55e795)!important;color:#032c20!important}
 .padBar #bar :is(button,input):focus{outline:0;transform:scale(1.045);border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
 .padBar #bar #power:focus{color:#a20c28!important}
 /* What does not fit is still in the menu. */
@@ -58,20 +61,12 @@ body #bar #power:focus-visible{color:#a20c28!important}
  #sheet .list{grid-template-columns:1fr}
 }
 
-#reveal{display:none}
-@media (max-height:32px){
- #bar,#note,#sheet{display:none!important}
- #reveal{display:grid;place-items:center;background:#401066;color:#fff;width:100%;height:100%;border-radius:0;border-bottom:2px solid #bb99ec}
- #reveal:hover{background:#602294}
- #reveal svg{width:24px;height:24px;stroke-width:3}
-}
-
 .padBar :is(button,input,textarea):focus {
  outline:2px solid white;outline-offset:1px;background:white!important;color:#260345
 }
 
 /* A question about what is playing. It has the window to itself while it is open. */
-.asking :is(#bar,#sheet,#reveal,#note){display:none!important}
+.asking :is(#bar,#sheet,#note){display:none!important}
 #card{padding:22px 28px 24px;border:2px solid #8f63b8;background:linear-gradient(150deg,#4a1b70,var(--cove-base) 70%);line-height:1.35;overflow:auto;max-height:100vh}
 #card .badge{font-size:12px;letter-spacing:.14em;color:#94f7e2}
 #card h2{margin:8px 0 5px;font-size:25px;font-weight:600}
@@ -92,5 +87,5 @@ body #bar #power:focus-visible{color:#a20c28!important}
 #card .rows{max-height:250px;overflow:auto}#card .rows button{min-height:44px;margin-top:4px;text-align:left}
 
 /* The keyboard has the window to itself as well. */
-.typing :is(#bar,#sheet,#card,#reveal,#note){display:none!important}
+.typing :is(#bar,#sheet,#card,#note){display:none!important}
 #keys{top:0;bottom:auto;border-radius:0}

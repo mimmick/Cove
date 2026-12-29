@@ -1,6 +1,6 @@
 [package]
 name = "cove-windows"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 publish = false
 description = "Experimental Windows versions of Cove and Cove Player"
@@ -43,7 +43,7 @@ windows-core = "0.62"
 version = "0.62"
 features = [
     "ApplicationModel", "Security_Credentials", "Foundation_Collections", "Services_Store",
-    "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Networking_NetworkListManager",
+    "Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Networking_NetworkListManager",
     "Win32_Security", "Win32_Storage_FileSystem", "Win32_Storage_Packaging_Appx",
     "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_LibraryLoader",
     "Win32_System_Ole", "Win32_System_Power", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Variant", "Win32_System_WinRT",

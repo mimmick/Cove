@@ -18,6 +18,8 @@ use windows::Win32::Foundation::{HWND, RECT};
 
 #[path = "ask.rs"]
 mod ask;
+#[path = "draw.rs"]
+mod draw;
 #[path = "strip.rs"]
 mod strip;
 #[path = "rest.rs"]
@@ -30,8 +32,6 @@ const OWN: &str = "https://cove.invalid/";
 const START: &str = "https://cove.invalid/start.html";
 /// The version from GitHub opens FMHY at first, as on TVs. The Store version has no homepage of its own, like the one for Google Play.
 const HOMEPAGE: &str = if STORE { "" } else { "https://fmhy.net/" };
-/// Half the width of the arrow that opens the bar in full screen, and its height.
-const ARROW: (f64, f64) = (27.0, 26.0);
 /// Height of the bar.
 const BAR: f64 = 58.0;
 
@@ -94,9 +94,6 @@ struct Player {
     bar_host: HWND,
     nav: Cell<bool>,
     expanded: Cell<bool>,
-    arrow: Cell<bool>,
-    /// The middle of the arrow. It follows the mouse along the top.
-    arrow_x: Cell<i32>,
     last_mouse: Cell<Option<(i32,i32)>>,
     rest: rest::Rest,
     typing: keys::Typing,
@@ -153,12 +150,6 @@ impl Player {
         let scale = window::scale(self.window);
         let full = window::is_full();
         let mut bar = RECT { bottom: (((BAR + panel) * scale) as i32).min(r.bottom), ..r };
-        if full && panel == 0.0 && !self.expanded.get() {
-            let half = (ARROW.0 * scale).round() as i32;
-            bar.left = self.arrow_left();
-            bar.right = bar.left + half * 2;
-            bar.bottom = (ARROW.1 * scale).round() as i32;
-        }
         self.page.place(RECT { top: if full { 0 } else { bar.bottom }, ..r });
         let mut top = 0;
         if question > 0.0 {
@@ -176,7 +167,7 @@ impl Player {
             top = r.bottom - height;
             bar = RECT { left: (r.right - width) / 2, right: (r.right + width) / 2, bottom: height, ..r };
         }
-        let show = keys > 0.0 || question > 0.0 || !full || panel > 0.0 || self.expanded.get() || self.arrow.get();
+        let show = keys > 0.0 || question > 0.0 || !full || panel > 0.0 || self.expanded.get();
         // WebView2 can raise its own child windows when focus changes. Keep
         // their parents separate so the page cannot cover the trusted controls.
         let width = bar.right - bar.left;
@@ -189,41 +180,10 @@ impl Player {
         self.bar.visible(show);
         self.bar.run(&format!("setOverlay({full})"));
     }
-    fn arrow_left(&self) -> i32 {
-        let half = (ARROW.0 * window::scale(self.window)).round() as i32;
-        (self.arrow_x.get() - half).clamp(0, (window::size(self.window).right - half * 2).max(0))
-    }
-    fn over_arrow(&self, x: i32, y: i32) -> bool {
-        let scale = window::scale(self.window);
-        let left = self.arrow_left();
-        window::is_full() && self.arrow.get() && (left..left + (ARROW.0 * scale).round() as i32 * 2).contains(&x) && y < (ARROW.1 * scale).round() as i32
-    }
     fn reveal(&self) {
         if window::is_full() && !self.expanded.replace(true) {
-            self.arrow.set(false);
             self.strip.hide();
             self.layout();
-        }
-    }
-    fn edge(&self, x: i32, y: i32) {
-        if !window::is_full() || self.s.borrow().busy() || self.typing.open() || self.expanded.get() { return; }
-        let scale = window::scale(self.window);
-        if (0..=(ARROW.1*scale) as i32).contains(&y) && (0..window::size(self.window).right).contains(&x) {
-            self.arrow_x.set(x);
-            if self.arrow.replace(true) {
-                // Only the small window moves. Its page and the video stay as they are.
-                use windows::Win32::UI::WindowsAndMessaging::*;
-                unsafe {
-                    let _ = SetWindowPos(self.bar_host, None, self.arrow_left(), 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-                    let _ = self.bar.area.NotifyParentWindowPositionChanged();
-                }
-                self.bar.run("restBar()");
-            } else {
-                self.layout();
-            }
-            self.strip_show();
-        } else if self.strip.over(x, y) {
-            self.strip_show();
         }
     }
     fn say(&self, words: &str) {
@@ -445,13 +405,11 @@ impl Player {
         self.expanded.set(false);
         self.nav.set(false);
         pad::POINTER.store(!self.s.borrow().busy(),Ordering::Relaxed);
-        self.arrow.set(on);
         window::full(self.window, on);
-        self.arrow_x.set(window::size(self.window).right / 2);
         watch_mouse(self.window);
         self.layout();
+        // As on TVs, the video starts without anything over it.
         self.strip.hide();
-        if window::is_full() { self.strip_show(); }
     }
     fn control(self: &Rc<Self>, name: &str, args: &Value) -> Value {
         let word = |i: usize| args[i].as_str().unwrap_or("").to_owned();
@@ -460,12 +418,10 @@ impl Player {
         match name {
             "keys" => self.keys_size(args[0].as_f64().unwrap_or(0.0), args[1] == true),
             "type" => self.type_key(&args[0]),
-            "reveal" => self.reveal(),
             "tuck" if window::is_full() && !self.s.borrow().busy() && !self.typing.open() => {
                 self.nav.set(false);
                 pad::POINTER.store(true, Ordering::Relaxed);
                 self.expanded.set(false);
-                self.arrow.set(false);
                 self.layout();
                 self.page.focus();
             }
@@ -477,7 +433,7 @@ impl Player {
                     match action.as_str() {
                         "hover" => {
                             let x = window::size(a.window).right / 4;
-                            a.cursor.borrow_mut().position = Some((x,12));
+                            a.cursor.borrow_mut().position = Some((x,4));
                             a.pad(Motion(0,0,0),false);
                         }
                         "select" => { a.pad(Down(South),false); a.pad(Up(South),false); }
@@ -489,7 +445,7 @@ impl Player {
             }
             "testState" if std::env::var_os("COVE_TEST").is_some() => {
                 let r = self.strip.place();
-                out = json!({"arrow": self.arrow_left(), "shown": self.arrow.get(), "strip": self.strip.words(), "at": [r.left, r.top, r.right, r.bottom],
+                out = json!({"arrow": self.strip.arrow_left(self.window), "shown": self.strip.arrow_shown(), "hot": self.strip.hot(), "strip": self.strip.words(), "at": [r.left, r.top, r.right, r.bottom],
                     "wide": window::size(self.window).right, "resting": self.rest.resting()});
             }
             "testPad" if std::env::var_os("COVE_TEST").is_some() => {
@@ -996,7 +952,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), arrow: Cell::new(false), arrow_x: Cell::new(0), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });
