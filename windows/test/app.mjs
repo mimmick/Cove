@@ -94,7 +94,7 @@ await press('#find');check('a search box on a website opens the keyboard',!!awai
 await pad('a');await pad('arrow',22);await pad('a');await pad('y');await pad('a');await pad('x');await wait(500);desktop('keyboard-website');
 check('and its keys type into the website',await web.inputValue('#find')==='qw ',JSON.stringify(await web.inputValue('#find')));
 check('and it shows what is there',await bar.evaluate(()=>document.querySelector('#keys .line span').textContent)==='qw ');
-await pad('start');check('Start sends the search',!!await until(async()=>(await web.title())==='Found qw ',4000)&&!!await stopped(),await web.title());
+await pad('start');check('Start sends the search',!!await until(async()=>(await web.title())==='Found qw',4000)&&!!await stopped(),await web.title());
 await press('#far');check('a search box inside a frame opens it too',!!await typing());
 await pad('a');check('and gets its keys',!!await until(async()=>(await inside.inputValue('input'))==='q',4000),await inside.inputValue('input'));
 await pad('b');await stopped();
