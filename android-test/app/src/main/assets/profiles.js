@@ -50,7 +50,7 @@ const CoveProfiles=(()=>{
    commit(s,titles,true);
    // Discard outstanding metadata, playback prompts and list view state.
    // The new native projection is loaded before anything is drawn.
-   location.reload()
+   if(api.profileReload)api.profileReload();else location.reload()
   }catch(e){toast('Could not switch profiles. Your current list is unchanged.')}
  }
  function ask(label,value,cap,fn){

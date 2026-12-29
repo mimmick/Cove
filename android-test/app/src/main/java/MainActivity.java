@@ -491,6 +491,11 @@ public class MainActivity extends Activity {
                     .putLong("sourceRevision",p.getLong("sourceRevision",0)+1).commit();
             }catch(Exception e){return false;}
         }
+        @JavascriptInterface public void profileReload(){
+            runOnUiThread(()->{
+                ready=false;epoch++;web.loadUrl("file:///android_asset/index.html");
+            });
+        }
         @JavascriptInterface public boolean profileCloud(String op,String host,String body){
             if(!ProfileCloud.valid(op,host,body)||!profileBusy.compareAndSet(false,true))return false;
             profileWorker.execute(()->{

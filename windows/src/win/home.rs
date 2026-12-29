@@ -597,9 +597,19 @@ impl Home {
                         values.push((k,Value::Null));
                     }
                 }
+                let before = values.iter().map(|(key,_)| (*key,self.saved.get(key))).collect();
                 self.saved.set_many(values);
-                if args[2] == true { self.saved.flush(); }
+                if args[2] == true && !self.saved.flush() {
+                    self.saved.set_many(before);
+                    return false.into();
+                }
                 true.into()
+            }
+            "profileReload" => {
+                EPOCH.fetch_add(1, Ordering::Relaxed);
+                self.ready.set(false);
+                later(|a| a.view.go(&format!("{OWN}index.html")));
+                Value::Null
             }
             "profileForget" => (!self.s.borrow().profile_busy && super::profiles::forget()).into(),
             "profileCloud" => {

@@ -295,6 +295,27 @@ check('and brings Cove forward',!!apart&&!!await until(()=>front()==='Cove',6000
 await p2.close().catch(()=>{});
 check('Cove hears where you stopped',await until(()=>home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return t.season===2&&t.episode===8}),12000),await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return 'S'+t.season+' E'+t.episode}));
 await wait(700);desktop('cove-after');
+// Switch only after ending playback. Exercise profile projection and a real
+// WebView reload, then return to Home without losing the original progress.
+const pickProfile=async label=>{
+ await home.evaluate(label=>{
+  tab=6;side=false;render();pos=items.findIndex(i=>i.id==='@profiles');openItem();
+  opt=menu.findIndex(r=>r[0]===label);if(opt<0)throw Error(label);action(23)
+ },label)
+};
+await pickProfile('Create profile');
+// Use the real Windows input dialog.
+await home.locator('#winSheet input').fill('QA guest');
+await home.locator('#winSheet input').press('Enter');
+await wait(200);
+let profileOrigin=await home.evaluate(()=>performance.timeOrigin);
+await home.evaluate(()=>{opt=menu.findIndex(r=>r[0]==='Switch profile');action(23)});
+check('a new profile starts with an empty My List',!!await until(()=>home.evaluate(origin=>performance.timeOrigin!==origin&&CoveProfiles.name()==='QA guest'&&JSON.parse(Cove.library()).length===0,profileOrigin).catch(()=>false),10000));
+await pickProfile('Switch to Home');await wait(200);
+profileOrigin=await home.evaluate(()=>performance.timeOrigin);
+await home.evaluate(()=>{opt=menu.findIndex(r=>r[0]==='Switch profile');action(23)});
+check('switching back restores the prior episode',!!await until(()=>home.evaluate(origin=>performance.timeOrigin!==origin&&CoveProfiles.name()==='Home'&&JSON.parse(Cove.library())[0]?.episode===8,profileOrigin).catch(()=>false),10000));
+
 const again=spawn(path.join(bin,'Cove.exe'),[],{env});let second=false;again.on('exit',()=>{second=true});
 check('only one Cove runs at a time',await until(()=>second,8000));
 await b.close();execFileSync('taskkill',['/IM','Cove.exe']);check('Cove closes when asked',await until(()=>closed,8000));

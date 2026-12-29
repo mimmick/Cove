@@ -7,7 +7,7 @@ use std::time::Duration;
 
 pub struct Prefs {
     values: Arc<Mutex<Map<String, Value>>>,
-    changed: Sender<Option<Sender<()>>>,
+    changed: Sender<Option<Sender<bool>>>,
 }
 pub fn write(path: &Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
@@ -27,7 +27,7 @@ impl Prefs {
             let _ = std::fs::rename(&path, path.with_extension("damaged"));
         }
         let values = Arc::new(Mutex::new(read.unwrap_or_default()));
-        let (changed, wait) = channel::<Option<Sender<()>>>();
+        let (changed, wait) = channel::<Option<Sender<bool>>>();
         let all = values.clone();
         std::thread::spawn(move || {
             while let Ok(mut done) = wait.recv() {
@@ -39,11 +39,9 @@ impl Prefs {
                     }
                 }
                 let data = all.lock().map(|v| serde_json::to_vec(&*v).unwrap_or_default()).unwrap_or_default();
-                if !data.is_empty() {
-                    let _ = write(&path, &data);
-                }
+                let saved = !data.is_empty() && write(&path, &data).is_ok();
                 if let Some(d) = done {
-                    let _ = d.send(());
+                    let _ = d.send(saved);
                 }
             }
         });
@@ -80,10 +78,10 @@ impl Prefs {
         let _ = self.changed.send(None);
     }
     /// Waits until everything is on disk.
-    pub fn flush(&self) {
+    pub fn flush(&self) -> bool {
         let (done, wait) = channel();
         if self.changed.send(Some(done)).is_ok() {
-            let _ = wait.recv_timeout(Duration::from_secs(3));
-        }
+            wait.recv_timeout(Duration::from_secs(3)).unwrap_or(false)
+        } else { false }
     }
 }
