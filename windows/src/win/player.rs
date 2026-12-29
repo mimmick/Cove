@@ -97,6 +97,7 @@ struct Player {
     last_mouse: Cell<Option<(i32,i32)>>,
     /// A controller was used last, and whether it is Sony's.
     by_pad: Cell<Option<bool>>,
+    updating: Cell<bool>,
     rest: rest::Rest,
     typing: keys::Typing,
     strip: strip::Strip,
@@ -619,7 +620,7 @@ impl Player {
                 update::download("Player", own, &r, |n| later(move |a| a.say(&format!("Downloading… {n}%")))).map(|f| (f, r.version))
             });
             later(move |a| match done {
-                Ok((f, v)) if update::install(&f, own, &v) => window::close(),
+                Ok((f, v)) if update::install(&f, own, &v) => { a.updating.set(true); window::close() }
                 Ok(_) => a.say("Windows could not open the installer."),
                 Err(e) => a.say(&e),
             });
@@ -722,6 +723,10 @@ impl window::Events for Events {
     }
     fn minimized(&self, on: bool) {
         if let Some(a) = app() { if on { a.report(false) } }
+    }
+    fn leaving(&self) {
+        // Back to Cove if it is open, also from the taskbar. An update opens this app again instead.
+        if app().is_some_and(|a| !a.updating.get()) { link::show(link::HOME, &json!({"op": "front"})); }
     }
     fn closing(&self) {
         let Some(a) = app() else { return };
@@ -955,7 +960,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), by_pad: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), by_pad: Cell::new(None), updating: Cell::new(false), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

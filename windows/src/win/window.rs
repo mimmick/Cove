@@ -48,6 +48,8 @@ pub trait Events {
     fn resized(&self);
     fn active(&self, on: bool);
     fn minimized(&self, on: bool);
+    /// Someone closes the window, which is still there.
+    fn leaving(&self) {}
     /// The window is about to go.
     fn closing(&self);
 }
@@ -94,6 +96,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
             if message == WM_CLOSE || w.0 != 0 {
                 // Nothing may keep a closed app running, or the next start would talk to an app without a window.
                 super::link::deafen();
+                // Only the app in front may choose the next one, so this comes before hiding.
+                if message == WM_CLOSE && in_front() { if let Some(e) = events() { e.leaving(); } }
                 let _ = ShowWindow(hwnd, SW_HIDE);
                 std::thread::spawn(|| {
                     std::thread::sleep(std::time::Duration::from_secs(8));
