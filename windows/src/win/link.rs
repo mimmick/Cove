@@ -1,6 +1,6 @@
 //! Short messages between Cove and Cove Player on this PC, and between a second start of one of them and the first.
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use windows::core::{w, HSTRING, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
@@ -14,7 +14,10 @@ const MARK: usize = 0x434f5645;
 const LONGEST: usize = 1 << 20;
 
 type Heard = Rc<dyn Fn(Value)>;
-thread_local! { static HEARD: RefCell<Option<Heard>> = const { RefCell::new(None) }; }
+thread_local! {
+    static HEARD: RefCell<Option<Heard>> = const { RefCell::new(None) };
+    static EAR: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
+}
 
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     if message != WM_COPYDATA {
@@ -42,8 +45,19 @@ pub fn listen(name: PCWSTR, heard: impl Fn(Value) + 'static) {
         let Ok(module) = GetModuleHandleW(None) else { return };
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: module.into(), lpszClassName: name, ..Default::default() };
         RegisterClassW(&class);
-        let _ = CreateWindowExW(WINDOW_EX_STYLE(0), name, &HSTRING::new(), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(module.into()), None);
+        if let Ok(ear) = CreateWindowExW(WINDOW_EX_STYLE(0), name, &HSTRING::new(), WINDOW_STYLE(0), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(module.into()), None) { EAR.set(ear); }
     }
+}
+/// Stops listening, so a message sent while this app closes starts it again.
+pub fn deafen() {
+    let ear = EAR.replace(HWND::default());
+    if !ear.is_invalid() { unsafe { let _ = DestroyWindow(ear); } }
+}
+/// Sends something that the other app should show, and brings it forward.
+pub fn show(name: PCWSTR, message: &Value) -> bool {
+    let heard = send(name, message);
+    if heard { super::window::raise(if name == HOME { super::window::HOME_CLASS } else { super::window::PLAYER_CLASS }); }
+    heard
 }
 /// False when the other app is not open.
 pub fn send(name: PCWSTR, message: &Value) -> bool {

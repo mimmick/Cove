@@ -10,6 +10,7 @@ use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, 
 use windows::Win32::Graphics::Gdi::{CreateSolidBrush, GetMonitorInfoW, InvalidateRect, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
 use windows::Win32::Foundation::COLORREF;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -91,6 +92,13 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
         }
         WM_CLOSE | WM_ENDSESSION => {
             if message == WM_CLOSE || w.0 != 0 {
+                // Nothing may keep a closed app running, or the next start would talk to an app without a window.
+                super::link::deafen();
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(8));
+                    std::process::exit(0);
+                });
                 if let Some(e) = events() {
                     e.closing();
                 }
@@ -174,6 +182,22 @@ pub fn full(hwnd: HWND, on: bool) {
 pub fn show(hwnd: HWND) {
     unsafe {
         let _ = ShowWindow(hwnd, if IsIconic(hwnd).as_bool() { SW_RESTORE } else { SW_SHOW });
+        let front = GetForegroundWindow();
+        if front == hwnd || SetForegroundWindow(hwnd).as_bool() && GetForegroundWindow() == hwnd { return; }
+        // Windows can refuse this to an app that was not used last. Sharing the input of the app in front allows it.
+        let (own, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(front, None));
+        if other != 0 && other != own && !IsHungAppWindow(front).as_bool() && AttachThreadInput(own, other, true).as_bool() {
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+            let _ = AttachThreadInput(own, other, false);
+        }
+    }
+}
+/// Brings the other app forward. The app in front may always do this, while the other one may be refused.
+pub fn raise(class: PCWSTR) {
+    unsafe {
+        let Ok(hwnd) = FindWindowW(class, None) else { return };
+        if IsIconic(hwnd).as_bool() { let _ = ShowWindowAsync(hwnd, SW_RESTORE); }
         let _ = SetForegroundWindow(hwnd);
     }
 }

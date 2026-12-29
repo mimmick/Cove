@@ -95,7 +95,7 @@ pub fn start(m: &Value) -> bool {
     super::launch(release::HOME, m)
 }
 fn to_player(m: &Value) -> bool {
-    link::send(link::PLAYER, m) || super::player::start(m)
+    link::show(link::PLAYER, m) || super::player::start(m)
 }
 pub(super) fn cache() -> PathBuf {
     let dir = data("Home").join("cache");
@@ -699,7 +699,7 @@ impl Home {
                 Value::Null
             }
             "toPlayer" => {
-                link::send(link::PLAYER, &json!({"op": "front"}));
+                link::show(link::PLAYER, &json!({"op": "front"}));
                 Value::Null
             }
             // Apps and files
@@ -914,7 +914,7 @@ impl window::Events for Events {
 
 pub fn main() -> Result<()> {
     let first = link::argument();
-    if link::send(link::HOME, &first.clone().unwrap_or_else(|| json!({"op": "show"}))) {
+    if link::show(link::HOME, &first.clone().unwrap_or_else(|| json!({"op": "show"}))) {
         return Ok(());
     }
     if !STORE { update::startup("Home"); }

@@ -217,7 +217,20 @@ await bar.click('#menu');await bar.click('text=Add this page to Cove');await wai
 const pin=await until(()=>home.frames().find(f=>f.url().endsWith('/pin.html')));check('a page can become a tile',!!pin);
 await wait(900);desktop('cove-pin');
 await pin?.click('text=Save tile');check('the tile is saved',await until(()=>home.evaluate(()=>JSON.parse(Cove.sites()).length===1)));
-await p2.close();execFileSync('taskkill',['/IM','CovePlayer.exe']);
+// Watch, while the player is already open behind Cove or minimized.
+const front=(minimize='')=>execFileSync('powershell',['-NoProfile','-Command',`Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class F{[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll")]public static extern int GetWindowThreadProcessId(IntPtr h,out int p);[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int n);}';${minimize&&`[void][F]::ShowWindow((Get-Process ${minimize}).MainWindowHandle,6);Start-Sleep -Milliseconds 500;`}$p=0;[void][F]::GetWindowThreadProcessId([F]::GetForegroundWindow(),[ref]$p);(Get-Process -Id $p).ProcessName`]).toString().trim();
+for(const minimize of ['','CovePlayer']){
+ spawn(path.join(bin,'Cove.exe'),[],{env});
+ const before=await until(()=>front()==='Cove'&&'Cove',10000);
+ if(minimize)front(minimize);
+ await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];Cove.openTitle(t.url,t.name,JSON.stringify({id:t.id,filter:'All',counts:t.seasons,estimate:true,season:t.season,episode:t.episode}),'{}')});
+ const after=await until(()=>front()==='CovePlayer'&&'CovePlayer',8000);
+ check('Watch brings an open player forward'+(minimize?' from the taskbar':''),before&&after,before+', then '+(after||front()));
+}
+const running=()=>execFileSync('tasklist',['/FI','IMAGENAME eq CovePlayer.exe','/NH']).toString().includes('CovePlayer.exe');
+const ran=running();await bar.click('#power',{noWaitAfter:true}).catch(()=>{});
+check('the power button ends Cove Player',ran&&!!await until(()=>!running(),6000));
+await p2.close().catch(()=>{});
 check('Cove hears where you stopped',await until(()=>home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return t.season===2&&t.episode===8}),12000),await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];return 'S'+t.season+' E'+t.episode}));
 await wait(700);desktop('cove-after');
 const again=spawn(path.join(bin,'Cove.exe'),[],{env});let second=false;again.on('exit',()=>{second=true});

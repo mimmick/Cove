@@ -686,7 +686,7 @@ impl Player {
 }
 /// Hands something to Cove, starting it when it is closed.
 fn tell_cove(m: &Value) -> bool {
-    link::send(link::HOME, m) || super::home::start(m)
+    link::show(link::HOME, m) || super::home::start(m)
 }
 /// Starts Cove Player with a message.
 pub fn start(m: &Value) -> bool {
@@ -923,7 +923,7 @@ fn own_file(url: &str) -> Answer {
 
 pub fn main() -> Result<()> {
     let first = link::argument();
-    if link::send(link::PLAYER, &first.clone().unwrap_or_else(|| json!({"op": "show"}))) {
+    if link::show(link::PLAYER, &first.clone().unwrap_or_else(|| json!({"op": "show"}))) {
         return Ok(());
     }
     if !STORE { update::startup("Player"); }
