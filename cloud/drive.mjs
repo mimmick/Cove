@@ -6,18 +6,29 @@ export async function syncDrive(access,incoming,send=fetch){
  const upload='https://www.googleapis.com/upload/drive/v3/files';
  const name='cove-my-list-v1.json';
  async function drive(url,method='GET',body,type='application/json'){
-  const r=await send(url,{method,body,redirect:'error',headers:{Authorization:'Bearer '+access,'Content-Type':type}});
-  if(!r.ok)throw Error('Drive');
-  return r.json()
+  let r;
+  try{r=await send(url,{method,body,redirect:'error',headers:{Authorization:'Bearer '+access,'Content-Type':type}})}catch{throw Error('COVE-DRIVE-NETWORK')}
+  if(!r.ok){
+   const error=(await r.json().catch(()=>({})))?.error;
+   const reasons=[...(error?.errors||[]),...(error?.details||[])].map(x=>x?.reason);
+   if(reasons.some(x=>['accessNotConfigured','SERVICE_DISABLED','API_DISABLED'].includes(x)))throw Error('COVE-DRIVE-API-DISABLED');
+   if(r.status===401)throw Error('COVE-GOOGLE-GRANT');
+   if(r.status===429||reasons.some(x=>['rateLimitExceeded','userRateLimitExceeded','dailyLimitExceeded','RATE_LIMIT_EXCEEDED'].includes(x)))throw Error('COVE-DRIVE-QUOTA');
+   if(r.status===403)throw Error('COVE-DRIVE-PERMISSION');
+   if(r.status===400)throw Error('COVE-DRIVE-REQUEST');
+   throw Error('COVE-DRIVE-UPSTREAM')
+  }
+  try{return await r.json()}catch{throw Error('COVE-DRIVE-RESPONSE')}
  }
  const params=new URLSearchParams({spaces:'appDataFolder',q:"trashed = false and name = '"+name+"'",fields:'files(id),nextPageToken',pageSize:'2'});
  const files=await drive(base+'?'+params);
- if(!Array.isArray(files.files)||files.nextPageToken||files.files.length>1)throw Error('Ambiguous save');
+ if(!Array.isArray(files.files)||files.nextPageToken||files.files.length>1)throw Error('COVE-DRIVE-DUPLICATE');
  const id=files.files[0]?.id;
  const current=id?await drive(base+'/'+encodeURIComponent(id)+'?alt=media'):null;
- const save=id?globalThis.CoveSave.merge(current,incoming):globalThis.CoveSave.clean(incoming);
+ let save;
+ try{save=id?globalThis.CoveSave.merge(current,incoming):globalThis.CoveSave.clean(incoming)}catch{throw Error('COVE-DRIVE-SAVE')}
  const text=JSON.stringify(save);
- if(new TextEncoder().encode(text).length>2900000)throw Error('Too large');
+ if(new TextEncoder().encode(text).length>2900000)throw Error('COVE-DRIVE-SIZE');
  if(!id){
   const boundary='cove_'+crypto.randomUUID();
   const part=v=>'--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+v+'\r\n';
