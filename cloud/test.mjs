@@ -47,4 +47,15 @@ assert.equal(list(cloud.save.profiles.main,[])[0].group,'Family');
 duplicate=true;await assert.rejects(syncDrive('example',s,send));duplicate=false;
 remote={schema:99};await assert.rejects(syncDrive('example',s,send));assert.equal(writes,2);
 console.log('Drive create, no-op, merge, duplicate and newer-schema protection passed');
+for(const [status,reason,code] of [
+ [403,'SERVICE_DISABLED','COVE-DRIVE-API-DISABLED'],
+ [403,'insufficientPermissions','COVE-DRIVE-PERMISSION'],
+ [429,'rateLimitExceeded','COVE-DRIVE-QUOTA'],
+ [401,'authError','COVE-GOOGLE-GRANT'],
+ [400,'invalid','COVE-DRIVE-REQUEST']
+]){
+ await assert.rejects(syncDrive('example',s,async()=>Response.json({error:{details:[{reason}],message:'private'}},{status})),{message:code})
+}
+await assert.rejects(syncDrive('example',s,async()=>{throw Error('private')}),{message:'COVE-DRIVE-NETWORK'});
+console.log('Drive errors classified without exposing response bodies or credentials');
 await import('./test-worker.mjs');
