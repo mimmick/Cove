@@ -1,5 +1,6 @@
 function settingsItems(){
  const groups=[
+  ['Profiles',[{id:'@profiles',name:'Profiles · '+CoveProfiles.name(),glyph:'◉'}]],
   ['Appearance',[
    {id:'@look',name:'Appearance',glyph:'◐'},
    {id:'@grid',name:'Grid · '+layoutName(layout),glyph:'▦'},

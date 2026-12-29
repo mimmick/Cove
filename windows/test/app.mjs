@@ -155,6 +155,11 @@ check('it finds the installed apps',!!tiles,tiles?tiles.length+' apps, '+tiles.f
 console.log('      '+(tiles||[]).map(t=>t[1]).join(', '));
 check('Cove Player has a tile',!!tiles?.some(t=>t[0]==='tv.cove.player'));
 await wait(6000);desktop('cove');
+check('existing My List migrates to the Home profile',await home.evaluate(()=>{
+ const p=JSON.parse(Cove.profileState()),t=JSON.parse(Cove.library())[0];
+ return p.active==='main'&&p.save.profiles.main.titles[t.id].progress[2].episode===3&&t.url.includes('/watch')&&!JSON.stringify(p.save).includes(t.url);
+}));
+
 check('Player starts ahead of regular apps and stays where moved',await home.evaluate(()=>{
  const player='tv.cove.player',before=order.slice();
  if(order.find(id=>!appIndex().get(id)?.site)!==player)return false;

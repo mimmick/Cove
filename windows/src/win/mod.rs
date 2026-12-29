@@ -10,6 +10,7 @@ pub mod shield;
 pub mod startup;
 pub mod store;
 pub mod prefs;
+mod profiles;
 pub mod update;
 pub mod view;
 pub mod window;

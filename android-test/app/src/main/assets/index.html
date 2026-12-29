@@ -242,6 +242,7 @@ function render(focusOnly=false,wheelStart=null){
 function openItem(){
  let a=items[pos];if(!a)return;
  if(a.id==='@resume'){myList.browse(23);return}
+ if(a.id==='@profiles'){CoveProfiles.open();return}
  if(a.id==='@watch'){watchOptions();return}
  if(a.id==='@detect'){if(native&&Cove.watchOptions)Cove.watchOptions();return}
  if(a.id==='@tileStyle'){openEditor('tiles',+look.glass);return}
@@ -442,6 +443,7 @@ function launcherHover(target){
 }
 window.onblur=()=>{clearTimeout(timer);held=false};
 </script>
-<script src="palette.js"></script><script src="input.js"></script><script src="dashboard.js"></script><script src="look.js"></script><script src="clubs.js"></script><script src="verify.js"></script><script src="cinema.js"></script><script src="sports.js"></script><script src="objects.js"></script><script src="shortcuts.js"></script><script src="board.js"></script><script src="styles.js"></script><script src="playback.js"></script><script src="artwork.js"></script><script src="settings.js"></script><script src="library.js"></script><script>
+<script src="palette.js"></script><script src="input.js"></script><script src="dashboard.js"></script><script src="look.js"></script><script src="clubs.js"></script><script src="verify.js"></script><script src="cinema.js"></script><script src="sports.js"></script><script src="objects.js"></script><script src="shortcuts.js"></script><script src="board.js"></script><script src="styles.js"></script><script src="playback.js"></script><script src="artwork.js"></script><script src="settings.js"></script><script src="library.js"></script><script src="save-format.js"></script><script src="profiles.js"></script><script>
+CoveProfiles.start();
 refresh()
 </script>

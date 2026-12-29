@@ -255,6 +255,7 @@ const Win=(()=>{
    [['@check','Check for updates','↓'],['@channel','Cove releases: '+(beta(false)?'Beta':'Stable'),'⚑'],['@browserChannel','Player releases: '+(beta(true)?'Beta':'Stable'),'⚑'],
     ['@auto','Auto checks: '+(ask('option','auto')??true?'On':'Off'),'↻'],['@mute','Update messages: '+(ask('option','mute')?'Off':'On'),'◉'],['@store','Streaming apps','⊞'],['@about','Privacy and notices','ⓘ']];
   const groups=[
+   ['Profiles',[['@profiles','Profiles · '+CoveProfiles.name(),'◉']]],
    ['Appearance',[['@look','Appearance','◐'],['@grid','Grid · '+layoutName(layout),'▦'],['@tileStyle','Visual styles','◈'],['@dash','Dashboard','▥']]],
    ['Home',[['@banners','Banners','▤'],['@sports','Sports banner','★'],['@cinema','Movies & TV','✦'],['@watch','Continue watching','▷']]],
    ['Media',[['@art','Tile artwork','▧'],['@files','Scan local media','♫'],['@gallery','Gallery settings','▧'],['@ambient','Start screensaver','☾']]],

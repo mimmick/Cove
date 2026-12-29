@@ -46,3 +46,7 @@ Windows releases use tags that start with `windows-home-v` and `windows-player-v
 `windows/build.sh` builds everything on Linux. It needs the Rust target `x86_64-pc-windows-gnu`, `gcc-mingw-w64-x86-64` and `nsis`. Once the Store has given the apps their names, set `STORE_PREFIX`, `PUBLISHER` and `PUBLISHER_NAME` before running it.
 
 The full episode prompt, the TV guide keys and detection of shows inside other apps are not in the Windows versions yet.
+
+## Cove profiles (development)
+
+Local household profiles and optional Google Drive My List synchronization are documented in [Cove sync setup](cloud/README.md). The owner must configure Google OAuth and deploy the separate Cloudflare Worker before cloud pairing can be tested.

@@ -387,6 +387,8 @@ public class MainActivity extends Activity {
     private final ExecutorService libraryData=Executors.newSingleThreadExecutor();
     private final ExecutorService libraryArt=Executors.newSingleThreadExecutor();
     private volatile String restoreList="";
+    private final ExecutorService profileWorker=Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicBoolean profileBusy=new java.util.concurrent.atomic.AtomicBoolean();
     @Override protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state);state.putString("listFocus",restoreList);
     }
@@ -475,6 +477,32 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface public boolean nativeGuides(){return true;}
         @JavascriptInterface public long sourceRevision(){return getSharedPreferences("my-list",0).getLong("sourceRevision",0);}
+        @JavascriptInterface public String profileState(){return getSharedPreferences("my-list",0).getString("profiles","");}
+        @JavascriptInterface public boolean profileApply(String state,String titles,boolean switched){
+            try{
+                if(state.length()>32_000_000||titles.length()>16_000_000)return false;
+                JSONObject profile=new JSONObject(state);new JSONArray(titles);
+                SharedPreferences p=getSharedPreferences("my-list",0);
+                if(switched){
+                    restoreList="";
+                    getSharedPreferences("watchApps",0).edit().remove("visit").remove("snapshot").remove("elapsed").remove("returned").remove("answer").remove("webEvent").remove("recent").apply();
+                }
+                return p.edit().putString("profiles",state).putString("titles",titles).putString("profileActive",profile.getString("active"))
+                    .putLong("sourceRevision",p.getLong("sourceRevision",0)+1).commit();
+            }catch(Exception e){return false;}
+        }
+        @JavascriptInterface public boolean profileCloud(String op,String host,String body){
+            if(!ProfileCloud.valid(op,host,body)||!profileBusy.compareAndSet(false,true))return false;
+            profileWorker.execute(()->{
+                JSONObject result=new ProfileCloud(MainActivity.this).request(op,host,body);
+                runOnUiThread(()->{profileBusy.set(false);if(ready)web.evaluateJavascript("CoveProfiles.result("+js(op)+","+js(result.toString())+")",null);});
+            });
+            return true;
+        }
+        @JavascriptInterface public boolean profileForget(){
+            return !profileBusy.get()&&new ProfileCloud(MainActivity.this).forget();
+        }
+        @JavascriptInterface public void profileInput(String label,String value,int cap){showListInput(label,value,Math.max(1,Math.min(100,cap)),true);}
         @JavascriptInterface public String library(){return getSharedPreferences("my-list",0).getString("titles","[]");}
         @JavascriptInterface public void saveLibrary(String data){getSharedPreferences("my-list",0).edit().putString("titles",data).apply();}
         @JavascriptInterface public String listFocus(){String value=restoreList;restoreList="";return value;}
@@ -629,7 +657,8 @@ public class MainActivity extends Activity {
                 libraryResult(generation,ticket,data);
             });
         }
-        @JavascriptInterface public void listInput(String label,String value,int cap){
+        @JavascriptInterface public void listInput(String label,String value,int cap){showListInput(label,value,cap,false);}
+        private void showListInput(String label,String value,int cap,boolean profile){
             runOnUiThread(()->{
                 android.widget.EditText text=new android.widget.EditText(MainActivity.this);
                 text.setSingleLine();
@@ -638,7 +667,7 @@ public class MainActivity extends Activity {
                 text.setText(value);text.setSelectAllOnFocus(true);
                 android.app.AlertDialog dialog=Popup.inputs(new android.app.AlertDialog.Builder(MainActivity.this)
                     .setTitle(label).setView(text).setNegativeButton("Cancel",null)
-                    .setPositiveButton(cap==100?"Search":"Save",(d,i)->web.evaluateJavascript("myList.input("+js(text.getText().toString().trim())+")",null)).create());
+                    .setPositiveButton(cap==100?"Search":"Save",(d,i)->web.evaluateJavascript((profile?"CoveProfiles.input(":"myList.input(")+js(text.getText().toString().trim())+")",null)).create());
                 text.setOnEditorActionListener((v,i,e)->{dialog.getButton(-1).performClick();return true;});
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
                 dialog.show();text.requestFocus();
@@ -886,5 +915,5 @@ public class MainActivity extends Activity {
             web.evaluateJavascript(InputHints.prefix(e),null);
         return super.dispatchKeyEvent(e);
     }
-    @Override protected void onDestroy(){((android.hardware.input.InputManager)getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(devices);getSharedPreferences("watchApps",0).unregisterOnSharedPreferenceChangeListener(playbackChanges);unregisterReceiver(packages);web.removeCallbacks(retryScan);resumed=false;dismissSaver();web.removeCallbacks(idle);ready=false;updater.close();worker.shutdownNow();posters.shutdownNow();scores.shutdownNow();libraryData.shutdownNow();libraryArt.shutdownNow();web.destroy();super.onDestroy();}
+    @Override protected void onDestroy(){((android.hardware.input.InputManager)getSystemService(INPUT_SERVICE)).unregisterInputDeviceListener(devices);getSharedPreferences("watchApps",0).unregisterOnSharedPreferenceChangeListener(playbackChanges);unregisterReceiver(packages);web.removeCallbacks(retryScan);resumed=false;dismissSaver();web.removeCallbacks(idle);ready=false;updater.close();worker.shutdownNow();posters.shutdownNow();scores.shutdownNow();libraryData.shutdownNow();libraryArt.shutdownNow();profileWorker.shutdownNow();web.destroy();super.onDestroy();}
 }

@@ -70,3 +70,19 @@ pub fn stream(url: &str, allowed: impl Fn(&str) -> bool) -> Result<impl Read, St
     }
     Err("Too many redirects.".into())
 }
+
+/// Bounded JSON POST, using the same HTTPS-only, no-redirect agent.
+pub fn post_json(url: &str, body: &str, bearer: Option<&str>, limit: usize) -> Result<Reply, String> {
+    let mut r = agent().post(url).header("Content-Type", "application/json");
+    let auth;
+    if let Some(token) = bearer {
+        auth = format!("Bearer {token}");
+        r = r.header("Authorization", auth.as_str());
+    }
+    let reply = r.send(body).map_err(|e| e.to_string())?;
+    let (parts, body) = reply.into_parts();
+    let mut out = Vec::new();
+    body.into_reader().take(limit as u64 + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    if out.len() > limit { return Err("The answer was larger than expected.".into()); }
+    Ok(Reply { status: parts.status.as_u16(), headers: parts.headers, body: out })
+}

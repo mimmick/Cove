@@ -9,7 +9,7 @@ const myList=(()=>{
  let sorted=null,lastFilter,revision=api.sourceRevision?.();
  let byId, recentCache, libraryChanges=0, resumeCard;
  function invalidateLibrary(){sorted=byId=recentCache=null;libraryChanges++;refreshBoard(2)}
- function store(){invalidateLibrary();if(api.saveLibrary)api.saveLibrary(JSON.stringify(saved))}
+ function store(){invalidateLibrary();if(api.saveLibrary)api.saveLibrary(JSON.stringify(saved));if(typeof CoveProfiles!=='undefined')CoveProfiles.touch()}
  function find(id){if(!byId)byId=new Map(saved.map(t=>[t.id,t]));return byId.get(id)}
  function recency(t){return Math.max(t.activity||0,t.updated||0)}
  const accents={Mint:'#54eea2',Sky:'#70ceff',Gold:'#ffce65',Lilac:'#d3aaff',Rose:'#ff91b8'};
@@ -1155,7 +1155,11 @@ const myList=(()=>{
   root.textContent='';document.body.classList.remove('inList');dialog='';closeSearch();
   if(api.clearFocusList)api.clearFocusList()
  }
+ function profileChanged(){
+  leave();clearTimeout(visitTimer);clearTimeout(detectTimer);pending.clear();callbacks.clear();flights.clear();checking.clear();retry.clear();busy='';matchIndex=null;proposal=null;confirming=null;unknown=null;filter='All';saved=JSON.parse(api.library());invalidateLibrary();revision=api.sourceRevision?.();
+ }
  function visible(v){
+  if(typeof CoveProfiles!=='undefined')CoveProfiles.visibility(v);
   online=v;homeState();if(!v){adjusting=false;clearTimeout(coverDelay);clearTimeout(coverRetry);coverTarget=null;flights.clear();pendingDisney=null;detecting=false;backfills=0}
   if(!v){for(const id of pending)retry.delete(id);pending.clear();checking.clear();callbacks.clear();busy='';clearTimeout(autoTimer);clearTimeout(artTimer)}
   else{
@@ -1204,5 +1208,5 @@ const myList=(()=>{
   const tile=items[pos];if(!tile?.shows)return;
   if(!browsing)browse(23);browse(delta>0?22:21)
  }
- return {libraryRevision:()=>libraryChanges,linkedSite,enterWatch,modal:()=>!!dialog,searchNow:()=>{if(mode!=='search')type=filter==='TV Shows'?'series':'movie';askSearch()},wheel,cycle,checkVisit,browse,cancelBrowse,bannerTitles,bannerPoster,draw,key,leave,result,input,visible,resumeTile,paintResume,resume,homeState}
+ return {profileChanged,libraryRevision:()=>libraryChanges,linkedSite,enterWatch,modal:()=>!!dialog,searchNow:()=>{if(mode!=='search')type=filter==='TV Shows'?'series':'movie';askSearch()},wheel,cycle,checkVisit,browse,cancelBrowse,bannerTitles,bannerPoster,draw,key,leave,result,input,visible,resumeTile,paintResume,resume,homeState}
 })();

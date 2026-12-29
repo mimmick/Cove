@@ -85,7 +85,7 @@ fn main() {
         ("Update Cove TV to browse", "Update Cove to browse"),
         ("name:'FMHY  ·  fmhy.net'", if store { "name:'Cove Player’s homepage'" } else { "name:'FMHY  ·  fmhy.net'" }),
     ]);
-    for f in ["artwork.js", "cinema.js", "clubs.js", "dashboard.js", "input.js", "look.js", "objects.js", "palette.js", "playback.js", "settings.js", "shortcuts.js", "sports.js", "styles.js", "verify.js",
+    for f in ["save-format.js", "profiles.js", "artwork.js", "cinema.js", "clubs.js", "dashboard.js", "input.js", "look.js", "objects.js", "palette.js", "playback.js", "settings.js", "shortcuts.js", "sports.js", "styles.js", "verify.js",
         "board.css", "library.css", "look.css", "shortcuts.css", "backgrounds.json", "resume.svg", "sky0.webp", "sky1.webp", "sky2.webp", "sky3.webp"] {
         p.file(&format!("home/{f}"), &tv(f));
     }

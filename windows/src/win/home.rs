@@ -70,6 +70,7 @@ struct State {
     album: Option<(String, bool)>,
     photos: Vec<PathBuf>,
     saver: bool,
+    profile_busy: bool,
 }
 struct Home {
     window: HWND,
@@ -582,6 +583,48 @@ impl Home {
             "consumeWeb" => {
                 if self.saved.number("watch.webStamp") == number(0) { self.saved.set("watch.webEvent", Value::Null); }
                 Value::Null
+            }
+            "profileState" => key("profiles", ""),
+            "profileApply" => {
+                let (state, titles) = (word(0),word(1));
+                if state.len() > 32_000_000 || titles.len() > 16_000_000 { return false.into(); }
+                let Ok(profile) = serde_json::from_str::<Value>(&state) else { return false.into() };
+                if !profile["active"].is_string() || !serde_json::from_str::<Value>(&titles).is_ok_and(|v|v.is_array()) {return false.into()}
+                let mut values = vec![("profiles", state.into()), ("titles", titles.into()), ("profileActive",profile["active"].clone()),
+                    ("sourceRevision", (self.saved.number("sourceRevision")+1).into())];
+                if args[2] == true {
+                    for k in ["watch.visit","watch.snapshot","watch.elapsed","watch.returned","watch.answer","watch.webEvent"] {
+                        values.push((k,Value::Null));
+                    }
+                }
+                self.saved.set_many(values);
+                if args[2] == true { self.saved.flush(); }
+                true.into()
+            }
+            "profileForget" => (!self.s.borrow().profile_busy && super::profiles::forget()).into(),
+            "profileCloud" => {
+                let (op,host,body) = (word(0),word(1),word(2));
+                if self.s.borrow().profile_busy || !super::profiles::valid(&op,&host,&body) {return false.into()}
+                let session = if op == "sync" {
+                    let Some(token) = super::profiles::session(&host) else {
+                        self.run("CoveProfiles.result('sync',{error:'Reconnect Google Drive.'})");
+                        return true.into();
+                    };
+                    Some(token)
+                } else { None };
+                self.s.borrow_mut().profile_busy=true;
+                std::thread::spawn(move || {
+                    let result=super::profiles::request(&op,&host,&body,session.as_deref());
+                    later(move |a| {
+                        a.s.borrow_mut().profile_busy=false;
+                        let result=if op=="claim" {
+                            let expected=serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
+                            super::profiles::claim(&host,expected["owner"].as_str().unwrap_or(""),result)
+                        } else {result};
+                        a.run(&format!("CoveProfiles.result({},{})",js(&op),result));
+                    });
+                });
+                true.into()
             }
             "sourceRevision" => self.saved.number("sourceRevision").into(),
             "library" => key("titles", "[]"),

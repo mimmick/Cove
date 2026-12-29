@@ -69,6 +69,16 @@ impl Prefs {
         }
         let _ = self.changed.send(None);
     }
+    /// Change a related group in one snapshot, so active profile and list cannot
+    /// be written as separate settings.
+    pub fn set_many(&self, values: Vec<(&str, Value)>) {
+        if let Ok(mut all) = self.values.lock() {
+            for (key,value) in values {
+                if value.is_null() { all.remove(key); } else { all.insert(key.into(),value); }
+            }
+        }
+        let _ = self.changed.send(None);
+    }
     /// Waits until everything is on disk.
     pub fn flush(&self) {
         let (done, wait) = channel();

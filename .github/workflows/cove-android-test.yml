@@ -2,8 +2,8 @@ name: Cove Android test builds
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths: ['android-test/**']
+    branches: [main, cove-profiles]
+    paths: ['android-test/**', 'cloud/**', '.github/workflows/cove-android-test.yml']
 permissions:
   contents: read
 jobs:
@@ -23,6 +23,8 @@ jobs:
           gradle-version: '9.4.1'
       - name: Add Rust targets for the native libraries
         run: rustup target add armv7-linux-androideabi aarch64-linux-android
+      - name: Verify profile and sync logic
+        run: node cloud/test.mjs && node cloud/test-client.mjs
       - name: Verify Rust data library
         working-directory: android-test/app/src/main/rust
         run: cargo test --release --locked

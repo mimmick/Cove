@@ -10,7 +10,7 @@ import org.json.*;
 
 public final class SourceActivity extends Activity {
     private SharedPreferences preferences;
-    private String url;
+    private String url,profile;
     private AlertDialog dialog;
     private JSONArray titles() throws JSONException {
         return new JSONArray(preferences.getString("titles","[]"));
@@ -22,6 +22,7 @@ public final class SourceActivity extends Activity {
             getPackageManager().checkSignatures(getPackageName(),BrowserPackage.ID)!=PackageManager.SIGNATURE_MATCH||
             !PinActivity.valid(url)){finish();return;}
         preferences=getSharedPreferences("my-list",0);
+        profile=preferences.getString("profileActive","main");
         try{
             JSONArray list=titles();
             String target=getIntent().getStringExtra("titleId");
@@ -63,6 +64,7 @@ public final class SourceActivity extends Activity {
             .setOnCancelListener(d->back(picker))
             .setPositiveButton(action,(d,index)->{
                 try{
+                    if(!profile.equals(preferences.getString("profileActive","main"))){missing();return;}
                     JSONArray current=titles();
                     for(int i=0;i<current.length();i++){
                         JSONObject t=current.getJSONObject(i);

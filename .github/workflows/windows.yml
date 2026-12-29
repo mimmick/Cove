@@ -2,7 +2,7 @@ name: Cove for Windows
 on:
   workflow_dispatch:
   push:
-    paths: ['windows/**', '.github/workflows/windows.yml']
+    paths: ['windows/**', 'cloud/**', '.github/workflows/windows.yml']
 permissions:
   contents: read
 concurrency:
@@ -28,6 +28,7 @@ jobs:
           restore-keys: windows-linux-${{ hashFiles('windows/Cargo.lock') }}-
       - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 nsis
       - run: rustup target add x86_64-pc-windows-gnu
+      - run: node ../cloud/test.mjs && node ../cloud/test-client.mjs
       - run: ./get-art.sh && cargo test --locked
       - run: cargo check --locked --target x86_64-pc-windows-gnu
       - run: cargo check --locked --target x86_64-pc-windows-gnu --features store
