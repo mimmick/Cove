@@ -1,6 +1,6 @@
 [package]
 name = "cove-windows"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2021"
 publish = false
 description = "Experimental Windows versions of Cove and Cove Player"

@@ -667,15 +667,34 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{
                 android.widget.EditText text=new android.widget.EditText(MainActivity.this);
                 text.setSingleLine();
+                boolean pairing=profile&&cap==100;
+                if(pairing){
+                    text.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+                    text.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+                    text.setHint("12 letters and numbers");
+                }
                 if(cap==4096)text.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);
                 text.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(cap)});
                 text.setText(value);text.setSelectAllOnFocus(true);
                 android.app.AlertDialog dialog=Popup.inputs(new android.app.AlertDialog.Builder(MainActivity.this)
                     .setTitle(label).setView(text).setNegativeButton("Cancel",null)
-                    .setPositiveButton(cap==100?"Search":"Save",(d,i)->web.evaluateJavascript((profile?"CoveProfiles.input(":"myList.input(")+js(text.getText().toString().trim())+")",null)).create());
-                text.setOnEditorActionListener((v,i,e)->{dialog.getButton(-1).performClick();return true;});
+                    .setPositiveButton(pairing?"Connect":cap==100?"Search":"Save",(d,i)->web.evaluateJavascript((profile?"CoveProfiles.input(":"myList.input(")+js(text.getText().toString().trim())+")",null)).create());
+                text.setOnEditorActionListener((v,i,e)->{if(dialog.isShowing()&&(e==null||e.getAction()==android.view.KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0))dialog.getButton(-1).performClick();return true;});
                 dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
-                dialog.show();text.requestFocus();
+                dialog.show();
+                if(pairing)dialog.getButton(-1).setOnClickListener(button->{
+                    if(!dialog.isShowing())return;
+                    String code=java.text.Normalizer.normalize(text.getText().toString(),java.text.Normalizer.Form.NFKC)
+                        .replaceAll("[\\s\\p{Z}\\p{Cf}]","").toUpperCase(java.util.Locale.ROOT)
+                        .replaceFirst("^THE[-\\p{Pd}]LINEUP\\.","").replaceAll("\\p{Pd}","");
+                    if(!code.matches("[A-Z2-9]{12}")){
+                        text.setError("Use 12 letters or digits 2–9. Check for 0 or 1.");
+                        text.requestFocus();return;
+                    }
+                    dialog.dismiss();
+                    web.evaluateJavascript("CoveProfiles.input("+js(code)+")",null);
+                });
+                text.requestFocus();
             });
         }
 
