@@ -26,7 +26,19 @@ const failures={
  'COVE-GOOGLE-SCOPE':'Google did not grant Cove application-data access. Approve that permission when signing in.',
  'COVE-GOOGLE-IDENTITY':'The Google identity response could not be validated. Start a fresh sign-in.',
  'COVE-PAIRING-STORE':'The pairing store is unavailable. Check the ROOMS Durable Object binding and deploy with the repository wrangler.toml.',
- 'COVE-DRIVE':'Google Drive sync is unavailable. Local saves are safe.'
+ 'COVE-DRIVE':'Google Drive sync is unavailable. Local saves are safe.',
+ 'COVE-DRIVE-API-DISABLED':'Enable Google Drive API in the existing Cove Google Cloud project.',
+ 'COVE-DRIVE-NETWORK':'Google Drive request could not be sent.',
+ 'COVE-DRIVE-QUOTA':'Google Drive quota is temporarily exhausted.',
+ 'COVE-DRIVE-PERMISSION':'Google Drive rejected the requested permissions.',
+ 'COVE-DRIVE-REQUEST':'Google Drive rejected the request format.',
+ 'COVE-DRIVE-UPSTREAM':'Google Drive returned an unexpected error.',
+ 'COVE-DRIVE-RESPONSE':'Google Drive returned an unreadable response.',
+ 'COVE-DRIVE-DUPLICATE':'Multiple or ambiguous cloud saves found; no save overwritten.',
+ 'COVE-DRIVE-SAVE':'Cloud save format could not be merged safely.',
+ 'COVE-DRIVE-SIZE':'Merged save exceeds the safe size limit.',
+ 'COVE-LOCAL-SAVE':'Local save format could not be validated.',
+ 'COVE-DRIVE-RPC':'Cloud save coordinator is unavailable.'
 };
 class FlowError extends Error {constructor(code){super(code);this.code=code}}
 function fail(code){throw new FlowError(code)}
@@ -133,8 +145,11 @@ export default {
    let session;
    try{const auth=request.headers.get('authorization');if(!auth?.startsWith('Bearer ')||auth.length>4096)throw Error();session=await unseal(env,auth.slice(7));if(!/^[A-Za-z0-9_-]{43}$/.test(session.owner)||typeof session.refresh!=='string')throw Error()}catch{return problem('Reconnect Google Drive.',401)}
    if(body.owner!==session.owner)return problem('Wrong Google account.',403);
+   stage='COVE-LOCAL-SAVE';
    const data=globalThis.CoveSave.clean(body.save);
+   stage='COVE-DRIVE-RPC';
    const result=await room(env,'drive:'+session.owner).sync(session.refresh,data);
+   if(result?.errorCode&&Object.hasOwn(failures,result.errorCode))fail(result.errorCode);
    return reply(result)
   }catch(e){const code=e instanceof FlowError?e.code:Object.hasOwn(failures,e?.message)?e.message:stage;
    if(login)return signInProblem(code);
@@ -163,9 +178,14 @@ export class Room extends DurableObject {
  }
  async sync(refresh,save){
   const work=this.queue.then(async()=>{
-   const token=await google(this.env,{grant_type:'refresh_token',refresh_token:refresh});
-   if(typeof token.access_token!=='string')throw Error('Google');
-   return syncDrive(token.access_token,save)
+   try{
+    const token=await google(this.env,{grant_type:'refresh_token',refresh_token:refresh});
+    if(typeof token.access_token!=='string')fail('COVE-GOOGLE-EXCHANGE');
+    return await syncDrive(token.access_token,save)
+   }catch(e){
+    const errorCode=e instanceof FlowError?e.code:Object.hasOwn(failures,e?.message)?e.message:'COVE-DRIVE';
+    return {errorCode}
+   }
   });
   this.queue=work.then(()=>{},()=>{});
   return work
