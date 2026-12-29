@@ -64,3 +64,28 @@ for(const [status,reason,code] of [
 await assert.rejects(syncDrive('example',s,async()=>{throw Error('private')}),{message:'COVE-DRIVE-NETWORK'});
 console.log('Drive errors classified without exposing response bodies or credentials');
 await import('./test-worker.mjs');
+
+// v2: Drive version is a change marker, so an idle check never reads the file.
+let v=1,reads=0,puts=0,doc=structuredClone(final);
+const sendV=async(url,{method,body})=>{
+ if(url.includes('alt=media')){reads++;return Response.json(doc)}
+ if(method==='PATCH'){doc=JSON.parse(body);puts++;return Response.json({id:'file',version:String(++v)})}
+ return Response.json({files:[{id:'file',version:String(v)}]})
+};
+const blank={schema:1,profiles:{main:{name:[0,'0'.repeat(32),'Home'],titles:{}}}};
+const first=await syncDrive('example',blank,sendV,{v2:true,readOnly:true});
+assert.equal(first.revision,'file:1');
+const unchanged=await syncDrive('example',blank,sendV,{v2:true,readOnly:true,revision:first.revision});
+assert.deepEqual(unchanged,{revision:'file:1',unchanged:true});assert.equal(reads,1);assert.equal(puts,0);
+const edited=structuredClone(final);
+record(edited.profiles.main,[{...t,episode:8}],a,100);
+edited.profiles.main.avatar=[100,a,{symbol:'🎮',color:'#176e86',pattern:'rings'}];
+const delta=await syncDrive('example',edited,sendV,{v2:true,revision:first.revision});
+assert(delta.delta);assert.equal(delta.revision,'file:2');assert.equal(puts,1);
+assert.deepEqual(delta.save.profiles.main.avatar,edited.profiles.main.avatar);
+const other=await syncDrive('example',blank,sendV,{v2:true,readOnly:true,revision:'file:1'});
+assert(!other.delta);assert.equal(other.save.profiles.main.titles[t.id].progress[2].episode,8);
+assert.deepEqual(other.save.profiles.main.avatar,edited.profiles.main.avatar);
+assert.deepEqual(merge(doc,blank).profiles.main.avatar,edited.profiles.main.avatar);
+assert.throws(()=>clean({schema:1,profiles:{main:{...edited.profiles.main,avatar:[100,a,{symbol:'<script>',color:'#fff',pattern:'solid'}]}}}));
+console.log('Revision-only checks, delta write, cross-device refresh and avatar validation passed');

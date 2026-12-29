@@ -14,9 +14,10 @@ const native={
  profileForget:()=>true,profileInput:()=>{},profileSignIn:()=>{browserOpens++;return true}
 };
 function boot(){
+ interval=()=>{};
  const c=vm.createContext({window:{Cove:native,addEventListener(){}},crypto,navigator:{onLine:true},tab:6,
   menu:null,opt:0,editor:null,editLook:null,studio:null,banner:-1,
-  setTimeout:fn=>timer.push(fn),setInterval:fn=>{interval=fn},
+  setTimeout:(fn,ms)=>{if(ms>0){interval=fn;return 1}timer.push(fn);return 2},clearTimeout:id=>{if(id===1)interval=()=>{}},setInterval:()=>{},
   location:{reload(){reloaded++}},dialog(){},render(){},toast:x=>notices.push(x),
   myList:{profileChanged(){}}});
  scripts.forEach(s=>vm.runInContext(s,c));
@@ -136,3 +137,36 @@ native.profileForget=slot=>{forgotten=slot;return true};
 click('Disconnect (keep local lists)');assert.equal(forgotten,'main');
 assert(JSON.parse(state).links[guest].connected);
 console.log('PASS separate accounts, offline tandem progress, privacy, stale responses, legacy migration and disconnect');
+
+// Drive v2: a returning device checks a revision, sends only modified titles,
+// and keeps edits made while a request was in flight.
+let now=100000,scheduled=null,wire=[],commits=0;
+const token='a'.repeat(32),remoteOwner='b'.repeat(43);
+const second={id:'tt98765',type:'movie',name:'Other'};
+let records=[original,second],profile={device:token,active:'main',local:{},links:{},save:{schema:1,profiles:{main:{name:[0,token,'Home'],titles:{}}}},connected:true,autoMerge:true,host:'the-lineup',owner:remoteOwner};
+const f=new vm.Script(scripts[0]+';globalThis.CoveSave');
+const client=vm.createContext({crypto,navigator:{onLine:true},tab:7,menu:null,opt:0,editor:false,editLook:false,studio:false,banner:-1,
+ Date:class extends Date{static now(){return now}},
+ setTimeout:(fn,ms)=>{if(ms>0)scheduled={fn,at:now+ms};else fn();return 1},clearTimeout:()=>{scheduled=null},
+ window:{addEventListener(){},Cove:{library:()=>JSON.stringify(records),profileState:()=>JSON.stringify(profile),
+ profileApply:(s,t)=>{profile=JSON.parse(s);records=JSON.parse(t);commits++;return true},
+ profileCloud:(op,host,body,key,nonce)=>{wire.push({op,body:JSON.parse(body),nonce});return true}}},
+ myList:{syncSafe:()=>true,cloudChanged(){}},toast(){},render(){},dialog(){}});
+f.runInContext(client);vm.runInContext(scripts[1],client);
+const c=s=>vm.runInContext(s,client);
+const tick=()=>{assert(scheduled);const {fn,at}=scheduled;scheduled=null;now=at;fn()};
+const reply=r=>c('CoveProfiles.result("sync",'+JSON.stringify(r)+','+JSON.stringify(wire.at(-1).nonce)+')');
+c('CoveProfiles.start()');tick();assert.equal(wire.length,1);
+reply({revision:'file:1',save:wire[0].body.save});assert.equal(profile.revision,'file:1');
+assert.equal(profile.dirty,false);
+c('CoveProfiles.visibility(false)');assert.equal(scheduled,null);assert.equal(wire.length,1);
+now+=300000;c('CoveProfiles.visibility(true)');tick();
+assert.equal(wire.at(-1).body.readOnly,true);assert.deepEqual(wire.at(-1).body.save.profiles.main.titles,{});
+const count=commits;reply({revision:'file:1',unchanged:true});assert.equal(commits,count);
+records[0].episode=3;c('CoveProfiles.touch()');tick();
+const changes=wire.at(-1).body;assert.deepEqual(Object.keys(changes.save.profiles.main.titles),[original.id]);
+records[0].episode=4;c('CoveProfiles.touch()');
+reply({revision:'file:2',delta:true,save:changes.save});assert.equal(records[0].episode,4);assert(profile.dirty);
+tick();assert.equal(wire.at(-1).body.save.profiles.main.titles[original.id].progress[2].episode,4);
+reply({revision:'file:3',delta:true,save:wire.at(-1).body.save});assert.equal(profile.dirty,false);
+console.log('Active My List refresh, revision-only checks, no inactive requests, sparse uploads and in-flight edits passed');

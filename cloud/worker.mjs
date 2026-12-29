@@ -158,7 +158,10 @@ export default {
    stage='COVE-LOCAL-SAVE';
    const data=globalThis.CoveSave.clean(body.save);
    stage='COVE-DRIVE-RPC';
-   const result=await room(env,'drive:'+session.owner).sync(session.refresh,data);
+   const revision=typeof body.revision==='string'&&/^[A-Za-z0-9_-]{1,200}:\d{1,30}$/.test(body.revision)?body.revision:null;
+   const result=await room(env,'drive:'+session.owner).sync(session.refresh,data,{
+    v2:body.protocol===2,revision,readOnly:body.readOnly===true
+   });
    if(result?.errorCode&&Object.hasOwn(failures,result.errorCode))fail(result.errorCode);
    return reply(result)
   }catch(e){const code=e instanceof FlowError?e.code:Object.hasOwn(failures,e?.message)?e.message:stage;
@@ -186,13 +189,13 @@ export class Room extends DurableObject {
    return pair
   })
  }
- async sync(refresh,save){
+ async sync(refresh,save,options={}){
   const work=this.queue.then(async()=>{
    try{
     const token=await google(this.env,{grant_type:'refresh_token',refresh_token:refresh});
     if(typeof token.access_token!=='string')fail('COVE-GOOGLE-EXCHANGE');
     if(typeof token.scope==='string'&&!token.scope.split(' ').some(x=>['https://www.googleapis.com/auth/drive.appdata','https://www.googleapis.com/auth/drive.appfolder'].includes(x)))fail('COVE-DRIVE-SCOPE');
-    return await syncDrive(token.access_token,save)
+    return await syncDrive(token.access_token,save,fetch,options)
    }catch(e){
     const errorCode=e instanceof FlowError?e.code:Object.hasOwn(failures,e?.message)?e.message:'COVE-DRIVE';
     return {errorCode}

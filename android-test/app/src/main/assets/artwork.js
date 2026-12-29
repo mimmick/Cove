@@ -1,6 +1,6 @@
 // Shared, bounded request cache for Home, My List and banner artwork.
 function artworkLoader(api,images,failed,callbacks,next,online,result){
- const flights=new Map(),imageLimit=api.compactArt?.()?9:14;
+ const flights=new Map(),imageLimit=api.compactArt?.()?8:10;
  function requestArt(key,cb){
   if(images.has(key)){cb(images.get(key));return}
   if(!online()||!api.listImage||failed.get(key)>Date.now()){cb('');return}

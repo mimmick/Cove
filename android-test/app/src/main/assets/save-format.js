@@ -3,6 +3,10 @@
 globalThis.CoveSave=(()=>{
  const id=/^tt\d{5,12}$/, device=/^[a-f0-9]{32}$/;
  const fields={info:['name','type','year','originalName'],progress:['season','episode','watched','activity'],options:['group','pinned','hideHome']};
+ const symbols=['initial','★','●','◆','♥','☀','☾','♬','⚡','♟','✿','✦','▲','■','✚','☁','☕','♠','☘','∞','☺','✈','⚑','🎮','🎬','🦊','🐱','🐻','🐲','🌊','🌙','🌿'];
+ const colors=['#563f94','#176e86','#257357','#913760','#9b4b22','#47556d','#a33c43','#4559a4','#796124','#2e4059','#752f9d','#147b79'];
+ const patterns=['solid','gradient','rings','stripes'];
+ const avatarDefault={symbol:'initial',color:colors[0],pattern:'gradient'};
  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
  function check(ok){if(!ok)throw Error('Invalid Cove save')}
  function pick(t,keys){
@@ -44,7 +48,12 @@ globalThis.CoveSave=(()=>{
     check(!('group' in row.options[2])||typeof row.options[2].group==='string');
     for(const k of ['episode','season','activity'])if(k in progress)check(Number.isSafeInteger(progress[k])&&progress[k]>=0);
    }
-   profiles[key]={name,titles}
+   profiles[key]={name,titles};
+   if(p.avatar!==undefined){
+    const [at,d,v]=stamp(p.avatar);
+    check(v&&symbols.includes(v.symbol)&&colors.includes(v.color)&&patterns.includes(v.pattern));
+    profiles[key].avatar=[at,d,{symbol:v.symbol,color:v.color,pattern:v.pattern}]
+   }
   }
   return {schema:1,profiles}
  }
@@ -53,6 +62,7 @@ globalThis.CoveSave=(()=>{
   for(const [key,p] of Object.entries(clean(second).profiles)){
    const target=out.profiles[key]||={name:p.name,titles:{}};
    target.name=latest(target.name,p.name);
+   if(p.avatar)target.avatar=latest(target.avatar,p.avatar);
    for(const [id,t] of Object.entries(p.titles)){
     const current=target.titles[id]||={};
     for(const k of Object.keys(t))current[k]=latest(current[k],t[k])
@@ -98,5 +108,5 @@ globalThis.CoveSave=(()=>{
   }
   return out
  }
- return {clean,merge,record,list,same}
+ return {clean,merge,record,list,same,symbols,colors,patterns,avatarDefault}
 })();

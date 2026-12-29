@@ -9,6 +9,15 @@ body{margin:0;overflow:hidden;background:#260345;color:white;font:2.1vw Roboto,A
 #sky i{position:absolute;border-radius:50%;background:radial-gradient(circle,#fa99ff38 0%,#eb83ff26 55%,#ca64ff18 64%,transparent 72%)}
 header,footer,.line{display:flex;align-items:center;justify-content:space-between}
 header{margin:0 4.6vw;height:8.7vw;border-bottom:.1vw solid #ffffff52}
+#profileIcon,.profileAvatar{display:inline-flex;align-items:center;justify-content:center;border:0;color:white;background:var(--avatar-color,#563f94);border-radius:50%;flex:none;font-weight:650;font-family:inherit;letter-spacing:0;box-shadow:inset 0 0 0 .08vw #fff4}
+#profileIcon{width:3.7vw;height:3.7vw;margin-right:1.1vw;cursor:pointer;font-size:1.9vw;vertical-align:.55vw;padding:0}
+#profileIcon.profileFocus{outline:.27vw solid white;outline-offset:.25vw}
+.profileAvatar{width:2.65vw;height:2.65vw;vertical-align:middle;margin-right:.8vw;font-size:1.4vw}
+:is(#profileIcon,.profileAvatar)[data-pattern="gradient"]{background:linear-gradient(145deg,#ffffff40,transparent 50%,#0004),var(--avatar-color)}
+:is(#profileIcon,.profileAvatar)[data-pattern="rings"]{background:repeating-radial-gradient(circle at 30% 30%,#ffffff18 0 12%,transparent 13% 24%),var(--avatar-color)}
+:is(#profileIcon,.profileAvatar)[data-pattern="stripes"]{background:repeating-linear-gradient(135deg,#ffffff18 0 12%,transparent 13% 24%),var(--avatar-color)}
+.panel.profilePanel{max-height:80vh;overflow-y:auto;overscroll-behavior:contain}
+.profilePanel .choice{display:flex;align-items:center;min-height:3.5vw}
 .brand{font-weight:700;font-size:4.45vw;letter-spacing:-.27vw}
 #title{font-size:2.55vw;vertical-align:.53vw;margin-left:1.65vw;letter-spacing:0;font-weight:400}
 #clock{font-size:2.25vw}
@@ -52,13 +61,20 @@ footer{position:absolute;left:4.7vw;right:4.7vw;bottom:2.17vw;font-size:1.38vw;c
 .home .empty{grid-column:span 4}
 </style><link rel="stylesheet" href="board.css"><link rel="stylesheet" href="look.css"><link rel="stylesheet" href="library.css"><link rel="stylesheet" href="shortcuts.css"><style id="sharedStyles"></style>
 <div id="sky"></div><aside id="look"></aside><div id="sample"></div>
-<header><div class="brand">Cove<span id="title">Home</span></div><div id="clock"></div></header>
+<header><div class="brand"><button id="profileIcon" aria-label="Profiles" tabindex="-1">H</button>Cove<span id="title">Home</span></div><div id="clock"></div></header>
 <div id="ribbons"></div><div id="studio"></div><nav></nav><section id="library"></section><main><div class="line"><span id="selection"></span><span id="count"></span></div><div id="grid"></div></main>
 <footer><span id="hint"></span><span id="hint2"></span></footer><div id="overlay"></div><div id="toast"></div>
 <script>
 const $=s=>document.querySelector(s);
 function el(parent,cls,txt){let d=document.createElement('div');d.className=cls;d.textContent=txt||'';parent.appendChild(d);return d}
 const native=!!window.Cove,menus=['Home','Favorites','Apps','Games','Media','Recent','Settings','My List'], navOrder=[0,1,2,3,4,7,5,6];
+let profileFocus=false;
+function setProfileFocus(v){
+ profileFocus=v;$('#profileIcon').classList.toggle('profileFocus',v);
+ const nav=$('nav');nav.querySelector('.here')?.classList.toggle('active',!v&&side);
+ if(v)labelText('#hint','OK for profiles   ·   Right for sidebar');
+}
+$('#profileIcon').onclick=()=>{if(menu||editor||editLook||studio||move)return;side=true;setProfileFocus(true);CoveProfiles.open()};
 let prefs=native?JSON.parse(Cove.read()):{},apps=[],files=[],tab=0,pos=0,side=true,items=[],menu=null,opt=0,move=null,timer,held=false,tip;
 let fav=prefs.fav||[],recent=prefs.recent||[],groups=prefs.groups||{},order=prefs.order||[];
 const layouts=['3x3','4x3','4x4','5x4','5x5'];
@@ -161,6 +177,7 @@ function render(focusOnly=false,wheelStart=null){
  const same=lastTab===tab,name=menus[tab];
  if(!same)myList.homeState();
  if(!same&&lastTab===7)myList.leave();
+ if(!same&&tab===7)CoveProfiles.enterList();
  if(!same&&tab===4&&native&&Cove.loadMedia)Cove.loadMedia();
  if(!focusOnly||!same){
  const map=appIndex();
@@ -187,10 +204,10 @@ function render(focusOnly=false,wheelStart=null){
  const grid=$('#grid'),nav=$('nav');
  if(focusOnly&&same&&start===lastStart&&pos===lastPos&&side===lastSide&&lastMove===move)return;
  if(!same)$('#title').textContent=name;
- if(!nav.children.length)navOrder.forEach(i=>{let b=el(nav,'',menus[i]);b.onclick=()=>{if(move||menu||editor||editLook||studio)return;banner=-1;side=i!==7;tab=i;pos=0;render()}});
+ if(!nav.children.length)navOrder.forEach(i=>{let b=el(nav,'',menus[i]);b.onclick=()=>{if(move||menu||editor||editLook||studio)return;banner=-1;setProfileFocus(false);side=i!==7;tab=i;pos=0;render()}});
  if(!same||side!==lastSide){
   if(lastTab>=0)nav.children[navOrder.indexOf(lastTab)].className='';
-  nav.children[navOrder.indexOf(tab)].className='here'+(side?' active':'')
+  nav.children[navOrder.indexOf(tab)].className='here'+(side&&!profileFocus?' active':'')
  }
  if(!same){banner=-1;scheduleBoard();if(tab!==0||!board.on.some(Boolean))drawRibbons()}
  if(tab===7){
@@ -224,7 +241,7 @@ function render(focusOnly=false,wheelStart=null){
  if(!item.wide)el(d,'label',item.name);
  if(item.get)el(d,'getApp','Download')}
  if(item.id!=='@resume')el(d,'glaze');
- d.onclick=()=>{if(move){action(23);return}if(banner>=0){banner=-1;drawRibbons(0)}if(item.id!=='@resume')myList.cancelBrowse();side=false;pos=d.index;render(true);openItem()};
+ d.onclick=()=>{setProfileFocus(false);if(move){action(23);return}if(banner>=0){banner=-1;drawRibbons(0)}if(item.id!=='@resume')myList.cancelBrowse();side=false;pos=d.index;render(true);openItem()};
  d.oncontextmenu=e=>{e.preventDefault();if(move){action(4);return}if(!move){side=false;pos=d.index;render(true);action(82)}}
  }
  d.index=start+j;
@@ -278,8 +295,9 @@ function options(){
 function dialog(){
  let box=$('#overlay');box.innerHTML='';if(!menu)return;
  labelText('#hint','OK to select   ·   Back to cancel');labelText('#hint2','');
- let panel=el(box,'panel'),title=document.createElement('strong');title.textContent=items[pos].name;panel.appendChild(title);
- if(items[pos].id==='@grid'){
+ let panel=el(box,'panel'),title=document.createElement('strong');title.textContent=menu.title||items[pos]?.name||'Options';panel.appendChild(title);
+ if(menu.profile)panel.classList.add('profilePanel');
+ if(!menu.profile&&items[pos]?.id==='@grid'){
   title.textContent='Grid size';panel.classList.add('layoutPicker');
   el(panel,'explain','Columns × rows   ·   Settings always uses a square grid');
   menu.forEach(([name],i)=>{
@@ -293,13 +311,16 @@ function dialog(){
   });return
  }
  if(menu.note)el(panel,'pairGuide',menu.note);
- menu.forEach((m,i)=>el(panel,'choice'+(opt===i?' active':''),m[0]).onclick=()=>{opt=i;action(23)})
+ menu.forEach((m,i)=>{
+  const row=el(panel,'choice'+(opt===i?' active':''));if(m.avatar)CoveProfiles.avatar(el(row,'profileAvatar'),m.avatar);
+  row.appendChild(document.createTextNode(m[0]));row.onclick=()=>{opt=i;action(23)}
+ })
 }
 let backup;
 function action(k){
  if(studio?.screen==="custom")return studio.key(k);
  if(!side&&tab===0&&!menu&&banner<0&&items[pos]?.id==='@resume'&&myList.browse(k))return;
- if(tab===7&&!side){myList.key(k);return}
+ if(tab===7&&!side&&!menu?.profile){myList.key(k);return}
  if(editor){editorKey(k);return}
  if(editLook){lookKey(k);return}
  if(studio){studioKey(k);return}
@@ -316,9 +337,15 @@ function action(k){
   return
  }
  if(k===4||k===23){if(k===23)menu[opt][1]();menu=null;save();render()}dialog();return}
+ if(profileFocus){
+  if(k===23){CoveProfiles.open();return}
+  if([4,19,20,22].includes(k)){setProfileFocus(false);side=true;render();return}
+  return
+ }
  if(move&&(k===23||k===4)){const id=move;if(k===4)order=backup;move=null;save();render();pos=Math.max(0,items.findIndex(x=>x.id===id));render(true);return}
  if(k===4){if(!side){side=true;pos=0}else if(tab){tab=0;pos=0}else if(native)Cove.exit();render(true);return}
  if(side){
+ if(k===21){setProfileFocus(true);return}
  if(k===19||k===20){tab=nextSection(k===19?-1:1);pos=0}
  if(tab===7&&k===22){side=false;myList.enterWatch();render();return}
  if((k===22||k===23)&&items.length)side=false;
@@ -336,6 +363,7 @@ function action(k){
  }render(!move)
 }
 function returnHome(){
+ setProfileFocus(false);
  myList.cancelBrowse();
  if(editor)finishEditor(false);
  if(editLook)closeLook(false);
@@ -345,10 +373,10 @@ function returnHome(){
  side=true;tab=0;pos=0;render()
 }
 function press(k){
- remoteFocus();
+ CoveProfiles.activity();remoteFocus();
  sportInput();
  pauseDrift();
- if([23,66,96].includes(k)){if(held)return;held=true;timer=setTimeout(()=>{if(tab===7&&!side){held=false;myList.key(82,true);return}if(studio||editLook||editor)return;if(banner>=0){held=false;openStudio(banner);return}if(!side&&!menu&&items[pos]?.id==='@resume'){held=false;myList.cancelBrowse();watchOptions();return}if(!side&&!menu&&!move&&items[pos]&&!items[pos].type&&!items[pos].glyph){held=false;options()}},[550,350,800][dash.hold])}
+ if([23,66,96].includes(k)){if(held)return;held=true;timer=setTimeout(()=>{if(tab===7&&!side&&!menu?.profile){held=false;myList.key(82,true);return}if(studio||editLook||editor)return;if(banner>=0){held=false;openStudio(banner);return}if(!side&&!menu&&items[pos]?.id==='@resume'){held=false;myList.cancelBrowse();watchOptions();return}if(!side&&!menu&&!move&&items[pos]&&!items[pos].type&&!items[pos].glyph){held=false;options()}},[550,350,800][dash.hold])}
  else action(k===97?4:k===99?82:k)
 }
 function releaseOK(){sportInput();clearTimeout(timer);if(held){held=false;action(23)}}
@@ -358,7 +386,7 @@ function shortcutInput(code){
  remoteFocus();
  if(held||move||menu||studio||editor||editLook||tab===7&&myList.modal())return;
  sportInput();pauseDrift();myList.cancelBrowse();banner=-1;
- if(code===3){returnHome();return}
+ setProfileFocus(false);if(code===3){returnHome();return}
  tab=code===2?7:nextSection(code);
  pos=0;side=false;render();drawRibbons(0);
  if(code===2)myList.searchNow();

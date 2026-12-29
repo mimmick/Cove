@@ -980,7 +980,7 @@ impl window::Events for Events {
     }
     fn active(&self, on: bool) {
         let Some(a) = app() else { return };
-        a.run(&format!("sportFocus({on})"));
+        a.run(&format!("sportFocus({on});CoveProfiles.focus({on})"));
         if on {
             a.view.focus();
             a.back();

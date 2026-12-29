@@ -84,7 +84,12 @@ final class ProfileCloud {
                 save(host,ticket);
                 return new JSONObject().put("host",host).put("owner",owner);
             }
-            return new JSONObject().put("save",result.getJSONObject("save"));
+            JSONObject safe=new JSONObject();
+            if(result.optBoolean("unchanged"))safe.put("unchanged",true);
+            else safe.put("save",result.getJSONObject("save"));
+            if(result.optBoolean("delta"))safe.put("delta",true);
+            if(result.opt("revision") instanceof String)safe.put("revision",result.getString("revision"));
+            return safe;
         }catch(Exception ignored){return error("Sync unavailable. Local saves are safe.");}
         finally{if(connection!=null)connection.disconnect();}
     }

@@ -60,7 +60,7 @@ pub fn request(op: &str, host: &str, body: &str, session: Option<&str>) -> Value
         Ok(r) => {
             let value = serde_json::from_slice::<Value>(&r.body).unwrap_or(Value::Null);
             if r.status == 200 {
-                if op == "claim" { value } else if value["save"].is_object() { json!({"save": value["save"]}) } else { error("Invalid sync response.") }
+                if op == "claim" { value } else if value["save"].is_object() || value["unchanged"] == true { json!({"save": value["save"], "revision": value["revision"], "delta": value["delta"], "unchanged": value["unchanged"]}) } else { error("Invalid sync response.") }
             } else if r.status == 401 { error("Reconnect Google Drive.") }
             else { error(value["error"].as_str().filter(|s| s.len() < 200).unwrap_or("Sync unavailable. Local saves are safe.")) }
         }

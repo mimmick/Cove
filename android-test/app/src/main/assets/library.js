@@ -9,7 +9,7 @@ const myList=(()=>{
  let sorted=null,lastFilter,revision=api.sourceRevision?.();
  let byId, recentCache, libraryChanges=0, resumeCard;
  function invalidateLibrary(){sorted=byId=recentCache=null;libraryChanges++;refreshBoard(2)}
- function store(){invalidateLibrary();if(api.saveLibrary)api.saveLibrary(JSON.stringify(saved));if(typeof CoveProfiles!=='undefined')CoveProfiles.touch()}
+ function store(){invalidateLibrary();if(api.saveLibrary)api.saveLibrary(JSON.stringify(saved));if(typeof CoveProfiles!=='undefined')CoveProfiles.touch(saved)}
  function find(id){if(!byId)byId=new Map(saved.map(t=>[t.id,t]));return byId.get(id)}
  function recency(t){return Math.max(t.activity||0,t.updated||0)}
  const accents={Mint:'#54eea2',Sky:'#70ceff',Gold:'#ffce65',Lilac:'#d3aaff',Rose:'#ff91b8'};
@@ -23,6 +23,7 @@ const myList=(()=>{
   const key=node?revealed+node.textContent:'';
   const reset=key!==scrollKey||active&&!cardActive;
   cardActive=active;
+  if(!active||!online){node?.firstElementChild?.getAnimations().forEach(a=>a.cancel());if(node)node.running=false;return}
   if(!reset&&node?.running)return;
   scrollKey=key;
   if(reset)scrollStart=performance.now();
@@ -32,7 +33,7 @@ const myList=(()=>{
   const inner=node.firstElementChild;
   inner.getAnimations().forEach(a=>a.cancel());
   scrollFrame=requestAnimationFrame(()=>{
-   if(!node.isConnected||node.classList.contains('concealed'))return;
+   if(!online||!node.isConnected||node.classList.contains('concealed'))return;
    const distance=node.scrollHeight-node.clientHeight;
    if(distance<2)return;
    const travel=distance*1000/(innerWidth*.012),duration=travel+7000;
@@ -69,7 +70,7 @@ const myList=(()=>{
  }
  const groups=()=>[...new Set(saved.map(t=>t.group).filter(Boolean))].sort();
  const filters=()=>['All','Movies','TV Shows','Watched',...groups().map(s=>'#'+s)];
- const bar=()=>mode==='search'?['Movies','TV Shows','Search again','Done']:['Add title','All','Movies','TV Shows','Watched','Collections','View'];
+ const bar=()=>mode==='search'?['Movies','TV Shows','Search again','Done']:['Add title','All','Movies','TV Shows','Watched','Collections','View','Sync'];
  let selectedId=null,adjusting=false,revealed='';
  function remember(t){
   if(watchSettings.lastPreview!==t.id){watchSettings.lastPreview=t.id;save()}
@@ -880,6 +881,7 @@ const myList=(()=>{
   }else if(!button){type=filter==='TV Shows'?'series':'movie';askSearch();return}
   else if(button===5){open('collections');return}
   else if(button===6){open('view');return}
+  else if(button===7){CoveProfiles.manualSync();return}
   else{filter=bar()[button];cursor=0}
   draw()
  }
@@ -1022,6 +1024,11 @@ const myList=(()=>{
     if(!searching&&s==='View'){
      node.classList.add('viewOptions');
      node.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="8" height="18" rx="2.3" fill="currentColor" fill-opacity=".28"/><rect x="14" y="3" width="8" height="7" rx="2"/><path stroke="none" fill="currentColor" d="M18 12Q18.7 16.3 23 17Q18.7 17.7 18 22Q17.3 17.7 13 17Q17.3 16.3 18 12"/></svg>')
+    }
+    if(!searching&&s==='Sync'){
+     node.classList.add('cloudSync');node.textContent='';
+     node.insertAdjacentHTML('afterbegin','<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17H5a4 4 0 0 1 0-8 7 7 0 0 1 13 1 3.5 3.5 0 0 1 0 7h-1M12 11v10m-3-7 3-3 3 3"/></svg>');
+     CoveProfiles.paint()
     }
     node.mouseFocus=()=>{mouseList(node,()=>{button=n;row=0});hintFor($('#hint'),stripHint())};
     if(searching?n===(type==='movie'?0:1):s===filter||n===5&&filter.startsWith('#'))node.classList.add('chosen')
@@ -1223,11 +1230,17 @@ const myList=(()=>{
   root.textContent='';document.body.classList.remove('inList');dialog='';closeSearch();
   if(api.clearFocusList)api.clearFocusList()
  }
+ function syncSafe(){return !dialog&&!adjusting&&mode==='browse'&&!togetherId}
+ function cloudChanged(titles){
+  saved=titles;matchIndex=null;invalidateLibrary();
+  if(selectedId&&!find(selectedId))selectedId=null;
+  if(tab===7){const selected=selectedId?list().findIndex(t=>t.id===selectedId):-1;if(selected>=0)cursor=selected}
+ }
  function profileChanged(){
   leave();clearTimeout(visitTimer);clearTimeout(detectTimer);pending.clear();callbacks.clear();flights.clear();checking.clear();retry.clear();busy='';matchIndex=null;proposal=null;confirming=null;unknown=null;filter='All';saved=JSON.parse(api.library());invalidateLibrary();revision=api.sourceRevision?.();
  }
  function visible(v){
-  if(!v)resetWatch();
+  if(!v){resetWatch();cancelAnimationFrame(scrollFrame);root.querySelector('.summaryText')?.getAnimations().forEach(a=>a.cancel())}
   if(typeof CoveProfiles!=='undefined')CoveProfiles.visibility(v);
   online=v;homeState();if(!v){adjusting=false;clearTimeout(coverDelay);clearTimeout(coverRetry);coverTarget=null;flights.clear();pendingDisney=null;detecting=false;backfills=0}
   if(!v){for(const id of pending)retry.delete(id);pending.clear();checking.clear();callbacks.clear();busy='';clearTimeout(autoTimer);clearTimeout(artTimer)}
@@ -1277,5 +1290,5 @@ const myList=(()=>{
   const tile=items[pos];if(!tile?.shows)return;
   if(!browsing)browse(23);browse(delta>0?22:21)
  }
- return {profileChanged,libraryRevision:()=>libraryChanges,linkedSite,enterWatch,modal:()=>!!dialog,searchNow:()=>{if(mode!=='search')type=filter==='TV Shows'?'series':'movie';askSearch()},wheel,cycle,checkVisit,browse,cancelBrowse,bannerTitles,bannerPoster,draw,key,leave,result,input,visible,resumeTile,paintResume,resume,homeState}
+ return {profileChanged,cloudChanged,syncSafe,libraryRevision:()=>libraryChanges,linkedSite,enterWatch,modal:()=>!!dialog,searchNow:()=>{if(mode!=='search')type=filter==='TV Shows'?'series':'movie';askSearch()},wheel,cycle,checkVisit,browse,cancelBrowse,bannerTitles,bannerPoster,draw,key,leave,result,input,visible,resumeTile,paintResume,resume,homeState}
 })();

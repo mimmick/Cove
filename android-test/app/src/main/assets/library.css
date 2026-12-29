@@ -150,3 +150,9 @@ body[data-gap="2"] :is(#ribbons,#library .libGrid){gap:.54vw}
 #grid .tile.watchTile img.watchPoster.wideArt{object-fit:cover;object-position:center;width:60%}
 
 #library .heroAction.action1.togetherReady{background:#71f2d0;color:#062923;box-shadow:0 0 0 .15vw white,0 .18vw .9vw #001d2080}
+
+.libStrip .cloudSync{flex:0 0 3vw;display:flex;align-items:center;justify-content:center;padding-inline:.35vw}
+.cloudSync svg{width:1.4em;height:1.4em;flex:none}
+.cloudSync[data-sync="pending"]{color:#ffce65}
+.cloudSync[data-sync="busy"]{color:#70ceff}
+.cloudSync[data-sync="offline"]:not(.lit){opacity:.7}
