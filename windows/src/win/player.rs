@@ -81,6 +81,8 @@ struct State {
     episode: i64,
     counts: Value,
     manual: bool,
+    /// The place that Cove already heard, while this visit goes on.
+    told: (i64, i64),
     began: Option<Instant>,
     asking: ask::Asking,
 }
@@ -271,13 +273,17 @@ impl Player {
             // A title whose place was set by hand needs no guess from what the page calls it.
             let playback = if s.manual || s.source.is_some() || s.asking.declined || s.asking.quiet { None } else { s.viewing.report(t) };
             if s.playing && !leaving { s.viewing.play(t); }
-            let visit = if leaving { s.visit.take() } else { None };
+            // Going back to Cove with this window still open must not lose a known place.
+            let place = (s.season, s.episode);
+            let going = !leaving && s.manual && s.asking.steps == 0 && s.told != place;
+            if going { s.told = place; }
+            let visit = if leaving { s.visit.take() } else if going { s.visit.clone() } else { None };
             let watched = s.viewing.watched(t).as_millis() as i64;
             let known = s.played && duration > 0.0;
             let elapsed = if known { ((position * 1000.0) as i64).max(1) } else if watched > 0 { watched } else { s.began.map_or(0, |b| b.elapsed().as_millis() as i64) };
             let visit = visit.map(|v| json!({"op": "visit", "visit": v, "elapsed": elapsed, "timedPlayback": known || watched > 0,
                 "manualS": if s.manual { s.season } else { 0 }, "manualE": if s.manual { s.episode } else { 0 },
-                "steps": s.asking.steps, "declined": s.asking.declined, "answer": s.answer()}));
+                "steps": s.asking.steps, "declined": s.asking.declined, "answer": if going { Value::Null } else { s.answer() }, "going": going}));
             (playback, visit)
         };
         for m in [playback, visit].into_iter().flatten() {

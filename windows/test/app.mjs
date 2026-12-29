@@ -246,6 +246,7 @@ const front=(minimize='')=>execFileSync('powershell',['-NoProfile','-Command',`A
 for(const minimize of ['','CovePlayer']){
  spawn(path.join(bin,'Cove.exe'),[],{env});
  const before=await until(()=>front()==='Cove'&&'Cove',10000);
+ if(!minimize)check('Cove knows the episode while the player stays open',!!await until(()=>home.evaluate(()=>JSON.parse(Cove.library())[0].episode===8),6000));
  if(minimize)front(minimize);
  await home.evaluate(()=>{const t=JSON.parse(Cove.library())[0];Cove.openTitle(t.url,t.name,JSON.stringify({id:t.id,filter:'All',counts:t.seasons,estimate:true,season:t.season,episode:t.episode}),'{}')});
  const after=await until(()=>front()==='CovePlayer'&&'CovePlayer',8000);

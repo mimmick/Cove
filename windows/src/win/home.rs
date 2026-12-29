@@ -342,7 +342,16 @@ impl Home {
         let (s, e) = (self.saved.number("watch.manualS"), self.saved.number("watch.manualE"));
         let timed = self.saved.flag("watch.timedPlayback", false);
         let (steps, declined, answer) = (self.saved.number("watch.steps"), self.saved.flag("watch.declined", false), self.saved.get("watch.answer"));
+        // The player is still open, so more can follow from the new place.
+        let going = self.saved.flag("watch.going", false) && s > 0 && v.is_object();
+        if going {
+            let mut next = v.clone();
+            next["season"] = s.into();
+            next["episode"] = e.into();
+            self.saved.set("watch.snapshot", next);
+        }
         for k in ["visit", "snapshot", "elapsed", "returned", "answer"] {
+            if going && matches!(k, "visit" | "snapshot") { continue; }
             self.saved.set(&format!("watch.{k}"), Value::Null);
         }
         if !(0..3_600_000).contains(&age) || elapsed < 60_000 && s == 0 && steps == 0 && !answer.is_object() || !v.is_object() { return String::new(); }
@@ -380,6 +389,7 @@ impl Home {
                 if !(1..=86_400_000).contains(&elapsed) || !told && elapsed <= self.saved.number("watch.elapsed") { return; }
                 self.saved.set("watch.manualS", if manual { s } else { 0 });
                 self.saved.set("watch.manualE", if manual { e } else { 0 });
+                self.saved.set("watch.going", m["going"] == true);
                 self.saved.set("watch.answer", answer);
                 self.saved.set("watch.steps", m["steps"].as_i64().unwrap_or(0).clamp(0, 100));
                 self.saved.set("watch.declined", m["declined"] == true);
