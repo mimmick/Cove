@@ -789,6 +789,11 @@ const myList=(()=>{
    pick('Back',()=>open('edit'))
   ];
   if(dialog==='collections')return filters().map(f=>pick(f.replace(/^#/,''),()=>{filter=f;cursor=0;row=0;open('')}));
+  if(dialog==='together')return [
+   pick('Cancel',()=>open('edit')),
+   ...(CoveProfiles.watching()?[pick('End Watch Together',()=>{CoveProfiles.together();open('')})]:[]),
+   ...CoveProfiles.partners().map(({key,name})=>pick('Watch with '+name,()=>{CoveProfiles.together(t.id,key);open('')}))
+  ];
   if(dialog==='assign')return [pick('New collection',()=>ask('Collection name','',40,v=>{if(v)group(t,v)})),pick('No collection',()=>group(t,'')),...groups().map(g=>pick(g,()=>group(t,g)))];
   if(dialog==='remove')return [pick('Keep title',()=>open('edit')),pick('Remove from My List',()=>{
    matchIndex=null;saved.splice(saved.indexOf(t),1);store();if(!filters().includes(filter))filter='All';open('')
@@ -812,6 +817,8 @@ const myList=(()=>{
   return [
    pick(t.preferred?'Source · '+t.preferred:t.url?'Change source':'Set source',()=>open('source')),
    pick('Viewing progress',()=>open('progress')),
+   ...(typeof CoveProfiles!=='undefined'&&CoveProfiles.partners().length?[pick(
+    CoveProfiles.watching()?.title===t.id?'Watching with '+CoveProfiles.watching().name:'Watch Together',()=>open('together'))]:[]),
    pick('Collection  ·  '+(t.group||'None'),()=>open('assign')),
    pick('Rename',()=>ask('Title',t.name,160,v=>{if(v){t.originalName=t.originalName||t.name;matchIndex=null;t.name=v;t.updated=Date.now();store();focusTitle(t);draw()}})),
    pick('Refresh details',()=>{if(!pending.has(t.id)){retry.delete(t.id);enrich(t,true);toast('Refreshing details')}else toast('Already refreshing')}),
@@ -848,7 +855,8 @@ const myList=(()=>{
   }else{
    picture(info,t,true);el(info,'libHead',t.name);
    el(info,'libMeta',[t.date||t.year,t.runtime,progress(t)].filter(Boolean).join('   ·   '));
-   if(dialog==='estimate'){
+   if(dialog==='together')el(info,'libDesc','Share progress for this title with one other profile on this device. A missing title will be added. Ends when stopped, switching profiles or restarting Cove.');
+   else if(dialog==='estimate'){
     const g=proposal.guess;
     el(info,'libDesc',proposal.minutes+(proposal.timed?' minutes of playback. ':' minutes on the website. ')+(g?
      'Estimated from '+(g.approx?'typical':'individual')+' episode lengths. '+(g.watched?'Did you finish the series?':'Are you on season '+g.season+', episode '+g.episode+'?'):'No runtime available. Where are you now?')+' Assumes skipped intros and credits.'+(proposal.timed?'':' Pauses and browsing count.'))
@@ -1076,7 +1084,7 @@ const myList=(()=>{
    return
   }
   if(dialog){
-   if(k===4){if(dialog==='plans'){open('services');return}if(dialog==='services'||dialog==='start'){open('source');return}open(['assign','remove','source'].includes(dialog)?'edit':'');return}
+   if(k===4){if(dialog==='plans'){open('services');return}if(dialog==='services'||dialog==='start'){open('source');return}open(['assign','remove','source','together'].includes(dialog)?'edit':'');return}
    if(k===23){actions[choice].fn();return}
    if((k===21||k===22)&&actions[choice].change){actions[choice].change(k===21?-1:1);return}
    if(k===19||k===20){

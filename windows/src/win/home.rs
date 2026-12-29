@@ -612,13 +612,14 @@ impl Home {
                 Value::Null
             }
             "profileSignIn" => open(super::profiles::SYNC_URL).into(),
-            "profileForget" => (!self.s.borrow().profile_busy && super::profiles::forget()).into(),
+            "profileForget" => (!self.s.borrow().profile_busy && super::profiles::forget(&word(0))).into(),
             "profileCloud" => {
                 let (op,host,body) = (word(0),word(1),word(2));
-                if self.s.borrow().profile_busy || !super::profiles::valid(&op,&host,&body) {return false.into()}
+                let (slot, nonce) = (word(3),word(4));
+                if !super::profiles::valid_slot(&slot) || self.s.borrow().profile_busy || !super::profiles::valid(&op,&host,&body) {return false.into()}
                 let session = if op == "sync" {
-                    let Some(token) = super::profiles::session(&host) else {
-                        self.run("CoveProfiles.result('sync',{error:'Reconnect Google Drive.'})");
+                    let Some(token) = super::profiles::session(&slot,&host) else {
+                        self.run(&format!("CoveProfiles.result('sync',{{error:'Reconnect Google Drive.'}},{})",js(&nonce)));
                         return true.into();
                     };
                     Some(token)
@@ -630,9 +631,9 @@ impl Home {
                         a.s.borrow_mut().profile_busy=false;
                         let result=if op=="claim" {
                             let expected=serde_json::from_str::<Value>(&body).unwrap_or(Value::Null);
-                            super::profiles::claim(&host,expected["owner"].as_str().unwrap_or(""),result)
+                            super::profiles::claim(&slot,&host,expected["owner"].as_str().unwrap_or(""),result)
                         } else {result};
-                        a.run(&format!("CoveProfiles.result({},{})",js(&op),result));
+                        a.run(&format!("CoveProfiles.result({},{},{})",js(&op),result,js(&nonce)));
                     });
                 });
                 true.into()

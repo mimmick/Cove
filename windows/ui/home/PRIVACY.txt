@@ -9,3 +9,5 @@ What Cove Player tells Cove about the show you watch stays on this PC; if you op
 The pages are drawn by Microsoft Edge WebView2, which is part of Windows and has Microsoft's own privacy terms.
 
 Optional profile sync sends profile names, movie/show IDs and names, collection labels, watch progress and list preferences to the official Cove sync Worker (https://cove-sync.the-lineup.workers.dev) and to Google Drive’s private application data folder. It does not send local media, streaming links, device app IDs, playback clues or artwork. The Worker processes the save and Google authorization in transit. Its encrypted session is stored in Windows Credential Locker. Only pair with a device you trust. Disconnect in Settings → Profiles to stop syncing while keeping local data. Revoke access through your Google account.
+
+Each profile can link a separate Google account. Anyone using this PC can switch profiles. Watch Together copies progress and, if needed, the selected title to a second local profile. Each profile uses its own sync preference and Google Drive.

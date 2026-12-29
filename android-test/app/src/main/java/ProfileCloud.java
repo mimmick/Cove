@@ -21,7 +21,14 @@ final class ProfileCloud {
     private static final int MAX=3_000_000;
     private static final String ALIAS="cove.profile.session.v1";
     private final SharedPreferences prefs;
-    ProfileCloud(Context context){prefs=context.getSharedPreferences("profile-cloud",0);}
+    static boolean validSlot(String slot){
+        return "main".equals(slot)||(slot!=null&&slot.matches("[a-f0-9]{32}"));
+    }
+    ProfileCloud(Context context,String slot){
+        if(!validSlot(slot))throw new IllegalArgumentException();
+        // Preserve the original encrypted Home credential on upgrade.
+        prefs=context.getSharedPreferences("main".equals(slot)?"profile-cloud":"profile-cloud-"+slot,0);
+    }
     private SecretKey key() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
         if(!ks.containsAlias(ALIAS)){
@@ -73,7 +80,7 @@ final class ProfileCloud {
                 String owner=result.getString("owner"),ticket=result.getString("ticket");
                 String expected=new JSONObject(body).optString("owner");
                 if(!owner.matches("[A-Za-z0-9_-]{43}")||!ticket.matches("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+")||ticket.length()>2048||(!expected.isEmpty()&&!owner.equals(expected)))
-                    return error("This device is associated with another Google account.");
+                    return error("This profile is associated with another Google account.");
                 save(host,ticket);
                 return new JSONObject().put("host",host).put("owner",owner);
             }

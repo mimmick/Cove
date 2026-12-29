@@ -78,3 +78,61 @@ assert.equal(requests.at(-1).body.code,'ABCDEFGHJKLM');
 console.log('Client migration, switch, restart, offline revision, trusted endpoint, short/full code pairing, deferred sync and disconnect passed');
 
 await import('../android-test/tests/profiles.cjs');
+
+// An older household can restart on a guest profile. Keep its token on Home.
+const guest=Object.keys(JSON.parse(state).save.profiles).find(k=>k!=='main');
+const legacy=JSON.parse(state);
+delete legacy.links;
+legacy.active=guest;legacy.connected=true;legacy.autoMerge=false;
+legacy.local.main=JSON.parse(titles);titles='[]';state=JSON.stringify(legacy);
+run=boot();assert.equal(run('CoveProfiles.name()'),'Guest');
+native.profileCloud=(op,host,body,slot,nonce)=>{requests.push({op,host,body:JSON.parse(body),slot,nonce});return true};
+const guestOwner='g'.repeat(43);
+click('Connect Google Drive');choose('Enter pairing code');run("CoveProfiles.input('ABCDEFGHIJKL')");
+assert.equal(requests.at(-1).slot,guest);
+assert.equal(requests.at(-1).body.owner,'');
+run(`CoveProfiles.result('claim',{host:'the-lineup',owner:'${guestOwner}'},'stale')`);
+assert(!JSON.parse(state).connected);
+run(`CoveProfiles.result('claim',{host:'the-lineup',owner:'${guestOwner}'},'${requests.at(-1).nonce}')`);
+click('Enable automatic merging');choose('Enable two-way merge');
+titles=JSON.stringify([{id:'tt98765',type:'movie',name:'Private guest film'}]);
+run('CoveProfiles.touch()');
+click('Switch to Home');confirm();run=boot();
+assert.equal(JSON.parse(state).owner,owner);
+assert.equal(JSON.parse(state).autoMerge,false);
+const watch=()=>run(`CoveProfiles.together('${original.id}','${guest}')`);
+function episode(n){
+ titles=JSON.stringify([{...JSON.parse(titles)[0],episode:n,group:'private group',pinned:true,activity:n+30}]);
+ run('CoveProfiles.touch()')
+}
+watch();run('navigator.onLine=false');episode(6);
+const guestList=()=>JSON.parse(state).local[guest];
+assert.equal(guestList().length,2);
+const shared=()=>guestList().find(t=>t.id===original.id);
+assert.equal(shared().episode,6);
+assert(!shared().url&&!shared().group&&!shared().pinned);
+episode(3);assert.equal(shared().episode,6);
+run('CoveProfiles.together()');episode(7);assert.equal(shared().episode,6);
+watch();run=boot();assert.equal(run('CoveProfiles.watching()'),null);
+interval();
+const req=requests.at(-1);
+assert.equal(req.slot,guest);assert.equal(req.body.owner,guestOwner);
+assert.deepEqual(Object.keys(req.body.save.profiles),['main']);
+assert(!JSON.stringify(req.body).includes('private.example'));
+assert(req.body.save.profiles.main.titles.tt98765);
+run(`CoveProfiles.result('sync',{save:${JSON.stringify(req.body.save)}},'${req.nonce}')`);
+assert.equal(JSON.parse(titles).length,1);
+assert.equal(JSON.parse(titles)[0].episode,7);
+click('Enable automatic merging');choose('Enable two-way merge');run('menu=null');interval();
+const homeRequest=requests.at(-1);
+assert.equal(homeRequest.slot,'main');assert.equal(homeRequest.body.owner,owner);
+assert(!JSON.stringify(homeRequest.body).includes('tt98765'));
+const household=structuredClone(homeRequest.body.save);
+household.profiles[guest]=household.profiles.main;
+run(`CoveProfiles.result('sync',{save:${JSON.stringify(household)}},'${homeRequest.nonce}')`);
+assert.equal(shared().episode,6);
+let forgotten;
+native.profileForget=slot=>{forgotten=slot;return true};
+click('Disconnect (keep local lists)');assert.equal(forgotten,'main');
+assert(JSON.parse(state).links[guest].connected);
+console.log('PASS separate accounts, offline tandem progress, privacy, stale responses, legacy migration and disconnect');

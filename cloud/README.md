@@ -1,8 +1,8 @@
 # Cove profiles and Google Drive sync (development setup)
 
 This is an opt-in, offline-first household profile system for Cove on Windows
-and Android TV. Each device has an active profile; one Google account owns
-all profiles on a linked installation. No Google account is required for
+and Android TV. Each device has an active profile; each profile can link to a different
+Google account. No Google account is required for
 local profiles. The existing My List becomes the **Home** profile.
 
 ## What syncs
@@ -11,9 +11,21 @@ Profile names, movie/show IDs and names, collections, pinned/hidden status,
 watched status, selected season/episode, and last viewing activity.
 Continue Watching is derived independently on each device. Local sources,
 website addresses, app identifiers, playback clues and artwork remain on the
-device. The active profile is device-specific. This is not a separate Google
-login per household member and is not a security boundary between people who
-can use the same device.
+device. The active profile is device-specific. Anyone using this device can switch profiles. There is no PIN protection.
+
+The original household connection stays with Home. Other profiles keep their
+local lists and start disconnected. Each account uses only its own main record
+in Drive. Old household records remain in the old account and are ignored.
+Update both devices before syncing. Create or select the corresponding
+profile on each device before pairing. Disconnect keeps the owner binding
+to prevent accidental transfers. Use a new profile for a different account.
+
+In My List, edit a title and select Watch Together, then a second profile.
+New progress for that title is saved on both lists until stopped, a profile
+switch, or launcher reload. Existing later episodes are preserved. Only
+title identity and progress are copied. A partner with automatic merging
+enabled syncs when the launcher is online outside My List. Otherwise switch
+to that profile to sync manually. This does not synchronize video playback.
 
 The Worker handles Google OAuth and passes data between devices and the
 account's hidden Drive application data folder. Its Durable Object serializes
@@ -114,18 +126,18 @@ the sign-in homepage rather than reusing an old Google callback.
    Connect Google Drive → Enter pairing code. The code expires after five minutes and is usable
    once. Do not share it. Enter a fresh code for the second device; sign in
    to the same Google account.
-4. Select Sync now (automatic sync runs when Cove is visible outside My List).
+4. Compare saves and use Host to merge. Enable automatic merging if desired.
    Add a title on the PC and set an episode. Return to Home/Settings and sync.
    On TV sync, then check My List. Change the episode on TV and repeat.
 5. Disconnect the network, edit progress, restart, reconnect and sync.
    Try different collections and removing/re-adding a title, and verify private
    sources stay on their original device.
 6. Create a second profile, close playback and switch to it. Check that its
-   Continue Watching and My List are separate. Sync and verify that the profile
-   appears on the other device. Close any Player playback before switching.
+   Continue Watching and My List are separate. Pair a different account and verify that sync
+   only affects its own profile. Close any Player playback before switching.
 7. Disconnect in Settings if desired. Local lists remain. For Google-wide
    revocation visit [your account connections](https://myaccount.google.com/connections).
-   The device remains associated with the original account to avoid accidental
+   The profile remains associated with the original account to avoid accidental
    upload of one person's history to another Google account.
 
 The cloud file is hidden from the ordinary Google Drive UI. Removing Cove's

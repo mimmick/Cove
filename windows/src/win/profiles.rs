@@ -11,10 +11,13 @@ pub fn valid(op: &str, host: &str, body: &str) -> bool {
     matches!(op, "claim" | "sync") && host == SYNC_HOST &&
         body.len() <= MAX
 }
-fn vault(change: Option<&str>) -> windows::core::Result<String> {
+pub fn valid_slot(slot: &str) -> bool {
+    slot == "main" || slot.len() == 32 && slot.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+fn vault(slot: &str, change: Option<&str>) -> windows::core::Result<String> {
     let vault = PasswordVault::new()?;
     let resource = HSTRING::from("Cove.Windows.ProfileCloud");
-    let user = HSTRING::from("session");
+    let user = HSTRING::from(if slot == "main" { "session" } else { slot });
     if let Some(value) = change {
         if value.is_empty() {
             if let Ok(old) = vault.Retrieve(&resource, &user) { vault.Remove(&old)?; }
@@ -27,13 +30,13 @@ fn vault(change: Option<&str>) -> windows::core::Result<String> {
     item.RetrievePassword()?;
     Ok(item.Password()?.to_string())
 }
-pub fn forget() -> bool { vault(Some("")).is_ok() }
-pub fn session(host: &str) -> Option<String> {
-    let data: Value = serde_json::from_str(&vault(None).ok()?).ok()?;
+pub fn forget(slot: &str) -> bool { valid_slot(slot) && vault(slot, Some("")).is_ok() }
+pub fn session(slot: &str, host: &str) -> Option<String> {
+    let data: Value = serde_json::from_str(&vault(slot, None).ok()?).ok()?;
     if data["host"] != host { return None; }
     data["ticket"].as_str().map(str::to_owned)
 }
-pub fn claim(host: &str, expected: &str, result: Value) -> Value {
+pub fn claim(slot: &str, host: &str, expected: &str, result: Value) -> Value {
     if result.get("error").is_some() { return result; }
     let (Some(owner), Some(ticket)) = (result["owner"].as_str(), result["ticket"].as_str()) else {
         return error("Invalid pairing response.");
@@ -41,9 +44,9 @@ pub fn claim(host: &str, expected: &str, result: Value) -> Value {
     if owner.len() != 43 || !owner.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c)) ||
         !expected.is_empty() && owner != expected || ticket.len() > 2048 ||
         !ticket.contains('.') || !ticket.bytes().all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)) {
-        return error("This device is associated with another Google account.");
+        return error("This profile is associated with another Google account.");
     }
-    if vault(Some(&json!({"host":host,"ticket":ticket}).to_string())).is_err() {
+    if vault(slot, Some(&json!({"host":host,"ticket":ticket}).to_string())).is_err() {
         return error("Windows could not protect the sync credentials.");
     }
     json!({"host":host,"owner":owner})

@@ -496,16 +496,16 @@ public class MainActivity extends Activity {
                 ready=false;epoch++;web.loadUrl("file:///android_asset/index.html");
             });
         }
-        @JavascriptInterface public boolean profileCloud(String op,String host,String body){
-            if(!ProfileCloud.valid(op,host,body)||!profileBusy.compareAndSet(false,true))return false;
+        @JavascriptInterface public boolean profileCloud(String op,String host,String body,String slot,String nonce){
+            if(!ProfileCloud.validSlot(slot)||!ProfileCloud.valid(op,host,body)||!profileBusy.compareAndSet(false,true))return false;
             profileWorker.execute(()->{
-                JSONObject result=new ProfileCloud(MainActivity.this).request(op,host,body);
-                runOnUiThread(()->{profileBusy.set(false);if(ready)web.evaluateJavascript("CoveProfiles.result("+js(op)+","+js(result.toString())+")",null);});
+                JSONObject result=new ProfileCloud(MainActivity.this,slot).request(op,host,body);
+                runOnUiThread(()->{profileBusy.set(false);if(ready)web.evaluateJavascript("CoveProfiles.result("+js(op)+","+js(result.toString())+","+js(nonce)+")",null);});
             });
             return true;
         }
-        @JavascriptInterface public boolean profileForget(){
-            return !profileBusy.get()&&new ProfileCloud(MainActivity.this).forget();
+        @JavascriptInterface public boolean profileForget(String slot){
+            return ProfileCloud.validSlot(slot)&&!profileBusy.get()&&new ProfileCloud(MainActivity.this,slot).forget();
         }
         @JavascriptInterface public void profileInput(String label,String value,int cap){showListInput(label,value,Math.max(1,Math.min(100,cap)),true);}
         @JavascriptInterface public String library(){return getSharedPreferences("my-list",0).getString("titles","[]");}
