@@ -55,8 +55,14 @@ pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
         let mut used = None;
         let mut front = false;
         let mut last = Instant::now();
+        // Input events wake the blocking wait immediately. Only continuous
+        // pointer motion and held navigation need frequent timeout ticks.
+        let mut moving = false;
         loop {
-            let event = all.next_event_blocking(Some(Duration::from_millis(if used.is_some() { 8 } else { 250 })));
+            let wait_ms = if moving { 8 } else if arrow != 0 { 16 } else { 250 };
+            let event = all.next_event_blocking(Some(Duration::from_millis(wait_ms)));
+            let was_moving = moving;
+            moving = false;
             let now_front = in_front();
             if front && !now_front {
                 heard(Press::Gone, sony);
@@ -97,16 +103,20 @@ pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
             if POINTER.load(Ordering::Relaxed) {
                 arrow = 0;
                 let (hx, hy) = match hat { 19 => (0.0, 1.0), 20 => (0.0, -1.0), 21 => (-1.0, 0.0), 22 => (1.0, 0.0), _ => (0.0, 0.0) };
+                let passed = if was_moving { passed } else { passed.min(0.008) };
                 // The D-pad starts slowly, so single taps can reach small links.
                 speed = if hat == 0 { 0.0 } else { (speed + passed * 1.6).min(0.9) };
                 let (dx, dy) = (curve(x) + hx * speed, curve(y) + hy * speed);
+                let scroll_axis = curve(pad.value(Axis::RightStickY));
+                moving = dx != 0.0 || dy != 0.0 || scroll_axis != 0.0;
+                if !moving { continue; }
                 let far = 1500.0 * passed * super::window::scale(super::window::main_window()) as f32;
                 rest_x += dx * far;
                 rest_y -= dy * far;
                 let (mx,my) = (rest_x.trunc(),rest_y.trunc());
                 rest_x -= mx;
                 rest_y -= my;
-                wheel += curve(pad.value(Axis::RightStickY)) * passed * 2400.0;
+                wheel += scroll_axis * passed * 2400.0;
                 let scroll = if wheel.abs() >= 20.0 { wheel as i32 } else { 0 };
                 wheel -= scroll as f32;
                 if mx != 0.0 || my != 0.0 { heard(Press::Motion(mx as i32,my as i32,0), sony); }

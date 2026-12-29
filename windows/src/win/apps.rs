@@ -162,7 +162,7 @@ fn epic_games() -> Vec<(String,String,Option<String>)> {
 }
 
 /// Reads everything. Takes a moment, so it runs away from the window's thread. `known` holds tiles from last time, by id.
-pub fn scan(known: &HashMap<String, Value>) -> Found {
+pub fn scan(known: &HashMap<&str, &Value>) -> Found {
     let mut found = Found { tiles: Vec::new(), targets: HashMap::new() };
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     let mut add = |id: String, target: Target, make: &mut dyn FnMut() -> Value| {
@@ -178,7 +178,7 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
             }
             return;
         }
-        let tile = known.get(&id).filter(|t| !matches!(target, Target::Steam(_)) && t["source"] != "online" && t["icon"].is_string() && t["get"].as_bool().unwrap_or(false) == (target == Target::Get)).cloned().unwrap_or_else(&mut *make);
+        let tile = known.get(id.as_str()).copied().filter(|t| !matches!(target, Target::Steam(_)) && t["source"] != "online" && t["icon"].is_string() && t["get"].as_bool().unwrap_or(false) == (target == Target::Get)).cloned().unwrap_or_else(&mut *make);
         found.tiles.push(tile);
         found.targets.insert(id, target);
     };
@@ -191,7 +191,7 @@ pub fn scan(known: &HashMap<String, Value>) -> Found {
                     let Ok(meta) = path.metadata() else { continue };
                     if meta.len() > 8 << 20 { continue; }
                     let stamp = format!("{:?}-{}-{:?}", path, meta.len(), meta.modified().ok());
-                    if let Some(old) = known.get(&key).filter(|t| t["source"] == stamp && t["name"] == name && t["icon"].is_string()) {
+                    if let Some(old) = known.get(key.as_str()).copied().filter(|t| t["source"] == stamp && t["name"] == name && t["icon"].is_string()) {
                         return old.clone();
                     }
                     let Ok(bytes) = std::fs::read(path) else { continue };

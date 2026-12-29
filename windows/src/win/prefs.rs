@@ -51,13 +51,19 @@ impl Prefs {
         self.values.lock().ok().and_then(|v| v.get(key).cloned()).unwrap_or(Value::Null)
     }
     pub fn text(&self, key: &str, or: &str) -> String {
-        self.get(key).as_str().unwrap_or(or).to_owned()
+        self.values.lock().ok().and_then(|v| v.get(key)?.as_str().map(str::to_owned))
+            .unwrap_or_else(|| or.to_owned())
     }
     pub fn flag(&self, key: &str, or: bool) -> bool {
         self.get(key).as_bool().unwrap_or(or)
     }
     pub fn number(&self, key: &str) -> i64 {
         self.get(key).as_i64().unwrap_or(0)
+    }
+    /// Read an array in place. The callback must not re-enter Prefs.
+    pub fn with_array<T>(&self, key: &str, read: impl FnOnce(&[Value]) -> T) -> T {
+        let Ok(values) = self.values.lock() else { return read(&[]) };
+        read(values.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default())
     }
     /// Null removes the setting.
     pub fn set(&self, key: &str, value: impl Into<Value>) {

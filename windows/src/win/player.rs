@@ -94,6 +94,7 @@ struct Player {
     bar_host: HWND,
     nav: Cell<bool>,
     expanded: Cell<bool>,
+    mouse_interval: Cell<u32>,
     last_mouse: Cell<Option<(i32,i32)>>,
     /// A controller was used last, and whether it is Sony's.
     by_pad: Cell<Option<bool>>,
@@ -131,7 +132,7 @@ unsafe extern "system" fn tick(hwnd: HWND, _: u32, _: usize, _: u32) {
     let Some(a) = app() else { return };
     a.ask_due();
     a.keys_due();
-    if !window::in_front() { return; }
+    if !window::in_front() { a.watch_mouse(200); return; }
     let mut p = POINT::default();
     if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool() {
         let moved = a.last_mouse.replace(Some((p.x,p.y))) != Some((p.x,p.y));
@@ -139,14 +140,18 @@ unsafe extern "system" fn tick(hwnd: HWND, _: u32, _: usize, _: u32) {
         a.rest.tick(moved, &a.page, &a.bar);
     }
     a.strip_tick();
+    a.watch_mouse(if window::is_full() && !a.rest.resting() { 16 } else { 60 });
 }
-/// Looks at the mouse often enough to follow it in full screen, and seldom otherwise.
-fn watch_mouse(hwnd: HWND) {
-    use windows::Win32::UI::WindowsAndMessaging::SetTimer;
-    unsafe { SetTimer(Some(hwnd), 43, if window::is_full() { 16 } else { 60 }, Some(tick)); }
-}
-
 impl Player {
+    // Keep polling for fullscreen edges over embedded content, but slow
+    // down after the pointer hides. Background timers still serve prompts.
+    fn watch_mouse(&self, ms: u32) {
+        use windows::Win32::UI::WindowsAndMessaging::SetTimer;
+        if self.mouse_interval.get() != ms &&
+            unsafe { SetTimer(Some(self.window), 43, ms, Some(tick)) } != 0 {
+            self.mouse_interval.set(ms);
+        }
+    }
     // Fullscreen keeps the document at the screen size. Only the controls' WebView
     // changes bounds, so opening the toolbar never resizes the video.
     fn layout(&self) {
@@ -411,7 +416,7 @@ impl Player {
         self.nav.set(false);
         pad::POINTER.store(!self.s.borrow().busy(),Ordering::Relaxed);
         window::full(self.window, on);
-        watch_mouse(self.window);
+        self.watch_mouse(if on { 16 } else { 60 });
         self.layout();
         // As on TVs, the video starts without anything over it.
         self.strip.hide();
@@ -717,6 +722,7 @@ impl window::Events for Events {
     }
     fn active(&self, on: bool) {
         let Some(a) = app() else { return };
+        a.watch_mouse(if on { 16 } else { 200 });
         if on {
             if a.s.borrow().busy() || a.typing.open() && !a.typing.in_page() { a.bar.focus() } else { a.page.focus() }
         } else {
@@ -966,7 +972,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), by_pad: Cell::new(None), updating: Cell::new(false), lit: Cell::new(false), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, mouse_interval: Cell::new(0), last_mouse: Cell::new(None), by_pad: Cell::new(None), updating: Cell::new(false), lit: Cell::new(false), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });
@@ -992,7 +998,7 @@ pub fn main() -> Result<()> {
     a.bar.serve(|r| if r.url.starts_with(OWN) { own_file(&r.url) } else { Answer::none() })?;
     a.bar.go("https://cove.invalid/bar.html");
     a.layout();
-    watch_mouse(hwnd);
+    a.watch_mouse(60);
     pad::POINTER.store(true, Ordering::Relaxed);
     pad::start("Player", |p, sony| later(move |a| a.pad(p, sony)));
     a.shield.prepare(|| later(|a| {

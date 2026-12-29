@@ -56,7 +56,8 @@ impl Lane {
 #[derive(Default)]
 struct State {
     targets: HashMap<String, Target>,
-    tiles: Vec<Value>,
+    tiles: Arc<Vec<Value>>,
+    tiles_dirty: bool,
     previews: Option<(String,i64,Vec<Value>)>,
     revision: u64,
     scanning: bool,
@@ -111,6 +112,7 @@ pub(super) fn named(url: &str) -> String {
 /// Removes what was used longest ago until the folder is small enough.
 pub(super) fn trim(dir: &Path, bytes: u64) {
     let mut all: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|f| f.metadata().ok().map(|m| (m.modified().ok(), m.len(), f.path()))).collect();
+    if all.iter().map(|entry| entry.1).sum::<u64>() <= bytes { return; }
     all.sort_by(|a, b| b.0.cmp(&a.0));
     let mut size = 0;
     for (_, len, path) in all {
@@ -248,21 +250,37 @@ impl Home {
             if !force && now() - s.scanned < 60_000 { return; }
             s.scanning = true;
         }
-        let known = self.s.borrow().tiles.iter().filter_map(|t| Some((t["id"].as_str()?.to_owned(), t.clone()))).collect::<HashMap<_, _>>();
+        // Snapshot by reference. Index and compare large embedded images off the UI thread.
+        let (previous, dirty) = {
+            let s = self.s.borrow();
+            (Arc::clone(&s.tiles), s.tiles_dirty)
+        };
         std::thread::spawn(move || {
+            let known = previous.iter().filter_map(|t| Some((t["id"].as_str()?, t))).collect::<HashMap<_, _>>();
             let mut found = apps::scan(&known);
             for tile in &mut found.tiles { super::art::cached(tile); }
-            let kept = json!({"version": VERSION, "tiles": found.tiles}).to_string();
-            let _ = prefs::write(&data("Home").join("tiles.json"), kept.as_bytes());
+            let different = *previous != found.tiles;
+            let saved = if dirty || different {
+                // Move the array through the cache envelope without cloning its images.
+                let mut cache = json!({"version": VERSION});
+                cache["tiles"] = Value::Array(std::mem::take(&mut found.tiles));
+                let ok = serde_json::to_vec(&cache).is_ok_and(|bytes|
+                    prefs::write(&data("Home").join("tiles.json"), &bytes).is_ok());
+                if let Value::Array(tiles) = cache["tiles"].take() { found.tiles = tiles; }
+                ok
+            } else { true };
+            let snapshot = Arc::downgrade(&previous);
+            drop(previous);
             later(move |a| {
                 let changed = {
                     let mut s = a.s.borrow_mut();
                     s.scanning = false;
                     s.scanned = now();
                     s.targets = found.targets;
-                    let changed = s.tiles != found.tiles;
+                    let changed = if Arc::as_ptr(&s.tiles) == snapshot.as_ptr() { different } else { *s.tiles != found.tiles };
+                    s.tiles_dirty = !saved;
                     if changed {
-                        s.tiles = found.tiles;
+                        s.tiles = Arc::new(found.tiles);
                         s.revision += 1;
                     }
                     changed
@@ -275,8 +293,9 @@ impl Home {
                     .filter_map(|t|Some((t["id"].as_str()?.to_owned(),t["name"].as_str()?.to_owned()))).collect();
                 let display=|id:String,art:Value| later(move |a| {
                     let mut state = a.s.borrow_mut();
-                    if let Some(t) = state.tiles.iter_mut().find(|t| t["id"] == id && t["wide"] != true) {
+                    if let Some(t) = Arc::make_mut(&mut state.tiles).iter_mut().find(|t| t["id"] == id && t["wide"] != true) {
                         super::art::apply(t,art);
+                        state.tiles_dirty = true;
                         state.revision += 1;
                         drop(state);
                         a.run("refresh()");
@@ -289,10 +308,11 @@ impl Home {
     }
     /// Shows the tiles from last time right away. They can be opened once the first look at the Start menu is done.
     fn restore(&self) {
-        let Some(old) = std::fs::read(data("Home").join("tiles.json")).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()) else { return };
+        let Some(mut old) = std::fs::read(data("Home").join("tiles.json")).ok().and_then(|d| serde_json::from_slice::<Value>(&d).ok()) else { return };
         if old["version"] != VERSION { return; }
         let mut s = self.s.borrow_mut();
-        s.tiles = old["tiles"].as_array().cloned().unwrap_or_default();
+        let Value::Array(tiles) = old["tiles"].take() else { return };
+        s.tiles = Arc::new(tiles);
         s.revision += 1;
     }
     fn media(&self, force: bool) {
@@ -768,9 +788,9 @@ impl Home {
                 Value::Null
             }
             // Apps and files
-            "apps" => Value::from(Value::from(self.s.borrow().tiles.clone()).to_string()),
+            "apps" => Value::from(serde_json::to_string(self.s.borrow().tiles.as_ref()).unwrap_or_else(|_| "[]".into())),
             "appsRevision" => self.s.borrow().revision.into(),
-            "files" => Value::from(Value::from(self.s.borrow().files.clone()).to_string()),
+            "files" => Value::from(serde_json::to_string(&self.s.borrow().files).unwrap_or_else(|_| "[]".into())),
             "loadMedia" | "connect" => {
                 self.media(name == "connect");
                 Value::Null

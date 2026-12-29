@@ -155,8 +155,12 @@ impl Shield {
     }
     /// The person turned blocking off for this site.
     pub fn open(&self, url: &str) -> bool {
-        let h = host(url);
-        self.sites().iter().any(|s| h == *s || h.ends_with(&format!(".{s}")))
+        self.saved.with_array("shield.open", |sites| {
+            if sites.is_empty() { return false; }
+            let h = host(url);
+            sites.iter().filter_map(Value::as_str).any(|site| h == site ||
+                h.strip_suffix(site).is_some_and(|prefix| prefix.ends_with('.')))
+        })
     }
     fn works(&self, top: &str) -> bool {
         self.on() && !self.open(top)
