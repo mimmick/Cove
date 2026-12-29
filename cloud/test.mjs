@@ -49,7 +49,12 @@ remote={schema:99};await assert.rejects(syncDrive('example',s,send));assert.equa
 console.log('Drive create, no-op, merge, duplicate and newer-schema protection passed');
 for(const [status,reason,code] of [
  [403,'SERVICE_DISABLED','COVE-DRIVE-API-DISABLED'],
- [403,'insufficientPermissions','COVE-DRIVE-PERMISSION'],
+ [403,'insufficientPermissions','COVE-DRIVE-SCOPE'],
+ [403,'storageQuotaExceeded','COVE-DRIVE-STORAGE'],
+ [403,'domainPolicy','COVE-DRIVE-POLICY'],
+ [403,'appNotAuthorizedToFile','COVE-DRIVE-FILE-PERMISSION'],
+ [403,'accountDisabled','COVE-DRIVE-ACCOUNT'],
+ [403,'forbidden','COVE-DRIVE-403-LIST'],
  [429,'rateLimitExceeded','COVE-DRIVE-QUOTA'],
  [401,'authError','COVE-GOOGLE-GRANT'],
  [400,'invalid','COVE-DRIVE-REQUEST']
