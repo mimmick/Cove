@@ -19,7 +19,7 @@ The Worker handles Google OAuth and passes data between devices and the
 account's hidden Drive application data folder. Its Durable Object serializes
 writes per account and temporarily stores encrypted, single-use pairing
 tickets. Cloudflare can process titles and refresh tokens at runtime, so use
-only a Worker you trust. No permanent public profile, leaderboard, friend list,
+only a Worker you trust. Official builds use `https://cove-sync.the-lineup.workers.dev`. No permanent public profile, leaderboard, friend list,
 game save, or game integration is implemented here. Existing multiplayer
 services are untouched.
 
@@ -28,9 +28,9 @@ services are untouched.
 1. Open [Cloudflare Dashboard](https://dash.cloudflare.com/) and choose your
    existing account (or create a free one).
 2. Enable a workers.dev subdomain under Workers & Pages if you do not already
-   have one. Note the subdomain, e.g. `my-cove`.
+   have one. The official subdomain is `the-lineup`.
 3. The Worker must be named `cove-sync`. Its address will be
-   `https://cove-sync.my-cove.workers.dev`, with your actual subdomain.
+   `https://cove-sync.the-lineup.workers.dev`.
    Leave your existing multiplayer Worker alone.
 4. The configuration uses SQLite Durable Objects, supported on the Free
    plan. Do not enable paid services to test this implementation.
@@ -52,9 +52,8 @@ services are untouched.
    needed. [Google Drive app data documentation](https://developers.google.com/workspace/drive/api/guides/appdata).
 5. Open [Clients](https://console.cloud.google.com/auth/clients) →
    Create client → **Web application**. Name it Cove Sync Worker.
-   Enter exactly the following under **Authorized redirect URIs** (replace
-   my-cove with your Cloudflare subdomain):
-   `https://cove-sync.my-cove.workers.dev/callback`.
+   Enter exactly the following under **Authorized redirect URIs**:
+   `https://cove-sync.the-lineup.workers.dev/callback`.
    No JavaScript origin is needed for this server-side OAuth flow.
 6. Save the client ID and client secret privately. Do not paste either secret
    into chat or commit the credential JSON to GitHub.
@@ -85,18 +84,18 @@ npx wrangler deploy
 Paste the Google values when Wrangler prompts. Paste the output of the Node
 command as SESSION_KEY. Keep the key in your password manager; replacing it
 invalidates existing device sessions. Do not add it to wrangler.toml.
-Use the same Worker URL on each device. Keep the project's Cloudflare
+Use the same Worker URL on each device. To self-host a development build on another subdomain, update the endpoint constants in the shared profiles.js and both native ProfileCloud implementations before building; ordinary builds only allow the official endpoint. Keep the project's Cloudflare
 observability/request logging off for this private data path.
 
 ## 4. Pair and test
 
 1. Install a Cove build containing this profile code on both platforms.
    Open Settings → Profiles. Confirm your existing list is still under Home.
-2. On a regular phone or PC browser visit your new workers.dev address.
+2. On a regular phone or PC browser visit [Cove sign-in](https://cove-sync.the-lineup.workers.dev). Windows also offers a button to open this page in your default browser.
    Click Continue with Google. Verify that the consent page requests Cove's
    app-specific data, not all of Drive.
-3. Enter the entire pairing code in Cove → Settings → Profiles →
-   Connect Google Drive. The code expires after five minutes and is usable
+3. Enter the pairing code (full code or 12-character suffix) in Cove → Settings → Profiles →
+   Connect Google Drive → Enter pairing code. The code expires after five minutes and is usable
    once. Do not share it. Enter a fresh code for the second device; sign in
    to the same Google account.
 4. Select Sync now (automatic sync runs when Cove is visible outside My List).

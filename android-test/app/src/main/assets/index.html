@@ -35,6 +35,7 @@ footer{position:absolute;left:4.7vw;right:4.7vw;bottom:2.17vw;font-size:1.38vw;c
 #overlay:empty,#toast:empty{display:none}
 .panel{background:linear-gradient(140deg,#630ea3,#37005f);padding:2vw;width:40vw;box-shadow:0 1vw 4vw #16002190;border-radius:.6vw}
 .panel strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin:.4vw 1vw 1.5vw}
+.panel .pairGuide{margin:0 1vw 1vw;font-size:1.45vw;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .choice{padding:.65vw 1vw;font-size:1.8vw;cursor:pointer;border-radius:.24vw}
 #toast{position:fixed;bottom:4vw;left:50%;transform:translateX(-50%);background:#150124;padding:1vw 2vw;border-radius:.45vw;z-index:6;font-size:1.55vw}
 .empty{grid-column:span 3;font-size:1.8vw;line-height:1.5;padding:3vw 0}
@@ -291,6 +292,7 @@ function dialog(){
    row.onclick=()=>{opt=i;action(23)}
   });return
  }
+ if(menu.note)el(panel,'pairGuide',menu.note);
  menu.forEach((m,i)=>el(panel,'choice'+(opt===i?' active':''),m[0]).onclick=()=>{opt=i;action(23)})
 }
 let backup;

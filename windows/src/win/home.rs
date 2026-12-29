@@ -611,6 +611,7 @@ impl Home {
                 later(|a| a.view.go(&format!("{OWN}index.html")));
                 Value::Null
             }
+            "profileSignIn" => open(super::profiles::SYNC_URL).into(),
             "profileForget" => (!self.s.borrow().profile_busy && super::profiles::forget()).into(),
             "profileCloud" => {
                 let (op,host,body) = (word(0),word(1),word(2));

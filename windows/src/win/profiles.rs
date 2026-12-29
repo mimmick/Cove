@@ -4,10 +4,11 @@ use serde_json::{json, Value};
 use windows::core::HSTRING;
 use windows::Security::Credentials::{PasswordCredential, PasswordVault};
 
+pub const SYNC_HOST: &str = "the-lineup";
+pub const SYNC_URL: &str = "https://cove-sync.the-lineup.workers.dev";
 const MAX: usize = 3_000_000;
 pub fn valid(op: &str, host: &str, body: &str) -> bool {
-    matches!(op, "claim" | "sync") && !host.is_empty() && host.len() <= 63 &&
-        host.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') &&
+    matches!(op, "claim" | "sync") && host == SYNC_HOST &&
         body.len() <= MAX
 }
 fn vault(change: Option<&str>) -> windows::core::Result<String> {
@@ -50,7 +51,7 @@ pub fn claim(host: &str, expected: &str, result: Value) -> Value {
 pub fn error(message: &str) -> Value { json!({"error":message}) }
 pub fn request(op: &str, host: &str, body: &str, session: Option<&str>) -> Value {
     if !valid(op,host,body) { return error("Invalid sync request."); }
-    let url = format!("https://cove-sync.{host}.workers.dev/{op}");
+    let url = format!("{SYNC_URL}/{op}");
     let response = net::post_json(&url, body, session, MAX);
     match response {
         Ok(r) => {

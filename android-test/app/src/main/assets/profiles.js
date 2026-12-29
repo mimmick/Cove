@@ -2,6 +2,8 @@
 // links and device-specific metadata never enter the portable cloud document.
 const CoveProfiles=(()=>{
  const api=window.Cove||{},format=globalThis.CoveSave;
+ // Public endpoint only. OAuth secrets stay on the Worker.
+ const syncHost='the-lineup',syncUrl='https://cove-sync.'+syncHost+'.workers.dev';
  const id=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
  const read=()=>JSON.parse(api.library?.()||'[]');
  const clone=o=>JSON.parse(JSON.stringify(o));
@@ -66,23 +68,33 @@ const CoveProfiles=(()=>{
    p.name=[Math.max(Date.now(),p.name[0]+1),s.device,value.slice(0,40)];commit(s,titles);touch();render();open()
   }catch(e){toast('Could not rename profile')}
  }
- function connect(){
-  if(working||queued)return;
-  ask('Code from your own Cove sync page','',100,value=>{
-   if(!/^[a-z0-9-]{1,63}\.[A-Z2-9]{12}$/.test(value))return toast('Enter the full code shown on your Cove sync page');
-   // The code includes the owner-configured Worker subdomain. An existing
-   // linked account cannot be silently moved to a different service.
-   const host=value.split('.')[0];
-   if(state.host&&state.host!==host)return toast('This device is already associated with another sync service');
+ function enterCode(){
+  ask('Cove pairing code','',100,value=>{
+   // Accept both the existing Worker’s full code and its shorter suffix.
+   const parts=value.split('.');
+   const code=(parts.length===1?parts[0]:parts.length===2&&parts[0].toLowerCase()===syncHost?parts[1]:'').toUpperCase();
+   if(!/^[A-Z2-9]{12}$/.test(code))return toast('Enter the 12-character code from the Cove sign-in page');
+   if(state.host&&state.host!==syncHost)return toast('This device is associated with another sync service');
    working=true;answer='Connecting…';
-   if(!api.profileCloud?.('claim',host,JSON.stringify({code:value.split('.')[1],owner:state.owner||''})))failed('Could not start sign-in')
+   if(!api.profileCloud?.('claim',syncHost,JSON.stringify({code,owner:state.owner||''})))failed('Could not start sign-in')
   })
+ }
+ function connect(){
+  if(working||queued)return toast('Wait for sync to finish');
+  const rows=[];
+  if(api.profileSignIn)rows.push(['Open sign-in in your PC browser',later(()=>{
+   if(!api.profileSignIn())toast('Could not open your browser. Use the address shown here.');
+   connect()
+  })]);
+  rows.push(['Enter pairing code',later(enterCode)],['Back',later(open)]);
+  show(rows,'Visit on a phone or PC:\n'+syncUrl+'\nSign in with Google and enter the code here.');
  }
  function failed(message){working=false;answer=message||'Offline · local saves are safe';next=Date.now()+300000;toast(answer)}
  function safe(){return visible&&tab!==7&&!menu&&!editor&&!editLook&&!studio&&banner<0}
  function sync(force=false){
   if(!state||!state.connected||working||queued||!safe()||!force&&Date.now()<next)return;
-  if(!navigator.onLine)return;
+  if(state.host!==syncHost){if(force)toast('This device is associated with another sync service');return}
+  if(!navigator.onLine){if(force)toast('Offline · local saves are safe');return}
   try{
    const s=clone(state),titles=capture(s);commit(s,titles);
    working=true;answer='Syncing…';next=Date.now()+300000;
@@ -94,7 +106,7 @@ const CoveProfiles=(()=>{
    const r=typeof raw==='string'?JSON.parse(raw):raw;
    if(r.error)return failed(r.error);
    if(operation==='claim'){
-    if(!/^[A-Za-z0-9_-]{43}$/.test(r.owner)||!r.host||state.owner&&state.owner!==r.owner)throw Error('Account mismatch');
+    if(!/^[A-Za-z0-9_-]{43}$/.test(r.owner)||r.host!==syncHost||state.owner&&state.owner!==r.owner)throw Error('Account mismatch');
     const s=clone(state),titles=capture(s);
     s.owner=r.owner;s.host=r.host;s.connected=true;commit(s,titles);
     working=false;answer='Google Drive connected';next=0;toast(answer);return
@@ -122,7 +134,7 @@ const CoveProfiles=(()=>{
   try{const s=clone(state),titles=capture(s);s.connected=false;commit(s,titles);answer='Disconnected · lists kept on device';toast(answer);open()}catch(e){failed('Reconnect Google Drive')}
  }
  // Shared launcher menu (controller arrows, OK, Back, mouse).
- function show(rows){menu=rows;opt=0;dialog()}
+ function show(rows,note){menu=rows;if(note)menu.note=note;opt=0;dialog()}
  const later=fn=>()=>setTimeout(fn,0);
  function open(){
   if(!state)return toast('Profiles could not be loaded. Existing My List is safe.');
@@ -134,7 +146,7 @@ const CoveProfiles=(()=>{
    rows.push([answer||(state.lastSync?'Last synced '+new Date(state.lastSync).toLocaleString():'Google Drive connected'),()=>{}],
     ['Sync now',later(()=>{next=0;sync(true)})],['Reconnect Google Drive',later(connect)],['Disconnect (keep local lists)',later(disconnect)])
   }else rows.push(['Connect Google Drive',later(connect)]);
-  rows.push(['Pair using your Cove sync setup page',later(()=>toast('Open your own cove-sync Worker in a phone or PC browser, then enter its code.'))],['Close',()=>{}]);
+  rows.push(['Close',()=>{}]);
   show(rows)
  }
  function start(){if(!state||!api.profileApply)return;try{const s=clone(state),titles=capture(s);if(!state.initialized||!format.same(state.save,s.save))commit(s,titles)}catch(e){toast('Could not initialize profiles');return}

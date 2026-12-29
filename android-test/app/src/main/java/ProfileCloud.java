@@ -17,6 +17,7 @@ import javax.net.ssl.HttpsURLConnection;
 /** Google refresh tokens stay on the Worker. Its encrypted bearer is stored
  * under an Android Keystore key, never returned to the launcher page. */
 final class ProfileCloud {
+    private static final String SYNC_HOST="the-lineup",SYNC_URL="https://cove-sync.the-lineup.workers.dev";
     private static final int MAX=3_000_000;
     private static final String ALIAS="cove.profile.session.v1";
     private final SharedPreferences prefs;
@@ -44,7 +45,7 @@ final class ProfileCloud {
     }
     synchronized boolean forget(){return prefs.edit().clear().commit();}
     static boolean valid(String op,String host,String body){
-        return ("claim".equals(op)||"sync".equals(op))&&host!=null&&host.matches("[a-z0-9-]{1,63}")&&body!=null&&body.length()<=MAX;
+        return ("claim".equals(op)||"sync".equals(op))&&SYNC_HOST.equals(host)&&body!=null&&body.length()<=MAX;
     }
     synchronized JSONObject request(String op,String host,String body) {
         HttpsURLConnection connection=null;
@@ -52,7 +53,7 @@ final class ProfileCloud {
             if(!valid(op,host,body))throw new IOException();
             byte[] bytes=body.getBytes(StandardCharsets.UTF_8);
             if(bytes.length>MAX)throw new IOException();
-            connection=(HttpsURLConnection)new URL("https://cove-sync."+host+".workers.dev/"+op).openConnection();
+            connection=(HttpsURLConnection)new URL(SYNC_URL+"/"+op).openConnection();
             connection.setRequestMethod("POST");connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(8000);connection.setReadTimeout(25000);
             connection.setRequestProperty("Content-Type","application/json");
