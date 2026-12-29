@@ -87,6 +87,22 @@ invalidates existing device sessions. Do not add it to wrangler.toml.
 Use the same Worker URL on each device. To self-host a development build on another subdomain, update the endpoint constants in the shared profiles.js and both native ProfileCloud implementations before building; ordinary builds only allow the official endpoint. Keep the project's Cloudflare
 observability/request logging off for this private data path.
 
+## Recovery and sign-in diagnostics
+
+Cloudflare secrets are write-only in the dashboard. If the existing SESSION_KEY
+is still installed, it does not have to be known to use Cove. If it was lost
+and must be replaced, generate 32 random bytes with the Node command above,
+save the exact value in your own password manager, and set it with
+`npx wrangler secret put SESSION_KEY`. Replacing it invalidates existing
+pairing sessions; local lists and the Drive data file are not deleted. If the
+Google OAuth client secret is lost, rotate it on the existing Google client
+and update GOOGLE_CLIENT_SECRET, keeping the same Google project and client ID.
+
+The sign-in page now checks the Worker configuration before redirecting to
+Google. If sign-in fails, report only the displayed COVE-… diagnostic code,
+never the callback URL, credentials, or pairing code. Start each retry from
+the sign-in homepage rather than reusing an old Google callback.
+
 ## 4. Pair and test
 
 1. Install a Cove build containing this profile code on both platforms.

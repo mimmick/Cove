@@ -47,3 +47,4 @@ assert.equal(list(cloud.save.profiles.main,[])[0].group,'Family');
 duplicate=true;await assert.rejects(syncDrive('example',s,send));duplicate=false;
 remote={schema:99};await assert.rejects(syncDrive('example',s,send));assert.equal(writes,2);
 console.log('Drive create, no-op, merge, duplicate and newer-schema protection passed');
+await import('./test-worker.mjs');
