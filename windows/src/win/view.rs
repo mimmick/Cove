@@ -204,6 +204,13 @@ impl View {
     pub fn run(&self, code: &str) {
         unsafe { let _ = self.web.ExecuteScript(&HSTRING::from(code), &ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())))); }
     }
+    /// Asks the engine itself, for input that a page can trust.
+    pub fn call(&self, method: &str, args: &serde_json::Value) {
+        unsafe {
+            let _ = self.web.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(args.to_string()),
+                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))));
+        }
+    }
     pub fn at(&self) -> String {
         taken(|t| unsafe { self.web.Source(t) })
     }

@@ -2,7 +2,7 @@
 const Win=(()=>{
  const ask=Cove.ask,info=Cove.about,box=document.createElement('div'),bar=document.createElement('div');
  box.id='winSheet';bar.id='winBar';document.body.append(box,bar);
- let sheet=null,saver=null,editor=null;
+ let sheet=null,saver=null,editor=null,padAt=0,padSony=false;
 
  // Dialogs. A list of [label, action] or a line to type, with the same keys everywhere.
  function show(s){
@@ -24,13 +24,18 @@ const Win=(()=>{
   s.items.forEach(([label,,src],n)=>{const r=el(s.rows,'choice',label);
    if(src){const img=document.createElement('img');img.src=src;img.alt='';img.className='artPreview';r.prepend(img)}
    r.onmouseenter=()=>{s.at=n;mark()};r.onclick=e=>{e.stopPropagation();s.at=n;pick()}});
-  mark();if(s.field){s.field.focus();s.field.select();s.rows.querySelector('.active')?.classList.remove('active')}
+  mark();if(s.field){s.field.focus();s.field.select();s.rows.querySelector('.active')?.classList.remove('active');if(Date.now()-padAt<1500)type()}
+ }
+ // A controller types with Cove's own keyboard.
+ function type(){
+  const s=sheet,i=s.field;
+  Keys.open({label:s.title,value:i.value,kind:i.type,cap:i.maxLength,sony:padSony,enter:s.items[0][0],done:v=>{i.value=v;s.at=0;pick();if(sheet===s){i.focus()}},cancel:()=>{i.blur();s.at=0;mark()}})
  }
  function mark(){
   [...sheet.rows.children].forEach((r,n)=>r.classList.toggle('active',n===sheet.at));
   sheet.rows.children[sheet.at]?.scrollIntoView({block:'nearest'})
  }
- function shut(){const s=sheet;sheet=null;box.textContent='';document.activeElement?.blur?.();return s}
+ function shut(){if(Keys.on)Keys.cancel();const s=sheet;sheet=null;box.textContent='';document.activeElement?.blur?.();return s}
  function back(){const s=shut();s?.back?.()}
  function pick(){
   const s=sheet,item=s.items[s.at];if(!item)return;
@@ -43,7 +48,7 @@ const Win=(()=>{
   if([23,66,96].includes(k)){pick();return}
   if(k!==19&&k!==20)return;
   if(sheet.scroll&&(k===20?sheet.scroll.scrollTop+sheet.scroll.clientHeight<sheet.scroll.scrollHeight-2:sheet.scroll.scrollTop>0)){sheet.scroll.scrollBy({top:(k===20?1:-1)*innerHeight*.3});return}
-  if(sheet.field&&k===19&&sheet.at===0){sheet.field.focus();sheet.rows.querySelector('.active')?.classList.remove('active');return}
+  if(sheet.field&&k===19&&sheet.at===0){if(Date.now()-padAt<200){type();return}sheet.field.focus();sheet.rows.querySelector('.active')?.classList.remove('active');return}
   const n=sheet.items.length;if(document.activeElement===sheet.field){sheet.field.blur();sheet.at=0}else sheet.at=(sheet.at+(k===19?-1:1)+n)%n;
   mark()
  }
@@ -55,13 +60,14 @@ const Win=(()=>{
  const pressPage=press,shortcutPage=shortcutInput,releasePage=releaseOK;
  press=k=>{
   used();
+  if(Keys.on)return Keys.key({66:23,96:23,97:4,99:'back',82:'done'}[k]||k);
   if(sheet)return key(k);
   if(saver)return saverKey(k);
   if(editor)return editor.contentWindow.key([66,96].includes(k)?23:k===97?4:k);
   pressPage(k)
  };
- shortcutInput=k=>{used();if(saver)saverKey(k<0?21:22);else if(!sheet&&!editor)shortcutPage(k)};
- releaseOK=()=>{if(!sheet&&!saver&&!editor)releasePage()};
+ shortcutInput=k=>{used();if(Keys.on)Keys.key(k===2?'space':k<0?'left':'right');else if(saver)saverKey(k<0?21:22);else if(!sheet&&!editor)shortcutPage(k)};
+ releaseOK=()=>{if(!Keys.on&&!sheet&&!saver&&!editor)releasePage()};
  box.addEventListener('contextmenu',e=>{if(e.target.matches('input'))return;e.preventDefault();e.stopPropagation();back()});
  box.addEventListener('click',e=>{if(e.target===box)back()});
  box.addEventListener('wheel',e=>e.stopPropagation(),{passive:true});
@@ -264,7 +270,7 @@ const Win=(()=>{
   '@check':()=>{toast('Checking for updates…');ask('check',false)},'@channel':()=>channel(false),'@browserChannel':()=>channel(true),'@auto':()=>flip('auto'),'@mute':()=>flip('mute'),
   '@store':streaming,'@about':()=>menu('Privacy and notices',[['Close']],{text:ask('about'),long:true})};
  openItem=()=>{const f=own[items[pos]?.id];if(f)f();else openPage()};
- return {editArt,preview,input,gallery,saver:startSaver,leave,service,pin,source,get,getPlayer,updates,progress,startup,albums,used}
+ return {editArt,preview,input,gallery,saver:startSaver,leave,service,pin,source,get,getPlayer,updates,progress,startup,albums,used,pad:sony=>{padAt=Date.now();padSony=sony;used()}}
 })();
 // The shared page inserts Continue watching independently. Preserve every
 // existing saved position, including positions the user chose before upgrading.

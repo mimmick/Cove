@@ -58,6 +58,8 @@ impl Cursor {
         }
     }
 
+    /// A press that started on Cove's own controls.
+    pub fn on_bar(&self) -> bool { self.held_bar == Some(true) }
     pub fn hide(&self) {
         unsafe { let _ = ShowWindow(self.dot, SW_HIDE); }
     }

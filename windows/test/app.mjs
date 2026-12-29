@@ -26,7 +26,7 @@ const server=http.createServer((q,r)=>{
  const u=new URL(q.url,'http://x');
  const html={
   '/':page('Test home',`<h1>Test home</h1><div class="adsbygoogle-wrapper" id="ad">advert</div><a href="/second" id="next">next</a> <a href="/third" target="_blank" id="popup">new window</a><iframe src="http://localhost:${server.address().port}/frame" width=400 height=120></iframe>`),
-  '/frame':page('Frame','<div class="adsbygoogle-wrapper" id="ad">advert</div><p>frame</p>'),'/second':page('Second','<h1>Second</h1>'),'/third':page('Third','<h1>Third</h1>'),
+  '/field':page('Field','<input style="font-size:24px;margin:0;width:300px;height:60px">'),'/frame':page('Frame','<div class="adsbygoogle-wrapper" id="ad">advert</div><p>frame</p>'),'/second':page('Second','<h1>Second</h1>'),'/third':page('Third','<h1>Third</h1>'),
   '/watch':page('Test Show Season 2 Episode 3 - Site',`<h1>Test Show</h1><video id=v src="/long.wav" controls style="width:600px;height:300px;background:#246"></video><button id=play onclick="navigator.mediaSession.metadata=new MediaMetadata({title:'Test Show S2 E3'});v.play()">Play</button><button id=big onclick="v.requestFullscreen()">Full</button>`)}[u.pathname];
  if(html){r.setHeader('content-type','text/html');r.end(html);return}
  if(u.pathname==='/long.wav'){
@@ -80,6 +80,24 @@ check('the menu opens',await bar.isVisible('#sheet h2'));await bar.keyboard.pres
 await web.click('#popup');check('new windows open in the same page',await until(()=>web.url().endsWith('/third')));
 await bar.click('#back');check('Back works',await until(()=>web.url()===site+'/'));
 await bar.fill('#address',site+'/second');await bar.press('#address','Enter');check('typing an address works',await until(()=>web.url().endsWith('/second')));
+// A controller types with Cove's own keyboard, in the address bar and in web pages.
+const pad=(...a)=>bar.evaluate(a=>cove('testPad',...a),a),typing=()=>until(()=>bar.evaluate(()=>Keys.on&&document.getElementById('keys').offsetWidth>0),6000),stopped=()=>until(()=>bar.evaluate(()=>!Keys.on),4000);
+await pad('y');check('Y opens the keyboard for the address',!!await typing());await wait(400);desktop('keyboard-address');
+await pad('a');await pad('arrow',22);await pad('a');await wait(200);
+check('and its keys type there',await bar.evaluate(()=>document.querySelector('#keys .line span').textContent)==='qw');
+await pad('b');check('B closes it',!!await stopped()&&web.url().endsWith('/second'));
+await web.evaluate(u=>{document.body.innerHTML='<form onsubmit="event.preventDefault();document.title=`Found `+find.value"><input id=find type=search placeholder="Search shows" style="font-size:24px;margin:20px"></form><button id=other style="font-size:24px">Other</button><br><iframe id=far width=500 height=120 src="'+u+'"></iframe>'},site.replace('127.0.0.1','localhost')+'/field');
+const inside=await until(()=>web.frames().find(f=>f.url().endsWith('/field')));await wait(500);
+const press=async sel=>{const [x,y]=await web.evaluate(sel=>{const r=document.querySelector(sel).getBoundingClientRect();return[(r.x+60)*devicePixelRatio,(r.y+30)*devicePixelRatio]},sel);const top=await bar.evaluate(()=>document.getElementById('bar').offsetHeight*devicePixelRatio);await pad('at',Math.round(x),Math.round(y+top))};
+await press('#other');await wait(1300);check('a press elsewhere brings no keyboard',await bar.evaluate(()=>!Keys.on));
+await press('#find');check('a search box on a website opens the keyboard',!!await typing());await wait(400);
+await pad('a');await pad('arrow',22);await pad('a');await pad('y');await pad('a');await pad('x');await wait(500);desktop('keyboard-website');
+check('and its keys type into the website',await web.inputValue('#find')==='qw ',JSON.stringify(await web.inputValue('#find')));
+check('and it shows what is there',await bar.evaluate(()=>document.querySelector('#keys .line span').textContent)==='qw ');
+await pad('start');check('Start sends the search',!!await until(async()=>(await web.title())==='Found qw ',4000)&&!!await stopped(),await web.title());
+await press('#far');check('a search box inside a frame opens it too',!!await typing());
+await pad('a');check('and gets its keys',!!await until(async()=>(await inside.inputValue('input'))==='q',4000),await inside.inputValue('input'));
+await pad('b');await stopped();
 await web.goto(site+'/blocked').catch(()=>{});
 check('blocked pages show a warning',await until(async()=>(await web.title())==='Page blocked'));desktop('player-warning');
 await web.goto('https://example.com/');check('general rules hide adverts too',await until(()=>web.evaluate(()=>{let d=document.querySelector('.adsbygoogle-wrapper');if(!d){d=document.createElement('div');d.className='adsbygoogle-wrapper';d.textContent='advert';document.body.append(d)}return getComputedStyle(d).display==='none'}),6000));
@@ -185,6 +203,12 @@ check('it covers the screen',await home.evaluate(()=>Math.abs(innerWidth-screen.
 await home.evaluate(()=>{tab=6;side=false;pos=0;render()});await wait(500);desktop('cove-settings');
 await home.evaluate(()=>{tab=3;side=false;pos=0;render()});await wait(700);desktop('cove-games');
 await home.evaluate(()=>{tab=7;side=false;pos=0;render()});await wait(3500);desktop('cove-list');
+await home.evaluate(()=>{window.typed='';Win.pad(false);Win.input('Search','',100,'Search',v=>{typed=v})});await wait(400);
+check('Cove’s searches open the keyboard for a controller',await home.evaluate(()=>Keys.on));
+await home.evaluate(()=>{for(const k of [96,22,96])press(k)});await wait(400);desktop('cove-keyboard');
+await home.evaluate(()=>press(82));check('and take what it typed',await home.evaluate(()=>typed==='qw'&&!Keys.on&&!document.getElementById('winSheet').textContent));
+await home.evaluate(()=>{Win.input('Search','',100,'Search',()=>{})});await wait(1600);await home.keyboard.press('Escape');
+await home.evaluate(()=>{Win.input('Search','',100,'Search',()=>{})});check('but not for a keyboard and mouse',await home.evaluate(()=>!Keys.on));await home.keyboard.press('Escape');
 check('My List gets titles from the internet',await home.evaluate(()=>new Promise(r=>{const old=myList.result;const t=setTimeout(()=>r(false),15000);myList.result=(n,d)=>{if(n===-5){clearTimeout(t);myList.result=old;r(JSON.parse(d||'null')!==null)}else old(n,d)};Cove.listFetch(-5,'series','tt0903747','')})));
 await home.evaluate(()=>Win.saver());await wait(5000);desktop('cove-gallery');await home.keyboard.press('Escape');
 check('the gallery closes',await home.evaluate(()=>!document.getElementById('winFrame')));

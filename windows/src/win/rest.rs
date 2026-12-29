@@ -22,6 +22,7 @@ impl Rest {
     pub fn resting(&self) -> bool { self.told.get() == Some(true) }
     /// A new page or frame shows the pointer until it is told otherwise.
     pub fn again(&self) { self.told.set(None); }
+    pub fn each(&self, f: impl Fn(&ICoreWebView2Frame2)) { for x in self.frames.borrow().iter() { f(&x.1); } }
     pub fn frame(&self, f: &ICoreWebView2Frame) {
         let id = self.next.replace(self.next.get() + 1);
         let Ok(two) = f.cast::<ICoreWebView2Frame2>() else { return };

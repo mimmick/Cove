@@ -1,4 +1,5 @@
 @import url("cove.css");
+@import url("keys.css");
 #winSheet{position:fixed;inset:0;display:flex;justify-content:center;align-items:center;background:#07000fb8;z-index:20}
 #winSheet:empty{display:none}
 #winSheet .panel{display:flex;flex-direction:column;width:46vw;max-height:48vw}
@@ -23,3 +24,6 @@ body.winIdle{cursor:none}
 #winSheet .artPreview{width:17vw;aspect-ratio:16/9;object-fit:cover;border-radius:.4vw;vertical-align:middle;margin-right:1.5vw}
 
 #winSheet .panel>p{white-space:pre-line}
+
+#keys{--k:calc(100vw/1280);backdrop-filter:blur(calc(14*var(--k)))}
+.typing #winSheet{align-items:flex-start;padding-top:2.5vw}

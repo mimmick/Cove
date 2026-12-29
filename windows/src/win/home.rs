@@ -876,7 +876,7 @@ impl Home {
             }
             _ => return,
         };
-        self.run(&format!("inputDevice('{}');Win.used();{code}", if sony { "ps" } else { "pad" }));
+        self.run(&format!("inputDevice('{}');Win.pad({sony});{code}", if sony { "ps" } else { "pad" }));
     }
 }
 fn strem(host: &str) -> bool {

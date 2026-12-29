@@ -59,10 +59,12 @@ fn main() {
 
     p.begin("HOME");
     p.file("home/cove.css", "ui/cove.css");
+    p.file("home/keys.js", "ui/keys.js");
+    p.file("home/keys.css", "ui/keys.css");
     p.text("home/index.html", &tv("index.html"), &[
         ("<title>Cove TV</title>", "<title>Cove</title><script src=\"bridge.js\"></script>"),
         ("<style id=\"sharedStyles\">", "<link rel=\"stylesheet\" href=\"windows.css\"><style id=\"sharedStyles\">"),
-        ("\nrefresh()\n</script>", "\n</script><script src=\"windows.js\"></script>"),
+        ("\nrefresh()\n</script>", "\n</script><script src=\"keys.js\"></script><script src=\"windows.js\"></script>"),
         ("'No launchable apps found.'", "Cove.appsRevision()?'Home is empty. Open All Apps and hold OK to add an app.':'Looking for your apps…'"),
         ("if(tab===0)myList.resumeTile(items);", "items=libraryTiles.visible(items,tab);if(tab===0)myList.resumeTile(items);"),
         ("['Move on Home',()=>{tab=0;pos=order.indexOf(id);move=id;backup=order.slice()}]", "...libraryTiles.choices(a)"),
@@ -103,6 +105,8 @@ fn main() {
 
     p.begin("PLAYER");
     p.file("player/cove.css", "ui/cove.css");
+    p.file("player/keys.js", "ui/keys.js");
+    p.file("player/keys.css", "ui/keys.css");
     p.folder("player", "ui/player");
     p.folder("page", "ui/page");
     for f in ["bridge.js", "shield.js"] {

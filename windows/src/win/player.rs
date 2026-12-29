@@ -1,7 +1,7 @@
 //! Cove Player: a bar with Cove's controls above a web page.
 use super::shield::{Shield, GO};
 use super::view::{environment, taken, Answer, View};
-use super::{data, js, link, mime, now, open, pad, prefs::Prefs, release_notes, store, text, token, update, window};
+use super::{data, js, link, mime, now, pad, prefs::Prefs, release_notes, store, text, token, update, window};
 use crate::viewing::Viewing;
 use crate::{address, release, STORE, VERSION};
 use serde_json::{json, Value};
@@ -22,6 +22,8 @@ mod ask;
 mod strip;
 #[path = "rest.rs"]
 mod rest;
+#[path = "keys.rs"]
+mod keys;
 
 /// Cove's own start page and controls.
 const OWN: &str = "https://cove.invalid/";
@@ -95,6 +97,7 @@ struct Player {
     arrow_x: Cell<i32>,
     last_mouse: Cell<Option<(i32,i32)>>,
     rest: rest::Rest,
+    typing: keys::Typing,
     strip: strip::Strip,
     cursor: RefCell<super::cursor::Cursor>,
     window: HWND,
@@ -123,6 +126,7 @@ unsafe extern "system" fn tick(hwnd: HWND, _: u32, _: usize, _: u32) {
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
     let Some(a) = app() else { return };
     a.ask_due();
+    a.keys_due();
     if !window::in_front() { return; }
     let mut p = POINT::default();
     if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool() {
@@ -162,7 +166,15 @@ impl Player {
             top = (r.bottom - height) / 2;
             bar = RECT { left: (r.right - width) / 2, right: (r.right + width) / 2, bottom: height, ..r };
         }
-        let show = question > 0.0 || !full || panel > 0.0 || self.expanded.get() || self.arrow.get();
+        let keys = self.typing.height.get();
+        if keys > 0.0 {
+            // The keyboard lies along the bottom.
+            let width = ((1000.0 * scale) as i32).min(r.right);
+            let height = ((keys * scale).round() as i32).min(r.bottom);
+            top = r.bottom - height;
+            bar = RECT { left: (r.right - width) / 2, right: (r.right + width) / 2, bottom: height, ..r };
+        }
+        let show = keys > 0.0 || question > 0.0 || !full || panel > 0.0 || self.expanded.get() || self.arrow.get();
         // WebView2 can raise its own child windows when focus changes. Keep
         // their parents separate so the page cannot cover the trusted controls.
         let width = bar.right - bar.left;
@@ -192,7 +204,7 @@ impl Player {
         }
     }
     fn edge(&self, x: i32, y: i32) {
-        if !window::is_full() || self.s.borrow().busy() || self.expanded.get() { return; }
+        if !window::is_full() || self.s.borrow().busy() || self.typing.open() || self.expanded.get() { return; }
         let scale = window::scale(self.window);
         if (0..=(ARROW.1*scale) as i32).contains(&y) && (0..window::size(self.window).right).contains(&x) {
             self.arrow_x.set(x);
@@ -440,9 +452,10 @@ impl Player {
         let here = self.s.borrow().url.clone();
         let mut out = Value::Null;
         match name {
-            "keyboard" => { open("osk.exe"); }
+            "keys" => self.keys_size(args[0].as_f64().unwrap_or(0.0), args[1] == true),
+            "type" => self.type_key(&args[0]),
             "reveal" => self.reveal(),
-            "tuck" if window::is_full() && !self.s.borrow().busy() => {
+            "tuck" if window::is_full() && !self.s.borrow().busy() && !self.typing.open() => {
                 self.nav.set(false);
                 pad::POINTER.store(true, Ordering::Relaxed);
                 self.expanded.set(false);
@@ -472,6 +485,23 @@ impl Player {
                 let r = self.strip.place();
                 out = json!({"arrow": self.arrow_left(), "shown": self.arrow.get(), "strip": self.strip.words(), "at": [r.left, r.top, r.right, r.bottom],
                     "wide": window::size(self.window).right, "resting": self.rest.resting()});
+            }
+            "testPad" if std::env::var_os("COVE_TEST").is_some() => {
+                let (press, x, y) = (word(0), args[1].as_i64().unwrap_or(0) as i32, args[2].as_i64().unwrap_or(0) as i32);
+                later(move |a| {
+                    use gilrs::Button::*;
+                    use pad::Press::*;
+                    match press.as_str() {
+                        "at" => { a.cursor.borrow_mut().position = Some((x, y)); a.pad(Down(South), false); a.pad(Up(South), false); }
+                        "arrow" => a.pad(Arrow(x), false),
+                        "a" => { a.pad(Down(South), false); a.pad(Up(South), false); }
+                        "b" => a.pad(Down(East), false),
+                        "x" => a.pad(Down(West), false),
+                        "y" => a.pad(Down(North), false),
+                        "start" => a.pad(Down(Start), false),
+                        _ => {}
+                    }
+                });
             }
             "testCursor" if std::env::var_os("COVE_TEST").is_some() => {
                 later(|a| {
@@ -635,10 +665,19 @@ impl Player {
         use gilrs::Button::*;
         use pad::Press::*;
         let (panel, full) = { let s = self.s.borrow(); (s.busy(), s.video_full) };
-        let panel = panel || self.nav.get();
+        let typing = self.typing.open();
+        let panel = panel || typing || self.nav.get();
         if press == Gone || !window::in_front() || panel {
             self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(false),true);
             if press == Gone || !window::in_front() { return; }
+        }
+        if typing {
+            let k = match press {
+                Arrow(k) => k.to_string(), Down(South) => "23".into(), Down(East) => "4".into(), Down(West) => "'back'".into(), Down(North) => "'space'".into(),
+                Down(LeftTrigger) => "'left'".into(), Down(RightTrigger) => "'right'".into(), Down(Start) => "'done'".into(), Down(LeftThumb) => "'shift'".into(), _ => return,
+            };
+            self.bar.run(&format!("Keys.key({k})"));
+            return;
         }
         if panel {
             let k = match press { Arrow(k) => k, Down(South) => 23, Down(East) | Down(Start) => 4, _ => return };
@@ -659,7 +698,15 @@ impl Player {
                 self.bar.focus();
                 self.bar.run("navigateBar(true)");
             }
-            Down(South) | Up(South) => self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(press == Down(South)),false),
+            Down(South) | Up(South) => {
+                let held = self.cursor.borrow().on_bar();
+                self.cursor.borrow_mut().input(&self.page,&self.bar,0,0,0,Some(press == Down(South)),false);
+                let bar = if press == Up(South) { held } else { self.cursor.borrow().on_bar() };
+                if press == Down(South) && !bar { self.before_press(); }
+                if press == Up(South) {
+                    if bar { self.bar.run(&format!("padField({sony})")) } else { self.look_for_field(sony) }
+                }
+            }
             Down(East) if full => self.page.run("document.exitFullscreen()"),
             Down(East) => unsafe { let _ = self.page.web.GoBack(); },
             Down(West) if full => { self.media("toggle", 0); }
@@ -671,9 +718,7 @@ impl Player {
             Down(North) => {
                 self.reveal();
                 self.bar.focus();
-                self.bar.run("address()");
-                // A controller has no keys, so bring up Windows' own keyboard.
-                open("osk.exe");
+                self.bar.run(&format!("address();typeIn(field,{sony})"));
             }
             Down(Start) => {
                 self.reveal();
@@ -701,7 +746,7 @@ impl window::Events for Events {
     fn active(&self, on: bool) {
         let Some(a) = app() else { return };
         if on {
-            if a.s.borrow().busy() { a.bar.focus() } else { a.page.focus() }
+            if a.s.borrow().busy() || a.typing.open() && !a.typing.in_page() { a.bar.focus() } else { a.page.focus() }
         } else {
             a.pad(pad::Press::Gone,false);
             a.strip.hide();
@@ -945,7 +990,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), arrow: Cell::new(false), arrow_x: Cell::new(0), rest: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), arrow: Cell::new(false), arrow_x: Cell::new(0), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

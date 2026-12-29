@@ -186,7 +186,7 @@ impl Player {
     /// A question may only interrupt real playback in front of the person.
     fn can_ask(&self) -> bool {
         let s = self.s.borrow();
-        window::in_front() && s.video.is_some() && s.playing && s.source.is_none() && !s.asking.open && s.panel == 0.0 && !s.asking.ignored
+        window::in_front() && s.video.is_some() && s.playing && s.source.is_none() && !s.asking.open && !self.typing.open() && s.panel == 0.0 && !s.asking.ignored
             && (s.clock.duration == 0.0 || s.clock.duration >= 120.0)
     }
     /// Runs what is due. Nothing here looks at the page unless its title or playback changed.
@@ -323,6 +323,7 @@ impl Player {
     }
     /// Another page takes over while a question is open.
     pub fn ask_drop(&self) {
+        self.keys_drop();
         if self.s.borrow().asking.open {
             self.bar.run("askOff()");
             self.ask_end(false);

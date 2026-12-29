@@ -29,7 +29,7 @@ function question(title,text,why,parts){
  document.body.classList.add('asking');card.hidden=false;card.style.width=asking.width+'px';card.setAttribute('aria-label',title);
  card.style.maxHeight='none';const height=card.offsetHeight;card.style.maxHeight='';
  cove('askSize',height);
- (card.querySelector('[data-first]')||card.querySelector('button,input'))?.focus()
+ (card.querySelector('[data-first]')||card.querySelector('button,input'))?.focus();padLine()
 }
 function press(words,act,first){const b=document.createElement('button');b.textContent=words;b.onclick=act;if(first)b.dataset.first='';return b}
 function pair(...all){const d=document.createElement('div');d.className='pair';d.append(...all.filter(Boolean));return d}

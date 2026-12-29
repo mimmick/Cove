@@ -8,6 +8,7 @@ const icons={back:'M21,12H3M11,4L3,12L11,20',forward:'M3,12H21M13,4L21,12L13,20'
 for(const [id,path] of Object.entries(icons))$(id).innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
 for(const b of bar.querySelectorAll('[title]'))b.ariaLabel=b.title.replace(/ \(.+/,'');
 {const i=document.createElement('i');i.textContent='Ad blocker · ';$('shield').append(i,document.createElement('span'))}
+const LINES='input:not([type=checkbox]),textarea';
 let now={},about={},open=null,overlayMode=false,asking=null,ticking=0,noteTimer=0,base=0,since=0;
 
 function say(text){note.textContent=text;note.hidden=false;clearTimeout(noteTimer);noteTimer=setTimeout(()=>{note.hidden=true},4500)}
@@ -32,7 +33,7 @@ function show(title,parts,again){
  sheet.replaceChildren();
  const h=document.createElement('h2');h.textContent=title;sheet.append(h,...parts);
  sheet.hidden=false;open=again||(()=>{});fit();sheet.scrollTop=0;
- (sheet.querySelector('[data-first]')||sheet.querySelector('button,input,textarea'))?.focus()
+ (sheet.querySelector('[data-first]')||sheet.querySelector('button,input,textarea'))?.focus();padLine()
 }
 function shut(){if(!open)return false;open=null;sheet.hidden=true;sheet.replaceChildren();cove('panel',0);if(padBar)$(selected).focus();else cove('leave');return true}
 const words=t=>{const p=document.createElement('p');p.textContent=t;return p};
@@ -127,6 +128,7 @@ function episode(){
 }
 function address(){if(open){open=null;sheet.hidden=true;cove('panel',0)}field.focus();field.select()}
 /** A press on a controller: 19 up, 20 down, 21 left, 22 right, 23 select, 4 back. */
+let padAt=0,padSony=false;
 let padBar=false,selected='menu';
 function navigateBar(on){
  padBar=on;
@@ -142,17 +144,18 @@ function barKey(k){
  const b=list[at]||$('menu');
  selected=b.id;b.focus();
  if(k===23){
-  if(b===field){address();cove('keyboard')}
+  if(b===field)typeIn(field);
   else b.click()
  }
 }
-function key(k){
+function key(k,sony=padSony){
+ padAt=Date.now();padSony=sony;
  if(asking&&k===4){askDone();return}
  if(padBar&&!open&&!asking){barKey(k);return}
  if(k===4){shut();return}
  askWait();
  const all=[...(asking?card:sheet).querySelectorAll('button,input,textarea')].filter(b=>!b.disabled),at=document.activeElement;
- if(k===23){if(at.matches('button,[type=checkbox]'))at.click();else if(at.matches('input'))cove('keyboard');return}
+ if(k===23){if(at.matches('button,[type=checkbox]'))at.click();else if(at.matches(LINES))typeIn(at);return}
  if(!all.includes(at)){all[0]?.focus();return}
  const r=at.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
  let best=null,least=Infinity;
@@ -179,11 +182,35 @@ let width=innerWidth;
 addEventListener('resize',()=>{if(innerWidth!==width){width=innerWidth;fit()}});
 about=cove('ready');
 
+// A controller types with Cove's own keyboard. While it is open, it is all that this page shows.
+function typeIn(i,sony=padSony){
+ if(Keys.on)return;
+ padSony=sony;
+ const submits=i===field||i.matches('input:not([type=number])'),back=()=>{cove('keys',0,false);i.focus()};
+ const height=Keys.open({label:i.ariaLabel||i.placeholder,value:i.value,kind:i.type,cap:i.maxLength>0?i.maxLength:0,sony,enter:i===field?'Go':submits?'Enter':'Done',
+  done:v=>{
+   if(i===field){leaveKeys();if(v.trim()){if(open)shut();cove('go',v)}return}
+   i.value=v;back();i.dispatchEvent(new Event('input',{bubbles:true}));
+   if(submits)i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))
+  },
+  cancel:()=>i===field?leaveKeys():back()});
+ cove('keys',height,false)
+}
+function leaveKeys(){cove('keys',0,false);field.blur();if(padBar)navigateBar(false);if(overlayMode)cove('tuck');else cove('leave')}
+/** A web page's field. Its keys go there. */
+function pageKeys(f){
+ if(Keys.on||asking||open)return;
+ cove('keys',Keys.open({...f,page:true,enter:f.kind==='area'?'New line':f.kind==='search'?'Search':'Enter',send:m=>cove('type',m),done:()=>cove('keys',0,false),cancel:()=>cove('keys',0,false)}),true)
+}
+/** After a controller's press here, or when it opened a question with a line to fill in. */
+function padField(sony){const f=document.activeElement;if(document.hasFocus()&&f.matches(LINES))typeIn(f,sony)}
+function padLine(){if(Date.now()-padAt<1500&&document.activeElement.matches(LINES))typeIn(document.activeElement)}
+
 // In fullscreen the controls occupy a small top-center button until opened.
 let tuckTimer;
 function restBar(delay=3000){
  clearTimeout(tuckTimer);
- if(overlayMode&&!open&&!padBar&&!asking)tuckTimer=setTimeout(()=>{
+ if(overlayMode&&!open&&!padBar&&!asking&&!Keys.on)tuckTimer=setTimeout(()=>{
   if(!padBar&&!open&&overlayMode&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
  },delay)
 }
