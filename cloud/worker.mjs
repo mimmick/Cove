@@ -31,6 +31,16 @@ const failures={
  'COVE-DRIVE-NETWORK':'Google Drive request could not be sent.',
  'COVE-DRIVE-QUOTA':'Google Drive quota is temporarily exhausted.',
  'COVE-DRIVE-PERMISSION':'Google Drive rejected the requested permissions.',
+ 'COVE-DRIVE-SCOPE':'Google Drive application-data permission is missing.',
+ 'COVE-DRIVE-STORAGE':'Google Drive storage quota is exhausted.',
+ 'COVE-DRIVE-POLICY':'Google account or organization policy blocks Drive access.',
+ 'COVE-DRIVE-FILE-PERMISSION':'Google Drive denied access to the app-specific file.',
+ 'COVE-DRIVE-ACCOUNT':'Google account status prevents Drive access.',
+ 'COVE-DRIVE-403-NONJSON':'Google Drive returned a non-API forbidden response.',
+ 'COVE-DRIVE-403-LIST':'Google Drive refused to list app-specific files.',
+ 'COVE-DRIVE-403-READ':'Google Drive refused to read the app-specific save.',
+ 'COVE-DRIVE-403-CREATE':'Google Drive refused to create the app-specific save.',
+ 'COVE-DRIVE-403-UPDATE':'Google Drive refused to update the app-specific save.',
  'COVE-DRIVE-REQUEST':'Google Drive rejected the request format.',
  'COVE-DRIVE-UPSTREAM':'Google Drive returned an unexpected error.',
  'COVE-DRIVE-RESPONSE':'Google Drive returned an unreadable response.',
@@ -181,6 +191,7 @@ export class Room extends DurableObject {
    try{
     const token=await google(this.env,{grant_type:'refresh_token',refresh_token:refresh});
     if(typeof token.access_token!=='string')fail('COVE-GOOGLE-EXCHANGE');
+    if(typeof token.scope==='string'&&!token.scope.split(' ').some(x=>['https://www.googleapis.com/auth/drive.appdata','https://www.googleapis.com/auth/drive.appfolder'].includes(x)))fail('COVE-DRIVE-SCOPE');
     return await syncDrive(token.access_token,save)
    }catch(e){
     const errorCode=e instanceof FlowError?e.code:Object.hasOwn(failures,e?.message)?e.message:'COVE-DRIVE';
