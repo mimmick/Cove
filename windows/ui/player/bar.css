@@ -1,0 +1,98 @@
+@import url("cove.css");
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--cove-base);color:#fff;font:15px var(--cove-font);user-select:none}
+[hidden]{display:none!important}
+#bar{display:flex;align-items:center;gap:4px;height:58px;padding:0 10px}
+button{font:inherit;color:inherit;border:0;background:none;border-radius:var(--cove-radius);cursor:pointer;outline:0}
+button:hover{background:var(--cove-hover)}button:focus-visible{background:var(--cove-focus)!important;color:#19002b}button:disabled{opacity:.3;pointer-events:none}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+form{flex:1;min-width:90px;margin:0 6px}
+input,textarea{width:100%;height:42px;padding:0 16px;border:2px solid transparent;border-radius:var(--cove-radius);background:#19002b;color:inherit;font:inherit;outline:0;user-select:text}
+input:focus,textarea:focus{border-color:#fff}
+#sheet{height:calc(100vh - 58px);overflow:auto;padding:8px 14px 16px;border-top:0}
+#sheet h2{margin:8px 8px 4px;font-size:20px;font-weight:600}#sheet p{margin:4px 8px 10px;max-width:820px;color:#ecdff7;line-height:1.45}
+#sheet .list{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:6px}
+#sheet .list>button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding:10px 14px;background:var(--cove-panel);text-align:left}
+#sheet .list>button:hover{background:var(--cove-hover)}
+#sheet .list small{opacity:.72;font-size:13px}
+#sheet .row{display:flex;align-items:center;gap:10px;margin:10px 8px}#sheet .row button{height:40px;padding:0 18px;background:var(--cove-panel)}
+#sheet .row b{min-width:120px;text-align:center;font-size:18px}#sheet .row input{max-width:560px}
+#sheet textarea{height:130px;padding:10px 14px;resize:none;font-family:Consolas,monospace;font-size:14px}
+#sheet pre{margin:8px;white-space:pre-wrap;color:#ecdff7;font:14px/1.5 "Segoe UI",sans-serif;user-select:text}
+#note{position:fixed;left:50%;top:8px;transform:translateX(-50%);max-width:80vw;padding:10px 20px;border-radius:var(--cove-radius);background:var(--cove-focus);color:#19002b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
+#bar{background:linear-gradient(110deg,#390d58,var(--cove-base) 60%);color:white}
+#clock{white-space:nowrap;overflow:hidden;max-width:32vw}
+/* Glass buttons with the TV version's colors and sizes: round ones first, then square ones. */
+body :is(#bar,#sheet,#card) button{border:1px solid #cdeaff58;background:linear-gradient(#5f829f60,#25335534)}
+body :is(#bar,#sheet,#card) button:hover{border-color:#9dfff7d4;background:linear-gradient(#5699a7b6,#245779bd)}
+body :is(#bar,#sheet,#card) button:focus-visible{border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
+#bar{gap:6px;padding:0 12px}
+#bar button{display:flex;align-items:center;justify-content:center;flex:none;height:46px;min-width:46px;padding:0 13px;border-radius:10px;white-space:nowrap}
+#bar button:has(svg){width:46px;padding:0}
+#bar button.round{border-radius:50%;border-color:#deefff77;background:linear-gradient(#496a8670,#131b3580)}
+#bar button.round:hover{border-color:#9dfff7d4;background:linear-gradient(#5699a7b6,#245779bd)}
+#bar svg{width:24px;height:24px;stroke-width:2.15}
+#bar #shield i{font-style:normal;white-space:pre}
+#bar #menu svg{stroke-width:3.8}
+#bar #power{color:#ff6878}
+body #bar #power:focus-visible{color:#a20c28!important}
+#bar form{margin:0}
+#bar #address{height:46px;padding:0 14px;border:1px solid #cdeaff58;border-radius:10px;background:linear-gradient(#5f829f60,#25335534)}
+#bar #address:focus{border-color:#9dfff7;background:#19002b}
+#bar #address::placeholder{color:#ffffffc0}
+#bar #source{min-width:124px;border-color:#81ffbf;background:linear-gradient(#4ee693,#22c87c);color:#032c20;font-weight:700}
+#bar #source:hover{border-color:#fff;background:linear-gradient(#61edab,#30cf84)}
+#bar #source:focus-visible,.padBar #bar #source:focus{border-color:#fff!important;background:linear-gradient(#a1ffce,#55e795)!important;color:#032c20!important}
+.padBar #bar :is(button,input):focus{outline:0;transform:scale(1.045);border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
+.padBar #bar #power:focus{color:#a20c28!important}
+/* What does not fit is still in the menu. */
+@media(max-width:1100px){#bar :is(#updates,#tile){display:none}}
+@media(max-width:800px){
+ #bar{gap:3px;padding:0 5px}
+ #bar button{height:40px;min-width:38px;padding:0 7px;font-size:13px}
+ #bar button:has(svg){width:38px}
+ #bar svg{width:20px;height:20px}
+ #bar #address{height:40px;padding:0 8px}
+ #bar #shield i{display:none}
+ #bar #clock{max-width:76px;justify-content:flex-start}
+}
+@media(max-width:560px){
+ #bar :is(#shield,#power,#reload,#clock){display:none}
+ #sheet .list{grid-template-columns:1fr}
+}
+
+.padBar :is(button,input,textarea):focus {
+ outline:2px solid white;outline-offset:1px;background:white!important;color:#260345
+}
+
+/* A question about what is playing. It has the window to itself while it is open. */
+.asking :is(#bar,#sheet,#note){display:none!important}
+#card{padding:22px 28px 24px;border:2px solid #8f63b8;background:linear-gradient(150deg,#4a1b70,var(--cove-base) 70%);line-height:1.35;overflow:auto;max-height:100vh}
+#card .badge{font-size:12px;letter-spacing:.14em;color:#94f7e2}
+#card h2{margin:8px 0 5px;font-size:25px;font-weight:600}
+#card p{margin:0 0 12px;font-size:17px;color:#ecdff7;white-space:pre-line}
+#card .why{margin:0 0 6px;padding-left:12px;border-left:4px solid;font-size:19px;font-weight:600}
+#card .why.l0{color:#94f7e2}#card .why.l1{color:#ffd796}#card .why.l2{color:#c3c8ff}
+#card button{display:block;width:100%;min-height:50px;margin-top:10px;padding:9px 14px;font-size:18px;background:var(--cove-panel)}
+#card button:hover{background:var(--cove-hover)}
+#card .pair{display:flex;gap:10px;margin-top:2px}#card .pair button{font-size:15px;min-height:44px;background:#40176099}
+#card .yes{display:flex;align-items:center;gap:12px}
+#card .ring{display:grid;place-items:center;flex:none;width:44px;height:44px;margin-top:10px;border-radius:50%;font-weight:600;background:radial-gradient(var(--cove-base) 58%,transparent 60%),conic-gradient(#94f7e2 var(--part),#ffffff40 0)}
+#card label{display:flex;align-items:center;gap:12px;min-height:46px;margin-top:10px;padding:0 14px;background:var(--cove-panel);border-radius:var(--cove-radius);cursor:pointer}
+#card label:focus-within{outline:2px solid #fff}
+#card [type=checkbox]{width:20px;height:20px;margin:0;accent-color:#94f7e2}
+#card .step{display:flex;align-items:center;gap:10px;margin-top:8px}#card .step b{width:90px;font-weight:400;color:#ecdff7}
+#card .step button{width:56px;margin:0;min-height:44px}#card .step input{width:110px;text-align:center;font-size:20px;padding:0 6px}
+#card .step input::-webkit-inner-spin-button{display:none}
+#card .rows{max-height:250px;overflow:auto}#card .rows button{min-height:44px;margin-top:4px;text-align:left}
+
+/* A controller always sees where it is, also right after a mouse was used. A pointer left on another button does not light it. */
+.pad :is(#bar,#sheet,#card) button:hover{border-color:#cdeaff58;background:linear-gradient(#5f829f60,#25335534)}
+.pad #bar #source:hover{border-color:#81ffbf;background:linear-gradient(#4ee693,#22c87c)}
+.pad #card button:focus,.pad #sheet button:focus{border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
+#card .step input:focus{border-color:#d2fff8;background:linear-gradient(#66ddda55,#66ddda33)}
+#sheet .steer{margin:10px 8px;font-size:34px;font-weight:600;color:#91f4da}
+
+/* The keyboard has the window to itself as well. */
+.typing :is(#bar,#sheet,#card,#note){display:none!important}
+#keys{top:0;bottom:auto;border-radius:0}

@@ -31,3 +31,18 @@ Cove Player is a browser made for a remote, a controller, a keyboard and a mouse
 - **CovePlayer-Play** is the version made for Google Play. It uses Android System WebView and a built-in ad blocker with the EasyList, EasyPrivacy and URLhaus lists.
 
 Both have the same app ID, so installing one replaces the other. Choose armeabi-v7a for most TVs and arm64-v8a for 64-bit ones.
+
+## Windows (experimental)
+
+`windows/` has early versions of Cove and Cove Player for 64-bit Windows 10 and 11. They use the same pages, artwork, title data and ad blocker as the TV versions, drawn by Microsoft Edge WebView2.
+
+Each app comes in two forms:
+
+- **`Cove-Windows-…-setup.exe`** and **`CovePlayer-Windows-…-setup.exe`** install directly and update from this repository. They are not signed yet, so Windows SmartScreen warns about them.
+- **`….msix`** is the package for the Microsoft Store. Updates, Cove's other apps and missing streaming apps open in the Store. Windows installs these files only after the Store, or a trusted certificate, has signed them.
+
+Windows releases use tags that start with `windows-home-v` and `windows-player-v`. The TV apps look for tags that start with `home-v` and `player-v`, so a TV is never offered a Windows file, or the other way around.
+
+`windows/build.sh` builds everything on Linux. It needs the Rust target `x86_64-pc-windows-gnu`, `gcc-mingw-w64-x86-64` and `nsis`. Once the Store has given the apps their names, set `STORE_PREFIX`, `PUBLISHER` and `PUBLISHER_NAME` before running it.
+
+The full episode prompt, the TV guide keys and detection of shows inside other apps are not in the Windows versions yet.

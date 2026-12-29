@@ -1,0 +1,98 @@
+name: Cove for Windows
+on:
+  workflow_dispatch:
+  push:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}-${{ github.ref_name == 'claude/project-thread-0wz5ip' && github.sha || 'latest' }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            windows/target
+          key: windows-linux-${{ hashFiles('windows/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: windows-linux-${{ hashFiles('windows/Cargo.lock') }}-
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gcc-mingw-w64-x86-64 nsis
+      - run: rustup target add x86_64-pc-windows-gnu
+      - run: ./get-art.sh && cargo test --locked
+      - run: cargo check --locked --target x86_64-pc-windows-gnu
+      - run: cargo check --locked --target x86_64-pc-windows-gnu --features store
+      - run: ./build.sh
+      - name: Build isolated updater test
+        run: |
+          cargo test --locked --lib --no-run --target x86_64-pc-windows-gnu --message-format=json | python3 -c 'import json,sys,shutil; exe=next(j["executable"] for j in map(json.loads,sys.stdin) if j.get("executable") and j["profile"]["test"]); shutil.copy(exe,"target/update-test.exe")'
+          cp target/store/package-Cove/WebView2Loader.dll target/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: updater-test
+          path: |
+            windows/target/update-test.exe
+            windows/target/WebView2Loader.dll
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cove-Windows
+          path: windows/target/packages/*
+          retention-days: 14
+  try:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cove-Windows
+          path: windows/target/packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: updater-test
+          path: windows/target
+      - name: Give the desktop the size of a common screen
+        run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size. $_" }
+      - name: Install, update and remove both apps
+        env:
+          COVE_VERIFY_GAMES: "1"
+        timeout-minutes: 8
+        run: ./test/packages.ps1
+      - name: Use both apps
+        env:
+          COVE_VERIFY_GAMES: "1"
+        timeout-minutes: 6
+        run: |
+          foreach ($app in "Cove", "CovePlayer") { Start-Process (Get-Item "target\packages\$app-Windows-*-setup.exe") "/S" -Wait }
+          New-Item -ItemType Directory target\apps | Out-Null
+          foreach ($app in "Cove", "CovePlayer") { Copy-Item "$env:LOCALAPPDATA\Programs\$app\*" target\apps }
+          cd test; npm install --no-audit --no-fund; cd ..
+          node test/app.mjs target/apps target/shots
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node test/headers.mjs
+      - name: Show the screenshots
+        if: ${{ !cancelled() }}
+        run: ./test/sheet.ps1
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: Cove-Windows-screenshots
+          path: windows/target/shots/*.png
+          retention-days: 7
