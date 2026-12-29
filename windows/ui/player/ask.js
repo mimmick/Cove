@@ -29,7 +29,8 @@ function question(title,text,why,parts){
  document.body.classList.add('asking');card.hidden=false;card.style.width=asking.width+'px';card.setAttribute('aria-label',title);
  card.style.maxHeight='none';const height=card.offsetHeight;card.style.maxHeight='';
  cove('askSize',height);
- (card.querySelector('[data-first]')||card.querySelector('button,input'))?.focus();padLine()
+ const steps=byPad()&&card.querySelector('.step input');
+ (steps||card.querySelector('[data-first]')||card.querySelector('button,input'))?.focus();if(!steps)padLine()
 }
 function press(words,act,first){const b=document.createElement('button');b.textContent=words;b.onclick=act;if(first)b.dataset.first='';return b}
 function pair(...all){const d=document.createElement('div');d.className='pair';d.append(...all.filter(Boolean));return d}
@@ -39,6 +40,7 @@ const askSave=(s,n)=>{cove('askSave',s,n);askDone()};
 function ask(q){
  if(open)shut();
  asking=q;
+ document.body.classList.toggle('pad',!!q.pad);if(q.pad)padSony=!!q.sony;
  if(q.kind==='next')askNext();
  else if(q.kind==='match')question('Are you watching '+code(q.s,q.n)+'?',q.show+(q.title?'  ·  '+q.title:'')+'\n'+listed(),q.why,
   [press('Yes, '+code(q.s,q.n),()=>askSave(q.s,q.n),true),press('No, still '+code(q.season,q.episode),()=>{cove('askQuiet');askDone()}),others()]);
@@ -94,7 +96,7 @@ function askPick(title,text,why,counts,s,n,done){
   const d=document.createElement('div'),b=document.createElement('b'),i=document.createElement('input');
   d.className='step';b.textContent=name;i.type='number';i.min=1;i.value=Math.max(1,value);i.ariaLabel=name;
   const by=x=>{i.value=Math.min(max()||1,Math.max(1,Number(i.value)+x));if(i===S)N.value=Math.min(N.value,most()||1)};
-  d.append(b,press('−',()=>by(-1)),i,press('+',()=>by(1)));d.input=i;return d
+  d.append(b,press('−',()=>by(-1)),i,press('+',()=>by(1)));d.input=i;d.by=by;return d
  };
  let S,N;
  const season=field('Season',s,()=>last||999);S=season.input;
@@ -105,6 +107,10 @@ function askPick(title,text,why,counts,s,n,done){
   done(x,y)
  };
  for(const i of [S,N])i.onkeydown=e=>{if(e.key==='Enter')save()};
+ // As on TVs, for a controller: up and down change the number, and A goes on to the next field.
+ S.next=()=>N;N.next=()=>card.querySelector('[data-first]');N.back=()=>S;
+ S.by=x=>season.by(x);N.by=x=>episode.by(x);
+ if(byPad())text+=(text?' ':'')+'Up and down to change, '+(padSony?'Cross':'A')+' for the next field.';
  question(title,text,why,[season,episode,press('Save and resume',save,true)])
 }
 for(const type of ['keydown','pointerdown','pointermove'])card.addEventListener(type,askWait);

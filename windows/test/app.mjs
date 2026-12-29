@@ -129,10 +129,10 @@ check('the time goes away by itself',st.strip==='');
 const back=await pointer(wideScreen/2+60,560,300);check('and the pointer comes back when it moves',right(back,'shown'),back);
 const padBarAction=arg=>bar.evaluate(k=>cove('testArrow',k),arg);
 await padBarAction('hover');await wait(500);
-check('hovering never opens the toolbar',(await state()).shown&&!await bar.isVisible('#address'));
+check('hovering never opens the toolbar',(st=await state()).shown&&!st.open,JSON.stringify(st));
 await padBarAction('select');
 check('A on the arrow focuses menu navigation',!!await until(()=>bar.evaluate(()=>padBar&&document.activeElement.id==='menu')));
-check('toolbar overlays the fullscreen video',!!await until(()=>bar.isVisible('#address'))&&await web.evaluate(()=>!!document.fullscreenElement&&innerHeight>=screen.height-1));
+check('toolbar overlays the fullscreen video',!!await until(async()=>(await state()).open)&&await web.evaluate(()=>!!document.fullscreenElement&&innerHeight>=screen.height-1));
 await wait(350);desktop('player-full-toolbar');
 check('the Windows desktop shows the toolbar over video',visibleControl('player-full-toolbar',false));
 await padBarAction('select');check('A opens the highlighted menu',!!await until(()=>bar.isVisible('#sheet h2')));
@@ -238,8 +238,23 @@ check('and playback goes on',!!await until(async()=>!await paused(),4000));
 await web.evaluate(()=>document.exitFullscreen());await wait(500);
 await web.evaluate(()=>{navigator.mediaSession.metadata=new MediaMetadata({title:'Test Show S2 E7'})});
 question=await asks();check('another episode is recognized',question==='Are you watching S2 E7?',question);await wait(400);desktop('player-ask-match');
-await bar.evaluate(()=>key(23));check('a controller can answer',!!await until(async()=>(await bar.textContent('#clock')).startsWith('S2 E7'),5000),await bar.textContent('#clock'));
-await wait(500);await bar.click('#clock');await wait(400);await bar.click('#sheet .row:nth-of-type(2) button:last-child');await wait(300);desktop('player-episode');
+const focused=()=>bar.evaluate(()=>{const e=document.activeElement;return e.ariaLabel?e.ariaLabel+' '+e.value:e.textContent});
+for(const p of [['arrow',20],['arrow',20],['a']])await pad(...p);
+check('a controller reaches the season',!!await until(async()=>await focused()==='Season 2',4000),await focused());await wait(300);desktop('player-ask-pad');
+await pad('a');for(let i=0;i<3;i++)await pad('arrow',19);
+check('up changes the episode',!!await until(async()=>await focused()==='Episode 7',4000),await focused());
+await pad('a');await pad('a');check('a controller can answer',!!await until(async()=>(await bar.textContent('#clock')).startsWith('S2 E7'),5000),await bar.textContent('#clock'));
+await wait(500);
+// The episode over a fullscreen video, with a controller.
+await web.click('#big');await wait(700);
+for(const [k,want] of [[20,'S2 E6'],[19,'S2 E7']]){
+ await bar.evaluate(()=>cove('testArrow','hover'));st=await until(async()=>{const s=await state();return s.strip&&s},4000);
+ if(st)await pad('at',st.at[2]-30,st.at[1]+27);
+ const opened=await until(()=>bar.evaluate(()=>!!steer),4000);await pad('arrow',k);await wait(300);if(k===20)desktop('player-steer');await pad('a');
+ check('a controller sets '+want+' over a fullscreen video',!!opened&&!!await until(async()=>(await bar.textContent('#clock')).startsWith(want),4000)&&!!await until(async()=>!(await state()).open,3000),await bar.textContent('#clock'))
+}
+await web.evaluate(()=>document.exitFullscreen());await wait(500);
+await bar.evaluate(()=>{padAt=0});await bar.click('#clock');await wait(400);await bar.click('#sheet .row:nth-of-type(2) button:last-child');await wait(300);desktop('player-episode');
 check('the episode can be changed',(await bar.textContent('#clock')).startsWith('S2 E8'));
 await bar.keyboard.press('Escape');
 await bar.click('#menu');await bar.click('text=Add this page to Cove');await wait(300);await bar.click('text="Add"');

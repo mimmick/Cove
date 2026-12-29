@@ -210,6 +210,6 @@ impl Player {
         }
         self.reveal();
         self.bar.focus();
-        self.bar.run(if pad { "navigateBar(true);episode()" } else { "episode()" });
+        self.bar.run(if pad { "navigateBar(true);episode(true)" } else { "episode()" });
     }
 }

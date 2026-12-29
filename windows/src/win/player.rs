@@ -95,6 +95,8 @@ struct Player {
     nav: Cell<bool>,
     expanded: Cell<bool>,
     last_mouse: Cell<Option<(i32,i32)>>,
+    /// A controller was used last, and whether it is Sony's.
+    by_pad: Cell<Option<bool>>,
     rest: rest::Rest,
     typing: keys::Typing,
     strip: strip::Strip,
@@ -130,7 +132,7 @@ unsafe extern "system" fn tick(hwnd: HWND, _: u32, _: usize, _: u32) {
     let mut p = POINT::default();
     if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool() {
         let moved = a.last_mouse.replace(Some((p.x,p.y))) != Some((p.x,p.y));
-        if moved { a.edge(p.x,p.y); }
+        if moved { a.by_pad.set(None); a.edge(p.x,p.y); }
         a.rest.tick(moved, &a.page, &a.bar);
     }
     a.strip_tick();
@@ -445,7 +447,7 @@ impl Player {
             }
             "testState" if std::env::var_os("COVE_TEST").is_some() => {
                 let r = self.strip.place();
-                out = json!({"arrow": self.strip.arrow_left(self.window), "shown": self.strip.arrow_shown(), "hot": self.strip.hot(), "strip": self.strip.words(), "at": [r.left, r.top, r.right, r.bottom],
+                out = json!({"arrow": self.strip.arrow_left(self.window), "shown": self.strip.arrow_shown(), "hot": self.strip.hot(), "open": self.expanded.get(), "strip": self.strip.words(), "at": [r.left, r.top, r.right, r.bottom],
                     "wide": window::size(self.window).right, "resting": self.rest.resting()});
             }
             "testPad" if std::env::var_os("COVE_TEST").is_some() => {
@@ -626,6 +628,7 @@ impl Player {
     fn pad(&self, press: pad::Press, sony: bool) {
         use gilrs::Button::*;
         use pad::Press::*;
+        if press != Gone { self.by_pad.set(Some(sony)); }
         let (panel, full) = { let s = self.s.borrow(); (s.busy(), s.video_full) };
         let typing = self.typing.open();
         let panel = panel || typing || self.nav.get();
@@ -952,7 +955,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, last_mouse: Cell::new(None), by_pad: Cell::new(None), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

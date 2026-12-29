@@ -32,12 +32,14 @@ function paint(s){
 // The sheet takes the space it needs below the bar.
 function fit(){if(open){sheet.style.height='auto';const h=sheet.scrollHeight+2;sheet.style.height='';cove('panel',h)}}
 function show(title,parts,again){
+ steer=null;
  sheet.replaceChildren();
  const h=document.createElement('h2');h.textContent=title;sheet.append(h,...parts);
  sheet.hidden=false;open=again||(()=>{});fit();sheet.scrollTop=0;
  (sheet.querySelector('[data-first]')||sheet.querySelector('button,input,textarea'))?.focus();padLine()
 }
-function shut(){if(!open)return false;open=null;sheet.hidden=true;sheet.replaceChildren();cove('panel',0);if(padBar)$(selected).focus();else cove('leave');return true}
+let steer=null;
+function shut(){if(!open)return false;open=null;steer=null;sheet.hidden=true;sheet.replaceChildren();cove('panel',0);if(padBar)$(selected).focus();else cove('leave');return true}
 const words=t=>{const p=document.createElement('p');p.textContent=t;return p};
 function list(items){
  const d=document.createElement('div');d.className='list';
@@ -115,7 +117,24 @@ function offer(o){
  show('Cove Player '+o.version+' is ready',[words((o.beta?'This is a beta. ':'')+'The download is '+Math.max(1,Math.round(o.size/1048576))+' MB and is checked before it opens. Cove Player closes and opens again.'),
   row(['Install',()=>{shut();cove('install')}],['Not now',shut])])
 }
-function episode(){
+/** For a controller, as on TVs: nothing changes until A saves it. From the time over a video it goes back to the video. */
+function steerEpisode(over){
+ const known=now.counts&&typeof now.counts==='object'?now.counts:{},most=Math.max(0,...Object.keys(known).map(Number)),last=s=>most?Number(known[s])||0:9999;
+ let s=Math.max(1,now.season),e=Math.max(1,now.episode);
+ const big=document.createElement('p'),names=padSony?['Cross','Circle']:['A','B'];big.className='steer';
+ const draw=()=>{big.textContent='S'+s+' E'+e};draw();
+ const leave=()=>{shut();if(over){navigateBar(false);cove('tuck')}};
+ show('What are you watching?',[big,words('Up and down: episode   ·   Left and right: season   ·   '+names[0]+': save   ·   '+names[1]+': cancel')]);
+ steer=k=>{
+  if(k===4){leave();return}
+  if(k===23){now.season=s;now.episode=e;cove('episode',s,e);leave();return}
+  if(k===21||k===22){let to=s+(k===22?1:-1);while(to>0&&to<=(most||999)&&!last(to))to+=k===22?1:-1;if(to>0&&to<=(most||999)){s=to;e=Math.min(e,last(s))}}
+  else e=Math.max(1,Math.min(last(s)||1,e+(k===19?1:-1)));
+  draw()
+ }
+}
+function episode(over=false){
+ if(over||Date.now()-padAt<600){steerEpisode(over);return}
  if(!(now.season>0)){now.season=now.episode=1;cove('episode',1,1);clock()}
  const known=now.counts&&typeof now.counts==='object'?now.counts:{},most=Math.max(0,...Object.keys(known).map(Number)),count=s=>Number(known[s])||0;
  const set=(s,e)=>{
@@ -150,13 +169,18 @@ function barKey(k){
   else b.click()
  }
 }
+const byPad=()=>document.body.classList.contains('pad');
+// A mouse in use takes the highlight away again.
+addEventListener('pointermove',e=>{if((e.movementX||e.movementY)&&Date.now()-padAt>300)document.body.classList.remove('pad')});
 function key(k,sony=padSony){
- padAt=Date.now();padSony=sony;
+ padAt=Date.now();padSony=sony;document.body.classList.add('pad');
+ if(open&&steer){steer(k);return}
  if(asking&&k===4){askDone();return}
  if(padBar&&!open&&!asking){barKey(k);return}
  if(k===4){shut();return}
  askWait();
  const all=[...(asking?card:sheet).querySelectorAll('button,input,textarea')].filter(b=>!b.disabled),at=document.activeElement;
+ if(at.by){askStep(at,k);return}
  if(k===23){if(at.matches('button,[type=checkbox]'))at.click();else if(at.matches(LINES))typeIn(at);return}
  if(!all.includes(at)){all[0]?.focus();return}
  const r=at.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
@@ -169,6 +193,12 @@ function key(k,sony=padSony){
   if(far<least){least=far;best=el}
  }
  best?.focus();best?.scrollIntoView({block:'nearest'})
+}
+/** The season or episode number in a question. */
+function askStep(i,k){
+ if(k===19||k===20)i.by(k===19?1:-1);
+ else if(k===21)i.back?.().focus();
+ else i.next().focus()
 }
 $('back').onclick=()=>{shut();cove('back')};$('forward').onclick=()=>{shut();cove('forward')};$('reload').onclick=()=>{shut();cove('reload')};$('home').onclick=()=>{shut();cove('home')};
 $('updates').onclick=()=>{shut();cove('update')};$('tile').onclick=pin;$('source').onclick=()=>{shut();cove('source')};$('power').onclick=()=>cove('exit');

@@ -86,6 +86,11 @@ body #bar #power:focus-visible{color:#a20c28!important}
 #card .step input::-webkit-inner-spin-button{display:none}
 #card .rows{max-height:250px;overflow:auto}#card .rows button{min-height:44px;margin-top:4px;text-align:left}
 
+/* A controller always sees where it is, also right after a mouse was used. */
+#card button:focus,.pad #sheet button:focus{border-color:#fff;background:linear-gradient(#d2fff8,#66ddda)!important;color:#092435!important}
+#card .step input:focus{border-color:#d2fff8;background:linear-gradient(#66ddda55,#66ddda33)}
+#sheet .steer{margin:10px 8px;font-size:34px;font-weight:600;color:#91f4da}
+
 /* The keyboard has the window to itself as well. */
 .typing :is(#bar,#sheet,#card,#note){display:none!important}
 #keys{top:0;bottom:auto;border-radius:0}

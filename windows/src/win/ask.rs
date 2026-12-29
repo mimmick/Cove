@@ -297,6 +297,8 @@ impl Player {
         }
         q["auto"] = self.saved.flag("autoNext", false).into();
         q["width"] = width.into();
+        q["pad"] = self.by_pad.get().is_some().into();
+        q["sony"] = (self.by_pad.get() == Some(true)).into();
         self.media("pause", 0);
         self.cursor.borrow().hide();
         self.strip.hide();
