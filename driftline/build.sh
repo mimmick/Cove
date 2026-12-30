@@ -5,7 +5,8 @@
 #   UNSIGNED=1: leave aligned unsigned APKs for offline signing.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=2.10.1 VERSION_CODE=32 MIN_SDK=26
+source ../lan/release-codes.sh
+VERSION=2.10.2 VERSION_CODE=33 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -32,6 +33,7 @@ build_abi() { # abi target flags
         -Wl,--gc-sections,--icf=all,--no-undefined,-s,-z,max-page-size=16384 -u ANativeActivity_onCreate \
         -Wl,--version-script=android/exports.map,-Bsymbolic,--hash-style=gnu,--pack-dyn-relocs=android \
         -landroid -lEGL -lGLESv2 -laaudio -llog -lm
+    verify_join_service "$OUT/apk/lib/$abi/libdriftline.so"
 }
 rm -rf $OUT/apk
 build_abi armeabi-v7a armv7a-linux-androideabi -march=armv7-a -mfpu=neon-vfpv4 -mthumb -mtune=cortex-a53
