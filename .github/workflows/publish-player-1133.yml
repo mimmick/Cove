@@ -24,6 +24,14 @@ jobs:
           test "$(gh run view "$RUN_ID" --json conclusion --jq .conclusion)" = success
           gh api --paginate --slurp repos/mimmick/Cove/releases | jq -e '[.[][] | select(.tag_name == "player-v1.13.3" and .draft == true)] | if length == 1 then .[0] else error("Expected one existing Player draft") end' > draft.json
           jq -r '.assets[] | [.name,.state,.size] | @tsv' draft.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
       - name: Download and verify all four previously signed assets
         run: |
           set -euo pipefail
