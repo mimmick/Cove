@@ -204,10 +204,31 @@ static void drive(int p, int32_t dev) {
 }
 static void letGo() { each = nullptr; run(.1f); input.releaseAll(); }
 constexpr int LAN_ROW = 4;
-static void menu(int row) { g.open(SC_MAIN); for (int i = 0; i < row / 2; i++) press(key::DPAD_DOWN); if (row % 2) press(key::DPAD_RIGHT); press(key::BTN_A); }  // two to a row
-static bool hosting() { menu(LAN_ROW); run(.2f); press(key::BTN_A); return g.screen == SC_LOBBY && g.net.s.role == lan::HOST && g.net.s.room.seats == 1; }
+static bool menu(int row) {
+    // Let the first frame settle before injecting controller input.
+    g.open(SC_MAIN); run(.25f);
+    for (int i = 0; i < row / 2; i++) press(key::DPAD_DOWN);
+    if (row % 2) press(key::DPAD_RIGHT);
+    if (g.screen != SC_MAIN || g.sel != row) {
+        check(false, "main grid should select %d (screen %d, selected %d)", row, g.screen, g.sel);
+        return false;
+    }
+    press(key::BTN_A);
+    if (g.screen != SC_LAN) {
+        check(false, "main grid should open LAN (screen %d, selected %d)", g.screen, g.sel);
+        return false;
+    }
+    return true;
+}
+static bool hosting() {
+    if (!menu(LAN_ROW)) return false;
+    run(.2f); press(key::BTN_A);
+    const bool ok = g.screen == SC_LOBBY && g.net.s.role == lan::HOST && g.net.s.room.seats == 1;
+    if (!ok) check(false, "host menu: screen %d, selection %d, role %d, seats %d, message %s", g.screen, g.sel, g.net.s.role, g.net.s.room.seats, g.net.word);
+    return ok;
+}
 static bool joining() {
-    menu(LAN_ROW);
+    if (!menu(LAN_ROW)) return false;
     if (!until([] { return g.net.s.numFound > 0; }, 4)) return false;
     press(key::DPAD_DOWN); press(key::BTN_A);
     return until([] { return g.net.s.role == lan::GUEST && g.net.s.seatOf(g.net.s.mine, 0) >= 0; }, 3);
@@ -290,7 +311,7 @@ static void duel(const char* what, Odds o, int guestEvery, int track) {
         cfg.v[S_SPLIT_RACE] = 1; cfg.v[S_TRACK] = track; cfg.v[S_CLASS] = 2; cfg.v[S_MIRROR] = i == 0 && track == 9;
         if (i) { cfg.v[S_TRACK] = 3; cfg.v[S_CLASS] = 0; }  // the host's count
         if (i == 0) {
-            check(hosting(), "%s: the menu opens a lobby", what);
+            const bool hosted = hosting(); check(hosted, "%s: the menu opens a lobby", what); if (!hosted) return;
             check(until([] { return g.net.s.room.seats == 2; }, 8), "%s: somebody joins", what);
             network();
             until([] { return shared->flag[1] == 1; }, 5);
@@ -318,7 +339,7 @@ static void duel(const char* what, Odds o, int guestEvery, int track) {
             shot("pause");
             const auto f = g.net.frame; run(.5f);
             check(g.net.frame - f > 25, "%s: and it goes on behind", what);
-            for (int k = 0; k < 4; k++) press(key::DPAD_DOWN);
+            for (int k = 0; k < 2; k++) press(key::DPAD_DOWN);
             press(key::BTN_A);
             check(g.screen == SC_LOBBY && !g.net.on, "%s: the host ends it, back in the lobby", what);
             run(1.5f);
@@ -327,9 +348,10 @@ static void duel(const char* what, Odds o, int guestEvery, int track) {
             check(g.screen == SC_LAN && g.net.s.role == lan::LOOKING, "%s: the lobby is closed", what);
             run(1.5f);
         } else {
-            check(joining(), "%s: the guest finds it and gets in, called %s", what, g.net.s.room.name[0]);
+            const bool joined = joining(); check(joined, "%s: the guest finds it and gets in, called %s", what, g.net.s.room.name[0]); if (!joined) return;
             network();
-            while (g.players[0].body != 3) press(key::DPAD_RIGHT);
+            for (int i = 0; i < 64 && g.players[0].body != 3; i++) press(key::DPAD_RIGHT);
+            if (g.players[0].body != 3) { check(false, "lobby car selection never reached body 3"); return; }
             press(key::BTN_A); run(.3f);
             shot("lobby-guest");
             shared->flag[1] = 1;
@@ -388,7 +410,7 @@ static void party() {
         // The last stretch of a race only: everybody is put close to the end of it
         auto hurry = [] { until([] { for (int c = 0; c < MAX_CARS; c++) if (physics::kart(c).gone > 0) return false; return true; }, 20); for (int c = 0; c < MAX_CARS; c++) if (physics::kart(c).gone <= 0) physics::kart(c).progress += g.race.track.length * (LAPS - 1); };
         if (i == 0) {
-            check(hosting(), "party: a lobby");
+            const bool hosted = hosting(); check(hosted, "party: a lobby"); if (!hosted) return;
             shared->flag[0] = 1;
             check(until([] { return g.net.s.room.seats == 4; }, 9), "party: four players on three devices");
             network();
@@ -435,7 +457,7 @@ static void party() {
         if (!on(1, 9)) return;
         if (i == 3 && !on(2, 90)) return;
         run(.3f * float(i));
-        check(joining(), "party: device %d is in", i);
+        const bool joined = joining(); check(joined, "party: device %d is in", i); if (!joined) return;
         if (i == 1) { press(key::BTN_A, 101); check(until([] { return g.net.s.locals == 2 && g.net.s.seatOf(g.net.s.mine, 1) >= 0; }, 2) && g.players[0].colour != g.players[1].colour, "party: with a second controller"); }
         network();
         check(until([] { return g.net.on && g.net.synced; }, 30), "party: device %d races", i);
@@ -450,7 +472,7 @@ static void party() {
             on(4, 60);
             check(!g.players[0].away && !g.players[1].away, "party: both are awake");
             letGo();
-            press(key::BTN_START); for (int k = 0; k < 4; k++) press(key::DPAD_DOWN); press(key::BTN_A);
+            press(key::BTN_START); for (int k = 0; k < 2; k++) press(key::DPAD_DOWN); press(key::BTN_A);
             check(g.screen == SC_MAIN && !g.net.on && g.net.s.role == lan::OFF, "party: device 1 has left (%d)", g.screen);
         } else if (i == 2) {
             each = [] { drive(0, 100); };
