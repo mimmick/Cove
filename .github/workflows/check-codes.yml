@@ -16,3 +16,26 @@ jobs:
             gh release download "$tag" -p '*arm64-v8a.apk' -D "$tag"
             unzip -p "$tag"/*.apk 'lib/*/*.so' | strings | grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' | sort -u || true
           done
+      - name: Exercise temporary rooms without exposing codes or credentials
+        run: |
+          python3 - <<'PY'
+          from urllib.request import Request, urlopen
+          import re
+          def post(action, body):
+              req=Request('https://cove-codes.the-lineup.workers.dev/v1/'+action, data=body.encode(), headers={'Content-Type':'text/plain'})
+              with urlopen(req,timeout=15) as res:
+                  return res.read().decode().strip()
+          for game in ['B','D']:
+              protocol=f'{ord(game)} 1'
+              result=post('open',protocol).split()
+              assert len(result)==3 and result[0]=='code'
+              _,code,key=result
+              try:
+                  assert re.fullmatch('[BCDFGHJKLMNPQRSTVWXZ]{5}',code)
+                  guest=post('join',code+' '+protocol).split()
+                  assert len(guest)==3 and guest[0]=='id'
+                  print(game,'open and join passed')
+              finally:
+                  assert post('close',code+' '+key)=='closed'
+                  print(game,'closed')
+          PY
