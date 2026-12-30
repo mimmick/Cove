@@ -150,7 +150,7 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,String url){return true;}
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req){return true;}
-            @Override public void onPageFinished(WebView v,String url){ready=true; update();arm();boardState(resumed);}
+            @Override public void onPageFinished(WebView v,String url){ready=true; update();arm();boardState(resumed);web.evaluateJavascript("myList.liveVisit()",null);}
         });
         setContentView(web);
         web.loadUrl("file:///android_asset/index.html");
@@ -415,7 +415,10 @@ public class MainActivity extends Activity {
             web.evaluateJavascript("myList.result("+ticket+","+js(data)+")",null);});
     }
     private final SharedPreferences.OnSharedPreferenceChangeListener playbackChanges=(p,k)->{
-        if("returned".equals(k)&&ready&&resumed)web.evaluateJavascript("myList.checkVisit()",null);
+        if("returned".equals(k)&&ready){
+            if(p.getBoolean("going",false))web.evaluateJavascript("myList.liveVisit()",null);
+            else if(resumed)web.evaluateJavascript("myList.checkVisit()",null);
+        }
         if(("stamp".equals(k)||"webStamp".equals(k))&&ready&&resumed)web.evaluateJavascript("myList.homeState()",null);
     };
     public class Bridge {
@@ -512,20 +515,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void saveLibrary(String data){getSharedPreferences("my-list",0).edit().putString("titles",data).apply();}
         @JavascriptInterface public String listFocus(){String value=restoreList;restoreList="";return value;}
         @JavascriptInterface public void clearFocusList(){restoreList="";}
-        @JavascriptInterface public String returnVisit(){
+        @JavascriptInterface public String liveReturnVisit(){return takeVisit(true);}
+        @JavascriptInterface public String returnVisit(){return takeVisit(false);}
+        private String takeVisit(boolean liveOnly){
             SharedPreferences p=getSharedPreferences("watchApps",0);
+            boolean going=p.getBoolean("going",false);
+            if(liveOnly&&!going)return "";
             long elapsed=p.getLong("elapsed",0);
             if(elapsed==0)return "";
             String snapshot=p.getString("snapshot","");
             String answer=p.getString("answer",null);
             boolean timed=p.getBoolean("timedPlayback",false);
             long age=System.currentTimeMillis()-p.getLong("returned",0);
-            p.edit().remove("visit").remove("snapshot").remove("elapsed").remove("returned").remove("answer").apply();
+            SharedPreferences.Editor edit=p.edit().remove("elapsed").remove("returned").remove("answer").remove("going");
+            if(!going)edit.remove("visit").remove("snapshot");
             try{
+                if(going){JSONObject next=new JSONObject(snapshot);next.put("season",p.getInt("manualS",0)).put("episode",p.getInt("manualE",0));edit.putString("snapshot",next.toString());}
+                edit.apply();
                 int steps=p.getInt("steps",0);
                 int ms=p.getInt("manualS",0),mn=p.getInt("manualE",0);
                 if(age>=0&&age<3600000&&(elapsed>=60000||steps>0||ms>0||answer!=null))return new JSONObject(snapshot)
-                    .put("answer",answer==null?null:new JSONObject(answer)).put("manualS",ms).put("manualE",mn).put("steps",steps).put("declined",p.getBoolean("declined",false)).put("timedPlayback",timed).put("elapsed",elapsed).toString();
+                     .put("going",going).put("answer",answer==null?null:new JSONObject(answer)).put("manualS",ms).put("manualE",mn).put("steps",steps).put("declined",p.getBoolean("declined",false)).put("timedPlayback",timed).put("elapsed",elapsed).toString();
             }catch(Exception ignored){}
             return "";
         }

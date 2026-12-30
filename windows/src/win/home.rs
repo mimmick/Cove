@@ -355,7 +355,8 @@ impl Home {
         }
         if !to_player(&m) { self.run("Win.getPlayer()"); }
     }
-    fn returned(&self) -> String {
+    fn returned(&self, live_only: bool) -> String {
+        if live_only && !self.saved.flag("watch.going", false) { return String::new(); }
         let elapsed = self.saved.number("watch.elapsed");
         if elapsed == 0 { return String::new(); }
         let mut v = self.saved.get("watch.snapshot");
@@ -376,7 +377,7 @@ impl Home {
             self.saved.set(&format!("watch.{k}"), Value::Null);
         }
         if !(0..3_600_000).contains(&age) || elapsed < 60_000 && s == 0 && steps == 0 && !answer.is_object() || !v.is_object() { return String::new(); }
-        for (k, x) in [("manualS", s.into()), ("manualE", e.into()), ("steps", steps.into()), ("declined", declined.into()), ("answer", answer), ("timedPlayback", timed.into()), ("elapsed", elapsed.into())] {
+        for (k, x) in [("going", going.into()), ("manualS", s.into()), ("manualE", e.into()), ("steps", steps.into()), ("declined", declined.into()), ("answer", answer), ("timedPlayback", timed.into()), ("elapsed", elapsed.into())] {
             v[k] = x;
         }
         v.to_string()
@@ -417,7 +418,7 @@ impl Home {
                 self.saved.set("watch.timedPlayback", m["timedPlayback"] == true);
                 self.saved.set("watch.elapsed", elapsed);
                 self.saved.set("watch.returned", now());
-                self.run("myList.checkVisit()");
+                self.run(if m["going"] == true { "myList.liveVisit()" } else { "myList.checkVisit()" });
             }
             Some("pin") => {
                 let (url, label) = (m["url"].as_str().unwrap_or(""), m["label"].as_str().unwrap_or("").trim().to_owned());
@@ -664,7 +665,8 @@ impl Home {
                 self.saved.set("titles", word(0));
                 Value::Null
             }
-            "returnVisit" => self.returned().into(),
+            "returnVisit" => self.returned(false).into(),
+            "liveReturnVisit" => self.returned(true).into(),
             "openTitle" => {
                 let (url, focus) = (word(0), serde_json::from_str::<Value>(&word(2)).unwrap_or(Value::Null));
                 if address::web(&url) {

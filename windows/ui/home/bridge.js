@@ -3,7 +3,7 @@
  const host=chrome.webview.hostObjects.sync.cove;
  const ask=(name,...args)=>{const s=host.ask(name,JSON.stringify(args));return s?JSON.parse(s):null};
  const cove={};
- for(const name of ['watchStamp','detectedShows','webDetection','consumeWeb','sourceRevision','library','saveLibrary','profileState','profileApply','profileReload','profileSignIn','profileCloud','profileForget','returnVisit','openTitle','browseSource','listURL',
+ for(const name of ['watchStamp','detectedShows','webDetection','consumeWeb','sourceRevision','library','saveLibrary','profileState','profileApply','profileReload','profileSignIn','profileCloud','profileForget','returnVisit','liveReturnVisit','openTitle','browseSource','listURL',
   'subscriptions','disneyOpen','openSubscription','listFetch','listImage','trailer','poster','board','saveBoard','pauseScores','cachedCover','bannerScores','homeScores','scores',
   'sites','site','loadMedia','files','connect','apps','appsRevision','read','save','launch'])cove[name]=(...args)=>ask(name,...args);
  cove.launchPin=cove.launch;

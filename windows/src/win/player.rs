@@ -245,7 +245,7 @@ impl Player {
             if s.playing && !leaving { s.viewing.play(t); }
             // Going back to Cove with this window still open must not lose a known place.
             let place = (s.season, s.episode);
-            let going = !leaving && s.manual && s.asking.steps == 0 && s.told != place;
+            let going = !leaving && s.manual && s.answer().is_null() && s.asking.steps == 0 && s.told != place;
             if going { s.told = place; }
             let visit = if leaving { s.visit.take() } else if going { s.visit.clone() } else { None };
             let watched = s.viewing.watched(t).as_millis() as i64;
@@ -570,6 +570,8 @@ impl Player {
                 s.episode = args[1].as_i64().unwrap_or(1).clamp(1, 9999);
                 s.manual = true;
                 s.by_hand();
+                drop(s);
+                self.report(false);
             }
             _ if name.starts_with("ask") && name != "asked" => self.answered(name, args),
             "pin" => {

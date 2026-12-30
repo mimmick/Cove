@@ -130,7 +130,7 @@ function drawEditor(){
    const t=editor.target;
    const v=key==='target'?t:key==='mode'?i:key==='on'?+board.on[i]:
     tiles?(t?(s.parts?.[t]?.[key]??-1)+1:resolved(i,0)[key]):s[key];
-   const a=document.createElement('span');a.textContent='‹  '+options[v]+'  ›';r.appendChild(a);
+   const a=document.createElement('span');stepArrows(a,options[v],d=>{editor.row=n;editorKey(d<0?21:22)});r.appendChild(a);
    if(key==='accent'){const dot=document.createElement('i');dot.style.background=accents[resolved(i,t).accent];a.prepend(dot)}
   }
   r.onclick=()=>{editor.row=n;editorKey(23)}

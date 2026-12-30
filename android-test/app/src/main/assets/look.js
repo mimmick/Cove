@@ -68,6 +68,11 @@ function applyLook(){
 
 }
 const lookFields=[['Background','scene',scenes],['Color','color',palettes.map(x=>x[0])],['Saturation','sat',100],['Brightness','light',155],['Glass tiles','glass'],['Focus motion','motion'],['Background motion','drift'],['Reset appearance'],['Save changes']];
+// Explicit hit targets; clicking the row still cycles forwards, while the arrows choose direction.
+function stepArrows(node,value,change){
+ const make=(glyph,dir,label)=>{const b=document.createElement('button');b.type='button';b.className='stepArrow';b.textContent=glyph;b.tabIndex=-1;b.setAttribute('aria-label',label);b.onclick=e=>{e.stopPropagation();change(dir)};return b};
+ node.append(make('‹',-1,'Previous value'),document.createTextNode(value),make('›',1,'Next value'))
+}
 function drawLook(){
  $('#look').classList.remove('denseStyles');
  const root=$('#look');root.textContent='';
@@ -78,7 +83,7 @@ function drawLook(){
   if(!key)return;
   const slider=typeof values==='number',value=look[key];
   const txt=document.createElement('span');row.appendChild(txt);
-  txt.textContent=slider?value+'%':values?'‹  '+values[value]+'  ›':value?'On':'Off';
+  if(values&&!slider)stepArrows(txt,values[value],d=>{lookRow=i;lookKey(d<0?21:22)});else txt.textContent=slider?value+'%':value?'On':'Off';
   if(key==='color'){const swatch=document.createElement('i');swatch.style.background='hsl('+palettes[value][1]+','+(value===11?15:80)+'%,55%)';txt.prepend(swatch)}
   if(slider){
    row.classList.add('slider');const input=document.createElement('input');input.type='range';input.min=key==='sat'?0:5;input.max=values;input.step=1;input.value=value;input.tabIndex=-1;input.setAttribute('aria-label',label);

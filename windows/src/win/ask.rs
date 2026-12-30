@@ -343,7 +343,7 @@ impl Player {
                 self.layout();
                 self.bar.focus();
             }
-            "askNext" => self.s.borrow_mut().next(),
+            "askNext" => { self.s.borrow_mut().next(); self.report(false); }
             "askSame" => self.s.borrow_mut().asking.declined = true,
             "askQuiet" => self.s.borrow_mut().asking.quiet = true,
             "askKnown" => {
@@ -360,6 +360,8 @@ impl Player {
                 let mut s = self.s.borrow_mut();
                 s.choose(number(0), number(1));
                 s.asking.placed = true;
+                drop(s);
+                self.report(false);
             }
             "askIgnore" => {
                 let mut s = self.s.borrow_mut();

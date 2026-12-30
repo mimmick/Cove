@@ -300,6 +300,7 @@ for(const [k,want] of [[20,'S2 E6'],[19,'S2 E7']]){
 await web.evaluate(()=>document.exitFullscreen());await wait(500);
 await bar.evaluate(()=>{padAt=0});await bar.click('#clock');await wait(400);await bar.click('#sheet .row:nth-of-type(2) button:last-child');await wait(300);desktop('player-episode');
 check('the episode can be changed',(await bar.textContent('#clock')).startsWith('S2 E8'));
+check('confirmed progress reaches Cove immediately without leaving Player',!!await until(()=>home.evaluate(()=>JSON.parse(Cove.library())[0].episode===8),6000));
 await bar.keyboard.press('Escape');
 await bar.click('#menu');await bar.click('text=Add this page to Cove');await wait(300);await bar.click('text="Add"');
 const pin=await until(()=>home.frames().find(f=>f.url().endsWith('/pin.html')));check('a page can become a tile',!!pin);

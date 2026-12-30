@@ -15,8 +15,8 @@ android {
         applicationId 'tv.cove.player'
         minSdk 26
         targetSdk 35
-        versionCode 40
-        versionName '1.13.2'
+        versionCode 41
+        versionName '1.13.3'
     }
     // Two versions of one app: the same remote, controller, episode and list code around two web engines.
     // Both keep the app ID and key, because Cove looks for them.

@@ -86,12 +86,12 @@ public final class BrowserActivity extends Activity {
         if(strip.manual||linkedEpisode()){
             strip.manual=true;
             if(strip.n>=strip.counts.optInt(""+strip.s,9999)){strip.s++;strip.n=1;}else strip.n++;
-            confirmedSteps=0;strip.update();
+            confirmedSteps=0;strip.update();reportProgress();
         }
     }
     void chooseEpisode(int s,int n){
         strip.s=s;strip.n=n;strip.manual=true;strip.editing=false;
-        confirmedSteps=0;declined=false;strip.update();paintStatus();
+        confirmedSteps=0;declined=false;strip.update();paintStatus();reportProgress();
     }
     /** Track another title for the rest of this visit. My List gets the answer when the browser closes. */
     void watchInstead(String kind,String id,String name,String counts,int s,int n){
@@ -167,7 +167,7 @@ public final class BrowserActivity extends Activity {
         noteProgress();clock.run(false,SystemClock.elapsedRealtime());
         playState(false);paintStatus();
     }
-    void manualChanged(){confirmedSteps=0;declined=false;episodeChange=new EpisodeChange();if(visit!=null)episodeChange.start(strip.s,strip.n);paintStatus();}
+    void manualChanged(){confirmedSteps=0;declined=false;episodeChange=new EpisodeChange();if(visit!=null)episodeChange.start(strip.s,strip.n);paintStatus();reportProgress();}
     void paintStatus(){
         if(status==null||strip==null)return;
         status.removeCallbacks(refreshStatus);
@@ -953,6 +953,17 @@ public final class BrowserActivity extends Activity {
     // A My List launch supplies a random one-session identifier. Never send the URL or title.
     String visit;
     private long started,elapsed;
+    private int reportedS,reportedE;
+    // Send only a confirmed change, not each playback tick. The visit is retained for subsequent episodes.
+    private void reportProgress(){
+        if(visit==null||!linkedEpisode()||!strip.manual||strip.s<=0||strip.n<=0||check.answer()!=null||reportedS==strip.s&&reportedE==strip.n)return;
+        try{
+            if(getPackageManager().checkSignatures(getPackageName(),"tv.cove.launcher")!=android.content.pm.PackageManager.SIGNATURE_MATCH)return;
+            sendBroadcast(new android.content.Intent("tv.cove.VISIT").setClassName("tv.cove.launcher","tv.cove.home.VisitReceiver")
+                .putExtra("visit",visit).putExtra("elapsed",1L).putExtra("manualS",strip.s).putExtra("manualE",strip.n).putExtra("going",true));
+            reportedS=strip.s;reportedE=strip.n;
+        }catch(RuntimeException ignored){}
+    }
     private void reportVisit(){
         if(visit==null||started==0)return;
         elapsed+=Math.max(0,SystemClock.elapsedRealtime()-started);

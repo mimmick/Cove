@@ -13,7 +13,9 @@ const CoveProfiles=(()=>{
   save:{...s.save,profiles:{...s.save.profiles,[s.active]:copyProfile(s.save.profiles[s.active])}}});
  const changes=new WeakSet();
  let state=null,working=false,queued=null,next=0,answer='',inputAction=null,visible=true,focused=true,wakeTimer,manual=false;
- const quietMs=60000,editMs=900;
+ const quietMs=60000,listMs=5000,editMs=900;
+ let live=false;
+ const pollMs=()=>tab===7&&myList.syncSafe?.()===true?listMs:quietMs;
  let lastInput=Date.now(),generation=0;
  // The active connection lives at the top level for legacy Home installs.
  const fields=['owner','host','connected','autoMerge','lastSync','direction','revision','dirty','dirtyIds'];
@@ -94,14 +96,14 @@ const CoveProfiles=(()=>{
   const link=s.links[key];
   if(link){link.dirty=true;link.dirtyIds=[...new Set([...(link.dirtyIds||[]),title])]}
  }
- function touch(titlesNow){
+ function touch(titlesNow,urgent=false){
   if(!state)return;
   // Stamp at edit time even while disconnected. Do not postpone revisions
   // until reconnect, which would make an older offline edit appear newer.
   try{
    const s=clone(state),titles=capture(s,titlesNow);
    mirror(s);
-   if(changes.has(s)){commit(s,titles);generation++;if(state.connected&&state.autoMerge){next=Date.now()+editMs;schedule()}}
+   if(changes.has(s)){commit(s,titles);generation++;if(state.connected&&state.autoMerge){if(urgent){live=true;next=0;sync()}else next=Date.now()+editMs;schedule()}}
   }catch(e){return}
 
  }
@@ -155,7 +157,7 @@ const CoveProfiles=(()=>{
   rows.push(['Enter pairing code',later(enterCode)],['Back',later(open)]);
   show(rows,'Visit on a phone or PC:\n'+syncUrl+'\nSign in with Google and enter the code here.');
  }
- function failed(message){pending=null;checking=false;working=manual=false;answer=message||'Offline · local saves are safe';next=Date.now()+300000;toast(answer);paint();schedule()}
+ function failed(message){pending=null;checking=false;live=false;working=manual=false;answer=message||'Offline · local saves are safe';next=Date.now()+300000;toast(answer);paint();schedule()}
  function safe(){return visible&&focused&&!menu&&!editor&&!editLook&&!studio&&banner<0&&(tab!==7||myList.syncSafe?.()===true)}
  let checking=false,preview=null;
  // This endpoint merges every request. Send no device records for comparison.
@@ -212,16 +214,18 @@ const CoveProfiles=(()=>{
   const profile=readOnly?{name:[0,'0'.repeat(32),'Home'],titles}:{...p,titles};
   return {owner:link.owner,protocol:2,revision,readOnly,save:{schema:1,profiles:{main:profile}}}
  }
- function sync(force=false){
+ function sync(force=false,mode='merge'){
   if(!force&&(!state?.autoMerge||checking||preview))return;
-  if(!state||!state.connected||working||queued||!safe()||!force&&(!state.autoMerge||Date.now()<next))return;
+  if(!state||!state.connected||working||queued||(!safe()&&!live&&!force)||!force&&(!state.autoMerge||Date.now()<next))return;
   if(state.host!==syncHost){if(force)toast('This profile is associated with another sync service');return}
   if(!navigator.onLine){if(force)toast('Offline · local saves are safe');return}
   try{
-   manual=force;working=true;answer='Syncing…';if(force)toast(answer);paint();
-   next=Date.now()+quietMs;
-   if(!send('sync',payload(state)))failed('Could not start sync')
-   else if(pending)pending.generation=generation;
+   manual=force;working=true;answer=mode==='download'?'Downloading…':mode==='upload'?'Uploading…':'Syncing…';if(force)toast(answer);paint();
+   next=Date.now()+pollMs();
+   // A download contains no device titles. The existing merge endpoint returns the full cloud save.
+   const request=mode==='download'?{owner:state.owner,protocol:2,readOnly:true,save:{schema:1,profiles:{main:{name:[0,'0'.repeat(32),'Home'],titles:{}}}}}:payload(state);
+   if(!send('sync',request))failed('Could not start sync')
+   else if(pending){pending.generation=generation;pending.mode=mode}
   }catch(e){failed('Local save could not be prepared')}
  }
  // Only send guest updates when that profile opted in to automatic merges.
@@ -238,7 +242,7 @@ const CoveProfiles=(()=>{
  }
  function result(operation,raw,nonce){
   if(!pending||pending.op!==operation||nonce!==undefined&&pending.nonce!==nonce)return;
-  const {key,generation:sent}=pending;pending=null;
+  const {key,generation:sent,mode}=pending;pending=null;
   try{
    const r=typeof raw==='string'?JSON.parse(raw):raw;
    if(key!==state.active){
@@ -265,9 +269,9 @@ const CoveProfiles=(()=>{
    if(operation!=='sync')throw Error('Unknown operation');
    if(checking){preview=single(r.save);checking=working=false;answer='Connected · comparison ready';review();return}
    if(r.unchanged){
-    working=false;answer=state.dirty?'Changes pending':'Up to date';if(manual)toast(answer);manual=false;paint();schedule();return
+    working=false;answer=state.dirty?'Changes pending':'Up to date';if(manual)toast(answer);manual=false;paint();if(live&&state.dirty){next=0;sync()}else live=false;schedule();return
    }
-   queued={remote:single(r.save),response:{revision:r.revision,delta:r.delta},sent};working=false;apply();schedule()
+   queued={remote:single(r.save),response:{revision:r.revision,delta:r.delta},sent,mode};working=false;apply();schedule()
   }catch(e){failed('Sync response could not be accepted. Local saves are safe.')}
  }
  function acknowledge(link,r,sent,merged,remote){
@@ -284,18 +288,19 @@ const CoveProfiles=(()=>{
   }
  }
  function apply(){
-  if(!queued||!safe())return;
+  if(!queued||(!safe()&&!live))return;
   try{
    const s=clone(state),old=capture(s);
-   const {remote,response,sent}=queued;
+   const {remote,response,sent,mode}=queued;
    s.save.profiles[s.active]=format.merge(portable(s),remote).profiles.main;
    acknowledge(s,response,sent,s.save.profiles[s.active],remote.profiles.main);
    s.local[s.active]=format.list(s.save.profiles[s.active],old);
-   const titles=s.local[s.active];s.lastSync=Date.now();s.direction='Merged';
-   commit(s,titles);queued=null;answer='Synced';if(manual)toast(answer);manual=false;
-   next=Date.now()+(s.dirty&&s.revision?editMs:quietMs);paint();
-   if(!format.same(old,titles)){if(myList.cloudChanged)myList.cloudChanged(titles);else myList.profileChanged();render()}
-   schedule()
+   const titles=s.local[s.active];s.lastSync=Date.now();s.direction=mode==='download'?'Downloaded':mode==='upload'?'Uploaded':'Merged';
+   commit(s,titles);queued=null;answer=mode==='download'?'Downloaded · local edits kept':mode==='upload'?'Uploaded and merged':'Synced';if(manual)toast(answer);manual=false;
+   const sendAgain=live&&s.dirty;live=false;
+   next=Date.now()+(s.dirty&&s.revision?editMs:pollMs());paint();
+   if(!format.same(old,titles)){if(myList.cloudChanged)myList.cloudChanged(titles);else myList.profileChanged();if(visible&&focused)render()}
+   if(sendAgain){live=true;next=0;sync()}schedule()
   }catch(e){queued=null;failed('Could not apply cloud save. Local saves are safe.')}
  }
  function disconnect(){
@@ -317,6 +322,7 @@ const CoveProfiles=(()=>{
   if(session)rows.push(['End Watch Together · '+session.name,later(()=>{together();open()})]);
   if(state.connected){
    rows.push([answer||(state.lastSync?(state.direction||'Last synced')+' '+new Date(state.lastSync).toLocaleString():'Google Drive connected'),()=>{}],
+    ['Upload now · merge to Drive',later(()=>sync(true,'upload'))],['Download now · keep local edits',later(()=>sync(true,'download'))],
     [state.autoMerge?'Sync now · two-way merge':'Compare saves · manual sync',state.autoMerge?later(()=>sync(true)):later(()=>show([['Cancel',later(open)],['Compare',later(compare)]],'No device titles sent. If Drive has no save, Cove creates an empty one.'))],[state.autoMerge?'Stop automatic merges':'Enable automatic merging',later(()=>show([['Cancel',later(open)],[state.autoMerge?'Use manual sync':'Enable two-way merge',later(()=>{
     if(working||queued)return toast('Wait for sync to finish');
     const s=clone(state),titles=capture(s);s.autoMerge=!s.autoMerge;commit(s,titles);next=0;schedule();open()
@@ -359,31 +365,30 @@ const CoveProfiles=(()=>{
  }
  function manualSync(){
   if(!state?.connected)return open();
-  if(!state.autoMerge)return open();
   if(working||queued)return toast('Sync already in progress');
-  sync(true)
+  show([['Upload now · merge to Drive',later(()=>sync(true,'upload'))],['Download now · keep local edits',later(()=>sync(true,'download'))],['Sync now · two-way merge',later(()=>sync(true))],['Back',later(open)]],'My List cloud sync')
  }
  function tick(){
   wakeTimer=null;
-  if(!visible||!focused)return;
-  apply();review();syncPartner();sync();
+  if(!live&&(!visible||!focused))return;
+  apply();if(visible&&focused){review();syncPartner()}sync();
   schedule()
  }
  function schedule(){
   clearTimeout(wakeTimer);wakeTimer=null;
-  if(!state||!visible||!focused||working)return;
+  if(!state||working||(!live&&(!visible||!focused)))return;
   const guest=Object.values(state.links).some(l=>l.dirty&&l.connected&&l.autoMerge);
   if(!queued&&!preview&&!guest&&!(state.connected&&state.autoMerge))return;
   if(!queued&&!preview&&!guest&&!state.dirty&&Date.now()-lastInput>120000)return;
   const activeDelay=state.connected&&state.autoMerge?Math.max(500,next-Date.now()):Infinity;
   const delay=queued||preview?1000:Math.min(activeDelay,guest?Math.max(1000,retryGuest-Date.now()):Infinity);
-  wakeTimer=setTimeout(tick,Math.max(safe()?500:2000,delay))
+  wakeTimer=setTimeout(tick,Math.max(safe()||live?500:2000,delay))
  }
  function activity(){
   const now=Date.now(),wasIdle=now-lastInput>120000;lastInput=now;
-  if(wasIdle&&next<now){next=0;schedule()}
+  if(wasIdle){next=0;schedule()}
  }
- function enterList(){if(visible&&focused&&state?.autoMerge&&next-Date.now()<quietMs-10000){next=0;schedule()}}
+ function enterList(){if(visible&&focused&&state?.autoMerge){lastInput=Date.now();if(next>Date.now()+listMs)next=0;schedule()}}
  function start(){
   if(!state||!api.profileApply)return;
   try{const s=clone(state),titles=capture(s);if(migrating||!state.initialized||changes.has(s))commit(s,titles)}catch(e){toast('Could not initialize profiles');return}

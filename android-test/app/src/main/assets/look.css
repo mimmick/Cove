@@ -75,3 +75,5 @@ body.tuning.dashPreview .brand{visibility:hidden}
 
 /* Tile gaps already provide spacing, so do not retain the list margins. */
 .glass .panel.menuGrid>.choice,.glass #winSheet .rows.menuGrid>.choice{margin:0}
+
+.stepArrow{font:inherit;color:inherit;border:0;background:transparent;min-width:1.5em;min-height:1.5em;padding:0 .25em;cursor:pointer;border-radius:.25em}.stepArrow:hover,.stepArrow:focus-visible{background:#8885;outline:1px solid currentColor}
