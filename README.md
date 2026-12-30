@@ -32,6 +32,17 @@ Cove Player is a browser made for a remote, a controller, a keyboard and a mouse
 
 Both have the same app ID, so installing one replaces the other. Choose armeabi-v7a for most TVs and arm64-v8a for 64-bit ones.
 
+### Android Player release checklist
+
+Every `player-vX.Y.Z` GitHub release must include both browser editions, signed with the existing Cove release key and verified for both ARM architectures:
+
+- `CovePlayer-X.Y.Z-armeabi-v7a.apk`
+- `CovePlayer-X.Y.Z-arm64-v8a.apk`
+- `CovePlayer-Play-X.Y.Z-armeabi-v7a.apk`
+- `CovePlayer-Play-X.Y.Z-arm64-v8a.apk`
+
+Keep the Play edition APKs on the same GitHub release so Cove can offer an edition switch. Use the matching version number for all four assets. A Google Play submission is a separate publishing step; these APKs are not a claim of store approval.
+
 ## Windows (experimental)
 
 `windows/` has early versions of Cove and Cove Player for 64-bit Windows 10 and 11. They use the same pages, artwork, title data and ad blocker as the TV versions, drawn by Microsoft Edge WebView2.
