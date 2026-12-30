@@ -1,0 +1,52 @@
+name: Publish tested Line Up Windows 0.3.3
+on:
+  push:
+    branches: [release-lineup-windows-0.3.3]
+    paths: ['.github/workflows/publish-lineup-windows-033.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mimmick/Cove
+      WIN_RUN: '52767990347'
+      QA_RUN: '52767990325'
+      TESTED_SHA: '78b5a192af37a2389c5e8bfb4933654344029997'
+    steps:
+      - name: Require the tested commit and successful workflows
+        run: |
+          set -euo pipefail
+          for run in "$WIN_RUN" "$QA_RUN"; do
+            test "$(gh run view "$run" --json headSha --jq .headSha)" = "$TESTED_SHA"
+            gh run watch "$run" --exit-status --interval 15
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+          done
+      - name: Retrieve the tested Windows installers
+        run: |
+          set -euo pipefail
+          gh run download "$WIN_RUN" --name windows-games --dir packages
+          for app in Boostline Driftline; do
+            mapfile -t candidates < <(find packages -type f -name "$app-Windows-0.3.3-x64-setup.exe")
+            test "${#candidates[@]}" = 1
+            file="${candidates[0]}"
+            test -s "$file"
+            test "$(head -c 2 "$file")" = MZ
+            sha256sum "$file"
+            mkdir -p ready
+            cp "$file" ready/
+          done
+      - name: Publish the Windows releases without modifying existing releases
+        run: |
+          set -euo pipefail
+          if ! gh release view windows-game-v0.3.3 >/dev/null 2>&1; then
+            gh release create windows-game-v0.3.3 ready/Boostline-Windows-0.3.3-x64-setup.exe --target "$TESTED_SHA" --title 'Boostline for Windows 0.3.3' --latest=false --notes 'Shared two-column controller menu design, reorganized action menus, revised engine and impact effects and crowd ambience. Windows installers and automated QA passed. Android APKs will be signed and released separately.'
+          fi
+          if ! gh release view windows-driftline-v0.3.3 >/dev/null 2>&1; then
+            gh release create windows-driftline-v0.3.3 ready/Driftline-Windows-0.3.3-x64-setup.exe --target "$TESTED_SHA" --title 'Driftline for Windows 0.3.3' --latest=false --notes 'Matching two-column controller menus, redesigned procedural engine and sound effects and crowd ambience. Windows installers and automated QA passed. Android APKs will be signed and released separately.'
+          fi
+          gh release view windows-game-v0.3.3 --json url,assets
+          gh release view windows-driftline-v0.3.3 --json url,assets
