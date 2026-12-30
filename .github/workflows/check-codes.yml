@@ -43,3 +43,29 @@ jobs:
                   assert post('close',code+' '+key)=='closed'
                   print(game,'closed')
           PY
+      - uses: actions/checkout@v4
+        with:
+          ref: 7cc40ea694c103f217228ee7433350786f50a4d8
+          persist-credentials: false
+      - name: Exchange game packets through two native sessions
+        working-directory: lan/tests
+        run: |
+          set -euo pipefail
+          sed -n '5,8p' run.sh
+          O=/tmp/lan-test; mkdir -p "$O"; J=../third_party/libjuice
+          for f in $J/src/*.c; do echo "$f"; done | xargs -P "$(nproc)" -I{} sh -c "clang -O1 -w -DJUICE_STATIC -DUSE_NETTLE=0 -I$J/include/juice -I$J/include -c {} -o $O/\$(basename {}).o"
+          source ../release-codes.sh
+          sed -i '/strcpy(service,/d; s/return 0; } }/return got > 0 ? 0 : 1; } }/; /juice_get_selected_candidates/s/{char a\[300\].*;} s.leave();/s.leave();/' far.cpp
+          for game in B D; do
+            sed "s/s.setup('B',1)/s.setup('$game',1)/" far.cpp > live.cpp
+            clang++ -std=c++20 -O1 -w -DJUICE_STATIC -DCODES_URL="\"$CODES_URL\"" live.cpp ../{lan,far,web}.cpp "$O"/*.c.o -lpthread -o "$O/far"
+            rm -f /tmp/code
+            timeout 50 "$O/far" host > "$O/host" & host=$!
+            rc=0
+            timeout 50 "$O/far" guest > "$O/guest" || rc=1
+            wait "$host" || rc=1
+            echo "$game"
+            grep -hE '^(host|guest):' "$O/host" "$O/guest" | cut -c1-70 || true
+            test "$rc" = 0
+            for side in host guest; do grep -Eq ': [1-9][0-9]* packets came' "$O/$side"; done
+          done
