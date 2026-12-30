@@ -26,11 +26,11 @@ const commonFields=[
  ['Shadow','depth',['Off','Light','Deep']],['Border','outline',['None','Soft','Bright']],
  ['Tint','fill',fills],['Opacity','opacity',['12%','29%','55%','80%','Solid']],
  ['Tint brightness','brightness',levels],['Tint saturation','saturation',levels],
- ['Shine','shine',['Off','Subtle','Normal','Bright']]
+ ['Shine','shine',['Off','Subtle','Normal','Bright']],['Focus glow','glow',['Off','Subtle','Bright']],['Label size','labelSize',['Small','Normal','Large','Extra large']]
 ];
 function resolved(i,t){
  const base=styles[i];
- return {brightness:10,saturation:10,weight:0,outline:0,opacity:i?1:4,shine:0,...base,...base.parts?.[t]}
+ return {glow:0,labelSize:1,brightness:10,saturation:10,weight:0,outline:0,opacity:i?1:4,shine:0,...base,...base.parts?.[t]}
 }
 function tileStyle(){
  const i=+look.glass;
@@ -39,7 +39,7 @@ function tileStyle(){
   const alpha=[.12,.29,.55,.8,1][s.opacity];
   const shine=dash.eco?0:[0,.45,1,1.55][s.shine];
   const vars={
-   cornerSize:[0,.46,1.04,1.65][s.round]+'vw',ring:accents[s.accent],
+   focusGlow:dash.eco?'0 0 transparent':['0 0 transparent','0 0 .65vw '+accents[s.accent]+'77','0 0 1.3vw '+accents[s.accent]+'bb'][s.glow],labelScale:[.9,1,1.1,1.2][s.labelSize],cornerSize:[0,.46,1.04,1.65][s.round]+'vw',ring:accents[s.accent],
    weight:[.29,.18,.4][s.weight?s.weight-1:dash.ring]+'vw',
    lift:dash.eco?1:[1,1.014,1.024,1.034][s.zoom],
    depth:dash.eco?'0 0 transparent':['0 0 transparent','0 .35vw .75vw #02061555','0 .5vw 1vw #020615aa'][s.depth],
@@ -78,7 +78,7 @@ function ribbonStyle(node,i){
  node.dataset.theme=s.theme;node.dataset.size=s.size;node.dataset.detail=s.detail;
 }
 function openEditor(kind,i){
- editor={kind,i,target:0,row:0,before:JSON.stringify({dash,styles,glass:look.glass,design:board.design,on:board.on})};
+ editor={kind,i,target:0,row:0,section:null,before:JSON.stringify({dash,styles,glass:look.glass,design:board.design,on:board.on})};
  document.body.classList.add('tuning');drawEditor()
 }
 function finishEditor(commit){
@@ -89,7 +89,7 @@ function finishEditor(commit){
  if(commit){if(tiles||dashboard)save();else storeBoard();toast('Changes saved')}
  render();scheduleBoard()
 }
-function editorFields(){
+function allEditorFields(){
  const {kind,i}=editor;
  if(kind==='dash')return dashFields;
  if(kind==='tiles'){
@@ -104,9 +104,15 @@ function editorFields(){
  ['Card counter','count',['Off','On']],['Details','detail',['Off','On']],
  ...(i?[['Poster artwork','art',['Off','On']]]:[]),['Choose content','content'],['Save changes','save']]
 }
+const styleGroups={tiles:[['Target & mode','▦',['target','mode']],['Shape & focus','◇',['round','accent','weight','zoom','depth','outline','glow']],['Surface & artwork','◐',['fill','opacity','brightness','saturation','shine','art','labelSize']]],dash:[['Display & layout','▦',['time','date','gap','ring']],['Navigation','↔',['hold','hover','wheel','ends']],['Performance','◷',['eco']]],banners:[['Visibility & rotation','◷',['mode','on','speed']],['Visual appearance','◐',['theme','size','count','detail','art']]]};
+function editorGroups(){const all=allEditorFields(),configured=styleGroups[editor.kind]||styleGroups.banners,used=new Set(configured.flatMap(g=>g[2]));const groups=configured.filter(g=>all.some(f=>g[2].includes(f[1])));const extras=all.filter(f=>f[2]&&!used.has(f[1])).map(f=>f[1]);return extras.length?[...groups,['Other options','⚙',extras]]:groups}
+function editorFields(){
+ const all=allEditorFields(),groups=editorGroups();
+ return editor.section===null?[...groups.map((g,i)=>[g[0],'group.'+i]),...all.filter(f=>!f[2])]:[...all.filter(f=>groups[editor.section][2].includes(f[1])),['Back','back']]
+}
 function drawEditor(){
  const root=$('#look'),{kind,i,row}=editor,tiles=kind==='tiles',s=kind==='dash'?dash:tiles?styles[i]:board.design[i];
- root.classList.toggle('denseStyles',tiles);root.textContent='';const h=document.createElement('h1');h.textContent=kind==='dash'?'Dashboard':tiles?'Visual styles':'Banners';root.appendChild(h);
+ root.classList.remove('denseStyles');root.textContent='';const h=document.createElement('h1');h.textContent=kind==='dash'?'Dashboard':tiles?'Visual styles':'Banners';root.appendChild(h);
  if(kind==='dash'){applyDash();applyLook();document.body.classList.add('dashPreview')}
  else if(tiles){
   look.glass=!!i;applyLook();
@@ -124,8 +130,10 @@ function drawEditor(){
    const part=document.createElement(tag);part.textContent=text;node.appendChild(part)
   }
  }
+ const container=editor.section===null?el(root,'customMenuGrid'):root;
  editorFields().forEach(([label,key,options],n)=>{
-  const r=el(root,'setting'+(n===row?' focus':''),label);
+  if(editor.section===null){const icon=key.startsWith('group.')?editorGroups()[Number(key.slice(6))][1]:key==='save'?'✓':key==='reset'?'↺':'▤';groupTile(container,label,icon,n===row,()=>{editor.row=n;editorKey(23)});return}
+  const r=el(container,'setting'+(n===row?' focus':''),label);
   if(options){
    const t=editor.target;
    const v=key==='target'?t:key==='mode'?i:key==='on'?+board.on[i]:
@@ -138,8 +146,9 @@ function drawEditor(){
  const hint=document.createElement('small');hintFor(hint,!tiles&&editorFields()[row][1]==='content'?'OK  Save and choose content   ·   Back  Cancel':'←  →  Adjust    ·    OK  Select    ·    Back  Cancel');root.appendChild(hint)
 }
 function editorKey(k){
- if(k===4){finishEditor(false);return}
+ if(k===4){if(editor.section!==null){editor.row=editor.section;editor.section=null;drawEditor()}else finishEditor(false);return}
  const fields=editorFields(),{i,kind,row}=editor,tiles=kind==='tiles';
+ if(editor.section===null&&[19,20,21,22].includes(k)){editor.row=choiceStep(row,k,fields.length,2);drawEditor();return}
  if(k===19||k===20){
   editor.row=Math.max(0,Math.min(fields.length-1,row+(k===19?-1:1)));
   const rows=$('#look').querySelectorAll('.setting');rows[row].classList.remove('focus');rows[editor.row].classList.add('focus');
@@ -148,6 +157,8 @@ function editorKey(k){
  if(![21,22,23].includes(k))return;
  const [,key,options]=fields[row];
  if(!options&&k!==23)return;
+ if(key.startsWith('group.')){editor.section=Number(key.slice(6));editor.row=0;drawEditor();return}
+ if(key==='back'){editorKey(4);return}
  if(key==='save'||key==='content'){finishEditor(true);if(key==='content')openStudio(i);return}
  if(key==='reset'&&kind==='dash')Object.keys(dash).forEach(k=>dash[k]=0);
  else if(key==='reset'&&editor.target){if(styles[i].parts)delete styles[i].parts[editor.target]}

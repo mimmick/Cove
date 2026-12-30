@@ -33,11 +33,12 @@ final class SiteTools implements Engine.Listener {
     String h=host(link);
     if(h.isEmpty()){
         dialog=Popup.inputs(new AlertDialog.Builder(a).setTitle("Cove Player").setMessage("Open a website first to see its options.")
-            .setPositiveButton("Close",null).setNeutralButton("About",(d,i)->about()).show());return;
+            .setPositiveButton("Close",null).setNeutralButton("About",(d,i)->about()).setNegativeButton("Night light",(d,i)->a.night.open()).show());return;
     }
     dialog=Popup.grid(a,h,new String[]{
-        "Lite feeds  ·  "+(lite(h)?"On":"Off"),a.engine.cacheLabel(),"Set as My List source","About Cove Player"},-1,"Close",(d,i)->{
+        "Lite feeds  ·  "+(lite(h)?"On":"Off"),a.engine.cacheLabel(),"Set as My List source","About Cove Player","Night light"},-1,"Close",(d,i)->{
 
+        if(i==4){a.night.open();return;}
         if(i==3){about();return;}
         if(i==2){a.saveSource(link);return;}
         if(i==0){

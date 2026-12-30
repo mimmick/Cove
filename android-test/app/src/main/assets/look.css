@@ -77,3 +77,11 @@ body.tuning.dashPreview .brand{visibility:hidden}
 .glass .panel.menuGrid>.choice,.glass #winSheet .rows.menuGrid>.choice{margin:0}
 
 .stepArrow{font:inherit;color:inherit;border:0;background:transparent;min-width:1.5em;min-height:1.5em;padding:0 .25em;cursor:pointer;border-radius:.25em}.stepArrow:hover,.stepArrow:focus-visible{background:#8885;outline:1px solid currentColor}
+
+.nightTint{position:fixed;inset:0;z-index:2147483647;pointer-events:none}.nightTint[hidden]{display:none}#look:has(.setting:nth-of-type(13)){max-height:52vw;overflow-y:auto}
+
+.customMenuGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65vw}.customMenuGrid .setting{margin:0;min-height:4.3vw;height:auto;justify-content:flex-start;gap:.7vw;align-items:center}.groupGlyph{font-size:2.1vw;line-height:1;flex:none}.groupLabel{font-size:1.32vw;white-space:normal;line-height:1.2}
+
+body #grid .tile.active{box-shadow:0 0 0 var(--weight,.29vw) var(--ring),var(--depth),var(--focusGlow,0 0 transparent)}
+
+#grid .tile .label{font-size:calc(1.57vw * var(--labelScale,1))}.home #grid .tile .label{font-size:calc(1.48vw * var(--labelScale,1))}

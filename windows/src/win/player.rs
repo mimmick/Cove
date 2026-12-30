@@ -24,6 +24,8 @@ mod draw;
 mod strip;
 #[path = "rest.rs"]
 mod rest;
+#[path = "night.rs"]
+mod night;
 #[path = "keys.rs"]
 mod keys;
 
@@ -102,6 +104,7 @@ struct Player {
     /// The controls show what a controller selected.
     lit: Cell<bool>,
     rest: rest::Rest,
+    night: night::Night,
     typing: keys::Typing,
     strip: strip::Strip,
     cursor: RefCell<super::cursor::Cursor>,
@@ -132,6 +135,7 @@ unsafe extern "system" fn tick(hwnd: HWND, _: u32, _: usize, _: u32) {
     let Some(a) = app() else { return };
     a.ask_due();
     a.keys_due();
+    a.night.update(false);
     if !window::in_front() { a.watch_mouse(200); return; }
     let mut p = POINT::default();
     if GetCursorPos(&mut p).is_ok() && ScreenToClient(hwnd,&mut p).as_bool() {
@@ -189,6 +193,7 @@ impl Player {
         self.bar.place(RECT { left: 0, right: width, ..bar });
         self.bar.visible(show);
         self.bar.run(&format!("setOverlay({full},{show})"));
+        self.night.update(true);
     }
     fn reveal(&self) {
         if window::is_full() && !self.expanded.replace(true) {
@@ -502,6 +507,18 @@ impl Player {
             }
             "front" => out = window::in_front().into(),
             "exit" => window::close(),
+            "leaveBar" => {
+                self.nav.set(false);
+                pad::POINTER.store(!self.s.borrow().busy() && !self.typing.open(),Ordering::Relaxed);
+                if window::is_full() && self.expanded.replace(false) { self.layout(); }
+                self.page.focus();
+                let r = window::size(self.window);
+                let y = ((BAR * window::scale(self.window)) as i32 + 24).min(r.bottom.saturating_sub(1));
+                let mut cursor = self.cursor.borrow_mut();
+                let x = cursor.position.map_or(r.right/2,|p|p.0);
+                cursor.position = Some((x,y.saturating_sub(1)));
+                cursor.input(&self.page,&self.bar,0,1,0,None,false);
+            }
             "leave" => self.page.focus(),
             "go" => match address::resolve(&word(0), self.saved.flag("search.lite", true)) {
                 Some(url) => self.go(&url),
@@ -511,6 +528,8 @@ impl Player {
             "forward" => unsafe { let _ = self.page.web.GoForward(); },
             "reload" => unsafe { let _ = self.page.web.Reload(); },
             "home" => self.home(),
+            "night" => out = self.night.settings(),
+            "nightSet" => { let value = self.night.set(&args[0]); self.saved.set("night", value.clone()); out = value; }
             "full" if self.s.borrow().video_full => self.page.run("document.exitFullscreen()"),
             "full" => self.full(!window::is_full()),
             "lite" => {
@@ -673,7 +692,17 @@ impl Player {
             Motion(x,y,w) => {
                 self.unlit();
                 self.cursor.borrow_mut().input(&self.page,&self.bar,x,y,w,None,false);
-                if let Some((x,y)) = self.cursor.borrow().position { self.edge(x,y); }
+                let pos = self.cursor.borrow().position;
+                if let Some((x,y)) = pos {
+                    self.edge(x,y);
+                    if (!window::is_full() || self.expanded.get()) && y < (BAR * window::scale(self.window)) as i32 {
+                        self.nav.set(true);
+                        pad::POINTER.store(false, Ordering::Relaxed);
+                        self.cursor.borrow().hide();
+                        self.bar.focus();
+                        self.bar.run("navigateBar(true)");
+                    }
+                }
             }
             Down(South) if self.cursor.borrow().position.is_some_and(|(x,y)| self.strip.over_episode(x,y)) => self.edit_episode(true),
             Down(South) if self.cursor.borrow().position.is_some_and(|(x,y)| self.over_arrow(x,y)) => {
@@ -729,9 +758,11 @@ impl window::Events for Events {
     fn resized(&self) {
         if let Some(a) = app() { a.layout(); }
     }
+    fn moved(&self) { if let Some(a) = app() { a.night.update(true); } }
     fn active(&self, on: bool) {
         let Some(a) = app() else { return };
         a.watch_mouse(if on { 16 } else { 200 });
+        a.night.update(true);
         if on {
             if a.s.borrow().busy() || a.typing.open() && !a.typing.in_page() { a.bar.focus() } else { a.page.focus() }
         } else {
@@ -981,7 +1012,7 @@ pub fn main() -> Result<()> {
     let bar = View::new(&env, bar_host, 0x260345)?;
     bar.plain()?;
     let (host, secret) = (format!("c{}", token()), token());
-    let a = Rc::new(Player { bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, mouse_interval: Cell::new(0), last_mouse: Cell::new(None), by_pad: Cell::new(None), updating: Cell::new(false), lit: Cell::new(false), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
+    let a = Rc::new(Player { night: night::Night::new(hwnd, &saved.get("night")), bar_host, nav: Cell::new(false), expanded: Cell::new(false), rest: Default::default(), typing: Default::default(), strip: strip::Strip::new(hwnd)?, mouse_interval: Cell::new(0), last_mouse: Cell::new(None), by_pad: Cell::new(None), updating: Cell::new(false), lit: Cell::new(false), cursor: RefCell::new(super::cursor::Cursor::new(hwnd)?), window: hwnd, page, bar, shield, saved, secret: secret.clone(), s: RefCell::default(), ready: Cell::new(false), waiting: RefCell::new(first) });
     APP.with(|x| *x.borrow_mut() = Some(a.clone()));
     window::listen(Rc::new(Events));
     link::listen(link::PLAYER, |m| if let Some(a) = app() { a.asked(m) });

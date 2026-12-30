@@ -80,7 +80,7 @@ const Keys=(()=>{
   key(k){if(!o)return;if(k===4)cancel();else if(k===23)press(rows[row][at]);else if(typeof k==='number')move(k);else act(k)},
   open(s){
    o=s;text=String(s.value||'');caret=letters().length;all=!s.page&&caret>0;page=0;shift=0;row=s.kind==='number'||s.kind==='tel'?0:1;at=0;sony=!!s.sony;
-   const n=NAMES[+sony];foot.textContent=n[0]+' type   ·   '+n[1]+' delete   ·   '+n[2]+' space   ·   '+n[3]+' move   ·   '+n[5]+' '+(s.enter||'done').toLowerCase()+'   ·   '+n[4]+' close';
+   const n=NAMES[+sony];foot.textContent=n[0]+' type   ·   '+n[1]+' delete   ·   '+n[2]+' space   ·   '+n[3]+' move   ·   L3 shift   ·   '+n[5]+' '+(s.enter||'done').toLowerCase()+'   ·   '+n[4]+' close';
    root.hidden=false;document.body.classList.add('typing');draw();line();return root.offsetHeight
   },
   /** The page's own field after a key. */

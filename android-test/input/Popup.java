@@ -79,6 +79,13 @@ public final class Popup {
         // Android's own controller fallback goes by the driver's button numbers, so without a
         // PlayStation driver ✕ would cancel. Send the button by its position instead.
         dialog.setOnKeyListener((d,code,e)->{
+            if(dialog.getCurrentFocus() instanceof EditText && (e.isFromSource(InputDevice.SOURCE_GAMEPAD)||e.isFromSource(InputDevice.SOURCE_JOYSTICK))){
+                int key=PadLayout.key(e);
+                if(key==KeyEvent.KEYCODE_BUTTON_A||key==KeyEvent.KEYCODE_BUTTON_THUMBL){
+                    if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)ControllerKeys.open((EditText)dialog.getCurrentFocus());
+                    return true;
+                }
+            }
             KeyEvent menu=PadLayout.menu(e);
             // After a mouse or finger nothing has the focus, and Android's fallback for A is what brings it back.
             if(menu==e||code==KeyEvent.KEYCODE_BUTTON_A&&PadLayout.key(e)==code&&dialog.getWindow().getDecorView().isInTouchMode())return false;

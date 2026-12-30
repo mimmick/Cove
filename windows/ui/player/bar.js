@@ -62,6 +62,7 @@ function menu(){
  show(site.host||'Cove Player',[list([
   ['Ad blocker',now.blocker,blocker],
   ['Homepage',about.uses||'Start page',homepage],
+  ['Night light','Adjust warmth and schedule',nightLight],
   ['Search results',about.lite?'Lite, text only':'Standard, with pictures',()=>{about.lite=cove('lite');again(menu)}],
   site.host&&['Lite feeds on '+site.host,site.lite?'On. Pauses silent previews.':'Off',()=>{cove('siteLite',!site.lite);cove('reload');again(menu)}],
   now.url&&['Set as My List source','Cove opens it when you choose a title',()=>{shut();cove('source')}],
@@ -73,6 +74,19 @@ function menu(){
  ].filter(Boolean))])
 }
 function again(f){open=null;f()}
+function nightLight(){
+ const s=cove('night'),modes=['Off','On','Scheduled'];
+ const time=n=>String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');
+ const change=(key,value)=>{cove('nightSet',{...s,[key]:value});again(nightLight)};
+ const adjust=(label,value,key,down,up)=>{const b=document.createElement('b');b.textContent=label+' · '+value;return row(['‹',()=>change(key,down)],b,['›',()=>change(key,up)])};
+ show('Night light',[
+  adjust('Mode',modes[s.mode],'mode',(s.mode+2)%3,(s.mode+1)%3),
+  adjust('Intensity',s.strength+'%','strength',Math.max(0,s.strength-5),Math.min(100,s.strength+5)),
+  adjust('Starts',time(s.start),'start',(s.start+1425)%1440,(s.start+15)%1440),
+  adjust('Ends',time(s.end),'end',(s.end+1425)%1440,(s.end+15)%1440),
+  row(['Back',()=>again(menu)])
+ ],nightLight)
+}
 function homepage(){
  const i=document.createElement('input');i.value=about.uses;i.placeholder='A website';i.spellcheck=false;
  const save=v=>{if(cove('homepage',v)){shut();say('Homepage saved')}else say('Enter a website')};
@@ -160,7 +174,7 @@ function navigateBar(on){
  else restBar()
 }
 function barKey(k){
- if(k===4||k===20){navigateBar(false);cove('tuck');return}
+ if(k===4||k===20){navigateBar(false);cove('leaveBar');return}
  const list=[...bar.querySelectorAll('button,input')].filter(b=>!b.disabled&&b.offsetWidth);
  let at=list.findIndex(b=>b.id===selected);
  if(k===21||k===22)at=(at+(k===21?-1:1)+list.length)%list.length;
@@ -253,7 +267,6 @@ function restBar(delay=7000){
 function setOverlay(full,shown){
  overlayShown=shown;
  if(overlayMode!==full){overlayMode=full;clock()}
- if(!full&&padBar)navigateBar(false);
  restBar()
 }
 addEventListener('pointermove',()=>restBar());

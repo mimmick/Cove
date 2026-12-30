@@ -46,6 +46,7 @@ pub fn in_front() -> bool {
 
 pub trait Events {
     fn resized(&self);
+    fn moved(&self) {}
     fn active(&self, on: bool);
     fn minimized(&self, on: bool);
     /// Someone closes the window, which is still there.
@@ -67,6 +68,7 @@ fn events() -> Option<Rc<dyn Events>> {
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match message {
         RUN => run_jobs(),
+        WM_MOVE => { if let Some(e) = events() { e.moved(); } }
         WM_SIZE => {
             if let Some(e) = events() {
                 let small = w.0 as u32 == SIZE_MINIMIZED;

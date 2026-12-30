@@ -955,6 +955,7 @@ impl Home {
             Down(West) => "press(99)".into(),
             Down(Start) => "press(82)".into(),
             Down(North) => "shortcutInput(2)".into(),
+            Down(LeftThumb) => "if(Keys.on)Keys.key(\'shift\')".into(),
             Down(LeftTrigger) => "shortcutInput(-1)".into(),
             Down(RightTrigger) => "shortcutInput(1)".into(),
             Gone => {

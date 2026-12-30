@@ -21,6 +21,7 @@ public final class BrowserActivity extends Activity {
     View page;
     boolean playing,foreground,mouseIdle=true;
     FrameLayout surface;
+    NightLight night;
     // The mouse and the remote cursor each hide on their own timer. Using one never wakes or hides the other.
     final Runnable mouseTimer=this::hideMouse;
     void keepAwake(){page.setKeepScreenOn(foreground&&playing&&full);}
@@ -363,6 +364,7 @@ public final class BrowserActivity extends Activity {
         strip.row.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->strip.aim());
         toolbar.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->paintStatus());
         setContentView(stage);
+        night=new NightLight(this,stage);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
         stage.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
@@ -975,9 +977,10 @@ public final class BrowserActivity extends Activity {
                 .putExtra("visit",visit).putExtra("elapsed",clock.known()&&played?Math.max(1,position()):viewing.watched()>0?viewing.watched():elapsed).putExtra("timedPlayback",clock.known()&&played||viewing.watched()>0).putExtra("manualS",strip.manual?strip.s:0).putExtra("manualE",strip.manual?strip.n:0).putExtra("confirmedSteps",confirmedSteps).putExtra("declined",declined).putExtra("answer",check.answer()));
         }catch(RuntimeException ignored){}
     }
-    @Override protected void onPause(){cancelHold();noteProgress();saveLate();{if(sourceId==null&&!declined&&!strip.manual&&!check.quiet)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursors();keepAwake();engine.active(false);super.onPause();}
-    @Override protected void onResume(){super.onResume();if(visit!=null)started=SystemClock.elapsedRealtime();engine.active(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
+    @Override protected void onPause(){if(night!=null)night.pause();cancelHold();noteProgress();saveLate();{if(sourceId==null&&!declined&&!strip.manual&&!check.quiet)viewing.report(this);reportVisit();}updates.pause();stopMotion();cancelBarTimer();menu.cancel();foreground=false;paintStatus();hideCursors();keepAwake();engine.active(false);super.onPause();}
+    @Override protected void onResume(){super.onResume();if(night!=null)night.resume();if(visit!=null)started=SystemClock.elapsedRealtime();engine.active(true);updates.resume();foreground=true;if(playing)viewing.play();paintStatus();keepAwake();activity(mouse);}
     @Override protected void onDestroy(){
+        if(night!=null)night.close();
         toolbar.removeCallbacks(askEpisode);check.close();prompt.close();status.removeCallbacks(refreshStatus);updates.close();cancelBarTimer();menu.cancel();surface.removeCallbacks(mouseTimer);
         getSystemService(InputManager.class).unregisterInputDeviceListener(devices);
         pointer.close();engine.close();super.onDestroy();
