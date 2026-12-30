@@ -6,6 +6,7 @@
 # Needs: apt install g++-mingw-w64-x86-64 nsis imagemagick libegl-dev libgles-dev curl unzip
 set -euo pipefail
 cd "$(dirname "$0")"
+source ../lan/release-codes.sh
 SDL=3.2.28 SDL_SUM=a907ad1bbae159929e6ce280fbdd1752e712b9fd1db25291ef3a98fb747cbfbc
 ANGLE=2.1.27548.20260419 ANGLE_SUM=76d67901097e9173d155efc4c2b7d2c8e3122f2c2e0415028eb0c88478a386f9
 CXX=x86_64-w64-mingw32-g++-posix
@@ -35,7 +36,7 @@ x86_64-w64-mingw32-dlltool -d $OUT/angle.def -l $OUT/libangle.a
 
 build() { # folder name
     local g=$1 name=$2 o=$OUT/$1 src=../$1/src rs=../boostline/third_party/RocketSim dir=$OUT/out/$2
-    local VERSION=0.3.3
+    local VERSION=0.3.4
     local flags="-O2 -DNDEBUG -DVERSION_NAME=$VERSION -DGAME_NAME=\\\"$name\\\" -D${g^^} -DRS_DONT_LOG -DRS_MAX_SPEED -ffunction-sections -fdata-sections -fno-math-errno -ffp-contract=off -std=gnu++20"
     mkdir -p "$o" "$dir"
     local config=$o/build.flags
@@ -50,7 +51,7 @@ build() { # folder name
         echo "main_windows.cpp $o/main_windows.o -Wall -I$src -I$S/include"
     } | while read -r f obj more; do
         # only what changed, or whose headers did
-        [ -n "${FORCE:-}" ] || [ ! -f "$obj" ] || [ -n "$(find "$f" $src ../lan build.sh -name '*.h' -newer "$obj" -o -samefile "$f" -newer "$obj")" ] || continue
+        [ "$f" = ../lan/far.cpp ] || [ -n "${FORCE:-}" ] || [ ! -f "$obj" ] || [ -n "$(find "$f" $src ../lan build.sh -name '*.h' -newer "$obj" -o -samefile "$f" -newer "$obj")" ] || continue
         echo "$CXX $flags $more -DEGL_NO_PLATFORM_SPECIFIC_TYPES -I$OUT/include -c $f -o $obj"
     done | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{}'
     for f in $J/src/*.c; do [ -f "$o/juice_$(basename "$f").o" ] || echo "${CXX/g++/gcc} -O2 -DNDEBUG -w -D_WIN32_WINNT=0x0A00 -DWIN32_LEAN_AND_MEAN -DJUICE_STATIC -DUSE_NETTLE=0 -DNO_SERVER -I$J/include/juice -I$J/include -c $f -o $o/juice_$(basename "$f").o"; done | xargs -P "$(nproc)" -d '\n' -I{} sh -c '{}'
@@ -65,6 +66,7 @@ build() { # folder name
 RC
     x86_64-w64-mingw32-windres $o/game.rc -O coff -o $o/game.res.o
     $CXX -mwindows -static -s -Wl,--gc-sections,--dynamicbase,--nxcompat,--high-entropy-va $o/*.o -o "$dir/$name.exe" -L$S/lib -Wl,-Bdynamic -lSDL3 -Wl,-Bstatic $OUT/libangle.a -lshell32 -lws2_32 -lwinhttp -lbcrypt
+    verify_join_service "$dir/$name.exe"
     cp $S/bin/SDL3.dll $A/runtimes/win-x64/native/av_libglesv2.dll "$dir/"
     { echo "$name uses the following."; echo; echo "SDL"; cat $OUT/dep/SDL3-$SDL/LICENSE.txt; echo; echo "ANGLE"; cat $A/LICENSE; echo; echo "RocketSim"; cat $rs/LICENSE; echo; echo "Bullet"; cat $rs/libsrc/bullet3-3.24/LICENSE.txt; echo
       echo "Barlow Condensed"; cat ../boostline/third_party/BarlowCondensed-OFL.txt; } > "$dir/NOTICES.txt"
