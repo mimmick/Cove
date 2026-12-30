@@ -191,6 +191,14 @@ const popupGrid=await home.evaluate(()=>{
  return {layout:Math.abs(a.top-b.top)<1&&a.left<b.left&&c.top>a.top,right,down,last,edge}
 });
 check('popup choices use directional grid navigation',popupGrid.layout&&popupGrid.right===1&&popupGrid.down===3&&popupGrid.last===4&&popupGrid.edge===4,JSON.stringify(popupGrid));
+check('appearance categories navigate in a grid and back preserves the draft',await home.evaluate(()=>{
+ const original=look.color;
+ openLook();const cards=[...document.querySelectorAll('#look .customMenuGrid .setting')],ok=cards.length===5&&cards[0].getBoundingClientRect().top===cards[1].getBoundingClientRect().top;
+ lookKey(23);lookKey(20);document.querySelector('#look .setting.focus .stepArrow').click();const changed=look.color!==original;
+ lookKey(4);const groups=!!document.querySelector('#look .customMenuGrid');lookKey(4);
+ openEditor('tiles',+look.glass);const styles=!!document.querySelector('#look .customMenuGrid');editorKey(4);
+ return ok&&changed&&groups&&look.color===original&&styles;
+}));
 check('existing My List migrates to the Home profile',await home.evaluate(()=>{
  const p=JSON.parse(Cove.profileState()),t=JSON.parse(Cove.library())[0];
  return p.active==='main'&&p.save.profiles.main.titles[t.id].progress[2].episode===3&&t.url.includes('/watch')&&!JSON.stringify(p.save).includes(t.url);

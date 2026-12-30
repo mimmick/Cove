@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const code=require('node:fs').readFileSync('app/src/main/assets/library.js','utf8');
 const cut=(from,to)=>{const i=code.indexOf(from),j=code.indexOf(to,i);assert(i>=0&&j>i,from);return code.slice(i,j)};
-const source=cut(' // The episode was chosen while',' function launch(t){')+cut(' // The player was told that',' function readVisit(){');
+const source=cut(' // The episode was chosen while',' function launch(t){')+cut(' // The player was told that',' function readVisit(live=false){');
 function setup(saved){
  const log={searched:'',toast:'',stored:0,focused:null};
  const make=new Function('saved','log',`
