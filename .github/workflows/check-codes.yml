@@ -1,0 +1,18 @@
+name: Check prior game service
+on:
+  push:
+    branches: [check-join-servers]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: mimmick/Cove
+        run: |
+          for tag in game-v1.26.0 driftline-v2.10.0; do
+            gh release download "$tag" -p '*arm64-v8a.apk' -D "$tag"
+            unzip -p "$tag"/*.apk 'lib/*/*.so' | strings | grep -Eo 'https://[a-zA-Z0-9.-]+\.workers\.dev' | sort -u || true
+          done
