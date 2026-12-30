@@ -1,0 +1,48 @@
+name: Recover and publish signed Cove Player Android 1.13.3
+on:
+  push:
+    branches: [release-cove-windows-0.1.14]
+    paths: ['.github/workflows/publish-player-1133.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mimmick/Cove
+      RUN_ID: '52690911071'
+      TESTED_SHA: 'fcbc1ced8158e57d8a2554e27be3cca5dc7b08d0'
+      SIGNER: 'e2f9b380779c3aa333320fcfe16b9e47fcdaecf8c4a4931e53e0962d6441fcc5'
+    steps:
+      - name: Confirm the Android test run and find the existing draft
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$RUN_ID" --json headSha --jq .headSha)" = "$TESTED_SHA"
+          test "$(gh run view "$RUN_ID" --json conclusion --jq .conclusion)" = success
+          gh api --paginate --slurp repos/mimmick/Cove/releases | jq -e '[.[][] | select(.tag_name == "player-v1.13.3" and .draft == true)] | if length == 1 then .[0] else error("Expected one existing Player draft") end' > draft.json
+          jq -r '.assets[] | [.name,.state,.size] | @tsv' draft.json
+      - name: Download and verify all four previously signed assets
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;35.0.0" >/dev/null
+          SIGN="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          mkdir -p signed
+          for edition in CovePlayer CovePlayer-Play; do
+            for abi in armeabi-v7a arm64-v8a; do
+              name="$edition-1.13.3-$abi.apk"
+              id="$(jq -er --arg name "$name" '[.assets[] | select(.name == $name and .state == "uploaded" and .size > 0)] | if length == 1 then .[0].id else error("Missing signed APK: "+$name) end' draft.json)"
+              gh api "repos/mimmick/Cove/releases/assets/$id" -H 'Accept: application/octet-stream' > "signed/$name"
+              "$SIGN" verify --print-certs "signed/$name" | grep -F "Signer #1 certificate SHA-256 digest: $SIGNER"
+              "$AAPT" dump badging "signed/$name" | grep -F "versionName='1.13.3'"
+              sha256sum "signed/$name"
+            done
+          done
+      - name: Publish the validated existing draft
+        run: |
+          set -euo pipefail
+          id="$(jq -er .id draft.json)"
+          gh api --method PATCH "repos/mimmick/Cove/releases/$id" -F draft=false -F prerelease=false -f target_commitish="$TESTED_SHA" -f make_latest=false --jq '{html_url,tag_name,draft,assets:[.assets[].name]}'
