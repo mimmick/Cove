@@ -1,0 +1,45 @@
+name: Publish tested Cove Windows 0.1.14
+on:
+  push:
+    branches: [release-cove-windows-0.1.14]
+    paths: ['.github/workflows/publish-windows-0114.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mimmick/Cove
+      RUN_ID: '52767443301'
+      TESTED_SHA: '0475815a1a3ff9d37d2ea39390ec44a8a43471c0'
+    steps:
+      - name: Require successful build and real Windows tests for the exact commit
+        run: |
+          set -euo pipefail
+          test "$(gh run view "$RUN_ID" --json headSha --jq .headSha)" = "$TESTED_SHA"
+          gh run watch "$RUN_ID" --exit-status --interval 15
+          test "$(gh run view "$RUN_ID" --json conclusion --jq .conclusion)" = success
+      - name: Download and validate the tested installers
+        run: |
+          set -euo pipefail
+          gh run download "$RUN_ID" --name Cove-Windows --dir packages
+          for app in Cove CovePlayer; do
+            file="packages/$app-Windows-0.1.14-x64-setup.exe"
+            test -s "$file"
+            test "$(head -c 2 "$file")" = MZ
+            sha256sum "$file"
+          done
+      - name: Publish only the requested releases without modifying existing ones
+        run: |
+          set -euo pipefail
+          if ! gh release view windows-home-v0.1.14 >/dev/null 2>&1; then
+            gh release create windows-home-v0.1.14 packages/Cove-Windows-0.1.14-x64-setup.exe --target "$TESTED_SHA" --title 'Cove for Windows 0.1.14' --latest=false --notes 'Manual cloud upload/download, faster foreground My List progress sync, organized appearance and customization grids, scheduled Night Light, and controller keyboard improvements. Existing local data is preserved. Windows CI built both editions and passed package and application tests.'
+          fi
+          if ! gh release view windows-player-v0.1.14 >/dev/null 2>&1; then
+            gh release create windows-player-v0.1.14 packages/CovePlayer-Windows-0.1.14-x64-setup.exe --target "$TESTED_SHA" --title 'Cove Player for Windows 0.1.14' --latest=false --notes 'Controller cursor-to-toolbar navigation, Down to restore the pointer, click-to-reveal fullscreen toolbar, keyboard and scheduled Night Light improvements. Windows CI passed package and application tests.'
+          fi
+          gh release view windows-home-v0.1.14 --json url,assets
+          gh release view windows-player-v0.1.14 --json url,assets
