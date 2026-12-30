@@ -19,12 +19,16 @@ jobs:
       - name: Exercise temporary rooms without exposing codes or credentials
         run: |
           python3 - <<'PY'
-          from urllib.request import Request, urlopen
+          import subprocess
           import re
           def post(action, body):
-              req=Request('https://cove-codes.the-lineup.workers.dev/v1/'+action, data=body.encode(), headers={'Content-Type':'text/plain'})
-              with urlopen(req,timeout=15) as res:
-                  return res.read().decode().strip()
+              raw=subprocess.check_output(['curl','-sS','--connect-timeout','6','-m','10','-H','Content-Type: text/plain','--data-binary','@-','-w','\\n%{http_code}','--','https://cove-codes.the-lineup.workers.dev/v1/'+action],input=(body+'\\n').encode())
+              data,status=raw.decode().rsplit('\\n',1)
+              print(action,status)
+              if status!='200':
+                  print(re.findall(r'error code: [0-9]+|<title>[^<]+',data)[:1])
+                  raise RuntimeError('Service unavailable')
+              return data.strip()
           for game in ['B','D']:
               protocol=f'{ord(game)} 1'
               result=post('open',protocol).split()
