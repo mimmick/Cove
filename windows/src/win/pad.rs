@@ -1,5 +1,6 @@
 //! Game controllers. Over a web page they move the Player cursor, and in Cove's own screens they act as arrows.
 use super::window::in_front;
+use crate::pointer::PointerInput;
 use gilrs::{Axis, Button, Event, EventType, GilrsBuilder};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -34,10 +35,6 @@ fn direction(x: f32, y: f32, before: i32) -> i32 {
         20
     }
 }
-fn curve(v: f32) -> f32 {
-    let a = ((v.abs() - 0.18) / 0.82).clamp(0.0, 1.0);
-    (a * (0.2 + 0.8 * a)).copysign(v)
-}
 /// Runs on a thread of its own until the app closes. The second value says whether it is a PlayStation controller.
 pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
     std::thread::spawn(move || {
@@ -50,7 +47,7 @@ pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
         };
         let trace = std::env::var_os("COVE_PAD_TRACE").is_some();
         let (mut arrow, mut since, mut steps) = (0, Instant::now(), 0u64);
-        let (mut rest_x, mut rest_y, mut wheel, mut speed) = (0f32, 0f32, 0f32, 0f32);
+        let mut pointer = PointerInput::default();
         let mut sony = false;
         let mut used = None;
         let mut front = false;
@@ -66,6 +63,7 @@ pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
             let now_front = in_front();
             if front && !now_front {
                 heard(Press::Gone, sony);
+                pointer.reset();
                 arrow = 0;
             }
             front = now_front;
@@ -78,14 +76,16 @@ pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
                         let _ = writeln!(file, "{id:?} {event:?} foreground={front}");
                     }
                 }
+                if used != Some(id) { pointer.reset(); }
                 used = Some(id);
                 sony = all.gamepad(id).vendor_id() == Some(0x054c);
                 match event {
-                    _ if !front => {}
                     EventType::Disconnected => {
                         used = None;
-                        heard(Press::Gone, sony);
+                        pointer.reset();
+                        if front { heard(Press::Gone, sony); }
                     }
+                    _ if !front => {}
                     EventType::ButtonPressed(b, _) if !matches!(b, Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight) => heard(Press::Down(b), sony),
                     EventType::ButtonReleased(b, _) if !matches!(b, Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight) => heard(Press::Up(b), sony),
                     _ => {}
@@ -102,27 +102,15 @@ pub fn start(app: &'static str, heard: impl Fn(Press, bool) + Send + 'static) {
             let (x, y) = (pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY));
             if POINTER.load(Ordering::Relaxed) {
                 arrow = 0;
-                let (hx, hy) = match hat { 19 => (0.0, 1.0), 20 => (0.0, -1.0), 21 => (-1.0, 0.0), 22 => (1.0, 0.0), _ => (0.0, 0.0) };
                 let passed = if was_moving { passed } else { passed.min(0.008) };
-                // The D-pad starts slowly, so single taps can reach small links.
-                speed = if hat == 0 { 0.0 } else { (speed + passed * 1.6).min(0.9) };
-                let (dx, dy) = (curve(x) + hx * speed, curve(y) + hy * speed);
-                let scroll_axis = curve(pad.value(Axis::RightStickY));
-                moving = dx != 0.0 || dy != 0.0 || scroll_axis != 0.0;
-                if !moving { continue; }
-                let far = 1500.0 * passed * super::window::scale(super::window::main_window()) as f32;
-                rest_x += dx * far;
-                rest_y -= dy * far;
-                let (mx,my) = (rest_x.trunc(),rest_y.trunc());
-                rest_x -= mx;
-                rest_y -= my;
-                wheel += scroll_axis * passed * 2400.0;
-                let scroll = if wheel.abs() >= 20.0 { wheel as i32 } else { 0 };
-                wheel -= scroll as f32;
-                if mx != 0.0 || my != 0.0 { heard(Press::Motion(mx as i32,my as i32,0), sony); }
-                if scroll != 0 { heard(Press::Motion(0,0,scroll), sony); }
+                let scale = super::window::scale(super::window::main_window()) as f32;
+                let m = pointer.step(x, y, pad.value(Axis::RightStickY), hat, passed, scale);
+                moving = m.active;
+                if m.x != 0 || m.y != 0 { heard(Press::Motion(m.x,m.y,0), sony); }
+                if m.scroll != 0 { heard(Press::Motion(0,0,m.scroll), sony); }
                 continue;
             }
+            pointer.reset();
             let next = if hat != 0 { hat } else { direction(x, y, arrow) };
             if next != arrow {
                 arrow = next;

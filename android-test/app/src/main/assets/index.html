@@ -337,15 +337,7 @@ function choiceStep(at,k,count,cols=1){
 }
 let backup;
 function action(k){
- if(studio?.screen==="custom")return studio.key(k);
- if(!side&&tab===0&&!menu&&banner<0&&items[pos]?.id==='@resume'&&myList.browse(k))return;
- if(tab===7&&!side&&!menu?.profile){myList.key(k);return}
- if(editor){editorKey(k);return}
- if(editLook){lookKey(k);return}
- if(studio){studioKey(k);return}
- if(banner>=0){bannerKey(k);return}
- const span=watchGrid(columns(),+layout[2]);
- if(k===19&&!side&&!move&&!menu&&tab===0&&(span?span.y===0:pos<columns())&&board.on.some(Boolean)){focusBanner(board.on[1]?1:0);return}
+ // A visible popup owns the controller; a previously focused banner or other page must not steal its keys.
  if(menu){if(menu.watch&&opt<menu.length-1&&[21,22,23].includes(k)){menu[opt][1](k===21?-1:1);return}
  if([19,20,21,22].includes(k)){
   const panel=$('#overlay .panel'),before=panel?.querySelector('.choice.active');
@@ -356,6 +348,16 @@ function action(k){
   return
  }
  if(k===4||k===23){if(k===23)menu[opt][1]();menu=null;save();render()}dialog();return}
+ if(studio?.screen==="custom")return studio.key(k);
+ if(!side&&tab===0&&!menu&&banner<0&&items[pos]?.id==='@resume'&&myList.browse(k))return;
+ if(tab===7&&!side&&!menu?.profile){myList.key(k);return}
+ if(editor){editorKey(k);return}
+ if(editLook){lookKey(k);return}
+ if(studio){studioKey(k);return}
+ if(banner>=0){bannerKey(k);return}
+ const span=watchGrid(columns(),+layout[2]);
+ if(k===19&&!side&&!move&&!menu&&tab===0&&(span?span.y===0:pos<columns())&&board.on.some(Boolean)){focusBanner(board.on[1]?1:0);return}
+
  if(profileFocus){
   if(k===23){CoveProfiles.open();return}
   if([4,19,20,22].includes(k)){setProfileFocus(false);side=true;render();return}

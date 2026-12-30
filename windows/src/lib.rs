@@ -6,6 +6,8 @@ pub mod release;
 pub mod steam;
 pub mod stores;
 pub mod viewing;
+#[cfg(any(windows, test))]
+mod pointer;
 
 /// True in the package made for the Microsoft Store.
 pub const STORE: bool = cfg!(feature = "store");

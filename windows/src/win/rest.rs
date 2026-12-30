@@ -8,7 +8,7 @@ use windows::core::{Interface, HSTRING};
 
 const QUIET: Duration = Duration::from_secs(3);
 /// A style sheet of its own leaves the page's elements alone. An important rule in a layer wins over the page's rules.
-const CODE: &str = "(()=>{const k=Symbol.for('cove.rest'),d=document;let s=window[k];if(!s){if(!ON)return;s=new CSSStyleSheet();s.replaceSync('@layer cove-rest{*,*::before,*::after{cursor:none!important}}');Object.defineProperty(window,k,{value:s})}const a=[...d.adoptedStyleSheets].filter(x=>x!==s);d.adoptedStyleSheets=ON?[s,...a]:a})()";
+const CODE: &str = "(()=>{const k=Symbol.for('cove.rest'),d=document;let s=window[k];if(!s){if(!ON)return;s=new CSSStyleSheet();s.replaceSync('@layer cove-rest{*,*::before,*::after{cursor:none!important}}');Object.defineProperty(window,k,{value:s})}const old=d.adoptedStyleSheets;if(old.includes(s)===ON)return;const a=[...old].filter(x=>x!==s);d.adoptedStyleSheets=ON?[s,...a]:a})()";
 
 #[derive(Default)]
 pub struct Rest {

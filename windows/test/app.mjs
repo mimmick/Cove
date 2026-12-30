@@ -74,6 +74,9 @@ check('controller cursor sends real WebView motion, click and wheel events',!!aw
  return d.mousemove&&d.click&&d.wheel
 })));
 desktop('player');
+await web.evaluate(()=>{delete document.querySelector('#padTarget').dataset.mousemove});
+await bar.evaluate(()=>cove('testPad','idleEdge'));await wait(500);
+check('virtual cursor at its boundary does not emit mouse movement',await web.evaluate(()=>!document.querySelector('#padTarget').dataset.mousemove));
 await web.evaluate(()=>document.querySelector('#padTarget').remove());
 await bar.click('#menu');await wait(700);desktop('player-menu');
 check('the menu opens',await bar.isVisible('#sheet h2'));
@@ -105,7 +108,7 @@ await web.goto('https://example.com/');check('general rules hide adverts too',aw
 await web.goto(site+'/watch');await web.click('#play');await wait(800);
 function visibleControl(name,arrow){
  const file=path.join(shots,name+'.png');
- const count=execFileSync('powershell',['-NoProfile','-Command',`Add-Type -AssemblyName System.Drawing;$b=[Drawing.Bitmap]::new('${file}');$count=0;$x0=${arrow?'[int]($b.Width/2)-22':'10'};for($x=$x0;$x -lt $x0+44;$x++){for($y=2;$y -lt 24;$y++){$c=$b.GetPixel($x,$y);if(${arrow?'$c.R -lt 60 -and $c.G -lt 60 -and $c.B -gt 35 -and $c.B -lt 80':'$c.R -gt ($c.G+12) -and $c.B -gt ($c.G+22)'}){$count++}}};$video=$b.GetPixel([int]($b.Width/2),[int]($b.Height/2));$b.Dispose();if($video.B -gt ($video.R+40) -and $video.G -gt ($video.R+15)){$count}else{0}`]);
+ const count=execFileSync('powershell',['-NoProfile','-Command',`Add-Type -AssemblyName System.Drawing;$b=[Drawing.Bitmap]::new('${file}');$count=0;$x0=${arrow?'[int]($b.Width/2)-22':'10'};for($x=$x0;$x -lt $x0+44;$x++){for($y=2;$y -lt 24;$y++){$c=$b.GetPixel($x,$y);if(${arrow?'$c.R -lt 60 -and $c.G -lt 60 -and $c.B -gt 35 -and $c.B -lt 80':'$c.R -ge 20 -and $c.R -lt 55 -and $c.G -ge 35 -and $c.G -lt 65 -and $c.B -ge 48 -and $c.B -lt 100'}){$count++}}};$video=$b.GetPixel([int]($b.Width/2),[int]($b.Height/2));$b.Dispose();if($video.B -gt ($video.R+40) -and $video.G -gt ($video.R+15)){$count}else{0}`]);
  return Number(count.toString().trim())>100
 }
 await web.click('#big');check('full screen hides the controls',await until(()=>web.evaluate(()=>innerHeight>=screen.height-1&&innerWidth>=screen.width-1)));await wait(350);desktop('player-full');
@@ -168,12 +171,15 @@ check('Home clock never overlaps the brand or banners',await home.evaluate(()=>{
  }
  clock.replaceChildren(...saved);body.classList.toggle('withboard',was);return good
 }));
-check('popup choices use directional grid navigation',await home.evaluate(()=>{
- const before=menu,old=opt;menu=['One','Two','Three','Four','Five'].map(x=>[x,()=>{}]);menu.profile=true;opt=0;dialog();
+const popupGrid=await home.evaluate(()=>{
+ const before=menu,old=opt,oldBanner=banner;menu=['One','Two','Three','Four','Five'].map(x=>[x,()=>{}]);menu.profile=true;opt=0;dialog();
  const rows=[...document.querySelectorAll('#overlay .choice')],a=rows[0].getBoundingClientRect(),b=rows[1].getBoundingClientRect(),c=rows[2].getBoundingClientRect();
- action(22);const right=opt===1;action(20);const down=opt===3;action(20);const last=opt===4;action(21);const edge=opt===4;
- menu=before;opt=old;dialog();return a.top===b.top&&a.left<b.left&&c.top>a.top&&right&&down&&last&&edge
-}));
+ banner=0; // Even a prior ribbon focus cannot steal a popup's navigation.
+ action(22);const right=opt;action(20);const down=opt;action(20);const last=opt;action(21);const edge=opt;
+ menu=before;opt=old;banner=oldBanner;dialog();
+ return {layout:Math.abs(a.top-b.top)<1&&a.left<b.left&&c.top>a.top,right,down,last,edge}
+});
+check('popup choices use directional grid navigation',popupGrid.layout&&popupGrid.right===1&&popupGrid.down===3&&popupGrid.last===4&&popupGrid.edge===4,JSON.stringify(popupGrid));
 check('existing My List migrates to the Home profile',await home.evaluate(()=>{
  const p=JSON.parse(Cove.profileState()),t=JSON.parse(Cove.library())[0];
  return p.active==='main'&&p.save.profiles.main.titles[t.id].progress[2].episode===3&&t.url.includes('/watch')&&!JSON.stringify(p.save).includes(t.url);

@@ -70,12 +70,15 @@ impl Cursor {
         let scale = window::scale(owner);
         let mut bounds = RECT::default();
         unsafe { let _ = page.area.Bounds(&mut bounds); }
-        let (x,y) = self.position.unwrap_or((r.right/2,r.bottom/2));
+        let previous = self.position;
+        let (x,y) = previous.unwrap_or((r.right/2,r.bottom/2));
         let x = (x+dx).clamp(0,(r.right-1).max(0));
         let y = (y+dy).clamp(0,(r.bottom-1).max(0));
         self.position = Some((x,y));
         if cancel { self.hide(); }
         if button == Some(false) && self.held_bar.is_none() { return; }
+        // Clamped movement at a window edge, or a zero delta, is not page input.
+        if !cancel && button.is_none() && wheel == 0 && previous == Some((x,y)) { return; }
         let mut controls = RECT::default();
         let mut visible = windows::core::BOOL(0);
         unsafe {

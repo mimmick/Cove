@@ -465,6 +465,11 @@ impl Player {
                     use pad::Press::*;
                     match press.as_str() {
                         "at" => { a.cursor.borrow_mut().position = Some((x, y)); a.pad(Down(South), false); a.pad(Up(South), false); }
+                        "idleEdge" => {
+                            let r = window::size(a.window);
+                            a.cursor.borrow_mut().position = Some((r.right - 1, r.bottom - 1));
+                            for _ in 0..4 { a.pad(Motion(30,30,0),false); }
+                        }
                         "arrow" => a.pad(Arrow(x), false),
                         "a" => { a.pad(Down(South), false); a.pad(Up(South), false); }
                         "b" => a.pad(Down(East), false),
