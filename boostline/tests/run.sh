@@ -15,6 +15,6 @@ clang++ $O/third_party*.o $O/src_*.o $O/.._lan_*.cpp.o $O/juice_*.o $O/tests_hea
 clang++ $O/third_party*.o $O/src_*.o $O/.._lan_*.cpp.o $O/juice_*.o $O/tests_test_net.cpp.o -lEGL -lGLESv2 -lpthread -o $O/net
 $O/physics
 $O/mechanics
-$O/net
+timeout 600 $O/net  # copies that lose each other would wait forever
 EGL_PLATFORM=surfaceless $O/game | tee $O/log
 ! grep -q FAIL $O/log

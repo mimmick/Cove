@@ -185,7 +185,7 @@ static void drive(int p, int32_t dev) {
     for (int k = 0; k < 3; k++) if (want[k] != down[p][k]) input.push({now, code[k], true, float(down[p][k] = want[k]), dev});
 }
 static void letGo() { each = nullptr; run(.1f); input.releaseAll(); }
-static void menu(int row) { g.open(SC_MAIN); for (int i = 0; i < row; i++) press(key::DPAD_DOWN); press(key::BTN_A); }
+static void menu(int row) { g.open(SC_MAIN); for (int i = 0; i < row / 2; i++) press(key::DPAD_DOWN); if (row % 2) press(key::DPAD_RIGHT); press(key::BTN_A); }  // two to a row
 constexpr int LAN_ROW = 2;
 static bool hosting() { menu(LAN_ROW); run(.2f); press(key::BTN_A); return g.screen == SC_LOBBY && g.net.s.role == lan::HOST && g.net.s.room.seats == 1; }
 static bool joining() {
