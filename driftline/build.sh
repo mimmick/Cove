@@ -2,6 +2,7 @@
 # Builds one APK per CPU type in build/. Needs the Android NDK and SDK build tools, nothing else.
 #   NDK=/path/to/ndk BUILD_TOOLS=/path/to/build-tools/35.0.0 PLATFORM=/path/to/platforms/android-35 ./build.sh
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
+#   UNSIGNED=1: leave aligned unsigned APKs for offline signing.
 set -euo pipefail
 cd "$(dirname "$0")"
 VERSION=2.10.1 VERSION_CODE=32 MIN_SDK=26
@@ -50,6 +51,12 @@ for abi in armeabi-v7a arm64-v8a; do
         --min-sdk-version $MIN_SDK --target-sdk-version 35 --version-code $VERSION_CODE --version-name $VERSION
     (cd $OUT/apk && zip -q -0 -X ../raw.apk lib/$abi/libdriftline.so)
     "$BUILD_TOOLS"/zipalign -f -P 16 4 $OUT/raw.apk $OUT/aligned.apk
-    "$BUILD_TOOLS"/apksigner sign --ks "$KEYSTORE" --ks-pass env:KEY_PASS --out $apk $OUT/aligned.apk
-    ls -l $apk
+    if [ "${UNSIGNED:-0}" = 1 ]; then
+        mv $OUT/aligned.apk "${apk%.apk}-unsigned.apk"
+        ls -l "${apk%.apk}-unsigned.apk"
+    else
+        "$BUILD_TOOLS"/apksigner sign --ks "$KEYSTORE" --ks-pass env:KEY_PASS --out $apk $OUT/aligned.apk
+        "$BUILD_TOOLS"/apksigner verify $apk
+        ls -l $apk
+    fi
 done
