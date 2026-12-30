@@ -4,7 +4,7 @@
 #   KEYSTORE, KEY_PASS: signing key. Without them a throwaway debug key is made.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=2.10.0 VERSION_CODE=31 MIN_SDK=26
+VERSION=2.10.1 VERSION_CODE=32 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue
@@ -38,7 +38,7 @@ build_abi arm64-v8a aarch64-linux-android -mtune=cortex-a53
 
 mkdir -p $OUT/assets
 { cat $RS/LICENSE; echo; cat $RS/libsrc/bullet3-3.24/LICENSE.txt; echo; cat $SHARED/BarlowCondensed-OFL.txt; } > $OUT/assets/NOTICES.txt
-if [ -z "${KEYSTORE:-}" ]; then
+if [ "${UNSIGNED:-0}" != 1 ] && [ -z "${KEYSTORE:-}" ]; then
     KEYSTORE=$OUT/debug.p12 KEY_PASS=android
     [ -f $KEYSTORE ] || keytool -genkeypair -keystore $KEYSTORE -storetype PKCS12 -storepass android -alias driftline -keyalg RSA -keysize 2048 -validity 10000 -dname CN=Debug
 fi

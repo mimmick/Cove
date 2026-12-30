@@ -1,5 +1,6 @@
 #include "audio.h"
 #include "game.h"
+#include "../../lan/menu_grid.h"
 #include <cstdio>
 
 namespace {
@@ -131,6 +132,7 @@ Page pageOf(Screen s) {
     }
 }
 constexpr int BIND_ROWS = 9;
+bool actionGrid(Screen s){return s == SC_MAIN || s == SC_PAUSE || s == SC_SETTINGS || s == SC_DRILLS;}
 }  // namespace
 
 void Game::open(Screen s) {
@@ -291,6 +293,11 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     }
     Page p = pageOf(screen);
     if (!p.n) return;
+    if (actionGrid(screen)) {
+        const int next = lineup_menu::next(sel,p.n,dx,dy,repeat);
+        if(next != sel){sel=next;audio::play(SFX_MOVE);}
+        return;
+    }
     if (screen == SC_RESULT && dx) dy = dx;  // its buttons stand side by side
     if (dy) {
         if (repeat && (sel + dy < 0 || sel + dy >= p.n)) return;  // a held key stops at the ends
@@ -667,41 +674,14 @@ void Game::menuDraw() {
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = pageOf(screen);
+        rect(34, 28, 746, 658, rgba(C_INK, 235), -14);
         if (screen == SC_MAIN) {
-            text(48 + text(48, 34, 84, W, "BOOST"), 34, 84, Y, "LINE");
-            text(52, 676, 20, DIM, "VERSION " TEXT(VERSION_NAME));
-            // A big wheel: the choice stands still in the middle and the others roll past it, smaller the further off they are
-            static float at = 0;
-            const float n = float(p.n);
-            float off = remainderf(sel - at, n);
-            at = fabsf(from) == 1 || fabsf(off) < .004f ? float(sel) : at + off * (1 - expf(-frameDt * 26));
-            off = remainderf(sel - at, n);
-            const V3 panel[4] = {{800, 0, 0}, {1280, 0, 0}, {620, 720, 0}, {1280, 720, 0}}, edge[4] = {{792, 0, 0}, {800, 0, 0}, {612, 720, 0}, {620, 720, 0}};
-            const V3 band[4] = {{800 - 180 * 228 / 720.f, 228, 0}, {1280, 228, 0}, {800 - 180 * 408 / 720.f, 408, 0}, {1280, 408, 0}};
-            quad(panel, INK);
-            quad(edge, rgba(NEON[0]));
-            quad(band, Y);
-            for (int i = 0; i < p.n; i++) {
-                float d = remainderf(i - at, n);
-                if (d < .5f - n / 2) d += n;  // two above, three below
-                const float away = fabsf(d), side = d < 0 ? -1.f : 1.f, one = fminf(away, 1), end = clampf(4 * fminf(d + n / 2 - .5f, n / 2 + .5f - d), 0, 1);  // it changes ends unseen
-                const float size = fminf(lerpf(150, lerpf(70, 44, clampf(away - 1, 0, 1)), one), lerpf(480, 420, one) / textWidth(1, p.items[i].label));
-                const float mid = 318 + side * (one * 134 + clampf(away - 1, 0, 1) * 74 + clampf(away - 2, 0, 1) * 60);
-                const int a = int(255 * end * lerpf(1, .6f, clampf(away - 1, 0, 1)));
-                text(1232, mid - size * .56f, size, away < .5f ? INK : rgba(0xd6d0fa, a), p.items[i].label, 2);
-                if (p.items[i].id == AC_JOIN && input.pads > 1 && away < .5f) { snprintf(t, sizeof t, "%d CONTROLLERS READY", input.pads); text(1232, 372, 24, INK, t, 2); }
-            }
-            return;
-        }
-        rect(-60, 0, 540, 720, rgba(C_INK, 235), 90);
-        text(66, 130, 96, W, p.title);
-        rect(70, 246, 120, 8, Y, -2);
-        rect(46 - in * (1 + sel * .3f), glide(316 + sel * 58.f), 400, 56, Y, -14);
-        for (int i = 0; i < p.n; i++) {
-            const Item& it = p.items[i];
-            text(72 - in * (1 + i * .3f), 316 + i * 58.f + 5, 42, i == sel ? INK : W, it.label);
-            if (it.id == AC_CAM) text(424, 316 + i * 58.f + 5, 42, i == sel ? INK : Y, players[menuBy].ballCam ? "ON" : "OFF", 2);
-        }
+            text(62 + text(62, 54, 82, W, "BOOST"), 54, 82, Y, "LINE");
+            text(62, 650, 20, DIM, "VERSION " TEXT(VERSION_NAME));
+        } else text(62, 54, 66, W, p.title);
+        rect(62, 150, 100, 5, rgba(NEON[0]), -2);
+        lineup_menu::cards(p,sel,62,182,690,80,INK,W,rgba(NEON[0]),DIM);
+        if(screen == SC_PAUSE && p.items[sel].id==AC_CAM) text(62,592,24,DIM,players[menuBy].ballCam?"Ball camera: on":"Ball camera: off");
         if (screen == SC_PAUSE && part == HOSTS && net.s.far.state == lan::Far::OPEN) {
             snprintf(t, sizeof t, "CODE  %s", net.s.far.code);
             text(72, 640, 34, Y, t);
@@ -756,6 +736,8 @@ void Game::menuDraw() {
     Page p = pageOf(screen);
     text(200 - in, 40, 72, W, p.title);
     rect(200 - in, 126, 90, 7, Y, -2);
+    if(actionGrid(screen)){lineup_menu::cards(p,sel,190,166,900,92,INK,W,rgba(NEON[0]),DIM);return;}
+
     if (screen == SC_DEVICES) {
         int32_t id[32];
         const int n = deviceList ? deviceList(id, 32) : 0;

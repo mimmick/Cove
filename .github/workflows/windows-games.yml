@@ -19,6 +19,8 @@ jobs:
           persist-credentials: false
       - run: sudo apt-get update -q && sudo apt-get install -y -q g++-mingw-w64-x86-64 nsis imagemagick libegl-dev libgles-dev
       - run: windows-games/build.sh
+        env:
+          CODES_URL: ${{ vars.CODES_URL }}
       - uses: actions/upload-artifact@v4
         with:
           name: windows-games

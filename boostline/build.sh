@@ -5,7 +5,7 @@
 #   UNSIGNED=1: leave aligned unsigned APKs for offline signing.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=1.26.0 VERSION_CODE=29 MIN_SDK=26
+VERSION=1.26.1 VERSION_CODE=30 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue

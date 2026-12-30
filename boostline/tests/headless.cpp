@@ -48,7 +48,7 @@ int main() {
     run(6, true); shot("01-main");
     {   // the pages for join codes, with nobody at the other end
         strcpy(lan::service, "http://127.0.0.1:9");
-        g.open(SC_MAIN); press(key::DPAD_DOWN); press(key::DPAD_DOWN); shot("50-together-main"); press(key::BTN_A); run(.5f, true); shot("51-together");
+        g.open(SC_MAIN); press(key::DPAD_DOWN); shot("50-together-main"); press(key::BTN_A); run(.5f, true); shot("51-together");
         const bool list = g.screen == SC_LAN;
         press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A);
         const bool page = g.screen == SC_CODE;
@@ -69,15 +69,15 @@ int main() {
         g.screen = SC_NONE; g.open(SC_MAIN); run(.5f, true);
     }
     press(key::BTN_A); shot("02-play");
-    press(key::BTN_B); for (int i = 0; i < 4; i++) press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");
+    press(key::BTN_B); for (int i = 0; i < 2; i++) press(key::DPAD_DOWN); press(key::BTN_A); shot("03-settings");
     press(key::BTN_A); shot("04-controls"); press(key::BTN_A); shot("05-binds");
     press(key::BTN_A); run(.4f); shot("06-bind-wait"); press(key::BTN_L1); 
     if (cfg.bind[A_THROTTLE][0] != key::BTN_L1) printf("FAIL rebind\n"); else printf("ok   rebinding a button works\n");
     cfg.defaultBinds();
-    press(key::BTN_B); press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("07-camera");
-    press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("08-video");
-    press(key::BTN_B); press(key::BTN_B); press(key::DPAD_DOWN); press(key::BTN_A); shot("09-help"); press(key::BTN_B);
-    for (int i = 0; i < 5; i++) press(key::DPAD_UP); press(key::BTN_A); press(key::BTN_A);
+    press(key::BTN_B); press(key::BTN_B); press(key::DPAD_RIGHT); press(key::BTN_A); shot("07-camera");
+    press(key::BTN_B); press(key::DPAD_LEFT); press(key::DPAD_DOWN); press(key::BTN_A); shot("08-video");
+    press(key::BTN_B); press(key::BTN_B); press(key::DPAD_RIGHT); press(key::BTN_A); shot("09-help"); press(key::BTN_B);
+    press(key::DPAD_LEFT); for (int i = 0; i < 2; i++) press(key::DPAD_UP); press(key::BTN_A); press(key::BTN_A);
     run(1.3f, true); shot("10-countdown");
     input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, 1}); input.push({now, key::BTN_R1, true, 1});
     run(2.6f, true); shot("11-kickoff"); run(.8f, true); shot("12-drive");
@@ -303,7 +303,7 @@ int main() {
         for (int n = 2; n <= 4; n++)
             for (int side = 0; side < (n < 4 ? 2 : 1); side++) {
                 input.releaseAll(); cfg.v[S_SPLIT] = float(side); cfg.v[S_TEAM_SIZE] = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN);
-                tap(0, key::DPAD_DOWN); tap(0, key::BTN_A);
+                tap(0, key::DPAD_RIGHT); tap(0, key::BTN_A);
                 for (int p = 0; p < n; p++) { tap(p, key::BTN_A); for (int k = 0; k < p; k++) tap(p, key::DPAD_RIGHT); }
                 for (int p = 1; p < n; p++) tap(p, key::BTN_A);
                 if (!side) shot("30-join-" + std::to_string(n));
@@ -378,7 +378,7 @@ int main() {
         fake[4].here = true; run(.7f); check(input.owner(XB2) == 0 && !input.anyLost(), "the same gamepad gets its place back by itself");
         fake[4].here = false; run(.7f); tap(TV, key::DPAD_CENTER); check(input.owner(TV) == 0 && g.screen == SC_PAUSE, "or any other device takes it");
         fake[0].here = true;
-        tap(PS, key::DPAD_DOWN); tap(PS, key::DPAD_DOWN); tap(PS, key::BTN_A); check(input.lost[0] && input.lost[1], "swap controllers"); tap(PS, key::BTN_A); tap(XB, key::BTN_A);
+        tap(PS, key::DPAD_DOWN); tap(PS, key::BTN_A); check(input.lost[0] && input.lost[1], "swap controllers"); tap(PS, key::BTN_A); tap(XB, key::BTN_A);
         check(input.owner(PS) == 0 && input.owner(XB) == 1, "and they swap");
 
         // Every page, with each kind of device alone
@@ -387,16 +387,24 @@ int main() {
             const int ok = d == XB ? key::BTN_A : d == KB ? key::ENTER : key::DPAD_CENTER, no = d == XB ? key::BTN_B : d == KB ? key::ESCAPE : key::BACK;
             input = Input(); cfg.defaults(); g.numPlayers = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN);
             int pages = 0;
-            auto enter = [&](int row, Screen s) { for (int i = 0; i < row; i++) tap(d, dn); tap(d, ok); pages += g.screen == s; };
+            auto enter = [&](int row, Screen s) {
+                if(g.screen==SC_MAIN||g.screen==SC_SETTINGS||g.screen==SC_PAUSE||g.screen==SC_DRILLS){
+                    const int to=g.sel+row, lt=d==KB?key::A:key::DPAD_LEFT;
+                    if(g.sel%2!=to%2 && g.sel%2)tap(d,lt);
+                    for(int i=0,n=to/2-g.sel/2;i<n;i++)tap(d,dn);
+                    if(g.sel%2!=to%2)tap(d,rt);
+                }else for(int i=0;i<row;i++)tap(d,dn);
+                tap(d,ok);pages+=g.screen==s;
+            };
             enter(0, SC_PLAY); tap(d, dn); tap(d, rt); const bool changed = cfg.i(S_TEAM_SIZE) == 1; tap(d, no);
             enter(1, SC_JOIN); tap(d, no); enter(1, SC_LAN); tap(d, no); enter(1, SC_FREE); tap(d, no); enter(1, SC_SETTINGS);
             enter(0, SC_CONTROLS); enter(0, SC_BINDS); tap(d, rt); tap(d, ok); const bool asks = g.waitBind > 0; tap(d, d == XB ? key::BTN_START : no); const bool cleared = !g.waitBind && !cfg.bind[0][1]; tap(d, no);
             enter(1, SC_DEVICES); if (d == TV) { key(TV, key::DPAD_LEFT, true); run(.1f, true); shot("41-devices"); key(TV, key::DPAD_LEFT, false); } tap(d, no); tap(d, no);
             enter(1, SC_CAMERA); tap(d, no); enter(1, SC_VIDEO); tap(d, no); enter(1, SC_AUDIO); tap(d, no); tap(d, no); enter(1, SC_HELP); tap(d, no);
-            tap(d, up); tap(d, up); tap(d, ok); tap(d, ok); run(.5f); const bool playing = g.mode == M_FREE && g.screen == SC_NONE;
+            tap(d, up); tap(d, ok); tap(d, ok); run(.5f); const bool playing = g.mode == M_FREE && g.screen == SC_NONE;
             tap(d, d == XB ? key::BTN_START : no); pages += g.screen == SC_PAUSE; if (d == TV) { run(.4f, true); shot("42-pause-free"); }
-            enter(1, SC_DRILLS); tap(d, dn); tap(d, ok); run(.2f); const bool drilled = g.screen == SC_NONE && g.cur.ballPos.z > 300;
-            tap(d, d == XB ? key::BTN_START : no); tap(d, dn); tap(d, dn); tap(d, ok); const bool cam = !g.players[0].ballCam; tap(d, no);
+            enter(1, SC_DRILLS); tap(d, rt); tap(d, ok); run(.2f); const bool drilled = g.screen == SC_NONE && g.cur.ballPos.z > 300;
+            tap(d, d == XB ? key::BTN_START : no); tap(d, dn); tap(d, ok); const bool cam = !g.players[0].ballCam; tap(d, no);
             printf("%s %s reaches every page (%d of 14), changes a setting, clears a button, drills and switches the camera %d%d%d%d%d%d\n", pages == 14 && changed && asks && cleared && playing && drilled && cam ? "ok  " : "FAIL",
                    d == XB ? "gamepad" : d == KB ? "keyboard" : "remote", pages, changed, asks, cleared, playing, drilled, cam);
         }

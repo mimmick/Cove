@@ -49,7 +49,7 @@ bool run(Voice& v, float dt, float& out) {
     // Notes one after another, each this long. The last one rings on
     auto tune = [&](const float* n, int count, float each) { const int i = int(t / each); f = n[i < count ? i : count - 1]; return t - (i < count ? i : count - 1) * each; };
     switch (v.s) {
-    case SFX_MOVE: len = .06f; f = 740; s = bell(2, .2f) * .17f * end(); break;
+    case SFX_MOVE: len = .075f; f = 540 + 420 * fall(35); s = (bell(2.01f, .14f) * .14f + low(noise(), .35f) * .06f) * end() * end(); break;
     case SFX_SELECT: len = .2f; f = t < .05f ? 587 : 880; s = bell(2, .3f) * .27f * end() * end(); break;
     case SFX_BACK: len = .18f; f = t < .05f ? 587 : 392; s = bell(2, .3f) * .25f * end() * end(); break;
     case SFX_JOIN: len = .5f; f = t < .07f ? 440 : t < .14f ? 659 : 880; s = (bell(2, .35f) + low(saw(v.ph * .5f), .12f) * .6f) * .27f * end(); break;
@@ -59,8 +59,8 @@ bool run(Voice& v, float dt, float& out) {
     case SFX_HOP: len = .12f; f = 170 + 1200 * t; s = osc(v.ph) * .26f * end() + low(noise(), .2f) * .14f * end(); break;
     case SFX_LAND: len = .22f; f = 74 + 90 * fall(30); s = osc(v.ph) * .5f * fall(14) * end() + low(noise(), .25f) * .2f * fall(40); break;
     case SFX_HIT:  // a thump, a click and a short ring
-        len = .34f; f = 58 + 180 * fall(25);
-        s = osc(v.ph) * .95f * fall(9) * end() + low(noise(), .5f) * .5f * fall(70) + osc(t * 640) * .13f * fall(28) * end();
+        len = .29f; f = 49 + 140 * fall(28);
+        s = osc(v.ph) * .78f * fall(8) * end() + low(noise(), .63f) * .46f * fall(95) + (osc(t * 520) + .4f * osc(t * 887)) * .12f * fall(38) * end();
         break;
     case SFX_BUMP: len = .2f; f = 90 + 160 * fall(30); s = osc(v.ph) * .55f * fall(14) * end() + osc(t * 410) * .1f * fall(30) * end(); break;
     case SFX_TIER: len = .22f; f = t < .05f ? 988 : 1480; s = bell(3, .35f) * .2f * end() * end(); break;
@@ -603,7 +603,7 @@ struct Hall {
 
 // A hum that climbs with speed, with a beat between two saws, and what the tyres and the hover field do
 struct Motor {
-    float ph = 0, sp = 0, th = 0, bo = 0, ac = 0, dr = 0, ho = 0, lp1 = 0, lp2 = 0, blp = 0, dl = 0, dph = 0, hph = 0;
+    float ph = 0, sp = 0, th = 0, bo = 0, ac = 0, dr = 0, ho = 0, lp1 = 0, lp2 = 0, blp = 0, dl = 0, dph = 0, hph = 0, exhaust = 0;
     struct Want { float speed, throttle, boost, drift, hover, active, squeal; };
     static void play(Motor& in, float* out, int count, const Want& w, float vol, float dt) {
         Motor m = in;  // a copy that nobody else can see stays in registers
@@ -611,12 +611,14 @@ struct Motor {
             m.ac += (w.active - m.ac) * .0005f;
             if (m.ac <= .001f || vol <= 0) continue;
             m.sp += (w.speed - m.sp) * .0004f; m.th += (w.throttle - m.th) * .0008f; m.bo += (w.boost - m.bo) * .002f; m.dr += (w.drift - m.dr) * .002f; m.ho += (w.hover - m.ho) * .001f;
-            m.ph += (46 + 128 * m.sp + 14 * m.th) * dt;
+            m.ph += (39 + 165 * m.sp + 22 * m.th) * dt;
             if (m.ph > 200) m.ph -= 200;
             m.lp1 += (saw(m.ph) + saw(m.ph * 1.01f) * .7f + saw(m.ph * 1.5f) * .5f - m.lp1) * (.03f + .07f * m.th + .06f * m.sp);
             m.lp2 += (m.lp1 - m.lp2) * .2f;
             float x = m.lp2 * (.13f + .13f * m.th) * (1 - .5f * m.ho) + osc(m.ph * .5f) * .05f;
-            const float no = m.bo > .01f || m.dr > .01f ? noise() : 0;
+            const float no = noise();
+            m.exhaust += (no-m.exhaust)*.085f;
+            x += m.exhaust*(.025f+.075f*m.th)*(.5f+.5f*fabsf(osc(m.ph*.5f)));
             if (m.bo > .01f) { m.blp += (no + saw(m.ph * 3) * .25f - m.blp) * .16f; x += m.blp * .45f * m.bo; }
             if (m.dr > .01f) {  // tyres, sparks and a tone that climbs with the drift
                 m.dph += w.squeal * (1 + .03f * no) * dt; if (m.dph > 100) m.dph -= 100;
@@ -635,7 +637,8 @@ struct Motor {
 
 // What carries over from block to block
 struct {
-    float tune, held, send, wet0, wet1;
+    float tune, held, send, wet0, wet1, crowdSlow, crowdFast, crowdGain;
+    uint32_t crowdSeed=987654321u;
     int hold, left;
     bool second;  // the next sample is the second of a pair
 } mix;
@@ -694,13 +697,26 @@ void audio::render(float* out, int n, int rate) {
             music.play(band, slow);
             for (int j = 0; j < slow; j++) { mix.tune += (vm - mix.tune) * .0002f; band[j] *= mix.tune; }  // about a quarter of a second
         }
-        for (int j = 0; j < slow; j++) in[j] = in[j] * .55f + band[j] * .22f;
+        for (int j = 0; j < slow; j++) {
+            // A diffuse race-side audience: cheap half-rate filtered noise with
+            // a slow reaction to racing intensity, completely silent outside races.
+            mix.crowdGain += (racing*(.032f+.035f*urgent+.025f*heat)*vs-mix.crowdGain)*.00035f;
+            if (mix.crowdGain > .0001f) {
+                mix.crowdSeed ^= mix.crowdSeed << 13; mix.crowdSeed ^= mix.crowdSeed >> 17; mix.crowdSeed ^= mix.crowdSeed << 5;
+                float z = float(int32_t(mix.crowdSeed)) / 2147483648.f;
+                mix.crowdFast += (z-mix.crowdFast)*.13f;
+                mix.crowdSlow += (z-mix.crowdSlow)*.009f;
+                const float crowd=(mix.crowdFast-mix.crowdSlow)*mix.crowdGain*3;
+                band[j] += crowd;
+            }
+            in[j] = in[j] * .55f + band[j] * .22f;
+        }
         hall.play(in, wet, slow);
         for (int i = 0; i < len; i++) s[i] *= vs;
         Motor::play(motor, s, len, want, ve, dt);
         for (int i = 0; i < len; i++) {
             if (++mix.hold >= crush) { mix.hold = 0; mix.held = down(s[i] * 72 + .5f) * (1 / 72.f); }  // fewer steps in time and in level
-            s[i] += (mix.held - s[i]) * .5f;
+            s[i] += (mix.held - s[i]) * .16f;
         }
         if (first) s[0] += mix.wet1;
         for (int j = 0; j < slow; j++) {

@@ -1,4 +1,5 @@
 #include "game.h"
+#include "../../lan/menu_grid.h"
 #include "cars.h"
 #include "hud.h"
 #include <algorithm>
@@ -132,6 +133,7 @@ Page pageOf(Screen s, Mode setup, bool split, Mode mode) {
 }
 #define PAGE pageOf(screen, setup, setupSplit, mode)
 constexpr int BIND_ROWS = 9;
+bool actionGrid(Screen s){return s == SC_MAIN || s == SC_PAUSE || s == SC_SETTINGS;}
 // The buttons that mean yes and no on whatever was used last
 uint16_t yesKey(const Pad& p) { return p.onRemote ? key::DPAD_CENTER : p.onPad ? key::BTN_A : key::ENTER; }
 uint16_t noKey(const Pad& p) { return p.onRemote ? key::BACK : p.onPad ? key::BTN_B : key::ESCAPE; }
@@ -331,6 +333,11 @@ void Game::menuMove(int dx, int dy, bool repeat) {
     }
     const Page p = PAGE;
     if (!p.n) return;
+    if (actionGrid(screen)) {
+        const int next = lineup_menu::next(sel,p.n,dx,dy,repeat);
+        if(next != sel){sel=next;audio::play(SFX_MOVE);}
+        return;
+    }
     if (screen == SC_RESULT || screen == SC_PODIUM) {  // these stand side by side
         dy = dx;
         dx = 0;
@@ -728,26 +735,13 @@ void Game::menuDraw() {
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = PAGE;
-        const float TOP = 306, PITCH = p.n > 7 ? 49 : 54;
+        rect(34, 28, 746, 658, rgba(C_INK, 235), -14);
         if (screen == SC_MAIN) {
-            text(66, 56, 124, W, "DRIFT");
-            text(66, 156, 124, Y, "LINE");
-            rect(70, 284, 170, 7, rgba(NEON[0]), -2);
-            rect(243, 284, 170, 7, rgba(NEON[1]), -2);
-            text(1236, 684, 20, rgba(C_WHITE, 170), "VERSION " TEXT(VERSION_NAME), 2);
-        } else {
-            rect(-60, 0, 540, 720, rgba(C_INK, 235), 90);
-            text(66, 130, part == ALONE ? 96 : 76, W, p.title);
-            rect(70, 246, 120, 8, Y, -2);
-        }
-        rect(46 - in * (1 + sel * .3f), glide(TOP + sel * PITCH), 330, PITCH - 2, Y, -14);
-        for (int i = 0; i < p.n; i++) text(72 - in * (1 + i * .3f), TOP + i * PITCH + 4, 38, i == sel ? INK : W, p.items[i].label);
-        if (screen == SC_MAIN && input.gamepads() > 1) {  // beside Split Screen, for whoever wonders why both drive one car
-            snprintf(t, sizeof t, "%d GAMEPADS: RACE EACH OTHER", input.gamepads());
-            const float y = TOP + 3 * PITCH + 9, w = textWidth(24, t) + 36;
-            rect(384, y, w, 32, rgba(NEON[0]), -9);
-            text(384 + w / 2 - 3, y + 2, 24, INK, t, 1);
-        }
+            text(62 + text(62, 54, 82, W, "DRIFT"), 54, 82, Y, "LINE");
+            text(62, 650, 20, DIM, "VERSION " TEXT(VERSION_NAME));
+        } else text(62, 54, 66, W, p.title);
+        rect(62, 150, 100, 5, rgba(NEON[0]), -2);
+        lineup_menu::cards(p,sel,62,182,690,80,INK,W,rgba(NEON[0]),DIM);
         if (screen == SC_PAUSE && part == HOSTS && net.s.far.state == lan::Far::OPEN) {
             snprintf(t, sizeof t, "CODE  %s", net.s.far.code);
             text(72, 640, 34, Y, t);
@@ -797,6 +791,8 @@ void Game::menuDraw() {
     const Page p = PAGE;
     text(200 - in, 40, 72, W, p.title);
     rect(200 - in, 126, 90, 7, Y, -2);
+    if(actionGrid(screen)){lineup_menu::cards(p,sel,190,166,900,92,INK,W,rgba(NEON[0]),DIM);return;}
+
     if (screen == SC_HELP) {
         // The buttons as they are set, drawn the way they look on each kind of controller
         static const struct { const char* what; Action a, with; const char* remote; } rows[] = {{"Accelerate", A_GAS, A_COUNT, "By itself"}, {"Brake, reverse", A_BRAKE, A_COUNT, nullptr},

@@ -136,7 +136,7 @@ int main(int argc, char** argv) {
         check(input.dev[1] == 29 && !input.gone[1] && g.screen == SC_PAUSE, "the next free controller becomes player 2, and presses nothing else");
         press(BTN_B, true, 29); axis(RT, 1, 29); axis(LX, 1, 29);
         check(g.screen == SC_NONE && in(1).steer > .65f, "and drives");
-        press(BTN_START, true, 21); press(DPAD_DOWN, true, 21); press(DPAD_DOWN, true, 21); press(BTN_A, true, 21);
+        press(BTN_START, true, 21); press(DPAD_DOWN, true, 21); press(BTN_A, true, 21);
         const bool there = g.screen == SC_PADS;
         input.device(21).copies = 2; snprintf(input.device(21).name, 28, "Xbox Wireless Controller"); snprintf(input.device(29).name, 28, "DualSense");
         axis(LX, 0, 21); axis(LX, 0, 29); key1(DPAD_LEFT, 0, 24, false); run(.1f); shot("13-pads"); input.device(21).copies = 1;
@@ -152,7 +152,9 @@ int main(int argc, char** argv) {
         for (const Kind& k : kinds) {
             forget();
             int bad = 0, seen = 0;
-            auto visit = [&](int downs, Screen want) { g.sel = 0; for (int i = 0; i < downs; i++) press(k.down, k.pad, 40); press(k.yes, k.pad, 40); bad += g.screen != want; seen++; };
+            auto visit = [&](int downs, Screen want) { g.sel = 0; const bool grid=g.screen==SC_MAIN||g.screen==SC_SETTINGS||g.screen==SC_PAUSE;
+                for (int i = 0; i < (grid?downs/2:downs); i++) press(k.down, k.pad, 40);
+                if(grid&&downs%2)press(k.down==key::S?key::D:DPAD_RIGHT,k.pad,40); press(k.yes, k.pad, 40); bad += g.screen != want; seen++; };
             auto leave = [&](Screen want) { press(k.no, k.pad, 40); bad += g.screen != want; };
             visit(0, SC_SETUP); leave(SC_MAIN); visit(1, SC_SETUP); leave(SC_MAIN); visit(2, SC_SETUP); leave(SC_MAIN); visit(3, SC_JOIN); leave(SC_MAIN); visit(6, SC_HELP); leave(SC_MAIN); visit(4, SC_LAN); leave(SC_MAIN);
             visit(5, SC_SETTINGS); visit(0, SC_CONTROLS); visit(0, SC_BINDS); leave(SC_CONTROLS); visit(1, SC_PADS); leave(SC_CONTROLS); leave(SC_SETTINGS);
@@ -181,7 +183,7 @@ int main(int argc, char** argv) {
     }
     if (what.empty() || what == "codes") {   // the pages for join codes, with nobody at the other end
         strcpy(lan::service, "http://127.0.0.1:9");
-        g.open(SC_MAIN); for (int i = 0; i < 4; i++) press(key::DPAD_DOWN); shot("50-together-main"); press(key::BTN_A); run(.5f, true); shot("51-together");
+        g.open(SC_MAIN); for (int i = 0; i < 2; i++) press(key::DPAD_DOWN); shot("50-together-main"); press(key::BTN_A); run(.5f, true); shot("51-together");
         const bool list = g.screen == SC_LAN;
         press(key::DPAD_DOWN); press(key::DPAD_DOWN); press(key::BTN_A);
         const bool page = g.screen == SC_CODE;
@@ -204,16 +206,16 @@ int main(int argc, char** argv) {
     if (what.empty() || what == "shots") {
         run(1, true); shot("01-main");
         press(BTN_A); shot("02-cup"); press(BTN_B);
-        press(DPAD_DOWN); press(BTN_A); shot("03-single"); press(BTN_B);
-        press(DPAD_DOWN); press(BTN_A); shot("04-trial"); press(BTN_B);
-        press(DPAD_DOWN); press(BTN_A);
+        press(DPAD_RIGHT); press(BTN_A); shot("03-single"); press(BTN_B);
+        press(DPAD_LEFT); press(DPAD_DOWN); press(BTN_A); shot("04-trial"); press(BTN_B);
+        press(DPAD_RIGHT); press(BTN_A);
         press(BTN_A, true, 1); press(BTN_A, true, 2); press(BTN_A, true, 3); press(DPAD_RIGHT, true, 3); press(DPAD_DOWN, true, 3); press(BTN_A, true, 1); shot("05-join");
         press(BTN_A, true, 2); press(BTN_A, true, 3); press(BTN_A, true, 1); shot("06-split-setup");
-        press(BTN_B); press(BTN_B, true, 4); press(DPAD_DOWN); press(BTN_A); shot("06-same-wifi"); press(BTN_B); press(DPAD_DOWN); press(BTN_A); shot("07-settings");
+        press(BTN_B); press(BTN_B, true, 4); press(DPAD_LEFT); press(DPAD_DOWN); press(BTN_A); shot("06-same-wifi"); press(BTN_B); press(DPAD_RIGHT); press(BTN_A); shot("07-settings");
         press(BTN_A); shot("08-controls"); press(BTN_A); shot("09-binds"); press(BTN_B); press(BTN_B);
-        for (int i = 0; i < 2; i++) press(DPAD_DOWN);
-        press(BTN_A); shot("10-video"); press(BTN_B); press(BTN_B); press(DPAD_DOWN); press(BTN_A); shot("11-help"); press(BTN_B);
-        for (int i = 0; i < 6; i++) press(DPAD_UP);
+        press(DPAD_DOWN);
+        press(BTN_A); shot("10-video"); press(BTN_B); press(BTN_B); press(DPAD_LEFT); press(DPAD_DOWN); press(BTN_A); shot("11-help"); press(BTN_B);
+        for (int i = 0; i < 3; i++) press(DPAD_UP);
         press(BTN_A); press(BTN_A);  // a cup
         run(1.6f, true); shot("20-intro"); press(BTN_A); run(1.9f, true); shot("21-countdown");
         g.autopilot = true;
