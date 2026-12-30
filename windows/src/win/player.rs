@@ -188,7 +188,7 @@ impl Player {
         }
         self.bar.place(RECT { left: 0, right: width, ..bar });
         self.bar.visible(show);
-        self.bar.run(&format!("setOverlay({full})"));
+        self.bar.run(&format!("setOverlay({full},{show})"));
     }
     fn reveal(&self) {
         if window::is_full() && !self.expanded.replace(true) {
@@ -428,7 +428,8 @@ impl Player {
         match name {
             "keys" => self.keys_size(args[0].as_f64().unwrap_or(0.0), args[1] == true),
             "type" => self.type_key(&args[0]),
-            "tuck" if window::is_full() && !self.s.borrow().busy() && !self.typing.open() => {
+            // Ignore stale timers: re-laying out or refocusing an already hidden bar can wake video controls.
+            "tuck" if window::is_full() && self.expanded.get() && !self.s.borrow().busy() && !self.typing.open() => {
                 self.nav.set(false);
                 pad::POINTER.store(true, Ordering::Relaxed);
                 self.expanded.set(false);
@@ -447,6 +448,7 @@ impl Player {
                             a.pad(Motion(0,0,0),false);
                         }
                         "select" => { a.pad(Down(South),false); a.pad(Up(South),false); }
+                        "mouseOpen" => { a.reveal(); a.bar.focus(); }
                         "left" => a.pad(Arrow(21),false),
                         "back" => a.pad(Down(East),false),
                         _ => {}

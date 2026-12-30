@@ -115,6 +115,10 @@ await web.click('#big');check('full screen hides the controls',await until(()=>w
 const state=()=>bar.evaluate(()=>cove('testState'));
 let st=await state();const wideScreen=st.wide;
 check('a fullscreen video starts with nothing over it',!st.shown&&!st.strip,JSON.stringify(st));
+// The hidden toolbar must not continually re-layout and refocus a video, even when the mouse never moves.
+check('hidden fullscreen toolbar has no hide timer',await bar.evaluate(()=>overlayMode&&!overlayShown&&!tuckTimer));
+await bar.evaluate(()=>{restBar(30);cove('tuck')});await wait(350);
+check('stale tuck does not rearm the hidden toolbar',await bar.evaluate(()=>overlayMode&&!overlayShown&&!tuckTimer)&&!(await state()).open);
 mouse(Math.round(wideScreen/2),6,250);st=await state();desktop('player-full-top');
 check('the arrow shows at the top edge',st.shown);
 check('the Windows desktop shows the arrow over video',visibleControl('player-full-top',true));
@@ -143,6 +147,13 @@ await padBarAction('select');check('A opens the highlighted menu',!!await until(
 await padBarAction('back');check('B restores toolbar focus',!!await until(()=>bar.evaluate(()=>!open&&padBar&&document.activeElement.id==='menu')));
 await padBarAction('left');check('left highlights fullscreen',!!await until(()=>bar.evaluate(()=>document.activeElement.id==='full')));
 await padBarAction('back');check('B restores cursor mode',!!await until(()=>bar.evaluate(()=>!padBar)));
+check('after closing the toolbar the hide timer is cancelled',!!await until(()=>bar.evaluate(()=>!overlayShown&&!tuckTimer)));
+// A mouse-opened toolbar still auto-hides exactly once, without scheduling the next tuck.
+mouse(Math.round(wideScreen/2),6,250);
+await bar.evaluate(()=>cove('testArrow','mouseOpen'));
+check('visible mouse toolbar schedules a hide timer',!!await until(()=>bar.evaluate(()=>overlayShown&&!!tuckTimer)));
+await bar.evaluate(()=>restBar(60));
+check('mouse toolbar closes and does not schedule another hide',!!await until(async()=>!(await state()).open&&await bar.evaluate(()=>!overlayShown&&!tuckTimer)));
 await web.evaluate(()=>document.exitFullscreen());check('and brings them back',await until(()=>web.evaluate(()=>innerHeight<screen.height-20)));
 await b.close();execFileSync('taskkill',['/IM','CovePlayer.exe']);
 check('it closes when asked',await until(()=>gone,8000));

@@ -241,14 +241,17 @@ function padField(sony){const f=document.activeElement;if(document.hasFocus()&&f
 function padLine(){if(Date.now()-padAt<1500&&document.activeElement.matches(LINES))typeIn(document.activeElement)}
 
 // In fullscreen the controls occupy a small top-center button until opened.
-let tuckTimer;
+let tuckTimer=0,overlayShown=false;
 function restBar(delay=7000){
- clearTimeout(tuckTimer);
- if(overlayMode&&!open&&!padBar&&!asking&&!Keys.on)tuckTimer=setTimeout(()=>{
-  if(!padBar&&!open&&overlayMode&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
+ clearTimeout(tuckTimer);tuckTimer=0;
+ // The hidden bar must never start a timer or pull focus away from a playing video.
+ if(overlayMode&&overlayShown&&!open&&!padBar&&!asking&&!Keys.on)tuckTimer=setTimeout(()=>{
+  tuckTimer=0;
+  if(overlayShown&&!padBar&&!open&&overlayMode&&!asking&&!Keys.on&&!(document.hasFocus()&&document.activeElement===field))cove('tuck')
  },delay)
 }
-function setOverlay(full){
+function setOverlay(full,shown){
+ overlayShown=shown;
  if(overlayMode!==full){overlayMode=full;clock()}
  if(!full&&padBar)navigateBar(false);
  restBar()
