@@ -244,7 +244,7 @@ function typeIn(i,sony=padSony){
   cancel:()=>i===field?leaveKeys():back()});
  cove('keys',height,false)
 }
-function leaveKeys(){cove('keys',0,false);field.blur();if(padBar)navigateBar(false);if(overlayMode)cove('tuck');else cove('leave')}
+function leaveKeys(){cove('keys',0,false);field.blur();if(padBar){navigateBar(false);cove('leaveBar')}else if(overlayMode)cove('tuck');else cove('leave')}
 /** A web page's field. Its keys go there. */
 function pageKeys(f){
  if(Keys.on||asking||open)return;
@@ -266,7 +266,7 @@ function restBar(delay=7000){
 }
 function setOverlay(full,shown){
  overlayShown=shown;
- if(overlayMode!==full){overlayMode=full;clock()}
+ if(overlayMode!==full){overlayMode=full;if(padBar)navigateBar(false);clock()}
  restBar()
 }
 addEventListener('pointermove',()=>restBar());
