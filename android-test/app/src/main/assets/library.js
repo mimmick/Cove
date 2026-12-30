@@ -842,6 +842,7 @@ const myList=(()=>{
   const node=el(parent,'libBtn'+(active&&!side?' lit':''),label);
   node.onclick=()=>{if(side){side=false;render()}fn()};return node
  }
+ function gridActions(){return actions.length>1&&!actions.some(a=>a.change)&&dialog!=='identify'}
  function panel(t){
   const box=el(root,'libPanel'),info=el(box,'libInfo'),buttons=el(box,'libControls');
   if(dialog==='identify'){
@@ -870,8 +871,10 @@ const myList=(()=>{
   }
   actions=controls(t);choice=Math.min(choice,actions.length-1);
   el(buttons,'libKicker',({view:'View options',plans:'Your ad-free plans',services:'Streaming apps',identify:'Match playback',estimate:'Check your progress',start:'Start browsing from',source:'Website source',edit:'Manage title',progress:'Viewing progress',remove:'Remove title?',assign:'Collection',collections:'Show collection'})[dialog]);
-  const start=Math.max(0,choice-6);
-  actions.slice(start,start+7).forEach((a,n)=>option(buttons,a.label,choice===n+start,a.fn).mouseFocus=function(){mouseList(this,()=>choice=n+start)})
+  const grid=gridActions(),limit=grid?10:7;
+  if(grid){box.classList.add('actionGrid');buttons.classList.add('gridControls')}
+  const start=grid?Math.floor(choice/limit)*limit:Math.max(0,choice-6);
+  actions.slice(start,start+limit).forEach((a,n)=>option(buttons,a.label,choice===n+start,a.fn).mouseFocus=function(){mouseList(this,()=>choice=n+start)})
  }
  function selectBar(){
   if(mode==='search'){
@@ -1153,13 +1156,15 @@ const myList=(()=>{
    if(k===4){if(dialog==='plans'){open('services');return}if(dialog==='services'||dialog==='start'){open('source');return}open(['assign','remove','source','together'].includes(dialog)?'edit':'');return}
    if(k===23){actions[choice].fn();return}
    if((k===21||k===22)&&actions[choice].change){actions[choice].change(k===21?-1:1);return}
-   if(k===19||k===20){
-    const previous=choice;
-    choice=(choice+actions.length+(k===19?-1:1))%actions.length;
-    if(previous<7&&choice<7){
+   if([19,20,21,22].includes(k)){
+    const grid=gridActions(),previous=choice,limit=grid?10:7;
+    const start=grid?Math.floor(previous/limit)*limit:Math.max(0,previous-6);
+    choice=choiceStep(choice,k,actions.length,grid?2:1);
+    const nextStart=grid?Math.floor(choice/limit)*limit:Math.max(0,choice-6);
+    if(start===nextStart){
      const nodes=root.querySelectorAll('.libControls .libBtn');
-     if(nodes[choice]&&nodes[previous]){
-      nodes[previous].classList.remove('lit');nodes[choice].classList.add('lit');return
+     if(nodes[choice-start]&&nodes[previous-start]){
+      nodes[previous-start].classList.remove('lit');nodes[choice-start].classList.add('lit');return
      }
     }
    }

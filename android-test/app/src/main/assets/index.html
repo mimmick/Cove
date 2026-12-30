@@ -46,6 +46,14 @@ footer{position:absolute;left:4.7vw;right:4.7vw;bottom:2.17vw;font-size:1.38vw;c
 .panel strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin:.4vw 1vw 1.5vw}
 .panel .pairGuide{margin:0 1vw 1vw;font-size:1.45vw;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
 .choice{padding:.65vw 1vw;font-size:1.8vw;cursor:pointer;border-radius:.24vw}
+/* Ordinary action menus are two-column tiles. Value steppers keep their arrow controls. */
+.panel.menuGrid{width:62vw;max-height:84vh;overflow:auto;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65vw;align-content:start;overscroll-behavior:contain}
+.panel.menuGrid>:not(.choice){grid-column:1/-1}
+.panel.menuGrid>.choice,.menuGrid>.choice{display:flex;align-items:center;min-width:0;min-height:4.1vw;padding:.85vw 1.15vw;white-space:normal;overflow-wrap:anywhere;background:#ffffff12;box-shadow:inset 0 0 0 .08vw #ffffff22}
+.panel.menuGrid>.choice.active,.menuGrid>.choice.active{background:white;color:#3d006b}
+.glass .panel .menuGrid>.choice,.glass .panel.menuGrid>.choice{margin:0}
+.glass .panel .menuGrid>.choice.active,.glass .panel.menuGrid>.choice.active{background:linear-gradient(160deg,#fff,#deecff);color:#111933}
+.panel.menuGrid.profilePanel>.choice{min-height:4.3vw}
 #toast{position:fixed;bottom:4vw;left:50%;transform:translateX(-50%);background:#150124;padding:1vw 2vw;border-radius:.45vw;z-index:6;font-size:1.55vw}
 .empty{grid-column:span 3;font-size:1.8vw;line-height:1.5;padding:3vw 0}
 #grid.home{grid-template-columns:repeat(4,minmax(0,1fr));grid-gap:1.24vw 1vw}
@@ -311,10 +319,21 @@ function dialog(){
   });return
  }
  if(menu.note)el(panel,'pairGuide',menu.note);
+ if(!menu.watch&&menu.length>1)panel.classList.add('menuGrid');
  menu.forEach((m,i)=>{
   const row=el(panel,'choice'+(opt===i?' active':''));if(m.avatar)CoveProfiles.avatar(el(row,'profileAvatar'),m.avatar);
   row.appendChild(document.createTextNode(m[0]));row.onclick=()=>{opt=i;action(23)}
  })
+}
+// Index navigation follows the visible columns; lists preserve their original wrap.
+function choiceStep(at,k,count,cols=1){
+ if(!count)return 0;
+ if(cols===1)return k===19||k===20?(at+(k===19?-1:1)+count)%count:at;
+ if(k===21)return at%cols?at-1:at;
+ if(k===22)return at%cols<cols-1&&at+1<count?at+1:at;
+ if(k===19)return at>=cols?at-cols:at;
+ if(k===20)return Math.floor(at/cols)<Math.floor((count-1)/cols)?Math.min(at+cols,count-1):at;
+ return at
 }
 let backup;
 function action(k){
@@ -328,9 +347,9 @@ function action(k){
  const span=watchGrid(columns(),+layout[2]);
  if(k===19&&!side&&!move&&!menu&&tab===0&&(span?span.y===0:pos<columns())&&board.on.some(Boolean)){focusBanner(board.on[1]?1:0);return}
  if(menu){if(menu.watch&&opt<menu.length-1&&[21,22,23].includes(k)){menu[opt][1](k===21?-1:1);return}
- if(k===19||k===20){
+ if([19,20,21,22].includes(k)){
   const panel=$('#overlay .panel'),before=panel?.querySelector('.choice.active');
-  opt=(opt+(k===19?-1:1)+menu.length)%menu.length;
+  opt=choiceStep(opt,k,menu.length,panel?.classList.contains('menuGrid')?2:1);
   const after=panel?.querySelectorAll('.choice')[opt];
   if(!before||!after)dialog();
   else if(before!==after){before.classList.remove('active');after.classList.add('active');after.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'})}

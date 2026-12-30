@@ -62,7 +62,6 @@ header,.line,footer,nav div:not(.active){text-shadow:0 .08vw .35vw #03071477}
 
 #clock{text-align:right}
 #clock .stamp{font-size:1.28vw;opacity:.86;line-height:1.24}
-.withboard #clock:has(.stamp){top:2.4vw}
 body[data-gap="1"] #grid[class]{gap:.72vw}
 body[data-gap="2"] #grid[class]{gap:.54vw}
 body #grid .tile.active{box-shadow:0 0 0 var(--weight,.29vw) var(--ring),var(--depth)}
@@ -73,3 +72,6 @@ body.economy #grid .tile,body.economy .ribbon,body.economy nav div{transition:no
 body.tuning.dashPreview header{visibility:visible}
 body.tuning.dashPreview .brand{visibility:hidden}
 #look.denseStyles{top:1.5vw;padding-block:1vw} body.tuning #look.denseStyles .setting{height:2.46vw;margin:.32vw 0;font-size:1.33vw}
+
+/* Tile gaps already provide spacing, so do not retain the list margins. */
+.glass .panel.menuGrid>.choice,.glass #winSheet .rows.menuGrid>.choice{margin:0}

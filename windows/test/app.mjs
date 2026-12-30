@@ -76,7 +76,8 @@ check('controller cursor sends real WebView motion, click and wheel events',!!aw
 desktop('player');
 await web.evaluate(()=>document.querySelector('#padTarget').remove());
 await bar.click('#menu');await wait(700);desktop('player-menu');
-check('the menu opens',await bar.isVisible('#sheet h2'));await bar.keyboard.press('Escape');
+check('the menu opens',await bar.isVisible('#sheet h2'));
+check('Player menu has a two-column layout',await bar.evaluate(()=>getComputedStyle(document.querySelector('#sheet .list')).gridTemplateColumns.split(' ').length===2));await bar.keyboard.press('Escape');
 await web.click('#popup');check('new windows open in the same page',await until(()=>web.url().endsWith('/third')));
 await bar.click('#back');check('Back works',await until(()=>web.url()===site+'/'));
 await bar.fill('#address',site+'/second');await bar.press('#address','Enter');check('typing an address works',await until(()=>web.url().endsWith('/second')));
@@ -155,6 +156,24 @@ check('it finds the installed apps',!!tiles,tiles?tiles.length+' apps, '+tiles.f
 console.log('      '+(tiles||[]).map(t=>t[1]).join(', '));
 check('Cove Player has a tile',!!tiles?.some(t=>t[0]==='tv.cove.player'));
 await wait(6000);desktop('cove');
+// Shared header must leave space for the new profile icon and both ribbons.
+check('Home clock never overlaps the brand or banners',await home.evaluate(()=>{
+ const body=document.body,clock=document.querySelector('#clock'),brand=document.querySelector('.brand'),ribbons=document.querySelector('#ribbons');
+ const was=body.classList.contains('withboard'),saved=[...clock.childNodes];body.classList.add('withboard');
+ let good=true;
+ for(const time of ['12:59 pm','23:59',''])for(const date of ['','Wed, Dec 29','Wednesday']){
+  clock.textContent=time;if(date){const stamp=document.createElement('div');stamp.className='stamp';stamp.textContent=date;clock.append(stamp)}
+  const a=brand.getBoundingClientRect(),b=clock.getBoundingClientRect(),c=ribbons.getBoundingClientRect();
+  good&&=a.right+1<=b.left&&b.right<=innerWidth*.317-1&&(!c.width||b.right<c.left)
+ }
+ clock.replaceChildren(...saved);body.classList.toggle('withboard',was);return good
+}));
+check('popup choices use directional grid navigation',await home.evaluate(()=>{
+ const before=menu,old=opt;menu=['One','Two','Three','Four','Five'].map(x=>[x,()=>{}]);menu.profile=true;opt=0;dialog();
+ const rows=[...document.querySelectorAll('#overlay .choice')],a=rows[0].getBoundingClientRect(),b=rows[1].getBoundingClientRect(),c=rows[2].getBoundingClientRect();
+ action(22);const right=opt===1;action(20);const down=opt===3;action(20);const last=opt===4;action(21);const edge=opt===4;
+ menu=before;opt=old;dialog();return a.top===b.top&&a.left<b.left&&c.top>a.top&&right&&down&&last&&edge
+}));
 check('existing My List migrates to the Home profile',await home.evaluate(()=>{
  const p=JSON.parse(Cove.profileState()),t=JSON.parse(Cove.library())[0];
  return p.active==='main'&&p.save.profiles.main.titles[t.id].progress[2].episode===3&&t.url.includes('/watch')&&!JSON.stringify(p.save).includes(t.url);
@@ -268,7 +287,15 @@ await bar.keyboard.press('Escape');
 await bar.click('#menu');await bar.click('text=Add this page to Cove');await wait(300);await bar.click('text="Add"');
 const pin=await until(()=>home.frames().find(f=>f.url().endsWith('/pin.html')));check('a page can become a tile',!!pin);
 await wait(900);desktop('cove-pin');
-await pin?.click('text=Save tile');check('the tile is saved',await until(()=>home.evaluate(()=>JSON.parse(Cove.sites()).length===1)));
+await home.evaluate(()=>{inputDevice('pad');Win.pad(false);press(96)});
+check('controller opens icon picker',!!await until(()=>pin.evaluate(()=>!!document.querySelector('.iconGrid'))));
+const icon=await pin.evaluate(()=>document.querySelector('.iconGrid .selected')?.getAttribute('aria-label'));
+await home.evaluate(()=>press(22));
+check('controller moves to another icon',!!await until(()=>pin.evaluate(old=>document.querySelector('.iconGrid .selected')?.getAttribute('aria-label')!==old,icon)));
+await home.evaluate(()=>press(96));
+check('controller chooses the icon',!!await until(()=>pin.evaluate(()=>!document.querySelector('.iconGrid'))));
+await home.evaluate(()=>{press(19);press(96)});
+check('controller can save the tile',await until(()=>home.evaluate(()=>JSON.parse(Cove.sites()).length===1)));
 // Watch, while the player is already open behind Cove or minimized.
 const front=(minimize='')=>execFileSync('powershell',['-NoProfile','-Command',`Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public class F{[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll")]public static extern int GetWindowThreadProcessId(IntPtr h,out int p);[DllImport("user32.dll")]public static extern bool ShowWindow(IntPtr h,int n);}';${minimize&&`[void][F]::ShowWindow((Get-Process ${minimize}).MainWindowHandle,6);Start-Sleep -Milliseconds 500;`}$p=0;[void][F]::GetWindowThreadProcessId([F]::GetForegroundWindow(),[ref]$p);(Get-Process -Id $p).ProcessName`]).toString().trim();
 for(const minimize of ['','CovePlayer']){

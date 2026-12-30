@@ -31,6 +31,8 @@ jobs:
       - name: Verify ad blocker of the Google Play player
         working-directory: android-test/web/src/play/rust
         run: cargo test --release --locked
+      - name: Verify menu navigation
+        run: node android-test/test-menu-layout.mjs
       - name: Verify input, timing and episode controls
         working-directory: android-test
         run: bash test-controls.sh

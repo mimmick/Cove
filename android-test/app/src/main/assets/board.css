@@ -6,9 +6,10 @@
 .webtile .label{font-weight:600}
 #ribbons{position:absolute;top:.68vw;left:31.7vw;width:63.65vw;height:7.26vw;display:flex;gap:.9vw}
 #ribbons:empty,#studio:empty{display:none}
-body.withboard header{width:90.8vw}
+/* Keep the brand and clock in the space before the ribbons, without fixed text positions. */
+body.withboard header{width:90.8vw;display:grid;grid-template-columns:max-content minmax(0,1fr) 63.65vw;column-gap:1vw}
 .withboard #title{display:none}
-.withboard #clock{position:absolute;left:18vw;top:3.27vw;font-size:1.76vw}
+.withboard #clock{justify-self:end;white-space:nowrap;font-size:1.76vw;line-height:1.15}
 .ribbon{flex:1;min-width:0;position:relative;display:flex;flex-direction:column;justify-content:center;overflow:hidden;border-radius:.83vw;padding:.4vw 1.45vw;line-height:1.23;background:radial-gradient(circle at 94% 30%,#48ffe829,transparent 50%),linear-gradient(110deg,#160d36,#283970);box-shadow:inset 0 0 0 .085vw #ffffff26}
 .ribbon.cinema{background:radial-gradient(circle at 90% 90%,#fa68862b,transparent 65%),linear-gradient(114deg,#210e42,#5d196d)}
 .ribbon:after{position:absolute;content:"";width:9vw;height:9vw;right:-3vw;top:-3vw;border-radius:100%;border:1vw solid #ffffff0a;box-shadow:0 0 0 .6vw #ffffff09,0 0 0 1.8vw #ffffff08}

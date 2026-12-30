@@ -59,17 +59,17 @@ function menu(){
  if(open){shut();return}
  const site=cove('site')||{};
  about=cove('ready');
- show('Menu',[list([
+ show(site.host||'Cove Player',[list([
   ['Ad blocker',now.blocker,blocker],
   ['Homepage',about.uses||'Start page',homepage],
   ['Search results',about.lite?'Lite, text only':'Standard, with pictures',()=>{about.lite=cove('lite');again(menu)}],
-  site.host&&['Feed helpers on '+site.host,site.lite?'On. Pauses silent previews.':'Off',()=>{cove('siteLite',!site.lite);cove('reload');again(menu)}],
-  now.url&&['Use this page for My List','Cove opens it when you choose a title',()=>{shut();cove('source')}],
+  site.host&&['Lite feeds on '+site.host,site.lite?'On. Pauses silent previews.':'Off',()=>{cove('siteLite',!site.lite);cove('reload');again(menu)}],
+  now.url&&['Set as My List source','Cove opens it when you choose a title',()=>{shut();cove('source')}],
   ['Add this page to Cove','Puts a tile on the home screen',pin],
   ['Full screen','F11',()=>{shut();cove('full')}],
   ['Clear cached files','Keeps you signed in',()=>{shut();cove('clear')}],
   ['Check for updates','Version '+about.version+(about.store?', Microsoft Store':', experimental'),()=>{shut();cove('update')}],
-  ['Privacy and notices','',()=>{const p=document.createElement('pre');p.textContent=cove('about');p.tabIndex=0;show('Privacy and notices',[row(['Back',()=>again(menu)]),p])}]
+  ['About Cove Player','Privacy and notices',()=>{const p=document.createElement('pre');p.textContent=cove('about');p.tabIndex=0;show('Privacy and notices',[row(['Back',()=>again(menu)]),p])}]
  ].filter(Boolean))])
 }
 function again(f){open=null;f()}

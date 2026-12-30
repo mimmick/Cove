@@ -27,3 +27,9 @@ body.winIdle{cursor:none}
 
 #keys{--k:calc(100vw/1280);backdrop-filter:blur(calc(14*var(--k)))}
 .typing #winSheet{align-items:flex-start;padding-top:2.5vw}
+
+#winSheet .panel.buttonSheet{width:62vw;max-height:82vh}
+#winSheet .rows.menuGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65vw;padding:.15vw;overflow:auto;min-height:0}
+#winSheet .rows.menuGrid>.choice{margin:0;min-height:4.1vw}
+#winSheet .rows.menuGrid>.choice:has(.artPreview){flex-direction:column;align-items:stretch;gap:.5vw}
+#winSheet .rows.menuGrid .artPreview{width:100%;margin:0;object-fit:contain}

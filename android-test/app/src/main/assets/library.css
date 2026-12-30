@@ -156,3 +156,9 @@ body[data-gap="2"] :is(#ribbons,#library .libGrid){gap:.54vw}
 .cloudSync[data-sync="pending"]{color:#ffce65}
 .cloudSync[data-sync="busy"]{color:#70ceff}
 .cloudSync[data-sync="offline"]:not(.lit){opacity:.7}
+
+/* Keep the title information visible beside a grid of action buttons. */
+.libPanel.actionGrid{grid-template-columns:28vw 34.35vw}
+.libControls.gridControls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.62vw;align-content:start}
+.libControls.gridControls .libKicker{grid-column:1/-1;margin-bottom:.7vw}
+.libControls.gridControls .libBtn{display:flex;align-items:center;height:5.2vw;min-width:0;margin:0;padding:.65vw .85vw;font-size:1.37vw;line-height:1.24;white-space:normal;overflow-wrap:anywhere}

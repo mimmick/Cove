@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+const index=readFileSync(new URL('./app/src/main/assets/index.html',import.meta.url),'utf8');
+const src=index.match(/function choiceStep\([\s\S]*?\n}\n/)[0];
+const step=runInNewContext(src+';choiceStep');
+assert.equal(step(0,22,5,2),1);assert.equal(step(1,20,5,2),3);assert.equal(step(3,20,5,2),4);
+assert.equal(step(4,21,5,2),4);assert.equal(step(4,19,5,2),2);assert.equal(step(2,22,5,2),3);
+assert.equal(step(0,19,5),4);assert.equal(step(4,20,5),0);assert.equal(step(2,21,5),2);
+assert.equal(step(0,20,0,2),0);console.log('Popup keyboard/controller grid and list navigation passed');

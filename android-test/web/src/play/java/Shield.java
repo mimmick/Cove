@@ -281,7 +281,7 @@ final class Shield {
             on=!on;saved.edit().putBoolean("on",on).apply();applied(a,on?"Blocking is on":"Blocking is off");
         });
         rows.add("Close");acts.add(()->{});
-        Popup.inputs(new AlertDialog.Builder(a).setTitle("Ad blocker").setItems(rows.toArray(new String[0]),(d,i)->acts.get(i).run()).show());
+        Popup.grid(a,"Ad blocker",rows.toArray(new String[0]),-1,null,(d,i)->acts.get(i).run(),null);
     }
     /** Asked once. The app works without them. */
     void ask(BrowserActivity a,Runnable then){

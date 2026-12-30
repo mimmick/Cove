@@ -105,9 +105,9 @@ final class PlayerUpdater {
     private boolean beta(){return a.getPreferences(0).getBoolean("beta",false);}
     private void channel(){
         String[] rows={"Stable  ·  Finished releases","Beta  ·  Pre-releases too, as soon as they are out"};
-        dialog=Popup.inputs(new AlertDialog.Builder(a).setTitle("Browser releases").setSingleChoiceItems(rows,beta()?1:0,(d,i)->{
+        dialog=Popup.grid(a,"Browser releases",rows,beta()?1:0,"Close",(d,i)->{
             d.dismiss();a.getPreferences(0).edit().putBoolean("beta",i==1).apply();check();
-        }).setNegativeButton("Close",null).show());
+        },null);
     }
     private void prompt(PlayerRelease r){
         long mb=(r.size+1048575L)/1048576L;

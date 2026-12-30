@@ -20,7 +20,9 @@ const Win=(()=>{
    };
    panel.append(i)
   }
-  s.rows=el(panel,'rows');
+  const grid=!s.input&&!s.long&&s.items.length>1;
+  s.cols=grid?2:1;if(grid)panel.classList.add('buttonSheet');
+  s.rows=el(panel,'rows'+(grid?' menuGrid':''));
   s.items.forEach(([label,,src],n)=>{const r=el(s.rows,'choice',label);
    if(src){const img=document.createElement('img');img.src=src;img.alt='';img.className='artPreview';r.prepend(img)}
    r.onmouseenter=()=>{s.at=n;mark()};r.onclick=e=>{e.stopPropagation();s.at=n;pick()}});
@@ -46,10 +48,10 @@ const Win=(()=>{
  function key(k){
   if(k===4||k===97){back();return}
   if([23,66,96].includes(k)){pick();return}
-  if(k!==19&&k!==20)return;
-  if(sheet.scroll&&(k===20?sheet.scroll.scrollTop+sheet.scroll.clientHeight<sheet.scroll.scrollHeight-2:sheet.scroll.scrollTop>0)){sheet.scroll.scrollBy({top:(k===20?1:-1)*innerHeight*.3});return}
+  if(![19,20,21,22].includes(k))return;
+  if(sheet.scroll&&(k===19||k===20)&&(k===20?sheet.scroll.scrollTop+sheet.scroll.clientHeight<sheet.scroll.scrollHeight-2:sheet.scroll.scrollTop>0)){sheet.scroll.scrollBy({top:(k===20?1:-1)*innerHeight*.3});return}
   if(sheet.field&&k===19&&sheet.at===0){if(Date.now()-padAt<200){type();return}sheet.field.focus();sheet.rows.querySelector('.active')?.classList.remove('active');return}
-  const n=sheet.items.length;if(document.activeElement===sheet.field){sheet.field.blur();sheet.at=0}else sheet.at=(sheet.at+(k===19?-1:1)+n)%n;
+  const n=sheet.items.length;if(document.activeElement===sheet.field){sheet.field.blur();sheet.at=0}else sheet.at=choiceStep(sheet.at,k,n,sheet.cols);
   mark()
  }
  const menu=(title,items,o={})=>show({title,items,...o});
@@ -63,7 +65,7 @@ const Win=(()=>{
   if(Keys.on)return Keys.key({66:23,96:23,97:4,99:'back',82:'done'}[k]||k);
   if(sheet)return key(k);
   if(saver)return saverKey(k);
-  if(editor)return editor.contentWindow.key([66,96].includes(k)?23:k===97?4:k);
+  if(editor)return editor.contentWindow.pinKey?.([66,96].includes(k)?23:k===97?4:k,inputKind);
   pressPage(k)
  };
  shortcutInput=k=>{used();if(Keys.on)Keys.key(k===2?'space':k<0?'left':'right');else if(saver)saverKey(k<0?21:22);else if(!sheet&&!editor)shortcutPage(k)};

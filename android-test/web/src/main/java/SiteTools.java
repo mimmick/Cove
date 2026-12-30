@@ -35,8 +35,8 @@ final class SiteTools implements Engine.Listener {
         dialog=Popup.inputs(new AlertDialog.Builder(a).setTitle("Cove Player").setMessage("Open a website first to see its options.")
             .setPositiveButton("Close",null).setNeutralButton("About",(d,i)->about()).show());return;
     }
-    dialog=Popup.inputs(new AlertDialog.Builder(a).setTitle(h).setItems(new String[]{
-        "Lite feeds  ·  "+(lite(h)?"On":"Off"),a.engine.cacheLabel(),"Set as My List source","About Cove Player"},(d,i)->{
+    dialog=Popup.grid(a,h,new String[]{
+        "Lite feeds  ·  "+(lite(h)?"On":"Off"),a.engine.cacheLabel(),"Set as My List source","About Cove Player"},-1,"Close",(d,i)->{
 
         if(i==3){about();return;}
         if(i==2){a.saveSource(link);return;}
@@ -44,7 +44,7 @@ final class SiteTools implements Engine.Listener {
             a.getPreferences(0).edit().putBoolean("lite."+h,!lite(h)).apply();
             a.message("Reload to apply to this site.");
         }else a.engine.clearCache(h);
-    }).show());
+    },null);
  }
  /** The licenses and privacy notes that ship with the app. */
  private void about(){

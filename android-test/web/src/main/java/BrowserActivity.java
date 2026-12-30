@@ -520,12 +520,11 @@ public final class BrowserActivity extends Activity {
         if(named)rows.add(Edition.HOME_NAME);
         rows.add("Local start page");rows.add(own.isEmpty()?"My own homepage…":"My own homepage  ·  "+android.net.Uri.parse(own).getHost());
         int local=named?1:0,now=p.getBoolean("blank",!named)?local:own.isEmpty()?0:local+1;
-        Popup.inputs(new AlertDialog.Builder(this).setTitle("Open on startup")
-            .setSingleChoiceItems(rows.toArray(new String[0]),now,(d,i)->{
+        Popup.grid(this,"Open on startup",rows.toArray(new String[0]),now,"Close",(d,i)->{
                 d.dismiss();
                 if(i>local){ownHome();return;}
                 p.edit().putBoolean("blank",i==local).remove("homepage").apply();
-            }).show());
+            },null);
     }
     private void ownHome(){
         EditText entry=new EditText(this);entry.setSingleLine();

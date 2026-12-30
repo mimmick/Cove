@@ -158,8 +158,7 @@ final class GeckoEngine extends Engine {
     @Override void options(){
         if(busy){a.message("Checking uBlock Origin…");return;}
         if(blocker!=null){
-            Popup.inputs(new AlertDialog.Builder(a).setTitle("uBlock Origin "+blocker.metaData.version)
-              .setItems(new String[]{"Open dashboard","Check for extension updates",blocker.metaData.enabled?"Disable blocking":"Enable blocking","Close"},(d,i)->{
+            Popup.grid(a,"uBlock Origin "+blocker.metaData.version,new String[]{"Open dashboard","Check for extension updates",blocker.metaData.enabled?"Disable blocking":"Enable blocking","Close"},-1,null,(d,i)->{
                   if(i==0){
                       if(blocker.metaData.enabled && blocker.metaData.baseUrl.startsWith("moz-extension:"))a.open(blocker.metaData.baseUrl+"dashboard.html");
                       else a.message("Enable uBlock Origin first.");
@@ -174,7 +173,7 @@ final class GeckoEngine extends Engine {
                       busy=true;a.shield.setText("Updating…");
                       extensions.update(blocker).accept(e->{status(e==null?blocker:e);a.message(e==null?"Already up to date":"uBlock Origin updated");},err->{status(blocker);a.message("Update failed");});
                   }
-              }).show());return;
+              },null);return;
         }
         a.getPreferences(0).edit().putBoolean("asked",true).apply();
         Popup.inputs(new AlertDialog.Builder(a).setTitle("Install uBlock Origin?")

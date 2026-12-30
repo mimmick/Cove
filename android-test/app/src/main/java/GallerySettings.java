@@ -22,12 +22,12 @@ final class GallerySettings {
         return labels;
     }
     private void pick(String title,String[] values,String key,int def){
-        Popup.inputs(new AlertDialog.Builder(a).setTitle(title).setSingleChoiceItems(values,p.getInt(key,def),(d,i)->{
+        Popup.grid(a,title,values,p.getInt(key,def),"Back",(d,i)->{
             d.dismiss();
             if(key.equals("mode")&&i==5){albums();return;}
             if(key.equals("units")&&i>0&&!p.contains("city")){city(i);return;}
             p.edit().putInt(key,i).apply();show();
-        }).setNegativeButton("Back",(d,i)->show()).show());
+        },(d,i)->show());
     }
     private void flip(String key,boolean def){p.edit().putBoolean(key,!p.getBoolean(key,def)).apply();show();}
     void show(){
@@ -39,7 +39,7 @@ final class GallerySettings {
             "Photo credits  ·  "+on("credit",true),"Fit entire image  ·  "+on("fit",false),
             "My photos  ·  "+p.getString("album","All albums"),
             "Show my filenames  ·  "+on("names",false),"Wi-Fi name  ·  "+on("ssid",false),"Controls and sources"};
-        Popup.inputs(new AlertDialog.Builder(a).setTitle("Cove Gallery").setItems(items,(d,i)->{
+        Popup.grid(a,"Cove Gallery",items,-1,"Done",(d,i)->{
             switch(i){
                 case 0:a.startSaver();break;
                 case 1:pick("Photo source",Gallery.SOURCES,"mode",0);break;
@@ -62,7 +62,7 @@ final class GallerySettings {
                     break;
                 default:Popup.inputs(new AlertDialog.Builder(a).setTitle("Cove Gallery").setMessage("Only landscape photos appear. Left / Right, the wheel or a swipe changes the photo. Play / Pause, X, □, a right-click or a long press pauses. OK, Back, a click or a tap returns to Cove.\n\nOnline modes stream classic Chromecast images from Google-hosted links archived by Deirdre Connolly. Offline gallery includes Unsplash, NASA and The Met. Weather data by Open-Meteo (https://open-meteo.com), rounded and converted under CC BY 4.0 https://creativecommons.org/licenses/by/4.0/. My photos stays on your TV.").setPositiveButton("Back",(box,n)->show()).show());
             }
-        }).setNegativeButton("Done",null).show());
+        },null);
     }
     private void tell(String m){Toast.makeText(a,m,Toast.LENGTH_LONG).show();}
     void albums(){
