@@ -1,0 +1,61 @@
+(()=>{
+ const player=!!document.getElementById('address')
+ let active=true
+ deck.listen((name,...a)=>{
+  if(player){
+   if(name==='paint')paint(a[0])
+   if(name==='select')navigateBar(true)
+   if(name==='address')address()
+   if(name==='error')say(a[0])
+   return
+  }
+  if(name==='result')myList.result(...a)
+  if(name==='cloud')CoveProfiles.result(...a)
+  if(name==='pin')Win.pin(...a,0)
+  if(name==='source')Win.source(...a)
+  if(name==='episode'||name==='sourceChange'){
+   const titles=JSON.parse(Cove.library()),t=titles.find(x=>x.id===a[0])
+   if(!t)return
+   if(name==='episode'){t.season=a[1];t.episode=a[2];t.watched=false}
+   else{t.url=a[1];delete t.preferred;delete t.matches;t.sourceChanged=Date.now()}
+   t.updated=Date.now();Cove.saveLibrary(JSON.stringify(titles));CoveProfiles.touch(titles,true);myList.cloudChanged(titles)
+  }
+  if(name==='pause'||name==='resume'){
+   active=name==='resume';sportFocus(active);CoveProfiles.focus(active);myList.visible(active)
+   if(active){Win.used();syncSites();myList.homeState()}
+  }
+ })
+ const held=new Map()
+ function step(){
+  if(!active||document.hidden)return
+  const pad=Array.from(navigator.getGamepads()).find(Boolean)
+  if(!pad){held.clear();return}
+  const now=performance.now()
+  for(const [i,k] of [[0,23],[1,4],[2,82],[3,2],[4,-1],[5,1],[9,82],[10,'shift'],[12,19],[13,20],[14,21],[15,22]]){
+   const down=pad.buttons[i]?.pressed||[pad.axes[1]<-.55,pad.axes[1]>.55,pad.axes[0]<-.55,pad.axes[0]>.55][i-12]
+   if(!down){
+    if(held.delete(i)&&!player&&i===0)releaseOK()
+    continue
+   }
+   if(held.has(i)&&(i<12||held.get(i)>now))continue
+   held.set(i,now+(held.has(i)?120:380))
+   if(Keys.on){Keys.key(({2:'back',3:'space',4:'left',5:'right',9:'done'})[i]||k);continue}
+   if(player){
+    if(i===9||i===3){deck.input('bar');continue}
+    if(open||padBar)key(k)
+    else if(i===12||i===1)deck.input('bar')
+    else if(i===0||i>=13)deck.input('key',({0:'Space',13:'Down',14:'Left',15:'Right'})[i])
+   }else{
+    Win.pad(false);inputDevice('pad')
+    if([3,4,5].includes(i))shortcutInput(k)
+    else if(i!==10)press(k)
+   }
+  }
+ }
+ let poll
+ const begin=()=>{if(!poll)poll=setInterval(step,33)}
+ addEventListener('gamepadconnected',begin)
+ addEventListener('gamepaddisconnected',()=>{if(!Array.from(navigator.getGamepads()).some(Boolean)){clearInterval(poll);poll=null;held.clear()}})
+ if(Array.from(navigator.getGamepads()).some(Boolean))begin()
+})()
+function askWait(){}
