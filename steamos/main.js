@@ -1,0 +1,291 @@
+'use strict'
+const {app,BrowserWindow,WebContentsView,ipcMain,shell,session,safeStorage}=require('electron')
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+const local=f=>path.join(__dirname,f)
+const test=process.argv.includes('--smoke'),solo=process.argv.includes('--player')
+const data=path.join(app.getPath('appData'),'Cove-SteamOS')
+fs.mkdirSync(data,{recursive:true,mode:0o700})
+app.setPath('userData',data)
+const file=path.join(data,'state.json'),cloud='https://cove-sync.the-lineup.workers.dev'
+let db=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{}
+function save(change){
+ const next={...db,...change}
+ fs.writeFileSync(file+'.tmp',JSON.stringify(next),{mode:0o600,flush:true})
+ fs.renameSync(file+'.tmp',file)
+ db=next
+ return true
+}
+function web(s){
+ try{const u=new URL(s);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password}catch{return false}
+}
+function scan(){
+ const root=path.join(os.homedir(),'.local/share/Steam'),seen=new Map()
+ const read=p=>{try{return fs.readFileSync(p,'utf8')}catch{return ''}}
+ const list=p=>{try{return fs.readdirSync(p)}catch{return []}}
+ const libs=[root,...Array.from(read(path.join(root,'steamapps/libraryfolders.vdf')).matchAll(/"path"\s+"([^"]+)"/ig),m=>m[1])]
+ const cache=path.join(root,'appcache/librarycache')
+ for(const lib of new Set(libs)){
+  const dir=path.join(lib,'steamapps')
+  for(const f of list(dir)){
+   const id=f.match(/^appmanifest_(\d+)\.acf$/)?.[1]
+   if(!id||seen.has(id))continue
+   const acf=read(path.join(dir,f)),name=acf.match(/"name"\s+"([^"]+)"/i)?.[1]
+   if(!name||/^(Proton\b|Steam Linux Runtime|Steamworks Common|SteamVR)/i.test(name))continue
+   const sub=path.join(cache,id)
+   const bases=[path.join(cache,id+'_'),sub+'/',...list(sub).map(x=>path.join(sub,x)+'/')]
+   let icon=''
+   outer:for(const file of ['header.jpg','library_header.jpg','header.png','library_hero.jpg']){
+    for(const base of bases){
+     try{const p=base+file,stat=fs.statSync(p)
+      if(stat.isFile()&&stat.size<2500000){icon='art://steam/'+id;images.set(id,p);break outer}
+     }catch{}
+    }
+   }
+   seen.set(id,{id:'steam:'+id,name,game:true,storeGame:true,wide:true,icon})
+  }
+ }
+ return [{id:'tv.cove.player',name:'Cove Player',wide:true,icon:'player.webp'},...seen.values()]
+}
+const images=new Map()
+let win,bar,page,apps,extra=0,hidden=false,start,source,focus,rev=1
+const prefs={sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}
+const trusted={...prefs,preload:local('preload.js')}
+const tell=(wc,...args)=>{if(wc&&!wc.isDestroyed())wc.send('message',...args)}
+const home=(...a)=>tell(win.webContents,...a)
+const cmd=(...a)=>tell(bar?.webContents,...a)
+const homepage=()=>db.homepage||'https://fmhy.net/'
+function protect(w){
+ w.on('will-navigate',e=>e.preventDefault())
+ w.setWindowOpenHandler(()=>({action:'deny'}))
+ w.on('will-attach-webview',e=>e.preventDefault())
+}
+function layout(){
+ if(!bar)return
+ const [width,height]=win.getContentSize(),h=hidden?0:Math.min(height,58+extra)
+ bar.setVisible(!hidden)
+ bar.setBounds({x:0,y:0,width,height:Math.max(1,h)})
+ page.setBounds({x:0,y:h,width,height:Math.max(1,height-h)})
+}
+function paint(){
+ if(!page)return
+ const w=page.webContents,url=w.getURL(),hist=w.navigationHistory
+ cmd('paint',{url:web(url)?url:'',edit:url,title:w.getTitle(),source:!!source,back:hist.canGoBack(),forward:hist.canGoForward(),tracked:!!focus?.season,...focus})
+}
+function closePlayer(){
+ if(!page)return
+ for(const v of [bar,page]){win.contentView.removeChildView(v);v.webContents.close({waitForBeforeUnload:false})}
+ page=bar=null
+ if(solo){win.close();return}
+ win.webContents.focus();home('resume')
+}
+function showBar(){
+ hidden=false;layout();bar.webContents.focus();cmd('select')
+}
+function play(url,id='',track=null){
+ if(!web(url)||page)return
+ source=id;focus=track;start=url;extra=0;hidden=false
+ home('pause')
+ page=new WebContentsView({webPreferences:{...prefs,partition:'persist:player'}})
+ bar=new WebContentsView({webPreferences:trusted})
+ protect(bar.webContents)
+ const w=page.webContents
+ for(const event of ['will-navigate','will-redirect'])w.on(event,(e,u)=>{if(!web(u))e.preventDefault()})
+ w.setWindowOpenHandler(({url,disposition})=>{
+  if(web(url)&&disposition==='foreground-tab')setImmediate(()=>{if(!w.isDestroyed())w.loadURL(url).catch(()=>{})})
+  return {action:'deny'}
+ })
+ for(const event of ['did-navigate','did-navigate-in-page','page-title-updated','did-stop-loading'])w.on(event,paint)
+ w.on('did-fail-load',(_,code,msg,u,main)=>{if(main&&code!==-3)cmd('error','Page could not load. '+msg)})
+ w.on('enter-html-full-screen',()=>{hidden=true;layout()})
+ w.on('leave-html-full-screen',()=>{hidden=false;layout()})
+ for(const wc of [w,bar.webContents])wc.on('before-input-event',(e,k)=>{
+  if(k.type!=='keyDown'||!page)return
+  if(k.key==='F11'){e.preventDefault();hidden=!hidden;layout();w.focus()}
+  else if(k.key==='F6'||k.control&&k.key==='l'){e.preventDefault();showBar();if(k.control)cmd('address')}
+  else if(k.key==='Escape'&&wc===w){if(hidden)showBar();else if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer()}
+  else if(k.alt&&k.key==='ArrowLeft')w.navigationHistory.goBack()
+ })
+ win.contentView.addChildView(page);win.contentView.addChildView(bar);layout()
+ bar.webContents.loadFile(local('bar.html')).then(paint)
+ w.loadURL(url).catch(()=>{});w.focus()
+}
+async function get(url,limit){
+ const r=await fetch(url,{signal:AbortSignal.timeout(14000)})
+ if(!r.ok)throw Error()
+ let size=0,parts=[]
+ for await(const part of r.body){size+=part.length;if(size>limit)throw Error();parts.push(part)}
+ return Buffer.concat(parts)
+}
+async function catalog(op,[ticket,kind,id,q]){
+ let value=''
+ try{
+  const valid=s=>/^tt\d{5,12}$/.test(s)
+  if(op==='listImage'&&valid(kind)){
+   const pic=await get('https://images.metahub.space/'+(id?'background/medium/':'poster/small/')+kind+'/img',2500000)
+   value=pic.toString('base64')
+  }else if(op==='listFetch'&&['movie','series'].includes(kind)&&(!id||valid(id))){
+   const route=id?'meta/'+kind+'/'+id:'catalog/'+kind+'/top/search='+encodeURIComponent(q.slice(0,100))
+   const r=JSON.parse(await get('https://v3-cinemeta.strem.io/'+route+'.json',3500000))
+   const basic=m=>({id:m.imdb_id||m.id,name:m.name,type:kind,year:String(m.releaseInfo||'')})
+   if(!id)value=JSON.stringify(r.metas.map(basic).filter(t=>valid(t.id)&&t.name).slice(0,25))
+   else{
+    const m=r.meta,t={...basic(m),id,description:m.description||'',runtime:m.runtime||'',seasons:{},episodeNames:{},minutes:{},status:m.status||''}
+    for(const v of m.videos||[]){
+     const s=+v.season,n=+v.episode
+     if(!(s>0&&n>0&&s<1000&&n<10000))continue
+     t.seasons[s]=Math.max(n,t.seasons[s]||0);t.episodeNames[s+'x'+n]=v.title||''
+    }
+    value=JSON.stringify(t)
+   }
+  }
+ }catch{}
+ home('result',ticket,value)
+}
+let busy=false
+async function sync([op,host,body,slot,nonce]){
+ busy=true
+ try{
+  if(!safeStorage.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend()==='basic_text')throw Error('Unlock your desktop keyring to connect Drive.')
+  const headers={'Content-Type':'application/json'}
+  if(op==='sync'){
+   if(!db.tokens?.[slot])throw Error('Reconnect Google Drive.')
+   headers.Authorization='Bearer '+safeStorage.decryptString(Buffer.from(db.tokens[slot],'base64'))
+  }
+  const res=await fetch(cloud+'/'+op,{method:'POST',body,headers,redirect:'error',signal:AbortSignal.timeout(30000)})
+  let r=await res.json()
+  if(!res.ok||r.error)throw Error(r.error||'Sync failed')
+  if(op==='claim'){
+   const {owner}=JSON.parse(body)
+   if(!/^[\w-]{43}$/.test(r.owner)||owner&&owner!==r.owner||!r.ticket?.includes('.'))throw Error('Check the selected account.')
+   save({tokens:{...db.tokens,[slot]:safeStorage.encryptString(r.ticket).toString('base64')}})
+   r={owner:r.owner,host}
+  }
+  home('cloud',op,r,nonce)
+ }catch(e){home('cloud',op,{error:e.message},nonce)}
+ finally{busy=false}
+}
+
+function handle(player,op,args){
+ const [a,b,c,d]=args
+ const releases='https://github.com/mimmick/Cove/releases'
+ if(op==='ready')return {version:'0.1.0',uses:homepage(),homepage:homepage(),store:false}
+ if(op==='about')return fs.readFileSync(local('NOTICE.txt'),'utf8')+'\nSteamOS preview. Steam games are indexed locally. Drive sync is optional. Web pages use Chromium without the Windows filtering engine.'
+ if(op==='check'||op==='update')return void shell.openExternal(releases)
+ if(player){
+  const w=page.webContents,u=w.getURL()
+  switch(op){
+   case 'exit':return closePlayer()
+   case 'panel':case 'keys':extra=Math.max(0,Math.ceil(a));layout();return
+   case 'leaveBar':case 'leave':w.focus();return
+   case 'home':return void w.loadURL(start).catch(()=>{})
+   case 'reload':w.reload();return
+   case 'back':if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer();return
+   case 'forward':w.navigationHistory.goForward();return
+   case 'homepage':if(a&&!web(a))return false;return save({homepage:a})
+   case 'go':{
+    const v=a.trim(),url=web(v)?v:/^[\w.-]+\.\w+(\/.*)?$/.test(v)?'https://'+v:'https://duckduckgo.com/?q='+encodeURIComponent(v)
+    w.loadURL(url).catch(()=>{});w.focus();return
+   }
+   case 'site':return {host:web(u)?new URL(u).host:''}
+   case 'full':hidden=true;layout();w.focus();return
+   case 'clear':return void w.session.clearCache()
+   case 'pin':case 'source':
+    if(web(u)){closePlayer();if(!solo)home(op,u,op==='pin'?a.trim()||new URL(u).host:source)}
+    return
+   case 'episode':if(focus?.id){focus.season=a;focus.episode=b;home('episode',focus.id,a,b);paint()}return
+  }
+  return
+ }
+ const sites=db.sites||[]
+ switch(op){
+  case 'read':return db.prefs||'{}'
+  case 'save':return save({prefs:a})
+  case 'board':return db.board||'{}'
+  case 'saveBoard':return save({board:a})
+  case 'apps':return JSON.stringify(apps)
+  case 'appsRevision':return 1
+  case 'files':case 'detectedShows':return '[]'
+  case 'sites':return JSON.stringify(sites)
+  case 'site':return save({sites:b===-1?sites.filter(t=>t.id!==a):sites.map(t=>t.id===a?{...t,design:b}:t)})
+  case 'savePin':if(web(a)){save({sites:[...sites,{url:a,name:b,design:c,site:true,id:'site:'+crypto.randomUUID()}]});home('resume')}return
+  case 'launch':
+   if(a==='tv.cove.player')play(homepage())
+   else if(/^steam:\d+$/.test(a)&&apps.some(t=>t.id===a))shell.openExternal('steam://rungameid/'+a.slice(6))
+   else play(sites.find(t=>t.id===a)?.url)
+   return
+  case 'profileState':return db.profiles||''
+  case 'profileApply':if(!JSON.parse(a).active||!Array.isArray(JSON.parse(b)))return false;rev++;return save({profiles:a,titles:b})
+  case 'profileReload':setImmediate(()=>win.reload());return
+  case 'profileSignIn':shell.openExternal(cloud);return true
+  case 'profileForget':if(busy)return false;return save({tokens:{...db.tokens,[a]:undefined}})
+  case 'profileCloud':
+   if(busy||!['claim','sync'].includes(a)||b!=='the-lineup'||!/^(main|[a-f0-9]{32})$/.test(d)||c.length>16000000)return false
+   sync(args);return true
+  case 'library':return db.titles||'[]'
+  case 'saveLibrary':return save({titles:a})
+  case 'sourceRevision':return rev
+  case 'listURL':return web(a)
+  case 'openTitle':play(a,'',JSON.parse(c||'null'));return
+  case 'browseSource':play(sites.find(t=>t.id===c)?.url||homepage(),a);return
+  case 'setSource':if(web(b)){rev++;home('sourceChange',a,b);return true}return false
+  case 'listFetch':case 'listImage':case 'cachedCover':catalog(op,args);return
+  case 'isFull':return win.isFullScreen()
+  case 'full':win.setFullScreen(!win.isFullScreen());return
+  case 'exit':setImmediate(()=>win.close());return
+  case 'loaded':home('resume');return
+ }
+}
+ipcMain.on('ask',(e,op,args)=>{
+ const top=e.sender===win.webContents,player=e.sender===bar?.webContents
+ let result=null
+ try{if((top||player)&&e.senderFrame===e.sender.mainFrame)result=handle(player,op,args)}
+ catch(err){console.error(op,err.message);result=false}
+ e.returnValue=result??null
+})
+ipcMain.on('input',(e,op,k)=>{
+ if(!page||e.sender!==bar.webContents)return
+ if(op==='bar')showBar()
+ if(op==='key'&&['Left','Right','Up','Down','Space','Escape','Enter'].includes(k)){
+  if(k==='Escape'&&hidden)return showBar()
+  for(const type of ['keyDown','keyUp'])page.webContents.sendInputEvent({type,keyCode:k})
+ }
+})
+async function smoke(){
+ const assert=require('node:assert/strict')
+ const run=code=>win.webContents.executeJavaScript(code)
+ assert.equal(await run('Cove.appsRevision()'),1)
+ assert.equal(await run("apps.some(a=>a.id==='tv.cove.player')"),true)
+ await run("press(22);press(21);CoveProfiles.open();press(4);Cove.save(JSON.stringify({test:true}))")
+ assert.equal(JSON.parse(db.prefs).test,true)
+ const srv=require('node:http').createServer((req,res)=>res.end('<title>Test</title>Local player page'))
+ await new Promise(r=>srv.listen(0,'127.0.0.1',r))
+ play('http://127.0.0.1:'+srv.address().port)
+ await new Promise(r=>setTimeout(r,1500))
+ assert.equal(page.webContents.getTitle(),'Test')
+ assert.equal(await page.webContents.executeJavaScript('typeof window.deck+typeof require'),'undefinedundefined')
+ assert.equal(await bar.webContents.executeJavaScript("menu();let ok=!!open;shut();ok"),true)
+ closePlayer();srv.close()
+ assert.equal(await run('JSON.parse(Cove.read()).test'),true)
+ console.log('PASS: launcher, navigation, save, isolated player, controls, return')
+ app.exit(0)
+}
+if(!app.requestSingleInstanceLock())app.quit()
+else app.whenReady().then(async()=>{
+ session.defaultSession.protocol.handle('art',req=>{
+  const p=images.get(new URL(req.url).pathname.slice(1))
+  return p?require('electron').net.fetch(require('node:url').pathToFileURL(p).href):new Response('',{status:404})
+ })
+ session.fromPartition('persist:player').setPermissionRequestHandler((wc,permission,cb)=>cb(permission==='fullscreen'))
+ apps=scan()
+ win=new BrowserWindow({width:1280,height:800,backgroundColor:'#101e32',autoHideMenuBar:true,fullscreen:!test,webPreferences:trusted})
+ protect(win.webContents)
+ win.on('resize',layout)
+ win.on('closed',()=>app.quit())
+ win.on('focus',()=>{if(!page)home('resume')})
+ win.on('blur',()=>home('pause'))
+ app.on('second-instance',(_,args)=>{win.show();win.focus();if(args.includes('--player')&&!page)play(homepage())})
+ await win.loadFile(local('index.html'))
+ if(test)await smoke()
+ else if(solo)play(homepage())
+}).catch(e=>{console.error(e);app.exit(1)})
+if(test)app.on('web-contents-created',(_,wc)=>wc.on('console-message',(_,d)=>{if(d.level==='error'){console.error(d.message,d.lineNumber);app.exit(2)}}))
