@@ -2,8 +2,9 @@
 const {app,BrowserWindow,WebContentsView,ipcMain,shell,session,safeStorage}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const local=f=>path.join(__dirname,f)
-const test=process.argv.includes('--smoke'),solo=process.argv.includes('--player')
-const data=path.join(app.getPath('appData'),'Cove-SteamOS')
+const test=process.argv.includes('--smoke')
+let solo=process.argv.includes('--player')
+const data=test?fs.mkdtempSync(path.join(os.tmpdir(),'cove-test-')):path.join(app.getPath('appData'),'Cove-SteamOS')
 fs.mkdirSync(data,{recursive:true,mode:0o700})
 app.setPath('userData',data)
 const file=path.join(data,'state.json'),cloud='https://cove-sync.the-lineup.workers.dev'
@@ -18,8 +19,8 @@ function save(change){
 function web(s){
  try{const u=new URL(s);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password}catch{return false}
 }
-function scan(){
- const root=path.join(os.homedir(),'.local/share/Steam'),seen=new Map()
+function scan(root=path.join(os.homedir(),'.local/share/Steam')){
+ const seen=new Map()
  const read=p=>{try{return fs.readFileSync(p,'utf8')}catch{return ''}}
  const list=p=>{try{return fs.readdirSync(p)}catch{return []}}
  const libs=[root,...Array.from(read(path.join(root,'steamapps/libraryfolders.vdf')).matchAll(/"path"\s+"([^"]+)"/ig),m=>m[1])]
@@ -41,7 +42,7 @@ function scan(){
      }catch{}
     }
    }
-   seen.set(id,{id:'steam:'+id,name,game:true,storeGame:true,wide:true,icon})
+   seen.set(id,{id:'steam:'+id,name,game:true,storeGame:true,wide:!!icon,icon})
   }
  }
  return [{id:'tv.cove.player',name:'Cove Player',wide:true,icon:'player.webp'},...seen.values()]
@@ -96,11 +97,13 @@ function play(url,id='',track=null){
  })
  for(const event of ['did-navigate','did-navigate-in-page','page-title-updated','did-stop-loading'])w.on(event,paint)
  w.on('did-fail-load',(_,code,msg,u,main)=>{if(main&&code!==-3)cmd('error','Page could not load. '+msg)})
+ 
  w.on('enter-html-full-screen',()=>{hidden=true;layout()})
  w.on('leave-html-full-screen',()=>{hidden=false;layout()})
  for(const wc of [w,bar.webContents])wc.on('before-input-event',(e,k)=>{
   if(k.type!=='keyDown'||!page)return
   if(k.key==='F11'){e.preventDefault();hidden=!hidden;layout();w.focus()}
+  else if(wc===w&&k.control&&k.key.toLowerCase()==='w'){e.preventDefault();closePlayer()}
   else if(k.key==='F6'||k.control&&k.key==='l'){e.preventDefault();showBar();if(k.control)cmd('address')}
   else if(k.key==='Escape'&&wc===w){if(hidden)showBar();else if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer()}
   else if(k.alt&&k.key==='ArrowLeft')w.navigationHistory.goBack()
@@ -190,7 +193,7 @@ function handle(player,op,args){
    case 'full':hidden=true;layout();w.focus();return
    case 'clear':return void w.session.clearCache()
    case 'pin':case 'source':
-    if(web(u)){closePlayer();if(!solo)home(op,u,op==='pin'?a.trim()||new URL(u).host:source)}
+    if(web(u)){solo=false;closePlayer();home(op,u,op==='pin'?a.trim()||new URL(u).host:source)}
     return
    case 'episode':if(focus?.id){focus.season=a;focus.episode=b;home('episode',focus.id,a,b);paint()}return
   }
@@ -252,8 +255,19 @@ ipcMain.on('input',(e,op,k)=>{
 })
 async function smoke(){
  const assert=require('node:assert/strict')
+ const fixture=path.join(data,'Steam'),lib=path.join(fixture,'steamapps')
+ fs.mkdirSync(lib,{recursive:true})
+ fs.writeFileSync(path.join(lib,'appmanifest_120.acf'),'"name" "Demo Game"')
+ fs.writeFileSync(path.join(lib,'appmanifest_121.acf'),'"name" "Proton 10"')
+ const installed=scan(fixture)
+ assert.equal(installed.length,2)
+ assert.equal(installed[1].id,'steam:120')
+ assert.equal(installed[1].wide,false)
+ assert.equal(web('file:///etc/passwd'),false)
  const run=code=>win.webContents.executeJavaScript(code)
  assert.equal(await run('Cove.appsRevision()'),1)
+ assert.equal(await run("settingsItems().some(i=>i.id==='@quit')"),true)
+ assert.equal(await run("document.querySelectorAll('#grid .tile').length>0"),true)
  assert.equal(await run("apps.some(a=>a.id==='tv.cove.player')"),true)
  await run("press(22);press(21);CoveProfiles.open();press(4);Cove.save(JSON.stringify({test:true}))")
  assert.equal(JSON.parse(db.prefs).test,true)
