@@ -21,8 +21,9 @@ jobs:
           node-version: 24
       - name: Package Linux Chromium and shared interfaces
         run: |
-          npm install --no-save --no-audit --no-fund electron@latest
+          npm install --no-save --no-audit --no-fund electron@45.8.3
           node -p "require('electron/package.json').version"
+          node -p "require('electron')"
           cp -a node_modules/electron/dist .
           rm -f dist/resources/default_app.asar
           python3 prepare.py
