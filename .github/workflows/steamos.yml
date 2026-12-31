@@ -1,0 +1,43 @@
+name: SteamOS preview
+on:
+  push:
+    branches: [steamos]
+    paths: ['steamos/**', '.github/workflows/steamos.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: steamos
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Package Linux Chromium and shared interfaces
+        run: |
+          npm install --no-save --no-audit --no-fund electron@latest
+          node -p "require('electron/package.json').version"
+          cp -a node_modules/electron/dist .
+          rm -f dist/resources/default_app.asar
+          python3 prepare.py
+          cp run.sh install.sh dist/
+          chmod +x dist/*.sh
+          for f in dist/resources/app/*.js; do node --check "$f"; done
+      - name: Check launcher and Player on a virtual Deck display
+        run: |
+          XDG_CONFIG_HOME="$(mktemp -d)" timeout 45 xvfb-run -a -s '-screen 0 1280x800x24' dist/run.sh --smoke --no-sandbox --disable-gpu
+      - name: Archive
+        run: |
+          mv dist Cove-SteamOS
+          tar czf Cove-SteamOS-x64.tar.gz Cove-SteamOS
+          sha256sum Cove-SteamOS-x64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cove-SteamOS-x64
+          path: steamos/Cove-SteamOS-x64.tar.gz
