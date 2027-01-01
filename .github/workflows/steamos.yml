@@ -35,10 +35,20 @@ jobs:
           XDG_CONFIG_HOME="$(mktemp -d)" timeout 45 xvfb-run -a -s '-screen 0 1280x800x24' dist/run.sh --smoke --no-sandbox --disable-gpu
       - name: Archive
         run: |
-          mv dist Cove-SteamOS
-          tar czf Cove-SteamOS-x64.tar.gz Cove-SteamOS
-          sha256sum Cove-SteamOS-x64.tar.gz
+          mkdir Cove-Setup
+          mv dist Cove-Setup/data
+          install -m755 Install.desktop "Cove-Setup/Install Cove and Cove Player.desktop"
+          export HOME="$(mktemp -d)/Test User"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          bash Cove-Setup/data/install.sh
+          bash Cove-Setup/data/install.sh
+          test -x "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
+          grep -q -- --player "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
+          XDG_CONFIG_HOME="$(mktemp -d)" timeout 45 xvfb-run -a -s '-screen 0 1280x800x24' "$HOME/.local/opt/Cove-SteamOS/Cove" --smoke --no-sandbox --disable-gpu
+          tar czf Cove-SteamOS-0.1.0-Setup.tar.gz Cove-Setup
+          sha256sum Cove-SteamOS-0.1.0-Setup.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: Cove-SteamOS-x64
-          path: steamos/Cove-SteamOS-x64.tar.gz
+          path: steamos/Cove-SteamOS-0.1.0-Setup.tar.gz
+

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Cove and Cove Player
+Comment=Install or update Cove and Cove Player for this user
+Icon=applications-games
+Exec=bash -c "exec bash \\"\\$(dirname -- \\"\\$0\\")/data/install.sh\\" --gui" %k
+Terminal=false
+Categories=Game;
