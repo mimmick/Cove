@@ -1,0 +1,23 @@
+name: Review original Windows packages
+on:
+  push:
+    branches: [review-win014]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 52767443301
+          name: Cove-Windows
+          path: windows/target/packages
+      - run: ./test/defender.ps1
+        working-directory: windows
+        shell: pwsh
