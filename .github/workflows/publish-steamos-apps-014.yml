@@ -1,0 +1,43 @@
+name: Publish tested SteamOS apps 0.1.4
+on:
+  push:
+    branches: [publish-steamos-apps-0.1.4]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53199009902
+          name: Cove-SteamOS-x64
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: mimmick/Cove
+          SOURCE: e1802fb1be4e3ce718fc97cc34e18981f6c18f60
+        run: |
+          set -euo pipefail
+          tag=steamos-apps-v0.1.4
+          file=Cove-SteamOS-0.1.4-Setup.tar.gz
+          hash=2cf702d650e98b4f31179cc968bfb73f6766050d80623cbb44fc678aa389b687
+          gh api repos/mimmick/Cove/actions/runs/53199009902 | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success"'
+          echo "$hash  $file" | sha256sum -c
+          if gh release view "$tag" >/dev/null 2>&1 || gh api "repos/mimmick/Cove/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+          cat > notes.md <<'EOF'
+          Cove and Cove Player for SteamOS x64
+
+          - App grids adapt to the display across all five layouts. Game artwork keeps its proportions with blurred edges outside Economy mode.
+          - Cove adds installed Boostline and Driftline games to the current Steam library with portrait and landscape covers, hero, logo and icon. Existing custom artwork is preserved. Python 3 and an existing Steam account on the device are required. If Steam is running, fully exit it to complete setup. On systems without a user service manager, reopen Cove with Steam closed.
+          - To remember Drive without the desktop keyring, open Settings → Profiles → Connect or Reconnect Google Drive. Choose Remember with Cove passphrase and enter the pairing code. Choose a separate passphrase of at least 12 characters, never your Google password. After restarting Cove use Profiles → Unlock Google Drive. If forgotten, reconnect. Session-only sign-in is still available.
+
+          [Build and tests](https://github.com/mimmick/Cove/actions/runs/53199009902) used a virtual display, a test Steam library and a local test credential. Physical Steam Deck and live Google sign-in remain unverified.
+          EOF
+          echo "SHA-256 $hash" >> notes.md
+          gh release create "$tag" "$file" --target "$SOURCE" --title "Cove and Cove Player for SteamOS 0.1.4" --notes-file notes.md --prerelease --latest=false
+          gh api "repos/mimmick/Cove/releases/tags/$tag" | jq -e --arg hash "sha256:$hash" --arg file "$file" '.html_url, (.draft==false and .prerelease==true and .assets[0].name==$file and .assets[0].digest==$hash)'
+          curl -fsSL --retry 5 --retry-all-errors "https://github.com/mimmick/Cove/releases/download/$tag/$file" -o public.tar.gz
+          echo "$hash  public.tar.gz" | sha256sum -c
