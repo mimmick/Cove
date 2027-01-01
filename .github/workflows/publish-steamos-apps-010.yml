@@ -1,0 +1,47 @@
+name: Publish Cove and Cove Player 0.1.0 preview
+on:
+  push:
+    branches: [publish-steamos-apps-0.1.0]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_REPO: mimmick/Cove
+      GH_TOKEN: ${{ github.token }}
+      TAG: steamos-apps-v0.1.0
+      FILE: Cove-SteamOS-0.1.0-Setup.tar.gz
+      SHA: ab432463b58e342d16d964e4911913799508a9be374562dd0733df8e32bc8703
+    steps:
+      - name: Verify the tested build and publish as pre-release
+        run: |
+          set -euo pipefail
+          gh run download 53165108010 -n Cove-SteamOS-x64
+          echo "$SHA  $FILE" | sha256sum -c
+          cat > notes.md <<'EOF'
+          **Cove and Cove Player** share a Linux x86-64 installer and bundled Chromium runtime. Each app has its own shortcut. No Proton or Microsoft WebView2 required.
+
+          ### Install in Desktop Mode
+          1. Download **Cove-SteamOS-0.1.0-Setup.tar.gz** and extract the entire archive. Close any previous Cove windows.
+          2. Open **Cove-Setup → Install Cove and Cove Player.desktop** and select **Install**. If needed, allow execution in file properties or run `bash data/install.sh` inside Cove-Setup.
+          3. In Steam choose **Add a Game → Add a Non-Steam Game**, select both apps and leave forced compatibility off. If needed browse to `~/.local/opt/Cove-SteamOS/` and select **Cove** and **CovePlayer**.
+
+          This preview includes local Steam library discovery and optional Drive sync. The Windows content filtering engine is unavailable. Games are available [separately](https://github.com/mimmick/Cove/releases/tag/steamos-games-v0.3.5).
+
+          Tested on a virtual 1280 × 800 Linux display before and after installation. Physical Steam Deck testing and live Drive sync verification are pending.
+          EOF
+          echo >> notes.md
+          echo "SHA-256: $SHA" >> notes.md
+          gh release create "$TAG" "$FILE" --target 683f81b3698344046fe0d337edc9b14ee9589464 --prerelease --latest=false --title "Cove & Cove Player 0.1.0 for SteamOS and Linux (Preview)" --notes-file notes.md
+      - name: Verify public release and download
+        run: |
+          set -euo pipefail
+          url="https://github.com/mimmick/Cove/releases/download/$TAG/$FILE"
+          gh api "repos/mimmick/Cove/releases/tags/$TAG" > release.json
+          jq -e --arg url "$url" '.prerelease and (.draft|not) and any(.assets[]; .browser_download_url == $url and .state == "uploaded")' release.json
+          jq -r '.html_url, .assets[].browser_download_url' release.json
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o public.tar.gz
+          echo "$SHA  public.tar.gz" | sha256sum -c
