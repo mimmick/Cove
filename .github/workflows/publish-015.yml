@@ -1,0 +1,56 @@
+name: Publish tested Windows 0.1.15
+on:
+  push:
+    branches: [publish-windows-015]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: mimmick/Cove
+      SOURCE: 822dba348f4bcc72e7acc9500ab12f306cbf5a35
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53191290004
+          name: Cove-Windows
+      - run: |
+          set -euo pipefail
+          gh api repos/mimmick/Cove/actions/runs/53191290004 | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success"'
+          echo '133311c26e2900ec3d769c43d83122b8b00a51d766672f5aabbcd7a103eccddc  Cove-Windows-0.1.15-x64-setup.exe
+          717b4c614d691a369c870149f0155c2d88b7374c202efeb4bd19d0a07e84e1e6  CovePlayer-Windows-0.1.15-x64-setup.exe' | sha256sum -c
+          for app in home player; do
+            tag="windows-$app-v0.1.15"
+            if gh release view "$tag" >/dev/null 2>&1; then exit 1; fi
+            if gh api "repos/mimmick/Cove/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+          done
+          for app in home player; do
+            title=Cove
+            if [ "$app" = player ]; then title="Cove Player"; fi
+            file="${title// /}-Windows-0.1.15-x64-setup.exe"
+            tag="windows-$app-v0.1.15"
+            hash=$(sha256sum "$file" | cut -d' ' -f1)
+            cat > notes.md <<EOF
+          $title for Windows x64
+
+          - The updater rejects withdrawn 0.1.14 packages and verifies the downloaded installer again before launching it.
+          - Windows installation, update, removal and app tests passed. Microsoft Defender reported no detections on the test runner.
+
+          **Security notice** — These installers are unsigned. Version 0.1.14 was withdrawn after a Defender alert for Cove and vendor detections for the Player installer. The cause remains unresolved. Keep antivirus protection enabled. If you receive a warning, stop installation and report the detection and file hash.
+
+          [Build and test results](https://github.com/mimmick/Cove/actions/runs/53191290004)
+
+          SHA-256 for $file
+
+              $hash
+          EOF
+            gh release create "$tag" "$file" --target "$SOURCE" --title "$title for Windows 0.1.15" --notes-file notes.md --latest=false
+            curl -fsSL --retry 4 --retry-all-errors "https://github.com/mimmick/Cove/releases/download/$tag/$file" -o verify.exe
+            echo "$hash  verify.exe" | sha256sum -c
+            gh api "repos/mimmick/Cove/releases/tags/$tag" | jq -e --arg hash "sha256:$hash" '.html_url, (.draft==false and .prerelease==false and .assets[0].digest==$hash)'
+          done
