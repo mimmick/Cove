@@ -1,0 +1,17 @@
+#grid.home .tile.banner{isolation:isolate;background:#10162b}
+#grid.home .tile.banner::before{content:"";position:absolute;inset:-9%;background:var(--edge) center/cover;filter:blur(.68vw) brightness(.82);pointer-events:none}
+#grid.home .tile.banner img.wide{width:100%;height:var(--fit,83%);object-fit:fill;mask-image:linear-gradient(transparent,#000 9%,#000 91%,transparent)}
+@media(min-aspect-ratio:3/2) and (max-aspect-ratio:5/3){
+ nav{top:12.6vw}
+ nav div{font-size:2.24vw;line-height:3.02vw;padding-block:.56vw}
+ main{top:10.1vw}
+ #grid.size4x3 .tile{height:12.65vw}
+ #grid.size5x4 .tile,#grid.size4x4 .tile{height:9.28vw}
+ #grid.size5x5 .tile{height:7.25vw}
+ #grid.size3x3 .tile{height:12.6vw}
+ .panel,#winSheet .panel{max-height:89vh}
+ .panel .choice,#winSheet .rows button{line-height:1.21;overflow-wrap:anywhere}
+ #grid.settingsGrid .tile{overflow-wrap:anywhere}
+ #grid.settingsGrid .label{font-size:clamp(15px,1.34vw,24px)}
+ #selection,#count{font-size:1.63vw}
+}

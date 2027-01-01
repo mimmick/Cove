@@ -48,6 +48,30 @@ function scan(root=path.join(os.homedir(),'.local/share/Steam')){
  return [{id:'tv.cove.player',name:'Cove Player',wide:true,icon:'player.webp'},...seen.values()]
 }
 const images=new Map()
+let appsRev=1,overlay=false,shield,nightTimer
+const lineup=require('./lineup')(test?data:os.homedir(),(...a)=>home(...a),()=>win,()=>rescan(true))
+function rescan(force=false){
+ const rows=lineup.tiles()
+ if(!force&&rows.every(g=>apps.some(t=>t.id===g.id&&t.get===g.get)))return
+ for(const g of rows)images.set(g.name,path.join(lineup.dir,g.name+'.png'))
+ apps=apps.filter(t=>!rows.some(g=>g.id===t.id)).concat(rows)
+ if(force){appsRev++;home('appsChanged')}
+ else if(win){appsRev++;home('appsChanged')}
+}
+function night(){
+ clearTimeout(nightTimer)
+ if(!page)return
+ const {mode,start,end,strength}=nightState(),d=new Date(),m=d.getHours()*60+d.getMinutes()
+ const on=mode===1||mode===2&&(start>end?m>=start||m<end:m>=start&&m<end)
+ const amount=on?Math.min(1,Math.max(0,Number(strength)/100)):0
+ const w=page.webContents
+ if(w.tint)w.removeInsertedCSS(w.tint).catch(()=>{})
+ w.tint=null
+ if(amount)w.insertCSS('html{filter:sepia('+amount*.72+') saturate(1.2)!important}').then(k=>w.tint=k).catch(()=>{})
+ if(mode===2)nightTimer=setTimeout(night,60000-d.getSeconds()*1000)
+}
+function nightState(){return db.night||{mode:0,start:1260,end:420,strength:40}}
+
 let win,bar,page,apps,extra=0,hidden=false,start,source,focus,rev=1
 const prefs={sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true}
 const trusted={...prefs,preload:local('preload.js')}
@@ -62,20 +86,24 @@ function protect(w){
 }
 function layout(){
  if(!bar)return
- const [width,height]=win.getContentSize(),h=hidden?0:Math.min(height,58+extra)
- bar.setVisible(!hidden)
- bar.setBounds({x:0,y:0,width,height:Math.max(1,h)})
- page.setBounds({x:0,y:h,width,height:Math.max(1,height-h)})
+ const [width,height]=win.getContentSize(),h=Math.min(height,58+extra)
+ bar.setBounds(hidden?{x:Math.floor((width-74)/2),y:0,width:74,height:27}:{x:0,y:0,width,height:h})
+ const y=overlay?0:h
+ page.setBounds({x:0,y,width,height:Math.max(1,height-y)})
+ cmd('overlay',overlay,!hidden)
+}
+function full(on){
+ overlay=hidden=on;extra=0;layout();page.webContents.focus()
 }
 function paint(){
  if(!page)return
  const w=page.webContents,url=w.getURL(),hist=w.navigationHistory
- cmd('paint',{url:web(url)?url:'',edit:url,title:w.getTitle(),source:!!source,back:hist.canGoBack(),forward:hist.canGoForward(),tracked:!!focus?.season,...focus})
+ cmd('paint',{blocker:!shield.state().on?'Off':shield.state().open?'Allowed':'On',url:web(url)?url:'',edit:url,title:w.getTitle(),source:!!source,back:hist.canGoBack(),forward:hist.canGoForward(),tracked:!!focus?.season,...focus})
 }
 function closePlayer(){
  if(!page)return
  for(const v of [bar,page]){win.contentView.removeChildView(v);v.webContents.close({waitForBeforeUnload:false})}
- page=bar=null
+ clearTimeout(nightTimer);page=bar=null
  if(solo){win.close();return}
  win.webContents.focus();home('resume')
 }
@@ -84,7 +112,7 @@ function showBar(){
 }
 function play(url,id='',track=null){
  if(!web(url)||page)return
- source=id;focus=track;start=url;extra=0;hidden=false
+ source=id;focus=track;start=url;extra=0;hidden=overlay=false
  home('pause')
  page=new WebContentsView({webPreferences:{...prefs,partition:'persist:player'}})
  bar=new WebContentsView({webPreferences:trusted})
@@ -98,14 +126,16 @@ function play(url,id='',track=null){
  for(const event of ['did-navigate','did-navigate-in-page','page-title-updated','did-stop-loading'])w.on(event,paint)
  w.on('did-fail-load',(_,code,msg,u,main)=>{if(main&&code!==-3)cmd('error','Page could not load. '+msg)})
  
- w.on('enter-html-full-screen',()=>{hidden=true;layout()})
- w.on('leave-html-full-screen',()=>{hidden=false;layout()})
+ w.on('did-finish-load',night)
+ if(!test)shield.update()
+ w.on('enter-html-full-screen',()=>full(true))
+ w.on('leave-html-full-screen',()=>full(false))
  for(const wc of [w,bar.webContents])wc.on('before-input-event',(e,k)=>{
   if(k.type!=='keyDown'||!page)return
-  if(k.key==='F11'){e.preventDefault();hidden=!hidden;layout();w.focus()}
+  if(k.key==='F11'){e.preventDefault();full(!overlay)}
   else if(wc===w&&k.control&&k.key.toLowerCase()==='w'){e.preventDefault();closePlayer()}
   else if(k.key==='F6'||k.control&&k.key==='l'){e.preventDefault();showBar();if(k.control)cmd('address')}
-  else if(k.key==='Escape'&&wc===w){if(hidden)showBar();else if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer()}
+  else if(k.key==='Escape'&&wc===w){if(overlay)full(false);else if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer()}
   else if(k.alt&&k.key==='ArrowLeft')w.navigationHistory.goBack()
  })
  win.contentView.addChildView(page);win.contentView.addChildView(bar);layout()
@@ -170,27 +200,34 @@ async function sync([op,host,body,slot,nonce]){
 
 function handle(player,op,args){
  const [a,b,c,d]=args
- const releases='https://github.com/mimmick/Cove/releases'
- if(op==='ready')return {version:'0.1.0',uses:homepage(),homepage:homepage(),store:false}
- if(op==='about')return fs.readFileSync(local('NOTICE.txt'),'utf8')+'\nSteamOS preview. Steam games are indexed locally. Drive sync is optional. Web pages use Chromium without the Windows filtering engine.'
- if(op==='check'||op==='update')return void shell.openExternal(releases)
+
+ if(op==='ready')return {version:'0.1.1',lite:!!db.lite,uses:homepage(),homepage:homepage(),store:false}
+ if(op==='about')return fs.readFileSync(local('NOTICE.txt'),'utf8')+'\nSteamOS preview. Steam games are indexed locally. Drive sync is optional. Player uses Chromium and Ghostery network filters. EasyList, EasyPrivacy and URLhaus domain rules are downloaded when enabled. Optional uBlock lists use compatible network rules only.'
+ if(!player&&op==='check')return home('updates',a,lineup.offers())
+ if(!player&&op==='install')return void lineup.install(a)
+ if(player&&op==='update')return cmd('error','Cove Player 0.1.1 · SteamOS preview. Update with the Cove installer.')
  if(player){
   const w=page.webContents,u=w.getURL()
+  if(op.startsWith('shield')){const result=shield.handle(op,a);if(op!=='shield')paint();return result}
   switch(op){
    case 'exit':return closePlayer()
    case 'panel':case 'keys':extra=Math.max(0,Math.ceil(a));layout();return
-   case 'leaveBar':case 'leave':w.focus();return
+   case 'night':return nightState()
+   case 'nightSet':save({night:a});night();return
+   case 'lite':save({lite:!db.lite});return db.lite
+   case 'tuck':if(overlay)full(true);return
+   case 'leaveBar':case 'leave':if(overlay)full(true);else w.focus();return
    case 'home':return void w.loadURL(start).catch(()=>{})
    case 'reload':w.reload();return
    case 'back':if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer();return
    case 'forward':w.navigationHistory.goForward();return
    case 'homepage':if(a&&!web(a))return false;return save({homepage:a})
    case 'go':{
-    const v=a.trim(),url=web(v)?v:/^[\w.-]+\.\w+(\/.*)?$/.test(v)?'https://'+v:'https://duckduckgo.com/?q='+encodeURIComponent(v)
+    const v=a.trim(),url=web(v)?v:/^[\w.-]+\.\w+(\/.*)?$/.test(v)?'https://'+v:(db.lite?'https://lite.duckduckgo.com/lite/?q=':'https://duckduckgo.com/?q=')+encodeURIComponent(v)
     w.loadURL(url).catch(()=>{});w.focus();return
    }
    case 'site':return {host:web(u)?new URL(u).host:''}
-   case 'full':hidden=true;layout();w.focus();return
+   case 'full':full(!overlay);return
    case 'clear':return void w.session.clearCache()
    case 'pin':case 'source':
     if(web(u)){solo=false;closePlayer();home(op,u,op==='pin'?a.trim()||new URL(u).host:source)}
@@ -206,12 +243,13 @@ function handle(player,op,args){
   case 'board':return db.board||'{}'
   case 'saveBoard':return save({board:a})
   case 'apps':return JSON.stringify(apps)
-  case 'appsRevision':return 1
+  case 'appsRevision':return appsRev
   case 'files':case 'detectedShows':return '[]'
   case 'sites':return JSON.stringify(sites)
   case 'site':return save({sites:b===-1?sites.filter(t=>t.id!==a):sites.map(t=>t.id===a?{...t,design:b}:t)})
   case 'savePin':if(web(a)){save({sites:[...sites,{url:a,name:b,design:c,site:true,id:'site:'+crypto.randomUUID()}]});home('resume')}return
   case 'launch':
+   if(lineup.launch(a))return
    if(a==='tv.cove.player')play(homepage())
    else if(/^steam:\d+$/.test(a)&&apps.some(t=>t.id===a))shell.openExternal('steam://rungameid/'+a.slice(6))
    else play(sites.find(t=>t.id===a)?.url)
@@ -278,7 +316,25 @@ async function smoke(){
  assert.equal(page.webContents.getTitle(),'Test')
  assert.equal(await page.webContents.executeJavaScript('typeof window.deck+typeof require'),'undefinedundefined')
  assert.equal(await bar.webContents.executeJavaScript("menu();let ok=!!open;shut();ok"),true)
+ full(true)
+ const br=code=>bar.webContents.executeJavaScript(code)
+ assert.equal(await br("!$('reveal').hidden"),true)
+ assert.equal(page.getBounds().height,win.getContentSize()[1])
+ await br("$('reveal').click()")
+ await new Promise(r=>setTimeout(r,200))
+ assert.equal(await br("padBar&&!$('reveal').offsetWidth"),true)
+ await br("key(20)")
+ assert.equal(hidden,true)
+ full(false)
+ await br("blocker();shut();nightLight();shut()")
  closePlayer();srv.close()
+ assert.equal(await run("apps.filter(a=>a.get).length"),2)
+ await lineup.install('io.github.mimmick.boostline')
+ await new Promise(r=>setTimeout(r,300))
+ assert.equal(await run("apps.filter(a=>a.storeGame&&!a.get&&a.id.startsWith('io.github')).length"),2)
+ assert.equal(await run("tab=3;render();items.some(a=>a.name==='Boostline'&&!a.get)"),true)
+ assert.equal(await run("tab=0;render();items.some(a=>a.name==='Driftline')"),true)
+ console.log('PASS: real download, verification, installation, Home and Games, fullscreen arrow, controller return')
  assert.equal(await run('JSON.parse(Cove.read()).test'),true)
  console.log('PASS: launcher, navigation, save, isolated player, controls, return')
  app.exit(0)
@@ -290,12 +346,14 @@ else app.whenReady().then(async()=>{
   return p?require('electron').net.fetch(require('node:url').pathToFileURL(p).href):new Response('',{status:404})
  })
  session.fromPartition('persist:player').setPermissionRequestHandler((wc,permission,cb)=>cb(permission==='fullscreen'))
- apps=scan()
+ apps=scan();rescan()
+ shield=require('./shield')(data,()=>db.shield,v=>save({shield:v}),m=>cmd('error',m),session.fromPartition('persist:player'),()=>page?.webContents.getURL()||'')
+ shield.build()
  win=new BrowserWindow({width:1280,height:800,backgroundColor:'#101e32',autoHideMenuBar:true,fullscreen:!test,webPreferences:trusted})
  protect(win.webContents)
  win.on('resize',layout)
  win.on('closed',()=>app.quit())
- win.on('focus',()=>{if(!page)home('resume')})
+ win.on('focus',()=>{if(!page){rescan();home('resume')}})
  win.on('blur',()=>home('pause'))
  app.on('second-instance',(_,args)=>{win.show();win.focus();if(args.includes('--player')&&!page)play(homepage())})
  await win.loadFile(local('index.html'))
@@ -303,3 +361,4 @@ else app.whenReady().then(async()=>{
  else if(solo)play(homepage())
 }).catch(e=>{console.error(e);app.exit(1)})
 if(test)app.on('web-contents-created',(_,wc)=>wc.on('console-message',(_,d)=>{if(d.level==='error'){console.error(d.message,d.lineNumber);app.exit(2)}}))
+

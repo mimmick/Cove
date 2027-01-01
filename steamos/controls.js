@@ -1,14 +1,26 @@
 (()=>{
  const player=!!document.getElementById('address')
  let active=true
+ if(player)$('reveal').onclick=()=>deck.input('bar')
  deck.listen((name,...a)=>{
   if(player){
+   if(name==='overlay'){
+    const fold=a[0]&&!a[1]
+    $('reveal').hidden=!fold;document.body.classList.toggle('folded',fold)
+    if(fold&&padBar)navigateBar(false)
+    setOverlay(...a)
+   }
    if(name==='paint')paint(a[0])
    if(name==='select')navigateBar(true)
    if(name==='address')address()
    if(name==='error')say(a[0])
    return
   }
+  if(name==='appsChanged')refresh()
+  if(name==='get')Win.get(a[0])
+  if(name==='toast')toast(a[0])
+  if(name==='updates')Win.updates(...a)
+  if(name==='progress')Win.progress(...a)
   if(name==='result')myList.result(...a)
   if(name==='cloud')CoveProfiles.result(...a)
   if(name==='pin')Win.pin(...a,0)

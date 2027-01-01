@@ -11,7 +11,7 @@ for f in ['keys.js','keys.css','cove.css','home/windows.css','player/bar.css','p
  shutil.copy(ui/f,out)
 shutil.copy(src/'res/drawable-nodpi/web_banner.webp',out/'player.webp')
 for f in ['main.js','preload.js','controls.js']: shutil.copy(f,out)
-(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.0',main='main.js')))
+(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.1',main='main.js')))
 # Apply the desktop transformations to the same TV layout as the Windows build.
 index=(out/'index.html').read_text()
 rules=(root/'windows/build.rs').read_text().split('p.text("home/index.html"')[1].split('p.text("home/pin.html"')[0]
@@ -30,7 +30,37 @@ win=win.replace("if(!saver&&!sheet&&!editor&&IDLE","if(false&&IDLE").replace("co
 win=win.replace("return groups.flatMap", """return groups.map(([s,r])=>[s==='This PC'?'SteamOS':s,r.filter(([id])=>!['@art','@files','@gallery','@ambient','@startup','@settings','@auto','@mute','@store','@channel','@browserChannel','@sports','@cinema','@banners'].includes(id))]).flatMap""").replace("toast('Checking for updates…')","toast('Opening GitHub releases…')")
 (out/'windows.js').write_text(win)
 bar=(ui/'player/bar.js').read_text().replace('chrome.webview.hostObjects.sync.cove','window.deck')
-bar='\n'.join(l for l in bar.splitlines() if not l.strip().startswith(("['Ad blocker',","['Night light',","['Search results',","site.host&&['Lite feeds")))
+bar='\n'.join(l for l in bar.splitlines() if not l.strip().startswith(("site.host&&['Lite feeds")))
 (out/'bar.js').write_text(bar.replace('experimental','SteamOS preview'))
 p=out/'bar.html'
 p.write_text(p.read_text().replace('ask.js','controls.js').replace('id="shield"','id="shield" hidden'))
+
+for f in ['lineup.js','shield.js']: shutil.copy(f,out)
+with (out/'windows.css').open('a') as css: css.write(Path('deck.css').read_text())
+p=out/'index.html'
+p.write_text(p.read_text().replace('if(item.edge)d.style.setProperty','if(item.edge||item.icon)d.style.setProperty').replace("'+item.edge+'","'+(item.edge||item.icon)+'"))
+p=out/'windows.js'
+t=p.read_text().replace('Opening GitHub releases…','Checking The Line-Up…').replace('Check for updates','The Line-Up · Games')
+i=t.index(' function offer(u)')
+j=t.index(' function updates(',i)
+t=t[:i]+""" function offer(u){
+  menu('The Line-Up',[['Install both games',()=>ask('install',u.id)],['Cancel']],{text:'Download Boostline and Driftline for SteamOS (3.5 MB)? Cove verifies the download and adds both games to your library. Close running games first.'})
+ }
+"""+t[j:]
+t=t.replace("for(const u of list)if(games.includes(u.id)&&!u.installed)rows.push(['Install '+u.label+' '+u.version,()=>offer(u)]);","if(list.length)rows.push([list.every(u=>u.installed)?'Reinstall both games':'Install both games',()=>offer(list[0])]);").replace("menu('Updates',[...rows","menu('The Line-Up',[...rows").replace("No newer versions found for installed apps.","SteamOS game package").replace("Available '+u.version","Package '+u.version")
+p.write_text(t)
+p=out/'bar.html'
+p.write_text(p.read_text().replace('id="shield" hidden','id="shield"').replace('<header','<button id="reveal" hidden aria-label="Show controls">⌄</button><header'))
+with (out/'bar.css').open('a') as css:
+ css.write("""
+#reveal{width:100%;height:100%;padding:0 0 7px;background:#1b2539;color:white;font:700 25px/1 sans-serif}
+body.folded>:not(#reveal){display:none!important}
+#reveal:hover{background:#394862}
+@media(min-width:950px) and (max-aspect-ratio:3/1){
+ #sheet .list{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+ #sheet .list>button{min-height:84px;font-size:18px;border-radius:14px}
+ #sheet .list small{font-size:14px}
+}
+#sheet .list>button:focus{background:#eff6ff;color:#142039}
+#sheet .list>button:focus small{color:#283550}
+""")

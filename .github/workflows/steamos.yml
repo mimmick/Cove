@@ -27,6 +27,7 @@ jobs:
           cp -a node_modules/electron/dist .
           rm -f dist/resources/default_app.asar
           python3 prepare.py
+          npm install --prefix dist/resources/app --omit=dev --ignore-scripts --no-audit --no-fund @ghostery/adblocker@2.20.7
           cp run.sh install.sh dist/
           chmod +x dist/*.sh
           for f in dist/resources/app/*.js; do node --check "$f"; done
@@ -45,10 +46,10 @@ jobs:
           test -x "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
           grep -q -- --player "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
           XDG_CONFIG_HOME="$(mktemp -d)" timeout 45 xvfb-run -a -s '-screen 0 1280x800x24' "$HOME/.local/opt/Cove-SteamOS/Cove" --smoke --no-sandbox --disable-gpu
-          tar czf Cove-SteamOS-0.1.0-Setup.tar.gz Cove-Setup
-          sha256sum Cove-SteamOS-0.1.0-Setup.tar.gz
+          tar czf Cove-SteamOS-0.1.1-Setup.tar.gz Cove-Setup
+          sha256sum Cove-SteamOS-0.1.1-Setup.tar.gz
       - uses: actions/upload-artifact@v4
         with:
           name: Cove-SteamOS-x64
-          path: steamos/Cove-SteamOS-0.1.0-Setup.tar.gz
+          path: steamos/Cove-SteamOS-0.1.1-Setup.tar.gz
 
