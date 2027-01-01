@@ -23,3 +23,23 @@ jobs:
             (Get-FileHash $_.FullName).Hash
             (Get-AuthenticodeSignature $_.FullName).Status
           }
+  static-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clamav
+          sudo systemctl stop clamav-freshclam || true
+          sudo freshclam || test -f /var/lib/clamav/main.cvd
+          clamscan --version
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for app in home player; do
+            gh release download "windows-$app-v0.1.14" -R mimmick/Cove -p '*x64-setup.exe'
+          done
+          echo '504bea2757787634a1638b36f20bed799281bb6466fcc23a9a13c673e1a850c2  CovePlayer-Windows-0.1.14-x64-setup.exe
+          b30dcd4e7838fe0ba06b59e0790767b28fd9822bb3e7fbd9407e2d8d864e4115  Cove-Windows-0.1.14-x64-setup.exe' | sha256sum -c
+          for app in *.exe; do 7z x "$app" "-o$app.contents"; done
+          clamscan -r .
