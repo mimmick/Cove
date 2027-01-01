@@ -1,0 +1,53 @@
+name: Publish native aspect game updates
+on:
+  push:
+    branches: [publish-aspect-036]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: 6a9135142199d86eb30c26d9095a66a87b1368e4
+      GH_REPO: mimmick/Cove
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: release036
+      - run: |
+          set -euo pipefail
+          for run in 53193846003 53193846001 53193846016; do
+            gh api "repos/mimmick/Cove/actions/runs/$run" | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success"'
+          done
+          gh run download 53193846003 -n Cove-Games-SteamOS
+          gh run download 53193846016 -n windows-games
+          for g in boostline driftline; do gh run download 53193846001 -n "$g-android-unsigned"; done
+          python3 - <<'PY'
+          import base64,json,hashlib,pathlib
+          for p in pathlib.Path('release036').glob('*.apk.json'):
+              src,dst,parts=json.loads(p.read_text())
+              a=pathlib.Path(p.name.replace('.apk.json','-unsigned.apk')).read_bytes()
+              assert hashlib.sha256(a).hexdigest()==src
+              b=b''.join(base64.b64decode(t) if isinstance(t,str) else a[t[0]:t[0]+t[1]] for t in parts)
+              assert hashlib.sha256(b).hexdigest()==dst
+              pathlib.Path(p.stem).write_bytes(b)
+          PY
+          sha256sum -c release036/checksums
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for file in *-v8a.apk *-v7a.apk; do "$signer" verify --print-certs "$file"; done
+          for tag in game-v1.26.4 driftline-v2.10.4 steamos-games-v0.3.6; do
+            if gh release view "$tag" >/dev/null 2>&1 || gh api "repos/mimmick/Cove/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+          done
+          notes="Native camera aspect ratios, proportional menus and HUD, and an 800p resolution option. Boostline separates its rotating car on the left from the menu on the right. Driftline moves its car slightly left. Tested at 1280×800, 1280×720, 960×720 and 1260×540 on the Linux test runner."
+          gh release create game-v1.26.4 Boostline-1.26.4-{arm64-v8a,armeabi-v7a}.apk Boostline-Windows-0.3.6-x64-setup.exe --title "Boostline 1.26.4 for Android and 0.3.6 for Windows" --notes "$notes" --target "$SOURCE" --latest=false
+          gh release create driftline-v2.10.4 Driftline-2.10.4-{arm64-v8a,armeabi-v7a}.apk Driftline-Windows-0.3.6-x64-setup.exe --title "Driftline 2.10.4 for Android and 0.3.6 for Windows" --notes "$notes" --target "$SOURCE" --latest=false
+          gh release create steamos-games-v0.3.6 Cove-Games-SteamOS-0.3.6-Setup.tar.gz --title "Boostline and Driftline for SteamOS 0.3.6" --notes "$notes" --target "$SOURCE" --prerelease --latest=false
+          while read -r sum file; do
+            case "$file" in Boostline*) tag=game-v1.26.4;; Driftline*) tag=driftline-v2.10.4;; Cove*) tag=steamos-games-v0.3.6;; esac
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/mimmick/Cove/releases/download/$tag/$file" -o "public-$file"
+            echo "$sum  public-$file" | sha256sum -c
+          done < release036/checksums
