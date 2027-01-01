@@ -67,6 +67,15 @@ Categories=AudioVideo;
 Terminal=false
 ENTRY
 done
-message msgbox "Cove and Cove Player are installed.
+games=""
+if [[ -d "$HOME/.local/opt/Cove-Games" ]]; then
+    result=$(python3 -I "$dir/resources/app/steam_games.py" 2>/dev/null || echo retry)
+    case "$result" in
+        added|ready) games=" Your games are registered in Steam." ;;
+        pending) games=" Exit Steam fully to finish adding the games." ;;
+        retry|no-account) games=" Sign in to Steam, exit it fully and reopen Cove to register your games." ;;
+    esac
+fi
+message msgbox "Cove and Cove Player are installed.$games
 
 For Gaming Mode open Steam → Add a Game → Add a Non-Steam Game. Select Cove and Cove Player, then choose Add Selected Programs. Leave Proton off."

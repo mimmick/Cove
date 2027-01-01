@@ -1,5 +1,5 @@
 """Install native Line Up shortcuts for the current Steam account, offline."""
-import os, re, sys, struct, tempfile, zlib, subprocess, time, fcntl
+import select, os, re, sys, struct, tempfile, zlib, subprocess, time, fcntl
 from pathlib import Path
 
 GAMES = ('Boostline','Driftline')
@@ -65,7 +65,7 @@ def running():
     for proc in Path('/proc').iterdir():
         if proc.name.isdigit():
             try:
-                if proc.stat().st_uid==os.getuid() and (proc/'comm').read_text().strip()=='steam': return True
+                if proc.stat().st_uid==os.getuid() and (proc/'comm').read_text().strip()=='steam': return int(proc.name)
             except OSError: pass
     return False
 
@@ -134,7 +134,13 @@ def main():
     config=account(home)
     if not config: return print('no-account')
     if '--wait' in sys.argv:
-        while running(): time.sleep(5)
+        while (pid:=running()):
+            try:
+                fd=os.pidfd_open(pid)
+                try: select.select([fd],[],[])
+                finally: os.close(fd)
+            except ProcessLookupError: continue
+            except (AttributeError,OSError): time.sleep(3)
         if account(home)!=config: return
     result=register(config,games,Path(__file__).resolve().parent/'steam-art')
     if result=='pending' and '--wait' not in sys.argv:

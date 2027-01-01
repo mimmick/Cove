@@ -1,7 +1,7 @@
 name: SteamOS preview
 on:
   push:
-    branches: [steamos, steamos-drive-session, steamos-library-014]
+    branches: [steamos, steamos-drive-session, steamos-library-014, steamos-014-rc]
     paths: ['steamos/**', '.github/workflows/steamos.yml']
 permissions:
   contents: read
@@ -79,8 +79,15 @@ jobs:
           install -m755 Install.desktop "Cove-Apps-Setup/Install Cove and Cove Player.desktop"
           export HOME="$(mktemp -d)/Test User"
           export XDG_DATA_HOME="$HOME/.local/share"
+          mkdir -p "$HOME/.local/share/Steam/userdata/3/config" "$HOME/.local/opt/Cove-Games"
+          for g in Boostline Driftline; do install -m755 /bin/true "$HOME/.local/opt/Cove-Games/$g"; done
           bash Cove-Apps-Setup/data/install.sh
+          conf="$HOME/.local/share/Steam/userdata/3/config"
+          test -s "$conf/shortcuts.vdf"
+          test "$(find "$conf/grid" -name '*.png' | wc -l)" = 10
+          sha256sum "$conf/shortcuts.vdf" > before.sha
           bash Cove-Apps-Setup/data/install.sh
+          sha256sum -c before.sha
           test -x "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
           grep -q -- --player "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
           NODE_OPTIONS="--require=$PWD/ci-feed.cjs" XDG_CONFIG_HOME="$(mktemp -d)" timeout 150 xvfb-run -a -s '-screen 0 1280x800x24' "$HOME/.local/opt/Cove-SteamOS/Cove" --smoke --no-sandbox --disable-gpu
