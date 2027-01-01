@@ -35,7 +35,19 @@ jobs:
           EOF
           echo >> notes.md
           echo "SHA-256: $SHA" >> notes.md
-          gh release create "$TAG" "$FILE" --target 683f81b3698344046fe0d337edc9b14ee9589464 --prerelease --latest=false --title "Cove & Cove Player 0.1.0 for SteamOS and Linux (Preview)" --notes-file notes.md
+          for delay in 1 5 15; do
+            sleep "$delay"
+            if gh release view "$TAG" --json targetCommitish,isDraft,isPrerelease,assets > state.json; then
+              jq -e '.targetCommitish=="683f81b3698344046fe0d337edc9b14ee9589464" and .isPrerelease' state.json
+              if jq -e '.isDraft' state.json; then
+                if jq -e '.assets|length==0' state.json; then gh release upload "$TAG" "$FILE"; fi
+                gh release view "$TAG" --json assets | jq -e --arg name "$FILE" '.assets|length==1 and .[0].name==$name'
+                gh release edit "$TAG" --draft=false --prerelease --latest=false
+              fi
+              break
+            fi
+            gh release create "$TAG" "$FILE" --target 683f81b3698344046fe0d337edc9b14ee9589464 --prerelease --latest=false --title "Cove and Cove Player 0.1.0 for SteamOS and Linux (Preview)" --notes-file notes.md && break
+          done
       - name: Verify public release and download
         run: |
           set -euo pipefail
