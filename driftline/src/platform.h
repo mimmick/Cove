@@ -1,6 +1,6 @@
 // What a Windows PC has that a TV has not, and the other way round. Android and the tests on Linux see only the TV's side.
 #pragma once
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
 constexpr bool PC = true;
 #define TV_PC(tv, pc) pc
 #else

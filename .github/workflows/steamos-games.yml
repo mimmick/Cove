@@ -1,0 +1,66 @@
+name: SteamOS games
+on:
+  push:
+    branches: [steamos-games]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build libegl-dev libgles-dev libgl1-mesa-dri libasound2-dev libpulse-dev libudev-dev libx11-dev libxext-dev libxrandr-dev libxkbcommon-dev libxi-dev libxcursor-dev libxfixes-dev libxss-dev libwayland-dev libdecor-0-dev xvfb openbox
+      - uses: actions/checkout@v4
+        with:
+          repository: libsdl-org/SDL
+          ref: release-3.2.28
+          path: SDL
+          persist-credentials: false
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: sdk
+          key: linux-x64-sdl-3.2.28-ubuntu24-v1
+      - name: Build SDL
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          cmake -S SDL -B sdlbuild -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_SHARED=ON -DSDL_STATIC=OFF -DCMAKE_INSTALL_PREFIX="$PWD/sdk" -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build sdlbuild -j4
+          cmake --install sdlbuild --strip
+      - name: Build games
+        run: |
+          source lan/release-codes.sh
+          export CODES_URL
+          cmake -S steamos-games -B build-linux -G Ninja -DCMAKE_PREFIX_PATH="$PWD/sdk" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/Cove-Games"
+          cmake --build build-linux -j4
+          cmake --install build-linux
+          cp -L sdk/lib/libSDL3.so.0 Cove-Games/
+          for g in Boostline Driftline; do verify_join_service "Cove-Games/$g"; done
+          cp steamos-games/{README.md,install.sh} Cove-Games/
+          rs=boostline/third_party/RocketSim
+          cat SDL/LICENSE.txt "$rs/LICENSE" "$rs/libsrc/bullet3-3.24/LICENSE.txt" boostline/third_party/BarlowCondensed-OFL.txt lan/third_party/libjuice/LICENSE > Cove-Games/NOTICES.txt
+      - name: Test both native executables
+        env:
+          SDL_AUDIODRIVER: dummy
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          SDL_VIDEODRIVER: x11
+        run: |
+          failed=0
+          for g in Boostline Driftline; do
+            mkdir "$g-test"
+            timeout 150 xvfb-run -a -s '-screen 0 1280x800x24' bash -c 'openbox & sleep 1; exec "$@"' _ "./Cove-Games/$g" --test "$PWD/$g-test" || failed=1
+            cat "$g-test/"*.txt || true
+            grep -q '^PASSED' "$g-test/report.txt" || failed=1
+          done
+          exit "$failed"
+      - run: tar czf Cove-Games-SteamOS-0.3.5-x64.tar.gz Cove-Games
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cove-Games-SteamOS
+          path: Cove-Games-SteamOS-*.tar.gz

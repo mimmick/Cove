@@ -1,4 +1,4 @@
-// Windows shell of Boostline and Driftline: window, controllers, sound and frame pacing.
+// Desktop shell of Boostline and Driftline: window, controllers, sound and frame pacing.
 // SDL has the window, the input and the sound. ANGLE turns the OpenGL ES that both games draw with into Direct3D 11.
 // build.sh compiles it once for each game, with that game's own headers.
 #include "audio.h"
@@ -6,13 +6,19 @@
 #include "governor.h"
 #include "platform.h"
 #include "../lan/lan.h"
+#ifdef COVE_STEAMOS
+#include <time.h>
+#include <cstdlib>
+#else
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
+#endif
 #include <GLES3/gl3.h>
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <string>
+#ifndef COVE_STEAMOS
 // After the games' own headers, since it claims a few of the names they use
 #define POINTS WINDOWS_POINTS
 #define WIN32_LEAN_AND_MEAN
@@ -22,14 +28,17 @@
 #include <windows.h>
 #include <shellapi.h>
 #undef POINTS
+#endif
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 
+#ifndef COVE_STEAMOS
 // Laptops with two graphics chips: the fast one
 extern "C" {
 __declspec(dllexport) DWORD NvOptimusEnablement = 1;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
+#endif
 #define TEXT_OF_(x) #x
 #define TEXT_OF(x) TEXT_OF_(x)
 #define LOGI(...) (fprintf(stderr, __VA_ARGS__), fputc('\n', stderr), fflush(stderr))
@@ -44,23 +53,37 @@ constexpr int64_t START = 1000000000000;  // the games take a time of 0 for "nev
 static int64_t at(Uint64 sdl) { return START + int64_t(sdl); }
 static int64_t nowNs() { return at(SDL_GetTicksNS()); }
 static int64_t workedNs() {  // how long this thread has kept a processor busy
+#ifdef COVE_STEAMOS
+    timespec t{};
+    return clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) ? 0 : t.tv_sec * 1000000000LL + t.tv_nsec;
+#else
     FILETIME a, b, k, u;
     if (!GetThreadTimes(GetCurrentThread(), &a, &b, &k, &u)) return 0;
     auto t = [](FILETIME f) { return int64_t(uint64_t(f.dwHighDateTime) << 32 | f.dwLowDateTime) * 100; };
     return t(k) + t(u);
+#endif
 }
 
 // ---- Video ----------------------------------------------------------------
 // The games draw into a picture of their own, at the chosen height, which is then stretched over the window
 static struct Video {
+#ifdef COVE_STEAMOS
+    SDL_GLContext ctx = nullptr;
+#else
     EGLDisplay dpy = EGL_NO_DISPLAY;
     EGLConfig conf = nullptr;
     EGLSurface surf = EGL_NO_SURFACE;
     EGLContext ctx = EGL_NO_CONTEXT;
+#endif
     GLuint fbo[2] = {}, colour = 0, depth = 0, picture = 0;  // fbo: the one drawn into, and the finished picture
     int w = 0, h = 0, ww = 0, wh = 0;
     GLsync last = nullptr, before = nullptr;
 
+#ifdef COVE_STEAMOS
+    bool open() {
+        ctx = SDL_GL_CreateContext(window);
+        if (!ctx) { LOGI("ES context: %s", SDL_GetError()); return false; }
+#else
     bool display() {
         constexpr EGLint TYPE = 0x3203, D3D11 = 0x3208, D3D9 = 0x3207, GL = 0x320D, CHIP = 0x3209, HARDWARE = 0x320A, WARP = 0x320B;
         static const EGLint tries[][5] = {{TYPE, D3D11, CHIP, HARDWARE, EGL_NONE}, {TYPE, D3D11, CHIP, WARP, EGL_NONE}, {TYPE, GL, EGL_NONE}, {TYPE, D3D9, EGL_NONE}};
@@ -86,6 +109,7 @@ static struct Video {
         HWND hwnd = (HWND)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
         surf = eglCreateWindowSurface(dpy, conf, hwnd, nullptr);
         if (surf == EGL_NO_SURFACE || !eglMakeCurrent(dpy, surf, surf, ctx)) { LOGI("window surface: %x", eglGetError()); return false; }
+#endif
         LOGI("graphics: %s, %s", glGetString(GL_RENDERER), glGetString(GL_VERSION));
         if (!size() || !gfx::init(0)) return false;
 #ifdef BOOSTLINE
@@ -94,14 +118,23 @@ static struct Video {
         return true;
     }
     void close() {
+#ifdef COVE_STEAMOS
+        if (!ctx) return;
+#else
         if (dpy == EGL_NO_DISPLAY) return;
+#endif
         last = before = nullptr;
         fbo[0] = fbo[1] = colour = depth = picture = 0;  // these go with the context
+#ifdef COVE_STEAMOS
+        SDL_GL_DestroyContext(ctx);
+        ctx = nullptr;
+#else
         eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (surf != EGL_NO_SURFACE) eglDestroySurface(dpy, surf);
         if (ctx != EGL_NO_CONTEXT) eglDestroyContext(dpy, ctx);
         eglTerminate(dpy);
         dpy = EGL_NO_DISPLAY; surf = EGL_NO_SURFACE; ctx = EGL_NO_CONTEXT;
+#endif
     }
     // Makes the picture anew, for another window or other settings
     bool size() {
@@ -134,7 +167,12 @@ static struct Video {
         glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH24_STENCIL8, w, h);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, depth);
         const GLenum ok = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+#ifdef COVE_STEAMOS
+        SDL_GL_SetSwapInterval(cfg.on(S_VSYNC) ? 1 : 0);
+#else
         eglSwapInterval(dpy, cfg.on(S_VSYNC) ? 1 : 0);
+#endif
+
         LOGI("video %dx%d in a window of %dx%d, %dx MSAA, v-sync %s%s", w, h, ww, wh, samples, cfg.on(S_VSYNC) ? "on" : "off", ok == GL_FRAMEBUFFER_COMPLETE ? "" : ", incomplete");
         return ok == GL_FRAMEBUFFER_COMPLETE;
     }
@@ -152,7 +190,11 @@ static struct Video {
         if (before) glDeleteSync(before);
         before = last;
         last = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+#ifdef COVE_STEAMOS
+        if (!SDL_GL_SwapWindow(window)) return false;
+#else
         if (!eglSwapBuffers(dpy, surf)) return false;
+#endif
         // At most one frame may wait behind the one being drawn, or input would show later and later
         if (before) glClientWaitSync(before, GL_SYNC_FLUSH_COMMANDS_BIT, 50000000);
         return true;
@@ -345,6 +387,9 @@ static void onEvent(const SDL_Event& e) {
 }
 
 // ---- Microsoft Store --------------------------------------------------------
+#ifdef COVE_STEAMOS
+static void storeInit() {}
+#else
 // The Store installs updates by itself. All that the game has to do is lead to its page, which Windows finds by the
 // name of the package, so nothing here has to know the number that the Store gives it
 static std::wstring family;
@@ -359,6 +404,7 @@ static void storeInit() {
     LOGI("package %ls", name);
 }
 
+#endif
 // ---- Test -------------------------------------------------------------------
 // GAME --test FOLDER plays by itself for half a minute, with a made-up gamepad, and leaves pictures and a report
 static struct Test {
@@ -490,6 +536,14 @@ static struct Test {
             check(a >= 0 && b >= 0 && a != b, "simultaneous A presses on identical controllers occupy separate seats");
             press(SDL_GAMEPAD_BUTTON_SOUTH, false);
             if (secondPad) SDL_SetJoystickVirtualButton(secondPad, SDL_GAMEPAD_BUTTON_SOUTH, false);
+#ifdef COVE_STEAMOS
+            if (secondPad) SDL_SetJoystickVirtualAxis(secondPad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, 32767);
+        }
+        if (when(14, 42)) {
+            const int a = input.owner(PADS + int32_t(SDL_GetJoystickID(pad)));
+            const int b = secondPad ? input.owner(PADS + int32_t(SDL_GetJoystickID(secondPad))) : -1;
+            check(a >= 0 && b >= 0 && input.player[b].axis(AX_RT) > .9f && input.player[a].axis(AX_RT) < .1f, "RT on controller two stays on its own seat");
+#endif
             fprintf(report, "%s\n", ok ? "PASSED" : "FAILED");
             fclose(report);
             closing = true;
@@ -521,10 +575,10 @@ int main(int argc, char** argv) {
     SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, testing ? "1" : "0");
     auto fail = [](const char* what) {
         LOGI("%s: %s", what, SDL_GetError());
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, GAME_NAME, what, window);
+        if (test.dir.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, GAME_NAME, what, window);
         return 1;
     };
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return fail("Windows did not let the game start.");
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return fail("SDL could not start the game.");
     if (testing) folder = test.dir + "/";
     else if (char* p = SDL_GetPrefPath(nullptr, GAME_NAME)) { folder = p; SDL_free(p); }
     freopen((folder + "log.txt").c_str(), "w", stderr);
@@ -532,7 +586,14 @@ int main(int argc, char** argv) {
     if (FILE* f = fopen((folder + "window.txt").c_str(), "r")) { full = fgetc(f) != 'w'; fclose(f); }
     if (testing) full = false;
     SDL_InitSubSystem(SDL_INIT_AUDIO);  // a PC without a sound card can still play
-    window = SDL_CreateWindow(GAME_NAME, 1280, 720, SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (full ? SDL_WINDOW_FULLSCREEN : 0));
+    SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE;
+#ifdef COVE_STEAMOS
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    flags |= SDL_WINDOW_OPENGL;
+#endif
+    window = SDL_CreateWindow(GAME_NAME, 1280, 720, flags | SDL_WINDOW_HIGH_PIXEL_DENSITY | (full ? SDL_WINDOW_FULLSCREEN : 0));
     if (!window) return fail("There is no window to play in.");
     SDL_SetWindowMinimumSize(window, 640, 360);
     SDL_HideCursor();  // nothing here is done with the mouse
@@ -594,7 +655,11 @@ int main(int argc, char** argv) {
         video.begin();
         game.render(video.w, video.h);
         if (!video.show()) {
+#ifdef COVE_STEAMOS
+            LOGI("swap failed: %s", SDL_GetError());
+#else
             LOGI("swap failed: %x", eglGetError());
+#endif
             video.close();  // the graphics driver was updated, or crashed
             SDL_Delay(500);
             if (!video.open()) return fail("The graphics stopped working.");
@@ -643,6 +708,11 @@ int main(int argc, char** argv) {
     SDL_DestroyWindow(window);
     SDL_Quit();
     fflush(nullptr);
+#ifdef COVE_STEAMOS
+    std::_Exit(testing && !test.ok ? 1 : 0);
+#else
     TerminateProcess(GetCurrentProcess(), testing && !test.ok ? 1 : 0);  // without waiting for a track that is still being made
+#endif
     return 0;
 }
+
