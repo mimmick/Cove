@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 O=build/botlab
-BASE=e55ec1c4ed66713f45904014a62216cfde5cf204
+BASE=${BASE:-6a9135142199d86eb30c26d9095a66a87b1368e4}
 CXX=${CXX:-g++}
 mkdir -p "$O/legacy"
 for f in bot.cpp bot.h bot_moves.h foresight.cpp foresight.h foresight_net.h; do

@@ -697,7 +697,7 @@ static void pinball() {
     for (int level = 0; level < 5; level++) for (int k = 0; k < 60; k++) {
         Bot b; b.role = FIRST; b.intent = {0, Y, k % 2 ? 330.f : 0.f};
         TickEvents hit; hit.ballHit = 900; hit.lastTouch = 0;
-        Snapshot now = s; now.holder = -1; now.cars[0].vel = {}; now.cars[0].pos = {0, 0, 17}; now.ballPos = {k * 90.f - 2700, -2000, 300};
+        Snapshot now = s; now.holder = -1; now.cars[0].vel = {}; now.cars[0].pos = {0, 0, 0}; now.ballPos = {k * 90.f - 2700, -2000, 300};
         now.ballVel = V3(sinf(k * .2f - 6), cosf(k * .2f - 6), .2f) * 1900;
         const V3 was = now.ballVel, to = norm(flat(b.intent - now.ballPos));
         for (int touch = 0; touch < 5; touch++) b.finish(now, hit, level);  // one contact lasts for several ticks
@@ -705,7 +705,21 @@ static void pinball() {
         faster = fmaxf(faster, fabsf(len(now.ballVel) - len(was)));
         away += !(k % 2) && dot(norm(flat(now.ballVel)), to) < dot(norm(flat(was)), to) - 1e-4f;
     }
-    CHECK(bent[4] < 35.1f && bent[4] > 30 && bent[3] < 23.1f && bent[3] > 21 && bent[2] < 13.1f && bent[1] < 6.1f && bent[0] < 2.6f && faster < 1 && !away, "a bot's hit turns by at most %.1f, %.1f, %.1f, %.1f and %.1f degrees, always closer to what it meant, at the same speed", bent[0], bent[1], bent[2], bent[3], bent[4]);
+    constexpr float caps[] = {1.25f, 3, 6.5f, 11.5f, 17.5f};
+    bool withinCaps = true;
+    for (int i = 0; i < BOT_SKILLS; ++i) {
+        withinCaps &= fabsf(bent[i] - caps[i]) < .05f;
+        Bot b;
+        CarView car{};
+        car.rot.f = {1, 0, 0};
+        b.air = 32;
+        b.airLeft = .5f;
+        b.airTarget = {0, 500, 300};
+        b.strength = fminf(NUDGE * (1+i), NUDGE_MOST);
+        b.fly(car, {});
+        CHECK(fabsf(len(b.push) - .5f*b.strength) < .01f, "level %d lateral assist is halved", i);
+    }
+    CHECK(withinCaps && faster < 1 && !away, "a bot's hit turns by at most %.1f, %.1f, %.1f, %.1f and %.1f degrees, always closer to what it meant, at the same speed", bent[0], bent[1], bent[2], bent[3], bent[4]);
     {   // The faster and higher it is, the less of that it gets, but for a defender
         float turned[3];
         for (int k = 0; k < 3; k++) {
@@ -719,7 +733,7 @@ static void pinball() {
         }
         CHECK(turned[1] < turned[0] * .35f && turned[2] > 9.9f, "a fast, high Legend's hit turns by %.1f degrees instead of %.1f, and a defender's by %.1f", turned[1], turned[0], turned[2]);
     }
-    {   // Twice that for a pass to a person, up to 20
+    {   // Pass bonus doubles the cap up to 10 degrees without reducing higher caps
         float most[4] = {};
         for (int level = 0; level < 4; level++) for (int k = 0; k < 40; k++) {
             Bot b; b.role = FIRST; b.pass = 1; b.toPlayer = true; b.intent = {0, 2000, 0};
@@ -729,9 +743,9 @@ static void pinball() {
             for (int touch = 0; touch < 5; touch++) b.finish(now, hit, level);
             most[level] = fmaxf(most[level], acosf(fminf(1, dot(norm(was), norm(now.ballVel)))) * 180 / PI);
         }
-        CHECK(most[3] > 21 && most[3] < 23.1f && most[2] < 20.1f && most[1] < 12.1f && most[0] < 5.1f, "a pass to a player turns by at most %.1f, %.1f, %.1f and %.1f degrees", most[0], most[1], most[2], most[3]);
+        CHECK(fabsf(most[3]-11.5f)<.05f && fabsf(most[2]-10)<.05f && fabsf(most[1]-6)<.05f && fabsf(most[0]-2.5f)<.05f, "a pass to a player turns by at most %.1f, %.1f, %.1f and %.1f degrees", most[0], most[1], most[2], most[3]);
     }
-    {   // Support contacts can choose a useful direction, but cannot add energy or exceed the original assist envelope.
+    {   // Support contacts can choose a useful direction, but cannot add energy or exceed the reduced assist envelope.
         float maxTurn=0, maxSpeedError=0;
         for(int k=0;k<24;k++){
             Bot b; b.role=SECOND; b.profile=31; b.touchPlan=5; b.guard=true; b.style2=0;
@@ -743,8 +757,8 @@ static void pinball() {
             maxTurn=fmaxf(maxTurn,acosf(clampf(dot(norm(was),norm(now.ballVel)),-1,1))*180/PI);
             maxSpeedError=fmaxf(maxSpeedError,fabsf(len(was)-len(now.ballVel)));
         }
-        CHECK(maxTurn<=35.1f && maxSpeedError<1 && maxTurn>1.f,
-              "support touch choices respect the existing 35-degree envelope (%.2f degrees, %.3f speed error)",maxTurn,maxSpeedError);
+        CHECK(maxTurn<=17.55f && maxSpeedError<1 && maxTurn>1.f,
+              "support touch choices respect the reduced 17.5-degree envelope (%.2f degrees, %.3f speed error)",maxTurn,maxSpeedError);
     }
     {   // A bot flips within a tenth of a second of a flip reset
         physics::newMatch(1, 1, body, .5f); testSetCar(1, {-3000, 5000, 17}, {}, 0, 0, 0); in[0] = in[1] = CarInput();

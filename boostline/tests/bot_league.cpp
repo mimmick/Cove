@@ -111,6 +111,7 @@ static void match(int n, int seconds, int seed, int orientation, int a, int b, f
     reset();
     BallPath p; LegacyBallPath q;
     Snapshot s; TickEvents ev; CarInput in[MAX_CARS]{};
+    float correction[2]{};
     Stats st[2]; int last=-1, previous=-1, lastTime=-99999, prevTime=-99999, called=-1, calledAt=-99999, calledBy=-1;
     bool setup=false;
     physics::read(s);
@@ -130,6 +131,7 @@ static void match(int n, int seconds, int seed, int orientation, int a, int b, f
         // Team pinches may be emitted on a later tick, after the physical contact is over.
         if(ev.hit==HIT_TEAM && ev.lastTouch>=0) st[ev.lastTouch/n].teamPinch++;
         if(ev.pinch>=0) st[ev.pinch/n].pinch++;
+        const V3 raw = s.ballVel;
         if(ev.lastTouch>=0 && ev.ballHit>60){
             int i=ev.lastTouch, team=i/n; Stats& z=st[team];
             if(last!=i || t-lastTime>15){
@@ -148,6 +150,8 @@ static void match(int n, int seconds, int seed, int orientation, int a, int b, f
             int i=ev.lastTouch, team=i/n;
             if(carPolicy[i]==-1) old[i].finish(s,ev,carLevel[i]); else if(carPolicy[i]>=0) bots[i].finish(s,ev,carLevel[i]);
         }
+        if (ev.lastTouch >= 0 && len(raw) > 0)
+            correction[ev.lastTouch/n] += atan2f(len(cross(raw,s.ballVel)), dot(raw,s.ballVel)) * 180 / 3.14159265f;
         if(ev.bumper>=0 && last>=0){st[last/n].bumpers++; if(setup){st[last/n].setups++;setup=false;}}
         for(int i=0;i<2*n;i++) if(ev.reset>>i&1){st[i/n].resets++; if(carPolicy[i]==-1)old[i].fresh(s,i);else if(carPolicy[i]>=0)bots[i].fresh(s,i);}
         if(t%30==0 && n>=3) for(int team=0;team<2;team++){
@@ -175,6 +179,7 @@ static void match(int n, int seconds, int seed, int orientation, int a, int b, f
     auto out=[](const Stats& z){printf(",%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",z.goals,z.touches,z.passes,z.assists,z.pinch,z.teamPinch,z.bumpers,z.setups,z.saves,z.resets,z.aerials);};
     printf("%d,%d,%d,%d,%d",n,seed,orientation,a,b);out(st[orientation]);out(st[1-orientation]);
     for(int k:{orientation,1-orientation})printf(",%d,%d,%d,%d",st[k].samples,st[k].keeperSamples,st[k].crowdSamples,st[k].spacingSum);
+    if (getenv("BOT_ASSIST_STATS")) printf(",%d,%d",int(correction[orientation]*100),int(correction[1-orientation]*100));
     puts("");fflush(stdout);
 }
 int main(int argc,char**argv){

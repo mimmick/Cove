@@ -7,6 +7,9 @@
 
 using namespace field;
 
+// Fraction of the original arcade help, shared by all levels and roles.
+static constexpr float ASSIST_SHARE = .5f;
+
 void predictBall(const Snapshot& s, BallPath& o) {
     V3 p = s.ballPos, v = s.ballVel;
     const float dt = BallPath::DT / 2;
@@ -725,7 +728,8 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     const float defendingY=s.ballPos.y*side;
     const int elected=path.anchor[c.team];
     const bool occupied=elected>=0 && s.cars[elected].keeper;
-    const bool reserveBox=danger || defendingY < -1700 ||
+    const bool holdCentre = level >= 3 && elected >= 0 && defendingY < 6000;
+    const bool reserveBox=holdCentre || danger || defendingY < -1700 ||
         (defendingY < 0 && occupied && s.ballVel.y*side < -600);
     const int anchor=reserveBox?path.anchor[c.team]:-1;
     const bool designated=anchor==me;
@@ -885,6 +889,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             if(q<best){best=q;step=k;}
         }
     }
+    // In duels cut off the ball before the projected meeting point.
+    if (level >= 3 && !mates && !kickoff && role == FIRST && !danger)
+        step = std::max(0, step - 3);
     const V3 meet = path.p[step];
     // The others take their places for where the ball is about to be, so that they turn back before it is past them
     const V3 next = role != FIRST && !kickoff && skill ? flat(path.p[7]) : ball;
@@ -1085,7 +1092,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const V3 lateral(-shot.y, shot.x, 0), to = flat(meet - c.pos);
         const float along = dot(to, shot), across = dot(to, lateral), d = len(to);
         target = meet - shot * 93 + lateral * aim;
-        if (kickoff) target = V3(0, -side * 60, 0);
+        if (kickoff) {
+            // With support behind us, approach across the centre of the ball.
+            const float offset = level >= 3 && mates >= 2 ? (c.pos.x > 0 ? -75.f : 75.f) : 0.f;
+            target = V3(offset, -side * 60, 0);
+        }
         else if (danger && path.goalTime < .47f) {
             // Get in the way first, and hit it from the goal side
             target = meet + norm(flat(own - meet)) * 80;
@@ -1187,7 +1198,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if(anchor>=0 && !kickoff && !ruse) {
         const bool ballInBox=arcade::inBox(c.team,s.ballPos,60);
         if(designated && role!=FIRST && !(danger || (keeperReady&&ballInBox)) && (last||occupied)) {
-            target=V3(backPost, -side*(Y-(ballY> -2300?1550.f:750.f)),0);
+            // Stay within reach of both posts until a shot requires a save.
+            if (holdCentre) target = V3(clampf(next.x * .15f, -550, 550), -side * (Y - 1100), 0);
+            else target=V3(backPost, -side*(Y-(ballY> -2300?1550.f:750.f)),0);
             role=THIRD;last=true;home=false;
             challenge=shadow=false;wait=true;pace=-1;
             pass=-1;viaBumper=false;bumperPlan=-1;raid=0;squeeze=-1;
@@ -1307,7 +1320,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     V3 contact;
     float left = 9, off = 0, close = 0;  // seconds to it, how far off the middle, and how fast they meet
     bool straight = false;
-    if (challenge && !grab && !dribble && c.onGround && speed > 450 && (kickoff ? style < .6f * by(TRICKS) : style < by(TRICKS))) {
+    // Experienced bots keep the planned intercept. The late straight-line
+    // override pulls them off their approach and commits them to an early flip.
+    if (level < 3 && challenge && !grab && !dribble && c.onGround && speed > 450 && (kickoff ? style < .6f * by(TRICKS) : style < by(TRICKS))) {
         left = .5f;
         for (int k = 0; k < 4; k++) {
             const float f = clampf(left / BallPath::DT - 1, 0, BallPath::N - 2);
@@ -1601,8 +1616,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         dodgeYaw = sinf(bAng);
         return;
     }
+    // In doubles keep the wheels down longer to adjust to a late touch.
+    const int flipLead = level >= 3 && mates == 1 && !kickoff ? 20 :
+                         profile>=5 && profile<10 && skill>=2 ? 27 : lone ? 59 : 47;
     if (challenge && flatOut && !soon && high < (skill >= 2 ? 320 : 230) &&
-        touch < (hold + (profile>=5 && profile<10 && skill>=2 ? 27 : lone ? 59 : 47)) * TICK_DT && closing > 114 && len(missed) < (profile>=5 && profile<10 && skill>=2 ? 230 : 332) &&
+        touch < (hold + flipLead) * TICK_DT && closing > 114 && len(missed) < (profile>=5 && profile<10 && skill>=2 ? 230 : 332) &&
         fabsf(bAng) < .85f && goodHit && eager) {
         dodge = 1;
         jumpFor = hold;
@@ -1736,7 +1754,7 @@ void Bot::fly(const CarView& c, V3 ball) {
     V3 want = norm(len(a) > 120 ? a : airTarget - c.pos);
     push = a - c.rot.f * dot(a, c.rot.f);
     if (len(push) > strength) push = norm(push) * strength;
-    push = push * clampf(1 - dot(norm(a), c.rot.f), 0, 1);  // boost does what lies ahead
+    push = push * ASSIST_SHARE * clampf(1 - dot(norm(a), c.rot.f), 0, 1);  // boost does what lies ahead
     // Turning rates come from how the axes moved since the last tick
     const V3 df = (c.rot.f - lastF) * float(TICK_HZ), dr = (c.rot.r - lastR) * float(TICK_HZ);
     float roll = clampf(c.rot.r.z * 2 + dot(dr, c.rot.u) * .2f, -1, 1);
@@ -1773,7 +1791,7 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
     if (!rest) {  // by how many degrees it can still correct its shot. More than anything else, this is what sets the levels apart
         static constexpr float BEND[BOT_SKILLS] = {2.5f, 6, 13, 23, 35};
         const float most = between(BEND, level);
-        bend = ((pass >= 0 && toPlayer) || tap || viaBumper ? fminf(2 * most, fmaxf(most, 20)) : most) * ease(s.cars[ev.lastTouch]);
+        bend = ASSIST_SHARE * ((pass >= 0 && toPlayer) || tap || viaBumper ? fminf(2 * most, fmaxf(most, 20)) : most) * ease(s.cars[ev.lastTouch]);
     }
     const bool fresh = !rest;
     rest = TICK_HZ / 3;
@@ -1866,7 +1884,7 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
         for (float x : {-1.f, 1.f}) consider({x * 2600, s.ballPos.y + side * 3000, 100});
         for (int i = 0; i < s.numCars; i++) if (i != me && s.cars[i].team == team && !s.cars[i].demoed) consider(flat(s.cars[i].pos + s.cars[i].vel * .8f) + V3(0, side * 700, 100));
     }
-    bend -= turn;
+    bend = fmaxf(0, bend - turn);
     if(profile>=10 && profile!=255 && fresh && pass>=0 && pass<s.numCars && meant &&
        dot(norm(flat(best)), norm(flat(given-s.ballPos)))>.75f){
         receiver=pass; receiveLeft=uint16_t(TICK_HZ*std::clamp(len(flat(given-s.ballPos))/fmaxf(pace,700)+.6f,.6f,3.0f));
