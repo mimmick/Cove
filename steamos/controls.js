@@ -42,9 +42,14 @@
   if(!active||document.hidden)return
   const pad=Array.from(navigator.getGamepads()).find(Boolean)
   if(!pad){held.clear();return}
-  const now=performance.now()
+  const now=performance.now(),cursor=player&&!open&&!padBar&&!Keys.on
+  if(cursor){
+   const speed=x=>Math.abs(x)>.24?Math.sign(x)*Math.pow((Math.abs(x)-.24)/.76,1.4):0
+   const dx=speed(pad.axes[0])*27,dy=speed(pad.axes[1])*27,scroll=-Math.round(speed(pad.axes[3])*90)
+   if(dx||dy||scroll)deck.input('move',[dx,dy,scroll])
+  }
   for(const [i,k] of [[0,23],[1,4],[2,82],[3,2],[4,-1],[5,1],[9,82],[10,'shift'],[12,19],[13,20],[14,21],[15,22]]){
-   const down=pad.buttons[i]?.pressed||[pad.axes[1]<-.55,pad.axes[1]>.55,pad.axes[0]<-.55,pad.axes[0]>.55][i-12]
+   const down=pad.buttons[i]?.pressed||!cursor&&[pad.axes[1]<-.55,pad.axes[1]>.55,pad.axes[0]<-.55,pad.axes[0]>.55][i-12]
    if(!down){
     if(held.delete(i)&&!player&&i===0)releaseOK()
     continue
@@ -56,7 +61,8 @@
     if(i===9||i===3){deck.input('bar');continue}
     if(open||padBar)key(k)
     else if(i===12||i===1)deck.input('bar')
-    else if(i===0||i>=13)deck.input('key',({0:'Space',13:'Down',14:'Left',15:'Right'})[i])
+    else if(i===0)deck.input('click')
+    else if(i>=13)deck.input('key',({0:'Space',13:'Down',14:'Left',15:'Right'})[i])
    }else{
     Win.pad(false);inputDevice('pad')
     if([3,4,5].includes(i))shortcutInput(k)

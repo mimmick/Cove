@@ -1,5 +1,5 @@
 'use strict'
-const {app,BrowserWindow,WebContentsView,ipcMain,shell,session,safeStorage}=require('electron')
+const {app,BrowserWindow,View,WebContentsView,ipcMain,shell,session,safeStorage}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const local=f=>path.join(__dirname,f)
 const test=process.argv.includes('--smoke')
@@ -84,6 +84,28 @@ function protect(w){
  w.setWindowOpenHandler(()=>({action:'deny'}))
  w.on('will-attach-webview',e=>e.preventDefault())
 }
+let pointer,hideMouse,cx,cy
+function hidePointer(){
+ clearTimeout(hideMouse)
+ pointer?.setVisible(false)
+}
+function moveMouse(dx,dy,click=false,scroll=0){
+ if(!page||extra||!win.isFocused()&&!test)return
+ const bounds=page.getBounds(),w=page.webContents
+ cx=Math.max(0,Math.min(bounds.width-1,cx+dx))
+ cy=Math.max(0,Math.min(bounds.height-1,cy+dy))
+ const x=Math.round(cx),y=Math.round(cy)
+ const onArrow=hidden&&y<27&&Math.abs(x-bounds.width/2)<37
+ if(onArrow&&click||!hidden&&y===0&&dy<0){showBar();return}
+ pointer.setBounds({x:x-5,y:y+bounds.y-5,width:12,height:12})
+ pointer.setVisible(true);clearTimeout(hideMouse);hideMouse=setTimeout(hidePointer,2300)
+ if(onArrow)return
+ if(scroll)w.sendInputEvent({type:'mouseWheel',x,y,deltaX:0,deltaY:scroll})
+ else if(click){
+  w.focus()
+  for(const type of ['mouseDown','mouseUp'])w.sendInputEvent({type,x,y,button:'left',clickCount:1})
+ }else if(dx||dy)w.sendInputEvent({type:'mouseMove',x,y})
+}
 function layout(){
  if(!bar)return
  const [width,height]=win.getContentSize(),h=Math.min(height,58+extra)
@@ -93,7 +115,7 @@ function layout(){
  cmd('overlay',overlay,!hidden)
 }
 function full(on){
- overlay=hidden=on;extra=0;layout();page.webContents.focus()
+ hidePointer();overlay=hidden=on;extra=0;layout();page.webContents.focus()
 }
 function paint(){
  if(!page)return
@@ -102,13 +124,14 @@ function paint(){
 }
 function closePlayer(){
  if(!page)return
+ hidePointer();win.contentView.removeChildView(pointer);pointer=null
  for(const v of [bar,page]){win.contentView.removeChildView(v);v.webContents.close({waitForBeforeUnload:false})}
  clearTimeout(nightTimer);page=bar=null
  if(solo){win.close();return}
  win.webContents.focus();home('resume')
 }
 function showBar(){
- hidden=false;layout();bar.webContents.focus();cmd('select')
+ hidePointer();hidden=false;layout();bar.webContents.focus();cmd('select')
 }
 function play(url,id='',track=null){
  if(!web(url)||page)return
@@ -138,7 +161,10 @@ function play(url,id='',track=null){
   else if(k.key==='Escape'&&wc===w){if(overlay)full(false);else if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer()}
   else if(k.alt&&k.key==='ArrowLeft')w.navigationHistory.goBack()
  })
- win.contentView.addChildView(page);win.contentView.addChildView(bar);layout()
+ win.contentView.addChildView(page);win.contentView.addChildView(bar)
+ pointer=new View();pointer.setBackgroundColor('#78ffe3');pointer.setBorderRadius(6);pointer.setVisible(false)
+ win.contentView.addChildView(pointer);layout()
+ cx=page.getBounds().width/2;cy=page.getBounds().height/2
  bar.webContents.loadFile(local('bar.html')).then(paint)
  w.loadURL(url).catch(()=>{});w.focus()
 }
@@ -216,7 +242,10 @@ function handle(player,op,args){
    case 'nightSet':save({night:a});night();return
    case 'lite':save({lite:!db.lite});return db.lite
    case 'tuck':if(overlay)full(true);return
-   case 'leaveBar':case 'leave':if(overlay)full(true);else w.focus();return
+   case 'leaveBar':case 'leave':
+    if(overlay)full(true);else w.focus()
+    if(op==='leaveBar'){cy=Math.max(cy,70);moveMouse(0,0)}
+    return
    case 'home':return void w.loadURL(start).catch(()=>{})
    case 'reload':w.reload();return
    case 'back':if(w.navigationHistory.canGoBack())w.navigationHistory.goBack();else closePlayer();return
@@ -285,6 +314,8 @@ ipcMain.on('ask',(e,op,args)=>{
 })
 ipcMain.on('input',(e,op,k)=>{
  if(!page||e.sender!==bar.webContents)return
+ if(op==='move'&&Array.isArray(k)&&k.length===3&&k.every(Number.isFinite))moveMouse(k[0],k[1],false,k[2])
+ if(op==='click')moveMouse(0,0,true)
  if(op==='bar')showBar()
  if(op==='key'&&['Left','Right','Up','Down','Space','Escape','Enter'].includes(k)){
   if(k==='Escape'&&hidden)return showBar()
@@ -327,7 +358,14 @@ async function smoke(){
  await br("key(20)")
  assert.equal(hidden,true)
  full(false)
- await br("blocker();shut();nightLight();shut()")
+ full(true);cx=win.getContentSize()[0]/2;moveMouse(0,-1000)
+ assert.equal(hidden,true)
+ moveMouse(0,0,true);assert.equal(hidden,false)
+ full(false)
+ await br("blocker();shut();nightLight();shut();menu()")
+ await new Promise(r=>setTimeout(r,300))
+ if(process.env.SHOTS)fs.writeFileSync(path.join(process.env.SHOTS,'player.png'),(await bar.webContents.capturePage()).toPNG())
+ await br("shut()")
  closePlayer();srv.close()
  await shield.update(true)
  for(const id of ['easylist','easyprivacy','urlhaus'])assert.ok(fs.statSync(path.join(data,'filters',id+'.txt')).size>200)
@@ -343,6 +381,15 @@ async function smoke(){
  assert.equal(await run("apps.filter(a=>a.storeGame&&!a.get&&a.id.startsWith('io.github')).length"),2)
  assert.equal(await run("tab=3;render();items.some(a=>a.name==='Boostline'&&!a.get)"),true)
  assert.equal(await run("tab=0;render();items.some(a=>a.name==='Driftline')"),true)
+ assert.equal(await run("Array.from(grid.querySelectorAll('img')).filter(i=>i.src.startsWith('art:')&&i.naturalWidth>0).length"),2)
+ for(const id of ['4x3','5x4']){
+  await run("layout='"+id+"';nodes.clear();grid.textContent='';render()")
+  await new Promise(r=>setTimeout(r,300))
+  const geom=await run("(()=>{let t=grid.querySelector('.banner'),s=getComputedStyle(t,'::before');return [innerWidth,innerHeight,s.backgroundImage,s.filter,grid.getBoundingClientRect().bottom]})()")
+  console.log('Grid',id,geom)
+  assert.notEqual(geom[2],'none');assert.match(geom[3],/blur/);assert.ok(geom[4]<geom[1])
+  if(process.env.SHOTS)fs.writeFileSync(path.join(process.env.SHOTS,id+'.png'),(await win.webContents.capturePage()).toPNG())
+ }
  console.log('PASS: real download, verification, installation, Home and Games, fullscreen arrow, controller return')
  assert.equal(await run('JSON.parse(Cove.read()).test'),true)
  console.log('PASS: launcher, navigation, save, isolated player, controls, return')

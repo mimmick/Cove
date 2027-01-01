@@ -64,3 +64,15 @@ body.folded>:not(#reveal){display:none!important}
 #sheet .list>button:focus{background:#eff6ff;color:#142039}
 #sheet .list>button:focus small{color:#283550}
 """)
+p=out/'bar.js'
+s=p.read_text().replace("function shut(){","""function menuBack(){
+ const title=sheet.querySelector('h2')?.textContent
+ if(['Your own filters','Filter lists'].includes(title)){again(blocker);return true}
+ if(['Night light','Ad blocker','Homepage','Add this page to Cove','Privacy and notices'].includes(title)){again(menu);return true}
+ return shut()
+}
+function shut(){""").replace("if(k===4){shut();return}","if(k===4){menuBack();return}").replace('if(!shut()){if(padBar)','if(!menuBack()){if(padBar)').replace("$('back').onclick=()=>{shut();cove('back')}","$('back').onclick=()=>{if(open)menuBack();else cove('back')}").replace('sheet.hidden=false;steer', 'sheet.hidden=false;steer')
+s=s.replace('sheet.hidden=false;open=',"$('back').disabled=false;sheet.hidden=false;open=").replace('sheet.hidden=true;sheet.replaceChildren()',"$('back').disabled=!now.back;sheet.hidden=true;sheet.replaceChildren()").replace("disabled=!s.back","disabled=!open&&!s.back")
+s=s.replace("['Start page','A search field from Cove',()=>save('')],","").replace("save('default')","save('https://fmhy.net/')")
+s=s.replace("['Check for updates','Version '","['Player version','Version '").replace("Sites can change how they show adverts, so some may still appear.","Network filtering only. Cosmetic filters and extension scripts are not supported.")
+p.write_text(s)
