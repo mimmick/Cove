@@ -24,7 +24,7 @@ const char* const OFF_ON[] = {"Off", "On"};
 const char* const VSYNC[] = {"Off (immediate)", "On"};
 const char* const LIMIT[] = {"30", "50", "60", "90", "120", "144", "165", "240", "Unlimited"};
 const char* const RES[] = {"540p", "720p", "900p", "1080p"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
     , "1440p", "Full"
 #endif
 };
@@ -33,7 +33,7 @@ const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
 const char* const SPEED[] = {"Cruise", "Rush", "Hyper"};
 const char* const SKILL[] = {"Easy", "Normal", "Hard"};
 const char* const WHO[] = {"Off", TV_PC("TV remote only", "On")
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(COVE_STEAMOS)
     , "Always"
 #endif
 };
@@ -70,7 +70,7 @@ const Item SPLIT_CUP_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RAC
 const Item SPLIT_ONE_[] = {DO("START", AC_START), PICK("Race", S_SPLIT_RACE, RACES), PICK("Track", S_TRACK, TRACK), SHARED};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, steering help and deadzone"), DO("CAMERA", AC_CAMERA, "Distance, height and field of view"),
                           DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume, and music on or off")
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
                           , DO("FULL SCREEN", AC_WINDOW, "From the whole screen to a window and back. F11 does the same.")
                           , DO("MICROSOFT STORE", AC_STORE, "Updates, and a place to rate the game")  // the last: see pageOf
 #endif
@@ -79,7 +79,7 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The game speed never changes with the frame rate." TV_PC(" Three or four players run at 30.", "")),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a race can't keep up."),
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(COVE_STEAMOS)
                        PICK("HDR", S_HDR, HDR, "Lights that glow, on a black that stays black. It turns itself off if races run slowly with it."),
 #endif
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Show FPS", S_SHOW_FPS, OFF_ON),

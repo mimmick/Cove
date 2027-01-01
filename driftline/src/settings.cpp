@@ -42,7 +42,7 @@ void Settings::defaultBinds() {
         {axisCode(AX_LY, -1), 0, 0, 0, 0},                // Nose down
     };
     memcpy(bind, d, sizeof bind);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
     // The last column is the right half of a keyboard instead, with the arrow keys
     constexpr uint16_t SHIFT_R = 60, CTRL_R = 114, M = 41;
     const uint16_t arrows[A_COUNT] = {DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, CTRL_R, SHIFT_R, ENTER, M, DPAD_DOWN, 0};

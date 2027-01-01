@@ -59,7 +59,7 @@ void Settings::defaultBinds() {
         {BTN_SELECT, R, 0},                     // Reset ball (free play)
     };
     memcpy(bind, d, sizeof bind);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
     // The last column is the right half of a keyboard instead, with the arrow keys
     constexpr uint16_t M = 41;
     const uint16_t arrows[A_COUNT] = {DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, ENTER, SHIFT_R, CTRL_R, CTRL_R, 0, 0, DPAD_DOWN, DPAD_UP, DPAD_LEFT, DPAD_RIGHT, M};

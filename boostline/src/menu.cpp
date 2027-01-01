@@ -23,7 +23,7 @@ const char* const OFF_ON[] = {"Off", "On"};
 const char* const VSYNC[] = {"Off (immediate)", "On"};
 const char* const LIMIT[] = {"30", "50", "60", "90", "120", "144", "165", "240", "Unlimited"};
 const char* const RES[] = {"540p", "720p", "900p", "1080p"
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
     , "1440p", "Full"
 #endif
 };
@@ -59,7 +59,7 @@ const Item LAN_MATCH_[] = {DO("START MATCH", AC_START_LAN), PICK("Teams", S_TEAM
 const Item FREE_[] = {DO("START", AC_START_FREE), PICK("Boost", S_FREE_BOOST, FREE_BOOST), PICK("Arena", S_ARENA, ARENA), PICK("Car", S_BODY, BODY)};
 const Item SETTINGS_[] = {DO("CONTROLS", AC_CONTROLS, "Buttons, sensitivity and deadzones"), DO("CAMERA", AC_CAMERA, "The same sliders as Rocket League"),
                           DO("VIDEO", AC_VIDEO, "V-sync, frame rate, resolution and nameplates"), DO("AUDIO", AC_AUDIO, "Volume")
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
                           , DO("FULL SCREEN", AC_WINDOW, "From the whole screen to a window and back. F11 does the same.")
                           , DO("MICROSOFT STORE", AC_STORE, "Updates, and a place to rate the game")  // the last: see pageOf
 #endif
@@ -68,7 +68,7 @@ const Item VIDEO_[] = {PICK("V-sync", S_VSYNC, VSYNC, "Off shows each frame as s
                        PICK("FPS limit", S_FPS_LIMIT, LIMIT, "The physics speed never changes with the frame rate."),
                        PICK("Resolution", S_RESOLUTION, RES, "Lower is faster and uses less memory."),
                        PICK("Anti-aliasing", S_MSAA, AA, "Smooths edges. Off is faster and uses less memory."), PICK("Keep it smooth", S_SMOOTH, OFF_ON, "Lowers the resolution a little by itself if a match can't keep up."),
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(COVE_STEAMOS)
                        PICK("HDR", S_HDR, HDR, "Real blacks and lights that glow. Pick the kind of screen you have."),
 #endif
                        PICK("Show FPS", S_SHOW_FPS, OFF_ON),
@@ -85,7 +85,7 @@ const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), DO("CONNECTED CONTROLL
                           SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."),
                           SLIDE("Free look deadzone", S_LOOK_DEADZONE, 0, .9f, .01f, "%.2f", "The same for the right stick."),
                           SLIDE("Dodge deadzone", S_DODGE_DEADZONE, .05f, 1, .01f, "%.2f", "How far the stick must be for a second jump to be a dodge."),
-#ifndef _WIN32
+#if !defined(_WIN32) && !defined(COVE_STEAMOS)
                           PICK("TV remote auto-drive", S_REMOTE_ASSIST, OFF_ON, "Drives forward by itself when you play with a TV remote."),
 #endif
                           DO("Reset controls", AC_RESET_CTL)};
@@ -766,7 +766,7 @@ void Game::menuDraw() {
         return;
     }
     if (screen == SC_HELP) {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(COVE_STEAMOS)
         static const char* const rows[][4] = {{"", "GAMEPAD", "KEYBOARD", "ARROW KEYS"}, {"Drive / reverse", "R2 / L2", "W / S", "Up / Down"},
             {"Steer, tilt in the air", "Left stick", "A D W S", "Arrows"}, {"Jump, again to dodge", "A", "Space", "Enter"},
             {"Boost", "R1", "Shift", "R-Shift"}, {"Powerslide, air roll", "L1", "Ctrl", "R-Ctrl"}, {"Ball camera", "Y", "C", "M"}, {"Pause", "Start", "Esc", "Esc"},
