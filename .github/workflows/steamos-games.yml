@@ -1,7 +1,7 @@
 name: SteamOS games
 on:
   push:
-    branches: [steamos-games]
+    branches: [steamos-games, games-native-aspect]
   workflow_dispatch:
 permissions:
   contents: read
@@ -64,6 +64,11 @@ jobs:
             grep -q '^PASSED' "$g-test/report.txt" || failed=1
           done
           exit "$failed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: menus
+          path: "*-test/1-menu.bmp"
       - run: bash steamos-games/package.sh
       - uses: actions/upload-artifact@v4
         with:

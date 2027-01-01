@@ -893,7 +893,10 @@ void Game::flight(Camera& cam, float t) const {
     cam.rot = along(b.pos + b.u * 60 - cam.pos, up);
 }
 
+static float displayAspect = 16.f / 9;
 void Game::render(int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    displayAspect = float(w) / h;
     time += frameDt;
     loadTime += frameDt;
     gfx::begin(w, h, 0x0a0a1e);
@@ -908,6 +911,7 @@ void Game::render(int w, int h) {
         Scene sc{};
         Camera cam;
         flight(cam, fmodf(time / 27, 1));
+        cam.aspect = displayAspect;
         cam.fov = 80;
         sc.race = &race;
         sc.s = cur;
@@ -970,7 +974,7 @@ void Game::world() {
     for (int i = 0; i < (intro ? 1 : numPlayers); i++) {
         Player& p = players[i];
         const float aspect = p.cam.aspect;
-        if (intro) p.cam.aspect = 16 / 9.f;
+        p.cam.aspect = intro ? displayAspect : displayAspect * (p.w / 1280.f) / (p.h / 720.f);
         camera(p, sc.s, frozen ? 0 : frameDt);
         if (intro) gfx::area(0, 0, 1280, 720, 1280, 720); else gfx::area(p.x, p.y, p.w, p.h, p.W, p.H);
         sc.cam = p.cam;

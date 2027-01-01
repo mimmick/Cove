@@ -60,6 +60,13 @@ Mesh mBall, mPlate[arcade::TARGETS][PLATE_WAVES], mHolo, mHoloFar, mBattery, mWh
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1;
 float uiW = 1280, uiH = 720;
+// Keep 3D full bleed. Only the overlay uses a centered, uniform scale.
+int frameX, frameY, frameW, frameH;
+void frame(int x, int y, int w, int h) {
+    frameX = x; frameY = y; frameW = w; frameH = h;
+    glViewport(x, y, w, h);
+}
+float uiScale() { return fminf(frameW / uiW, frameH / uiH); }
 
 constexpr float CAR_SCALE = 1 / 64.f, BALL_SCALE = 1 / 128.f;
 const uint32_t TEAM[2] = {C_BLUE, C_ORANGE};
@@ -2176,7 +2183,7 @@ void gfx::begin(int w, int h, uint32_t background) {
     takeLand(false);
     viewW = w;
     viewH = h;
-    glViewport(0, 0, w, h);
+    frame(0, 0, w, h);
     nuv = ndv = ndi = 0;
     sx = 2.f / (uiW = 1280);
     sy = 2.f / (uiH = 720);
@@ -2203,7 +2210,7 @@ void backdrop(const Camera& cam, bool abyss) {
 void gfx::area(float x, float y, float w, float h, float W, float H) {
     end();
     const int x0 = int(x / 1280 * viewW + .5f), x1 = int((x + w) / 1280 * viewW + .5f), y0 = int(y / 720 * viewH + .5f), y1 = int((y + h) / 720 * viewH + .5f);
-    glViewport(x0, viewH - y1, x1 - x0, y1 - y0);
+    frame(x0, viewH - y1, x1 - x0, y1 - y0);
     sx = 2.f / (uiW = W);
     sy = 2.f / (uiH = H);
 }
@@ -2575,14 +2582,21 @@ void gfx::end() {
     glVertexAttribPointer(1, 2, GL_UNSIGNED_SHORT, GL_TRUE, sizeof(UV), (void*)8);
     glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(UV), (void*)12);
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(UV), (void*)16);
+    const float scale = uiScale();
+    const int width = int(uiW * scale + .5f), height = int(uiH * scale + .5f);
+    const bool fit = (width != frameW || height != frameH);
+    if (fit) glViewport(frameX + (frameW - width)/2, frameY + (frameH - height)/2, width, height);
     glDrawElements(GL_TRIANGLES, nuv / 4 * 6, GL_UNSIGNED_SHORT, 0);
+    if (fit) glViewport(frameX, frameY, frameW, frameH);
     glDisableVertexAttribArray(3);
     glDisable(GL_BLEND);
     nuv = 0;
 }
 
 void gfx::preview(int body, int team, float angle, float x, float y, float w, float h, bool boosting) {
-    int px = int(x / 1280 * viewW), pw = int(w / 1280 * viewW), ph = int(h / 720 * viewH), py = viewH - int(y / 720 * viewH) - ph;
+    float scale = fminf(viewW / 1280.f, viewH / 720.f);
+    const int pw = int(w * scale), ph = int(h * scale);
+    const int px = int(viewW * .5f + (x - 640) * scale), py = int(viewH * .5f + (360 - y) * scale) - ph;
     glViewport(px, py, pw, ph);
     glScissor(px, py, pw, ph);
     glEnable(GL_SCISSOR_TEST);

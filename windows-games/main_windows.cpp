@@ -593,7 +593,7 @@ int main(int argc, char** argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     flags |= SDL_WINDOW_OPENGL;
 #endif
-    window = SDL_CreateWindow(GAME_NAME, 1280, 720, flags | SDL_WINDOW_HIGH_PIXEL_DENSITY | (full ? SDL_WINDOW_FULLSCREEN : 0));
+    window = SDL_CreateWindow(GAME_NAME, 1280, testing ? 800 : 720, flags | SDL_WINDOW_HIGH_PIXEL_DENSITY | (full ? SDL_WINDOW_FULLSCREEN : 0));
     if (!window) return fail("There is no window to play in.");
     SDL_SetWindowMinimumSize(window, 640, 360);
     SDL_HideCursor();  // nothing here is done with the mouse

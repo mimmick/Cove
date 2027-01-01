@@ -27,6 +27,7 @@ const char* const RES[] = {"540p", "720p", "900p", "1080p"
 #if defined(_WIN32) || defined(COVE_STEAMOS)
     , "1440p", "Full"
 #endif
+    , "800p"
 };
 const char* const AA[] = {"Off", "2x", "4x"};
 const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
@@ -740,13 +741,13 @@ void Game::menuDraw() {
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = PAGE;
-        rect(34, 28, 746, 658, rgba(C_INK, 235), -14);
+        rect(34, 28, screen == SC_MAIN ? 650 : 746, 658, rgba(C_INK, 235), -14);
         if (screen == SC_MAIN) {
             text(62 + text(62, 54, 82, W, "DRIFT"), 54, 82, Y, "LINE");
             text(62, 650, 20, DIM, "VERSION " TEXT(VERSION_NAME));
         } else text(62, 54, 66, W, p.title);
         rect(62, 150, 100, 5, rgba(NEON[0]), -2);
-        lineup_menu::cards(p,sel,62,182,690,80,INK,W,rgba(NEON[0]),DIM);
+        lineup_menu::cards(p,sel,62,182,screen == SC_MAIN ? 594 : 690,80,INK,W,rgba(NEON[0]),DIM);
         if (screen == SC_PAUSE && part == HOSTS && net.s.far.state == lan::Far::OPEN) {
             snprintf(t, sizeof t, "CODE  %s", net.s.far.code);
             text(72, 640, 34, Y, t);
@@ -1031,7 +1032,7 @@ void Game::previews() {
     } else if (screen == SC_JOIN)
         for (int i = 0; i < MAX_PLAYERS; i++) { if (players[i].in) gfx::preview(players[i].body, players[i].colour, 2.5f + time * .7f, 52 + i * 300.f, 256, 276, 150, players[i].ready); }
     else if (screen == SC_SETUP && !setupSplit) gfx::preview(cfg.i(S_BODY), cfg.i(S_COLOUR), 2.5f + w, 700, 440, 300, 230, true);
-    else if (screen == SC_MAIN) gfx::preview(cfg.i(S_BODY), cfg.i(S_COLOUR), 2.6f + .35f * sinf(time * .4f), 560, 330, 700, 380, true, .5f + .5f * sinf(time * .5f));
+    else if (screen == SC_MAIN) gfx::preview(cfg.i(S_BODY), cfg.i(S_COLOUR), 2.6f + .35f * sinf(time * .4f), 602, 330, 552, 334, true, .5f + .5f * sinf(time * .5f));
     else if (screen == SC_PODIUM) {
         int by[MAX_CARS];
         for (int i = 0; i < MAX_CARS; i++) by[i] = i;

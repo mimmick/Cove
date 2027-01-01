@@ -52,6 +52,13 @@ float hair = 0;
 float sx = 1, sy = 1;
 int viewW = 1, viewH = 1, areaW = 1, areaH = 1;
 float uiW = 1280, uiH = 720;
+// Keep 3D full bleed. Only the overlay uses a centered, uniform scale.
+int frameX, frameY, frameW, frameH;
+void frame(int x, int y, int w, int h) {
+    frameX = x; frameY = y; frameW = w; frameH = h;
+    glViewport(x, y, w, h);
+}
+float uiScale() { return fminf(frameW / uiW, frameH / uiH); }
 
 // p.w is the layer of paint that lies on a surface: it moves a hair towards the eye, so that it never flickers through what
 // it is painted on, even far away where the depth buffer can't tell them apart. `bias` is that hair, see gfx::init
@@ -1051,7 +1058,7 @@ bool gfx::hasTrack() { return ready; }
 void gfx::begin(int w, int h, uint32_t background) {
     viewW = areaW = w;
     viewH = areaH = h;
-    glViewport(0, 0, w, h);
+    frame(0, 0, w, h);
     nuv = ndv = ndi = 0;
     sx = 2.f / (uiW = 1280);
     sy = 2.f / (uiH = 720);
@@ -1067,7 +1074,7 @@ void gfx::begin(int w, int h, uint32_t background) {
 void gfx::area(float x, float y, float w, float h, float W, float H) {
     end();
     const int x0 = int(x / 1280 * viewW + .5f), x1 = int((x + w) / 1280 * viewW + .5f), y0 = int(y / 720 * viewH + .5f), y1 = int((y + h) / 720 * viewH + .5f);
-    glViewport(x0, viewH - y1, x1 - x0, y1 - y0);
+    frame(x0, viewH - y1, x1 - x0, y1 - y0);
     areaW = std::max(1, x1 - x0);
     areaH = std::max(1, y1 - y0);
     sx = 2.f / (uiW = W);
@@ -1087,8 +1094,8 @@ bool gfx::project(const Camera& cam, V3 p, float& x, float& y) {
     const V3 d = p - cam.pos;
     const float z = dot(d, cam.rot.f), k = 1 / tanf(cam.fov * float(M_PI) / 360);
     if (z < 30) return false;
-    x = uiW * (.5f + .5f * k * dot(d, cam.rot.r) / z);
-    y = uiH * (.5f - .5f * k * cam.aspect * dot(d, cam.rot.u) / z);
+    x = uiW * .5f + frameW / uiScale() * (.5f * k * dot(d, cam.rot.r) / z);
+    y = uiH * .5f - frameH / uiScale() * (.5f * k * cam.aspect * dot(d, cam.rot.u) / z);
     return true;
 }
 
@@ -1881,7 +1888,12 @@ static void flush(bool flat) {
     glVertexAttribPointer(1, 2, GL_UNSIGNED_SHORT, GL_TRUE, sizeof(UV), (void*)4);
     glVertexAttribPointer(2, 1, GL_FLOAT, GL_FALSE, sizeof(UV), (void*)8);
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(UV), (void*)12);
+    const float scale = uiScale();
+    const int width = int(uiW * scale + .5f), height = int(uiH * scale + .5f);
+    const bool fit = !flat && (width != frameW || height != frameH);
+    if (fit) glViewport(frameX + (frameW - width)/2, frameY + (frameH - height)/2, width, height);
     glDrawElements(GL_TRIANGLES, nuv / 4 * 6, GL_UNSIGNED_SHORT, 0);
+    if (fit) glViewport(frameX, frameY, frameW, frameH);
     glDisableVertexAttribArray(3);
     glDisable(GL_BLEND);
     nuv = 0;
@@ -1905,7 +1917,9 @@ void gfx::line(float x0, float y0, float x1, float y1, float w, uint32_t c) {
 }
 
 void gfx::preview(int body, int colour, float angle, float x, float y, float w, float h, bool boosting, float hover) {
-    const int px = int(x / 1280 * viewW), pw = int(w / 1280 * viewW), ph = int(h / 720 * viewH), py = viewH - int(y / 720 * viewH) - ph;
+    const float scale = fminf(viewW / 1280.f, viewH / 720.f);
+    const int pw = int(w * scale), ph = int(h * scale);
+    const int px = int(viewW * .5f + (x - 640) * scale), py = int(viewH * .5f + (360 - y) * scale) - ph;
     glViewport(px, py, pw, ph);
     glScissor(px, py, pw, ph);
     glEnable(GL_SCISSOR_TEST);

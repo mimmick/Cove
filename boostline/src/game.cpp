@@ -1256,12 +1256,16 @@ void Game::board() {
     }
 }
 
+static float displayAspect = 16.f / 9;
 void Game::render(int w, int h) {
+    if (w <= 0 || h <= 0) return;
+    displayAspect = float(w) / h;
     time += frameDt;
     gfx::begin(w, h, 0x1d1846);
     if (!menuCovers()) world();
     if (screen == SC_MAIN) {  // the sun over the edge of the abyss, drifting
         Camera c;
+        c.aspect = displayAspect;
         c.fov = 84;
         const float yaw = float(M_PI) / 2 + .13f + .05f * sinf(time * .11f), up = .148f;
         c.rot = lookAlong({cosf(yaw) * cosf(up), sinf(yaw) * cosf(up), sinf(up)});
@@ -1286,7 +1290,7 @@ void Game::render(int w, int h) {
             gfx::preview(std::min<int>(c.body, NUM_BODIES - 1), team, 2.5f + time * .7f, 67 + column[team]++ * 236.f, 165 + team * 236.f, 216, 104, c.ready);
         }
     }
-    if (screen == SC_MAIN) gfx::preview(body, 0, 2.5f + time * .5f, 0, 170, 680, 440);
+    if (screen == SC_MAIN) gfx::preview(body, 0, 2.5f + time * .5f, 8, 204, 470, 312);
     if (screen == SC_PLAY || screen == SC_FREE)  // the chosen car turns, the others wait at an angle
         for (int k = 0, i = firstPlate(); k < PLATES; k++, i++) gfx::preview(i, 0, i == body ? 2.5f + time * .8f : 2.5f, 67 + k * 192.f, 484, 186, 128, i == body);
 }
@@ -1379,6 +1383,7 @@ void Game::world() {
         replayCamera(sc.s, frozen ? 0 : frameDt);
         gfx::area(0, 0, 1280, 720, 1280, 720);
         sc.cam = eyes.cam;
+        sc.cam.aspect = displayAspect;
         sc.car = eyes.car;
         sc.ballHidden = replayRest > 0;
         gfx::scene(sc);
@@ -1387,6 +1392,7 @@ void Game::world() {
     }
     for (int i = 0; i < numPlayers; i++) {
         Player& p = players[i];
+        p.cam.aspect = displayAspect * (p.w / 1280.f) / (p.h / 720.f);
         camera(p, sc.s, frozen ? 0 : frameDt);
         gfx::area(p.x, p.y, p.w, p.h, p.W, p.H);
         sc.cam = p.cam;

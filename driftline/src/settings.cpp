@@ -13,7 +13,7 @@ constexpr int FIRST_COUNT = 27;  // settings in 1.0
 
 void Settings::defaults() {
     const float d[S_COUNT] = {
-        1, 8, PC ? RESOLUTIONS - 1.f : 1, 2, 0, 1,  // v-sync on, unlimited, 720p, 4x, no counter, nameplates
+        1, 8, PC ? RESOLUTIONS - 2.f : 1, 2, 0, 1,  // v-sync on, unlimited, 720p, 4x, no counter, nameplates
         84, 415, 168, 1,         // camera
         1, .12f, !PC, !PC,       // sticks. Automatic throttle and steering help for the TV remote only
         80, 55, 100, 65,

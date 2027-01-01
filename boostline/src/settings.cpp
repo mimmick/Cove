@@ -14,7 +14,7 @@ constexpr uint32_t OLD_MAGIC = magic(1, OLD_COUNT);
 
 void Settings::defaults() {
     const float d[S_COUNT] = {
-        1, 8, PC ? RESOLUTIONS - 1.f : 1, 2, 0, // v-sync on, unlimited, 720p, 4x, no counter
+        1, 8, PC ? RESOLUTIONS - 2.f : 1, 2, 0, // v-sync on, unlimited, 720p, 4x, no counter
         110, 270, 90, -4, 0.4f, 5, 1, 0,        // camera
         2.1f, 1.79f, 0.09f, 0.23f, 1,           // controls
         80, 60, 100,

@@ -26,6 +26,7 @@ const char* const RES[] = {"540p", "720p", "900p", "1080p"
 #if defined(_WIN32) || defined(COVE_STEAMOS)
     , "1440p", "Full"
 #endif
+    , "800p"
 };
 const char* const AA[] = {"Off", "2x", "4x"};
 const char* const HDR[] = {"Off", "OLED", "Mini-LED"};
@@ -679,13 +680,14 @@ void Game::menuDraw() {
 
     if (screen == SC_MAIN || screen == SC_PAUSE) {
         const Page p = pageOf(screen);
-        rect(34, 28, 746, 658, rgba(C_INK, 235), -14);
+        const float left = screen == SC_MAIN ? 524.f : 62.f;
+        rect(left - 28, 28, 746, 658, rgba(C_INK, 235), -14);
         if (screen == SC_MAIN) {
-            text(62 + text(62, 54, 82, W, "BOOST"), 54, 82, Y, "LINE");
-            text(62, 650, 20, DIM, "VERSION " TEXT(VERSION_NAME));
+            text(left + text(left, 54, 82, W, "BOOST"), 54, 82, Y, "LINE");
+            text(left, 650, 20, DIM, "VERSION " TEXT(VERSION_NAME));
         } else text(62, 54, 66, W, p.title);
-        rect(62, 150, 100, 5, rgba(NEON[0]), -2);
-        lineup_menu::cards(p,sel,62,182,690,80,INK,W,rgba(NEON[0]),DIM);
+        rect(left, 150, 100, 5, rgba(NEON[0]), -2);
+        lineup_menu::cards(p,sel,left,182,690,80,INK,W,rgba(NEON[0]),DIM);
         if(screen == SC_PAUSE && p.items[sel].id==AC_CAM) text(62,592,24,DIM,players[menuBy].ballCam?"Ball camera: on":"Ball camera: off");
         if (screen == SC_PAUSE && part == HOSTS && net.s.far.state == lan::Far::OPEN) {
             snprintf(t, sizeof t, "CODE  %s", net.s.far.code);
