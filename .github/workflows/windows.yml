@@ -69,6 +69,8 @@ jobs:
         with:
           name: updater-test
           path: windows/target
+      - name: Scan both installers, Store packages and extracted binaries with Microsoft Defender
+        run: ./test/defender.ps1
       - name: Give the desktop the size of a common screen
         run: try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "The screen keeps its size. $_" }
       - name: Install, update and remove both apps
@@ -88,6 +90,12 @@ jobs:
           node test/app.mjs target/apps target/shots
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node test/headers.mjs
+      - name: Check Defender after running both applications
+        if: always()
+        run: |
+          $hits = @(Get-MpThreatDetection | Where-Object { $_.Resources -match 'Cove|update-test.exe' })
+          if ($hits.Count) { $hits | Format-List ThreatID,Resources,ActionSuccess; throw "Defender reported a detection" }
+          if (!(Get-MpComputerStatus).AntivirusEnabled) { throw "Defender unavailable" }
       - name: Show the screenshots
         if: ${{ !cancelled() }}
         run: ./test/sheet.ps1

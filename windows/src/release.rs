@@ -71,9 +71,14 @@ pub fn newest(list: &Value, app: &App, beta: bool) -> Option<Release> {
             if version(v).is_none() || best.as_ref().is_some_and(|b| !newer(v, &b.version)) {
                 continue;
             }
+            // Withdrawn during security review, including mirrors under other tags.
+            if !app.game && version(v) == Some([0, 1, 14]) { continue; }
             let url = format!("https://github.com/{REPOSITORY}/releases/download/{tag}/{name}");
             let size = f["size"].as_u64().unwrap_or(0);
             let hash = f["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).unwrap_or("");
+            if ["b30dcd4e7838fe0ba06b59e0790767b28fd9822bb3e7fbd9407e2d8d864e4115",
+                "504bea2757787634a1638b36f20bed799281bb6466fcc23a9a13c673e1a850c2"]
+                .iter().any(|blocked| hash.eq_ignore_ascii_case(blocked)) { continue; }
             if f["state"] == "uploaded"
                 && f["browser_download_url"].as_str().is_some_and(|u| u.eq_ignore_ascii_case(&url))
                 && (1..=LARGEST).contains(&size)
@@ -95,6 +100,17 @@ mod tests {
     fn entry(tag: &str, file: &str, pre: bool) -> Value {
         json!({"tag_name": tag, "draft": false, "prerelease": pre, "assets": [{"name": file, "state": "uploaded", "size": 5,
             "digest": format!("sha256:{}", "A".repeat(64)), "browser_download_url": format!("https://github.com/mimmick/Cove/releases/download/{tag}/{file}")}]})
+    }
+    #[test]
+    fn withdrawn_windows_packages_are_never_offered() {
+        for app in &APPS {
+            let old = entry("test", &format!("{}-Windows-0.1.14-x64-setup.exe", app.file), false);
+            assert_eq!(newest(&json!([old]), app, true).is_some(), app.game);
+            let mut new = entry("test", &format!("{}-Windows-0.1.15-x64-setup.exe", app.file), false);
+            assert!(newest(&json!([new]), app, false).is_some());
+            new["assets"][0]["digest"] = json!("sha256:B30DCD4E7838FE0BA06B59E0790767B28FD9822BB3E7FBD9407E2D8D864E4115");
+            assert!(newest(&json!([new]), app, false).is_none());
+        }
     }
     #[test]
     fn picks_the_newest_of_its_own() {

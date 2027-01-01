@@ -913,7 +913,7 @@ impl Home {
         let beta = self.beta(id);
         std::thread::spawn(move || {
             let done = update::find(a, beta).and_then(|r| r.ok_or(format!("{} has no Windows release yet.", a.label))).and_then(|r| {
-                if a.game && version(a).is_some_and(|old| !release::newer(&r.version,&old)) {
+                if version(a).is_some_and(|old| release::newer(&old, &r.version) || (a.game && !release::newer(&r.version,&old))) {
                     return Err(format!("{} is already up to date.",a.label));
                 }
                 update::download("Home", a, &r, move |n| later(move |h| h.run(&format!("Win.progress({},{n})", js(a.label))))).and_then(|f| {

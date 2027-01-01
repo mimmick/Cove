@@ -5,6 +5,13 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::os::windows::fs::OpenOptionsExt;
+
+/// Keep the verified file read-only until CreateProcess has opened it.
+pub struct Installer {
+    path: PathBuf,
+    _lock: std::fs::File,
+}
 
 pub fn list() -> Result<Value, String> {
     let mut all = Vec::new();
@@ -30,18 +37,18 @@ pub fn find(app: &App, beta: bool) -> Result<Option<Release>, String> {
     Ok(newest(&list()?, app, beta))
 }
 /// Downloads an installer and checks it against the checksum that GitHub publishes for it.
-pub fn download(owner: &str, app: &App, r: &Release, progress: impl Fn(u32)) -> Result<PathBuf, String> {
+pub fn download(owner: &str, app: &App, r: &Release, progress: impl Fn(u32)) -> Result<Installer, String> {
     let from = net::stream(&r.url, |h| matches!(h, "github.com" | "release-assets.githubusercontent.com" | "objects.githubusercontent.com"))?;
     receive(owner, app, r, progress, from)
 }
-fn receive(owner: &str, app: &App, r: &Release, progress: impl Fn(u32), mut from: impl Read) -> Result<PathBuf, String> {
+fn receive(owner: &str, app: &App, r: &Release, progress: impl Fn(u32), mut from: impl Read) -> Result<Installer, String> {
     let dir = data(owner).join("Updates");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let file = dir.join(format!("{}-Windows-{}-x64-setup.exe", app.file, r.version));
     let part = file.with_extension("part");
 
     let result = (|| {
-        let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut out = std::fs::OpenOptions::new().write(true).create_new(true).share_mode(0).open(&part).map_err(|e| e.to_string())?;
         let (mut hash, mut count, mut last, mut block) = (Sha256::new(), 0u64, u32::MAX, vec![0; 1 << 16]);
         loop {
             let n = from.read(&mut block).map_err(|_| "The download stopped early.".to_owned())?;
@@ -71,15 +78,28 @@ fn receive(owner: &str, app: &App, r: &Release, progress: impl Fn(u32), mut from
         return Err(e);
     }
     std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
-    Ok(file)
+    // Check the final file under a read-only sharing lock, on the worker thread.
+    let mut lock = std::fs::OpenOptions::new().read(true).share_mode(1).open(&file)
+        .map_err(|_| "Installer unavailable. Check Windows Security protection history.".to_string())?;
+    let mut hash = Sha256::new();
+    let mut block = [0u8; 16384];
+    loop {
+        let n = lock.read(&mut block).map_err(|e| e.to_string())?;
+        if n == 0 { break; }
+        hash.update(&block[..n]);
+    }
+    if format!("{:x}", hash.finalize()) != r.sha256 {
+        return Err("The installer changed after download. Installation stopped.".into());
+    }
+    Ok(Installer { path: file, _lock: lock })
 }
 /// Starts a checked installer. Cove's own two close the running app and open it again. A game's shows its own steps.
-pub fn install(file: &std::path::Path, app: &App, version: &str) -> bool {
+pub fn install(file: &Installer, app: &App, version: &str) -> bool {
     let steps = app.game;
     let marker = data(if app.id == crate::release::HOME { "Home" } else { "Player" }).join("pending-version");
     if !steps && super::prefs::write(&marker, version.as_bytes()).is_err() { return false; }
     let quiet: &[&str] = if steps { &[] } else { &["/S", "/RELAUNCH"] };
-    if std::process::Command::new(file).args(quiet).spawn().is_err() {
+    if std::process::Command::new(&file.path).args(quiet).spawn().is_err() {
         if !steps { let _ = std::fs::remove_file(marker); }
         return false;
     }
@@ -122,14 +142,16 @@ fn local_installer() {
     damaged[0] ^= 1;
     assert!(receive(owner, app, &release, |_| {}, &damaged[..]).is_err());
     let file = receive(owner, app, &release, |_| {}, &bytes[..]).unwrap();
+    assert!(std::fs::OpenOptions::new().write(true).open(&file.path).is_err());
+    assert!(std::fs::remove_file(&file.path).is_err());
     assert!(install(&file, app, &release.version));
 }
 
 /// Runs on the download worker after confirmation in Cove. NSIS can return
 /// without updating a locked game, so check the actual installation as well.
-pub fn install_game(path: &std::path::Path, app: &App, version: &str) -> Result<(),String> {
+pub fn install_game(path: &Installer, app: &App, version: &str) -> Result<(),String> {
     if !app.game || crate::STORE { return Err("Not a GitHub game install.".into()); }
-    let status = std::process::Command::new(path).arg("/S").status()
+    let status = std::process::Command::new(&path.path).arg("/S").status()
         .map_err(|e| format!("Windows could not open the {} installer. {e}",app.label))?;
     if !status.success() || super::home::version(app).as_deref() != Some(version) {
         return Err(format!("{} {} was not installed. Close the game and retry.",app.label,version));
