@@ -1,4 +1,4 @@
-name: Verify compact URLhaus sources
+name: Check domain format
 on:
   push:
     branches: [check-cove-lists]
@@ -8,9 +8,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          for f in urlhaus-filter-ag-online.txt urlhaus-filter-hosts-online.txt urlhaus-filter-domains-online.txt urlhaus-filter-dnsmasq-online.conf urlhaus-filter-online.txt; do
-            curl -sSL --max-time 20 -o list -w "%{http_code} %{size_download} %{url_effective} " "https://malware-filter.gitlab.io/malware-filter/$f"
-            head -c 130 list | tr -dc '[:alnum:]! .[]-'
-            echo
-          done
-          curl -fsSL https://urlhaus.abuse.ch/downloads/hostfile/ -o hosts && wc -c hosts && head -4 hosts || true
+          curl -fsSL https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-domains-online.txt -o domains
+          grep -v '^#' domains | head -4 | sed 's/[a-zA-Z0-9]/x/g'
+          head -c80 domains
+          echo
+          grep -Ec '^[a-zA-Z0-9.-]+$' domains
