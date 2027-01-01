@@ -56,7 +56,7 @@ with (out/'bar.css').open('a') as css:
 #reveal{width:100%;height:100%;padding:0 0 7px;background:#1b2539;color:white;font:700 25px/1 sans-serif}
 body.folded>:not(#reveal){display:none!important}
 #reveal:hover{background:#394862}
-@media(min-width:950px) and (max-aspect-ratio:3/1){
+@media(min-width:950px){
  #sheet .list{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
  #sheet .list>button{min-height:84px;font-size:18px;border-radius:14px}
  #sheet .list small{font-size:14px}
