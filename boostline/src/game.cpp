@@ -163,9 +163,16 @@ int Game::update(int64_t now) {
         tickTime += step;
         InputEvent e;
         while (input.popBefore(tickTime, e)) {
+            const bool trigger = input.joinPress(e);
             const bool fresh = (e.code & AXIS_FLAG) || !input.down(e.dev, e.code);
             input.setSolo(screen == SC_NONE && numPlayers == 1);
             input.apply(e);
+            if (trigger && (screen == SC_JOIN || screen == SC_LOBBY)) {
+                InputEvent confirm = e;
+                confirm.code = key::BTN_A;
+                joinKey(confirm);
+                continue;
+            }
             if (!(e.code & AXIS_FLAG) && fresh && numPlayers > 1 && input.claim(e)) { audio::play(SFX_PAD_BIG); for (Player& p : players) p.jumpBlocked = true; if (!input.anyLost()) gone = false; continue; }
             if (!(e.code & AXIS_FLAG) && e.value > 0 && fresh) menuKey(e);
         }

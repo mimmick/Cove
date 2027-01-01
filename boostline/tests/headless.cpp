@@ -300,6 +300,20 @@ int main() {
     {
         const int32_t D[4] = {11, 12, 13, 14};
         auto tap = [&](int p, int k) { input.push({now, uint16_t(k), true, 1, D[p]}); run(.05f); input.push({now, uint16_t(k), true, 0, D[p]}); run(.05f); };
+        input.releaseAll(); g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN); tap(0, key::DPAD_RIGHT); tap(0, key::BTN_A);
+        {
+            auto trigger = [&](int dev, float v) { input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, v, dev}); };
+            for (int id : {101, 102, 103, 104}) { trigger(id, .92f); trigger(id, .68f); trigger(id, 1); }
+            run(.1f);
+            bool separate = g.screen == SC_JOIN && g.joined() == 4;
+            for (int i = 0; i < 4; i++) separate &= input.dev[i] == 101 + i && !g.players[i].ready;
+            trigger(102, 0); trigger(102, .95f); run(.1f);
+            separate &= g.players[1].ready && !g.players[0].ready && !g.players[2].ready && !g.players[3].ready;
+            for (int id : {101, 102, 103, 104}) trigger(id, 0);
+            run(.1f);
+            printf("%s four independent RT joins and only P2 readies after releasing\n", separate ? "ok  " : "FAIL");
+        }
+        g.depth = 0;
         for (int n = 2; n <= 4; n++)
             for (int side = 0; side < (n < 4 ? 2 : 1); side++) {
                 input.releaseAll(); cfg.v[S_SPLIT] = float(side); cfg.v[S_TEAM_SIZE] = 1; g.start(M_MENU); g.screen = SC_NONE; g.open(SC_MAIN);

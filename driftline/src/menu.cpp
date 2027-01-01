@@ -466,13 +466,16 @@ void Game::joinDraw() {
             rect(cx - 58, cy - 10, 26, 8, rgba(0x1f1a4e)); rect(cx - 49, cy - 19, 8, 26, rgba(0x1f1a4e));
             arc(cx + 52, cy - 2, 0, 6, 0, 6.2832f, rgba(0x1f1a4e)); arc(cx + 38, cy - 12, 0, 6, 0, 6.2832f, rgba(0x1f1a4e));
             prompt(mid, y + 306, 40, W, input.make, {{0, "PRESS"}, {key::BTN_A, ""}, {key::DPAD_CENTER, ""}});
-            prompt(mid, y + 356, 24, DIM, input.make, {{0, "or"}, {key::ENTER, ""}, {0, "to join"}});
+            prompt(mid, y + 356, 24, DIM, input.make, {{0, "RT / R2 or"}, {key::ENTER, ""}, {0, "to join"}});
             continue;
         }
         if (p.ready) rect(x - 5, y - 5, w + 10, h + 10, rgba(own));
         rect(x, y, w, h, ROW);
         rect(x, y, w, 96, rgba(own));
-        text(mid, y + 2, 84, INK, t, 1);
+        text(mid, y + 2, 64, INK, t, 1);
+        char deviceLabel[36];
+        snprintf(deviceLabel, sizeof deviceLabel, "INPUT %d", int(input.dev[i]));
+        text(mid, y + 68, 21, INK, deviceLabel, 1);
         rect(x + 6, y + 108, w - 12, 156, rgba(mix(COLOURS[p.colour].paint, 0x14122b, .72f)));
         text(mid, y + 270, 40, W, VEHICLE[p.body], 1);
         if (!p.ready) { text(x + 24, y + 270, 40, rgba(own), "<"); text(x + w - 24, y + 270, 40, rgba(own), ">", 2); }
@@ -483,7 +486,9 @@ void Game::joinDraw() {
         if (p.ready) text(mid, y + h - 55, 42, INK, "READY!", 1);
         else prompt(mid, y + h - 50, 38, W, k.make, {{yesKey(k), ""}, {0, "when ready"}});
     }
-    if (allReady()) {
+    if (joined() == 1) {
+        text(640, 620, 25, DIM, "Only P1 responds? Squeeze RT / R2 on the other pad to join. Squeeze again to ready.", 1);
+    } else if (allReady()) {
         const float k = 6 * sinf(time * 5);
         rect(340 - k, 612, 600 + 2 * k, 62, Y, -16);
         prompt(640, 622, 42, INK, input.make, {{0, "PRESS"}, {yesKey(input), ""}, {0, "TO GO ON"}});

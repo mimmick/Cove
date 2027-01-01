@@ -368,6 +368,7 @@ static struct Test {
     int step = 0, frames = 0;
     bool ok = true;
     SDL_Joystick* pad = nullptr;
+    SDL_Joystick* secondPad = nullptr;
     void check(bool good, const char* what) { fprintf(report, "%s: %s\n", good ? "ok" : "FAIL", what); fflush(report); ok &= good; }
     void shot(const char* name) { check(video.save((dir + "/" + name + ".bmp").c_str()), name); }
     void begin() {
@@ -381,6 +382,8 @@ static struct Test {
         d.name = "Test pad";
         if (const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d)) pad = SDL_OpenJoystick(id);
         check(pad, "a gamepad to test with");
+        if (const SDL_JoystickID id = SDL_AttachVirtualJoystick(&d)) secondPad = SDL_OpenJoystick(id);
+        check(secondPad && secondPad != pad, "two identical virtual gamepads");
         together();
         fprintf(report, "sound: %s\n", sound ? SDL_GetCurrentAudioDriver() : "no device here");
         began = nowNs();
@@ -477,6 +480,16 @@ static struct Test {
             fprintf(report, "loudest sound: %.2f\n", loudest.load());
             check(loudest > .02f && loudest <= 1.5f, "sound is made");
             check(!glGetError(), "no error from the graphics");
+            game.screen = SC_JOIN;
+            press(SDL_GAMEPAD_BUTTON_SOUTH, true);
+            if (secondPad) SDL_SetJoystickVirtualButton(secondPad, SDL_GAMEPAD_BUTTON_SOUTH, true);
+        }
+        if (when(13, 41)) {
+            const int a = input.owner(PADS + int32_t(SDL_GetJoystickID(pad)));
+            const int b = secondPad ? input.owner(PADS + int32_t(SDL_GetJoystickID(secondPad))) : -1;
+            check(a >= 0 && b >= 0 && a != b, "simultaneous A presses on identical controllers occupy separate seats");
+            press(SDL_GAMEPAD_BUTTON_SOUTH, false);
+            if (secondPad) SDL_SetJoystickVirtualButton(secondPad, SDL_GAMEPAD_BUTTON_SOUTH, false);
             fprintf(report, "%s\n", ok ? "PASSED" : "FAILED");
             fclose(report);
             closing = true;

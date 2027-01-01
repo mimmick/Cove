@@ -67,7 +67,7 @@ struct Device {
     Pad pad;
     char name[40] = "";
     int64_t heard = 0, busy = 0;  // when it last said anything, and when something on it was last held
-    bool gamepad = false;
+    bool gamepad = false; bool joinHeld = false;
     uint8_t copies = 1;      // how many controllers the system passes off as this one
     int navX = 0;            // on the controllers screen
 };
@@ -78,6 +78,16 @@ struct Device {
 // each player has a device, and a Pad that holds only that.
 class Input : public Pad {
 public:
+    // Some input layers deliver A as a shared keyboard key. The analog
+    // trigger still identifies its own device. Latch it separately per pad.
+    bool joinPress(const InputEvent& e) {
+        if (!e.gamepad || e.code != (AXIS_FLAG | AX_RT)) return false;
+        bool& held = device(e.dev).joinHeld;
+        if (e.value < .25f) held = false;
+        if (held || e.value < .85f) return false;
+        held = true;
+        return true;
+    }
     void push(const InputEvent& e);
     bool popBefore(int64_t t, InputEvent& e);
     bool apply(const InputEvent& e);  // true if the press only gave a player this device, and means nothing more

@@ -169,6 +169,20 @@ int main(int argc, char** argv) {
             check(got && works && g.screen == SC_MAIN, "a %s changes a button, and it works", k.name);
         }
         cfg.defaultBinds(); forget();
+        forget(); g.screen = SC_MAIN; g.sel = 3; press(BTN_A, true, 50);
+        {
+            auto trigger = [&](int dev, float v) { input.push({now, uint16_t(AXIS_FLAG | AX_RT), true, v, dev}); };
+            for (int id : {101, 102, 103, 104}) { trigger(id, .92f); trigger(id, .68f); trigger(id, 1); }
+            run(.1f);
+            bool separate = g.screen == SC_JOIN && g.joined() == 4;
+            for (int i = 0; i < 4; i++) separate &= input.dev[i] == 101 + i && !g.players[i].ready;
+            trigger(102, 0); trigger(102, .95f); run(.1f);
+            separate &= g.players[1].ready && !g.players[0].ready && !g.players[2].ready && !g.players[3].ready;
+            for (int id : {101, 102, 103, 104}) trigger(id, 0);
+            run(.1f);
+            printf("%s four independent RT joins and only P2 readies after releasing\n", separate ? "ok  " : "FAIL");
+        }
+        forget(); g.depth = 0; g.screen = SC_MAIN;
         press(BTN_L3, true, 50); press(BTN_L3, true, 51); g.sel = 3; shot("14-two-pads");
         forget(); g.screen = SC_MAIN; g.sel = 3; press(BTN_A, true, 50); press(BTN_A, true, 50); press(DPAD_CENTER, false, 52); press(ENTER, false, 53); press(key::D, false, 53); shot("15-join");
         check(g.joined() == 3 && input.dev[0] == 50 && input.dev[1] == 52 && input.dev[2] == 53, "a gamepad, a remote and a keyboard join");

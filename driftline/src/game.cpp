@@ -202,9 +202,16 @@ void Game::next() {
     tickTime += step();
     InputEvent e;
     while (input.popBefore(tickTime, e)) {
+        const bool trigger = input.joinPress(e);
         const bool fresh = !(e.code & AXIS_FLAG) && e.value > 0 && !input.down(e);
         input.menu = screen != SC_NONE;
         const bool taken = input.apply(e);
+        if (trigger && (screen == SC_JOIN || screen == SC_LOBBY)) {
+            InputEvent confirm = e;
+            confirm.code = key::BTN_A;
+            joinKey(confirm);
+            continue;
+        }
         if (taken) audio::play(SFX_JOIN); else if (fresh) menuKey(e);
     }
     if (input.lost) {  // a controller went away in the middle of a race

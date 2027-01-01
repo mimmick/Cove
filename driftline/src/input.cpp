@@ -163,7 +163,7 @@ void Input::releaseAll() {
     clear();
     solo.clear();
     for (Pad& p : player) p.clear();
-    for (Device& d : devices) d.pad.clear();
+    for (Device& d : devices) { d.pad.clear(); d.joinHeld = false; }
     head = tail;
 }
 float Pad::read(uint16_t c) const {

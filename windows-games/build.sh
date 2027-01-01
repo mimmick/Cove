@@ -36,7 +36,7 @@ x86_64-w64-mingw32-dlltool -d $OUT/angle.def -l $OUT/libangle.a
 
 build() { # folder name
     local g=$1 name=$2 o=$OUT/$1 src=../$1/src rs=../boostline/third_party/RocketSim dir=$OUT/out/$2
-    local VERSION=0.3.4
+    local VERSION=0.3.5
     local flags="-O2 -DNDEBUG -DVERSION_NAME=$VERSION -DGAME_NAME=\\\"$name\\\" -D${g^^} -DRS_DONT_LOG -DRS_MAX_SPEED -ffunction-sections -fdata-sections -fno-math-errno -ffp-contract=off -std=gnu++20"
     mkdir -p "$o" "$dir"
     local config=$o/build.flags

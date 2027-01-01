@@ -167,7 +167,7 @@ int Pad::navY() const {
 void Input::releaseAll() {
     clear();
     for (Pad& p : player) p.clear();
-    for (Source& s : src) s.clear();
+    for (Source& s : src) { s.clear(); s.joinHeld = false; }
     head = tail;
 }
 // Many pads send a button along with an analogue trigger, and some have only the button. Either way it is one control.

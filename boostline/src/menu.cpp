@@ -432,7 +432,7 @@ void Game::joinDraw() {
             rect(cx - 48, cy - 24, 96, 46, c);
             rect(cx - 58, cy - 10, 26, 8, rgba(0x1f1a4e)); rect(cx - 49, cy - 19, 8, 26, rgba(0x1f1a4e));
             arc(cx + 52, cy - 2, 0, 6, 0, 6.2832f, rgba(0x1f1a4e)); arc(cx + 38, cy - 12, 0, 6, 0, 6.2832f, rgba(0x1f1a4e));
-            text(mid, y + 306, 40, W, "PRESS  A", 1);
+            text(mid, y + 306, 40, W, "A  OR  RT", 1);
             text(mid, y + 350, 22, DIM, TV_PC("on a controller to join, or OK", "on a controller to join,"), 1);
             text(mid, y + 376, 22, DIM, TV_PC("on a remote, Enter on a keyboard", "or Enter on the keyboard"), 1);
             continue;
@@ -441,7 +441,10 @@ void Game::joinDraw() {
         if (p.ready) rect(x - 5, y - 5, w + 10, h + 10, rgba(own));
         rect(x, y, w, h, ROW);
         rect(x, y, w, 96, rgba(own));
-        text(mid, y + 2, 84, INK, t, 1);
+        text(mid, y + 2, 64, INK, t, 1);
+        char deviceLabel[36];
+        snprintf(deviceLabel, sizeof deviceLabel, "INPUT %d", int(input.dev[i]));
+        text(mid, y + 68, 21, INK, deviceLabel, 1);
         rect(x + 6, y + 108, w - 12, 156, rgba(p.team ? 0x5a2c4e : 0x2a3c92));
         text(mid, y + 270, 40, W, BODY[p.body], 1);
         if (!p.ready) { text(x + 24, y + 270, 40, rgba(own), "<"); text(x + w - 24, y + 270, 40, rgba(own), ">", 2); }
@@ -452,7 +455,9 @@ void Game::joinDraw() {
         rect(x, y + h - 52, w, 52, p.ready ? rgba(own) : rgba(0x1f1a4e));
         text(mid, y + h - 50, 38, p.ready ? INK : DIM, p.ready ? "READY!" : input.player[i].kind == GAMEPAD ? "A when ready" : input.player[i].kind == KEYBOARD ? "Enter when ready" : "OK when ready", 1);
     }
-    if (allReady()) {
+    if (joined() == 1) {
+        text(640, 620, 25, DIM, "Only P1 responds? Squeeze RT / R2 on the other pad to join. Squeeze again to ready.", 1);
+    } else if (allReady()) {
         const float k = 6 * sinf(time * 5);
         rect(340 - k, 612, 600 + 2 * k, 62, Y, -16);
         text(636, 618, 44, INK, input.kind == GAMEPAD ? "PRESS  A  TO GO ON" : input.kind == KEYBOARD ? "PRESS  ENTER  TO GO ON" : "PRESS  OK  TO GO ON", 1);
