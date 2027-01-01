@@ -386,6 +386,7 @@ async function smoke(){
  full(false)
  await br("cove('update')")
  for(let i=0;i<100&&!await br("sheet.textContent.includes('Boostline')");i++)await new Promise(r=>setTimeout(r,200))
+ console.log("Player update response",await br("sheet.textContent"))
  assert.ok(await br("sheet.textContent.includes('Cove Player')&&sheet.textContent.includes('Driftline')"))
  await br("shut()")
  await br("blocker();shut();nightLight();shut();menu()")

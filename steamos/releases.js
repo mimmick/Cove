@@ -84,10 +84,10 @@ function hashes(dir){
  return names.map(name=>crypto.createHash('sha256').update(fs.readFileSync(path.join(dir,name))).digest('hex')).join(':')
 }
 function installed(dir){
- if(!names.some(n=>fs.existsSync(path.join(dir,n))))return ''
+ if(!names.every(n=>fs.existsSync(path.join(dir,n)))||!fs.existsSync(path.join(dir,"libSDL3.so.0")))return ''
  try{
   const digest=hashes(dir)
-  if(digest==='6faf3bfa98b328447f086ba4a4a7a14a5acd857c0ee10a0cace99838c47bcc0a:991f6cafad476e278050cd427593f4265276e1aae1ffbaffcf83764d2c653dac')return '0.3.5'
+  if(digest==='6faf3bfa98b328447f086ba4a4a7a14a5acd857c0ee10a0cace99838c47bcc0a:991f6cafad476e278050cd427593f4265276e1aae1ffbaffcf83764d2c653dac'&&!fs.existsSync(path.join(dir,".cove-version")))return "0.3.5"
   const marker=JSON.parse(fs.readFileSync(path.join(dir,'.cove-version'),'utf8'))
   if(marker.digest===digest&&valid.test(marker.version))return marker.version
  }catch{}

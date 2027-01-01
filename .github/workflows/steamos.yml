@@ -28,6 +28,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Test update transactions
+        run: |
+          node test-updates.js
+          node -e "require('./releases').check().then(x=>console.log('Release check',x)).catch(e=>console.warn(e.message))"
       - name: Package Linux Chromium and shared interfaces
         run: |
           npm install --no-save --no-audit --no-fund electron@45.8.3

@@ -2,6 +2,8 @@
 # Run from the private staging directory. The old app is gone before we move its files.
 set -eu
 stage=$PWD
+[[ $# == 2 && "$1" =~ ^[1-9][0-9]*$ && "$2" =~ ^Cove(Player)?$ ]] || exit 2
+[[ ${stage%/*} == "$HOME/.local/opt" && ${stage##*/} =~ ^\.cove-update-[[:alnum:]]+$ ]] || exit 2
 oldpid=$1
 target="$HOME/.local/opt/Cove-SteamOS"
 next="$stage/home/.local/opt/Cove-SteamOS"
