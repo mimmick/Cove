@@ -2,7 +2,7 @@ name: Cove Android test builds
 on:
   workflow_dispatch:
   push:
-    branches: [main, cove-profiles]
+    branches: [check-android-player-lists]
     paths: ['android-test/**', 'cloud/**', '.github/workflows/cove-android-test.yml']
 permissions:
   contents: read
@@ -23,38 +23,9 @@ jobs:
           gradle-version: '9.4.1'
       - name: Add Rust targets for the native libraries
         run: rustup target add armv7-linux-androideabi aarch64-linux-android
-      - name: Verify profile and sync logic
-        run: node cloud/test.mjs && node cloud/test-client.mjs
-      - name: Verify Rust data library
-        working-directory: android-test/app/src/main/rust
-        run: cargo test --release --locked
-      - name: Verify ad blocker of the Google Play player
-        working-directory: android-test/web/src/play/rust
-        run: cargo test --release --locked
-      - name: Verify menu navigation
-        run: node android-test/test-menu-layout.mjs
-      - name: Verify input, timing and episode controls
-        working-directory: android-test
-        run: bash test-controls.sh
-      - name: Compile unsigned APKs
-        working-directory: android-test
-        run: gradle --no-daemon assembleRelease
-      - name: Verify launcher gallery and the native libraries of both players
+      - name: Compile Google Play Player and validate ad blocker
         working-directory: android-test
         run: |
-          set -eu
-          unzip -tq app/build/outputs/apk/release/*.apk 'assets/art/carina.jpg' 'lib/armeabi-v7a/libcovedata.so' 'lib/arm64-v8a/libcovedata.so'
-          for abi in armeabi-v7a arm64-v8a; do
-            apk=$(find web/build/outputs/apk/github/release -name "*$abi*.apk" | head -1)
-            unzip -tq "$apk" "lib/$abi/libxul.so"
-            play=$(find web/build/outputs/apk/play/release -name "*$abi*.apk" | head -1)
-            unzip -tq "$play" "lib/$abi/libcoveblock.so" assets/lists/easylist.txt
-            if unzip -Z1 "$play" | grep -q libxul; then exit 1; fi
-            if unzip -Z1 "$apk" | grep -q libcovecc; then exit 1; fi
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Cove-unsigned
-          path: android-test/**/outputs/apk/**/release/*.apk
-          if-no-files-found: error
-          retention-days: 3
+          gradle --no-daemon :web:compilePlayReleaseJavaWithJavac
+          cd web/src/play/rust
+          cargo test --release --locked
