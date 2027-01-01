@@ -22,7 +22,7 @@ jobs:
           ref: release-3.2.28
           path: SDL
           persist-credentials: false
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: cache
         with:
           path: sdk
@@ -33,6 +33,11 @@ jobs:
           cmake -S SDL -B sdlbuild -G Ninja -DCMAKE_BUILD_TYPE=Release -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF -DSDL_SHARED=ON -DSDL_STATIC=OFF -DCMAKE_INSTALL_PREFIX="$PWD/sdk" -DCMAKE_INSTALL_LIBDIR=lib
           cmake --build sdlbuild -j4
           cmake --install sdlbuild --strip
+      - uses: actions/cache/save@v4
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: sdk
+          key: linux-x64-sdl-3.2.28-ubuntu24-v1
       - name: Build games
         run: |
           source lan/release-codes.sh
