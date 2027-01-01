@@ -1,5 +1,5 @@
 'use strict'
-const {app,BrowserWindow,View,WebContentsView,ipcMain,shell,session,safeStorage}=require('electron')
+const {app,BrowserWindow,View,WebContentsView,ipcMain,shell,session,safeStorage,dialog}=require('electron')
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
 const local=f=>path.join(__dirname,f)
 const test=process.argv.includes('--smoke')
@@ -223,23 +223,28 @@ async function catalog(op,[ticket,kind,id,q]){
  }catch{}
  home('result',ticket,value)
 }
+const drive=require('./drive')(safeStorage,async()=>{
+ const result=await dialog.showMessageBox(win,{
+  type:'question',title:'Google Drive',message:'Connect for this session only?',
+  detail:'Secure storage is unavailable. Cove can sync until you quit. You will need to reconnect next time. To stay connected, unlock your desktop keyring and restart Cove.',
+  buttons:['Connect for this session','Cancel'],defaultId:0,cancelId:1,noLink:true
+ })
+ return result.response===0
+},slot=>db.tokens?.[slot],(slot,value)=>save({tokens:{...db.tokens,[slot]:value}}))
 let busy=false
 async function sync([op,host,body,slot,nonce]){
  busy=true
  try{
-  if(!safeStorage.isEncryptionAvailable()||safeStorage.getSelectedStorageBackend()==='basic_text')throw Error('Unlock your desktop keyring to connect Drive.')
+  const mode=op==='claim'?await drive.mode():null
   const headers={'Content-Type':'application/json'}
-  if(op==='sync'){
-   if(!db.tokens?.[slot])throw Error('Reconnect Google Drive.')
-   headers.Authorization='Bearer '+safeStorage.decryptString(Buffer.from(db.tokens[slot],'base64'))
-  }
+  if(op==='sync')headers.Authorization='Bearer '+drive.token(slot)
   const res=await fetch(cloud+'/'+op,{method:'POST',body,headers,redirect:'error',signal:AbortSignal.timeout(30000)})
   let r=await res.json()
   if(!res.ok||r.error)throw Error(r.error||'Sync failed')
   if(op==='claim'){
    const {owner}=JSON.parse(body)
    if(!/^[\w-]{43}$/.test(r.owner)||owner&&owner!==r.owner||!r.ticket?.includes('.'))throw Error('Check the selected account.')
-   save({tokens:{...db.tokens,[slot]:safeStorage.encryptString(r.ticket).toString('base64')}})
+   drive.remember(slot,r.ticket,mode)
    r={owner:r.owner,host}
   }
   home('cloud',op,r,nonce)
@@ -309,7 +314,7 @@ function handle(player,op,args){
   case 'profileApply':if(!JSON.parse(a).active||!Array.isArray(JSON.parse(b)))return false;rev++;return save({profiles:a,titles:b})
   case 'profileReload':setImmediate(()=>win.reload());return
   case 'profileSignIn':shell.openExternal(cloud);return true
-  case 'profileForget':if(busy)return false;return save({tokens:{...db.tokens,[a]:undefined}})
+  case 'profileForget':if(busy)return false;return drive.forget(a)
   case 'profileCloud':
    if(busy||!['claim','sync'].includes(a)||b!=='the-lineup'||!/^(main|[a-f0-9]{32})$/.test(d)||c.length>16000000)return false
    sync(args);return true

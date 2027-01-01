@@ -10,8 +10,8 @@ for f in src.joinpath('assets').iterdir():
 for f in ['keys.js','keys.css','cove.css','home/windows.css','player/bar.css','player/bar.html','home/NOTICE.txt']:
  shutil.copy(ui/f,out)
 shutil.copy(src/'res/drawable-nodpi/web_banner.webp',out/'player.webp')
-for f in ['main.js','preload.js','controls.js']: shutil.copy(f,out)
-(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.2',main='main.js')))
+for f in ['main.js','drive.js','preload.js','controls.js']: shutil.copy(f,out)
+(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.3',main='main.js')))
 # Apply the desktop transformations to the same TV layout as the Windows build.
 index=(out/'index.html').read_text()
 rules=(root/'windows/build.rs').read_text().split('p.text("home/index.html"')[1].split('p.text("home/pin.html"')[0]
