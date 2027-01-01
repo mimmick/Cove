@@ -1,0 +1,61 @@
+name: Publish Cove and Cove Player 0.1.1 preview
+on:
+  push:
+    branches: [publish-steamos-apps-0.1.1]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_REPO: mimmick/Cove
+      GH_TOKEN: ${{ github.token }}
+      TAG: steamos-apps-v0.1.1
+      FILE: Cove-SteamOS-0.1.1-Setup.tar.gz
+      SHA: 65ada27e04d5d7a5a7b7f528a85ec514575b102f3de63b6921b075d3035f5e3f
+    steps:
+      - name: Verify the tested build and publish as pre-release
+        run: |
+          set -euo pipefail
+          gh run download 53173500699 -n Cove-SteamOS-x64
+          echo "$SHA  $FILE" | sha256sum -c
+          cat > notes.md <<'EOF'
+          ### Cove and Cove Player for SteamOS and Linux x86-64
+          - Install Boostline and Driftline from **Games** or **Settings → The Line-Up · Games**. Confirm once to install both games. Cove verifies the SteamOS 0.3.5 archive, then lists installed titles on Home and Games unless hidden.
+          - Improved 1280 × 800 layout, TV banners and blurred artwork edges in the 4 × 3 and 5 × 4 grids.
+          - Player has a clickable fullscreen arrow, controller cursor, grid menus, submenu navigation, night light and search options. Press Down on the toolbar to return to the page.
+          - Network filtering uses EasyList, EasyPrivacy and URLhaus domains with optional uBlock network lists. No cosmetic filtering or scriptlets. Domain rules can block an entire host.
+
+          ### Install or update
+          1. Close both apps. Extract **Cove-SteamOS-0.1.1-Setup.tar.gz** in Desktop Mode.
+          2. In **Cove-Apps-Setup** open **Install Cove and Cove Player.desktop** and select **Install**. If needed, allow execution in file properties or use `bash data/install.sh` in the extracted folder.
+          3. For first-time setup, add both applications as non-Steam games. Leave Proton off. Existing shortcuts and settings are retained.
+
+          Tested on a virtual Linux display before and after installation, including the public game download and live filter feeds. Physical Steam Deck and TV testing is pending.
+          EOF
+          echo >> notes.md
+          echo "SHA-256: $SHA" >> notes.md
+          for delay in 1 5 15; do
+            sleep "$delay"
+            if gh release view "$TAG" --json targetCommitish,isDraft,isPrerelease,assets > state.json; then
+              jq -e '.targetCommitish=="e099c46e6b8999c295d48f9f171c333c622d4239" and .isPrerelease' state.json
+              if jq -e '.isDraft' state.json; then
+                if jq -e '.assets|length==0' state.json; then gh release upload "$TAG" "$FILE"; fi
+                gh release view "$TAG" --json assets | jq -e --arg name "$FILE" '.assets|length==1 and .[0].name==$name'
+                gh release edit "$TAG" --draft=false --prerelease --latest=false
+              fi
+              break
+            fi
+            gh release create "$TAG" "$FILE" --target e099c46e6b8999c295d48f9f171c333c622d4239 --prerelease --latest=false --title "Cove and Cove Player 0.1.1 for SteamOS and Linux (Preview)" --notes-file notes.md && break
+          done
+      - name: Verify public release and download
+        run: |
+          set -euo pipefail
+          url="https://github.com/mimmick/Cove/releases/download/$TAG/$FILE"
+          gh api "repos/mimmick/Cove/releases/tags/$TAG" > release.json
+          jq -e --arg url "$url" '.prerelease and (.draft|not) and any(.assets[]; .browser_download_url == $url and .state == "uploaded")' release.json
+          jq -r '.html_url, .assets[].browser_download_url' release.json
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o public.tar.gz
+          echo "$SHA  public.tar.gz" | sha256sum -c
