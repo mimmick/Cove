@@ -573,7 +573,8 @@ impl Player {
                 }
                 self.say("Updating the ad blocker…");
                 self.shield.update(name != "shieldUpdate", |changed, failed| later(move |a| {
-                    a.applied(if failed > 0 { "Some lists could not be updated. Try again later." } else if changed > 0 { "Lists updated" } else { "Ad blocker is up to date" });
+                    if !failed.is_empty() { a.applied(&format!("Could not update {}. Previous copies kept.",failed.join(", "))); return; }
+                    a.applied(if changed > 0 { "Lists updated" } else { "Ad blocker is up to date" });
                 }));
             }
             "asked" => self.saved.set("shield.asked", true),

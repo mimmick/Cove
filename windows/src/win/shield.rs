@@ -25,7 +25,7 @@ const fn source(id: &'static str, name: &'static str, note: &'static str, url: &
 const SOURCES: [Source; 8] = [
     source("easylist", "EasyList", "Ads", "https://easylist.to/easylist/easylist.txt", true),
     source("easyprivacy", "EasyPrivacy", "Trackers", "https://easylist.to/easylist/easyprivacy.txt", true),
-    source("urlhaus", "URLhaus", "Dangerous sites", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt", true),
+    source("urlhaus", "URLhaus", "Malicious domains", "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-domains-online.txt", true),
     source("ublock-filters", "uBlock filters", "Ads", "https://ublockorigin.github.io/uAssetsCDN/filters/filters.min.txt", false),
     source("ublock-privacy", "uBlock filters", "Privacy", "https://ublockorigin.github.io/uAssetsCDN/filters/privacy.min.txt", false),
     source("ublock-badware", "uBlock filters", "Badware", "https://ublockorigin.github.io/uAssetsCDN/filters/badware.min.txt", false),
@@ -104,12 +104,26 @@ impl Shield {
     /// True when the list changed.
     fn download(&self, l: &Source) -> Result<bool, String> {
         let file = self.dir.join(format!("{}.txt", l.id));
-        let key = format!("shield.tag.{}", l.id);
+        let key = format!("shield.tag.{}", if l.id=="urlhaus" {"urlhaus-domains"} else {l.id});
         let tag = self.saved.text(&key, "");
         let headers: &[(&str, &str)] = if !tag.is_empty() && file.is_file() { &[("If-None-Match", &tag)] } else { &[] };
-        let r = net::request(l.url, headers, LARGEST)?;
+        let mut r = net::request(l.url, headers, LARGEST)?;
         if r.status == 304 {
             return Ok(false);
+        }
+        if l.id == "urlhaus" && r.status == 200 {
+            let input = std::str::from_utf8(&r.body).map_err(|_| "Invalid domain list".to_owned())?;
+            if !input.starts_with("# Title: Online Malicious Domains") { return Err("Wrong domain list".into()); }
+            let mut rules = String::from("! URLhaus domains\n");
+            let mut count = 0;
+            for domain in input.lines().map(str::trim) {
+                if domain.is_empty() || domain.starts_with('#') { continue; }
+                if domain.len() > 253 || !domain.contains('.') || !domain.split('.').all(|s| !s.is_empty() && s.len() <= 63 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-')) { continue; }
+                rules.push_str(&format!("||{domain}^\n"));
+                count += 1;
+            }
+            if count < 10 { return Err("Incomplete domain list".into()); }
+            r.body = rules.into_bytes();
         }
         // A sign-in page of a hotel or an error page is not a list.
         let head = String::from_utf8_lossy(&r.body[..r.body.len().min(400)]).trim().to_owned();
@@ -121,23 +135,23 @@ impl Shield {
         Ok(true)
     }
     /// Says how many lists changed and how many failed. `rebuild` applies the lists even when none changed.
-    pub fn update(self: &Arc<Self>, rebuild: bool, done: impl FnOnce(usize, usize) + Send + 'static) {
+    pub fn update(self: &Arc<Self>, rebuild: bool, done: impl FnOnce(usize, Vec<String>) + Send + 'static) {
         if self.busy.swap(true, Ordering::SeqCst) {
             return;
         }
         let me = self.clone();
         std::thread::spawn(move || {
-            let (mut changed, mut failed) = (0, 0);
+            let (mut changed, mut failed) = (0, Vec::new());
             for l in SOURCES.iter().filter(|l| me.uses(l)) {
                 match me.download(l) {
                     Ok(c) => changed += usize::from(c),
-                    Err(_) => failed += 1,
+                    Err(_) => failed.push(format!("{} ({})", l.name, l.note)),
                 }
             }
             if changed > 0 || rebuild {
                 me.build();
             }
-            if failed == 0 {
+            if failed.is_empty() {
                 me.saved.set("shield.checked", now());
             }
             me.busy.store(false, Ordering::SeqCst);

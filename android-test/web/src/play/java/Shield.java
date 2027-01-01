@@ -25,7 +25,7 @@ final class Shield {
     private static final Source[] SOURCES={
         new Source("easylist","EasyList","Ads","https://easylist.to/easylist/easylist.txt",true,false),
         new Source("easyprivacy","EasyPrivacy","Trackers","https://easylist.to/easylist/easyprivacy.txt",true,false),
-        new Source("urlhaus","URLhaus","Dangerous sites","https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt",true,false),
+        new Source("urlhaus","URLhaus","Malicious domains","https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-domains-online.txt",true,false),
         new Source("ublock-filters","uBlock filters","Ads",UBLOCK+"filters.min.txt",false,true),
         new Source("ublock-privacy","uBlock filters","Privacy",UBLOCK+"privacy.min.txt",false,true),
         new Source("ublock-badware","uBlock filters","Badware",UBLOCK+"badware.min.txt",false,true),
@@ -120,16 +120,16 @@ final class Shield {
 
     /** A quiet check, at most once every four days. */
     void refresh(){if(on&&System.currentTimeMillis()-saved.getLong("checked",0)>FRESH)update(null);}
-    private interface Updated { void done(int changed,int failed); }
+    private interface Updated { void done(int changed,String failed); }
     private void update(Updated after){
         if(updating){if(after!=null)Toast.makeText(app,"Lists are already updating.",Toast.LENGTH_LONG).show();return;}
         updating=true;
         worker.execute(()->{
-            int changed=0,failed=0;
-            for(Source l:SOURCES)if(uses(l))try{if(download(l))changed++;}catch(IOException e){failed++;}
-            if(changed>0)try{build();}catch(IOException|RuntimeException e){failed++;}
-            if(failed==0)saved.edit().putLong("checked",System.currentTimeMillis()).apply();
-            int c=changed,f=failed;
+            int changed=0;List<String> failed=new ArrayList<>();
+            for(Source l:SOURCES)if(uses(l))try{if(download(l))changed++;}catch(IOException e){failed.add(l.name+" ("+l.note+")");}
+            if(changed>0)try{build();}catch(IOException|RuntimeException e){failed.add("applying filters");}
+            if(failed.isEmpty())saved.edit().putLong("checked",System.currentTimeMillis()).apply();
+            int c=changed;String f=android.text.TextUtils.join(", ",failed);
             main.post(()->{updating=false;if(after!=null)after.done(c,f);});
         });
     }
@@ -138,18 +138,33 @@ final class Shield {
         HttpURLConnection c=(HttpURLConnection)new URL(l.url).openConnection();
         try{
             c.setConnectTimeout(12000);c.setReadTimeout(20000);c.setRequestProperty("User-Agent","CovePlayer");
-            String tag=saved.getString("tag."+l.id,null);
+            String key="tag."+(l.id.equals("urlhaus")?"urlhaus-domains":l.id);
+            String tag=saved.getString(key,null);
             if(tag!=null&&file.isFile())c.setRequestProperty("If-None-Match",tag);
             int status=c.getResponseCode();
             if(status==304)return false;
             if(status!=200)throw new IOException("Status "+status);
             byte[] text;
             try(InputStream in=c.getInputStream()){text=all(in);}
+            if(l.id.equals("urlhaus")){
+                String data=new String(text,StandardCharsets.UTF_8);
+                if(!data.startsWith("# Title: Online Malicious Domains"))throw new IOException("Wrong domain list");
+                java.util.regex.Pattern domain=java.util.regex.Pattern.compile("[a-zA-Z0-9-]{1,63}(?:\\.[a-zA-Z0-9-]{1,63})+");
+                StringBuilder rules=new StringBuilder("! URLhaus domains\n");
+                int count=0;
+                for(String line:data.split("\n")){
+                    String host=line.trim();
+                    if(host.length()>253||!domain.matcher(host).matches())continue;
+                    rules.append("||").append(host).append("^\n");count++;
+                }
+                if(count<10)throw new IOException("Incomplete domain list");
+                text=rules.toString().getBytes(StandardCharsets.UTF_8);
+            }
             // A sign-in page of a hotel or an error page is not a list.
             String head=new String(text,0,Math.min(text.length,400),StandardCharsets.UTF_8).trim();
             if(text.length<200||!(head.startsWith("!")||head.startsWith("[Adblock"))||head.contains("<html"))throw new IOException("Not a filter list");
             write(file,text);
-            saved.edit().putString("tag."+l.id,c.getHeaderField("ETag")).apply();
+            saved.edit().putString(key,c.getHeaderField("ETag")).apply();
             return true;
         }finally{c.disconnect();}
     }
@@ -273,7 +288,7 @@ final class Shield {
             a.shield.setText("Updating…");
             update((changed,failed)->{
                 if(a.gone())return;
-                paint(a);a.message(failed>0?"Some lists could not be updated. Try again later.":changed>0?"Lists updated":"Already up to date");
+                paint(a);a.message(!failed.isEmpty()?"Could not update "+failed:changed>0?"Lists updated":"Already up to date");
                 if(changed>0&&a.active&&Address.web(a.url))a.engine.reload();
             });
         });
@@ -299,8 +314,8 @@ final class Shield {
         a.shield.setText("Updating…");
         update((changed,failed)->{
             if(a.gone())return;
-            if(failed>0&&changed==0){paint(a);a.message("Could not download the lists. Try again from Ad blocker.");}
-            else applied(a,failed>0?"Some lists could not be downloaded.":"Filter lists added");
+            if(!failed.isEmpty()&&changed==0){paint(a);a.message("Could not update "+failed);}
+            else applied(a,!failed.isEmpty()?"Could not update "+failed:"Filter lists added");
         });
     }
     private void lists(BrowserActivity a){
