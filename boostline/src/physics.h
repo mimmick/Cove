@@ -1,6 +1,7 @@
 #pragma once
 #include "common.h"
 #include "arcade.h"
+#include "../../lan/lan.h"
 
 // Everything the renderer, camera, HUD and bots need about one tick.
 struct CarView {
@@ -107,6 +108,7 @@ void breakWall(int car);
 void prepare();                          // starts building the arena on another thread
 void init();                             // waits until it is ready
 void newMatch(int carsPerTeamBlue, int carsPerTeamOrange, const uint8_t* bodies, float playerDodgeDeadzone, int players = 1);  // players: a bit for each car driven by one
+void dodgeDeadzone(int car, float deadzone);
 void kickoff();                          // also turns gravity back on
 void gravity(bool on);
 void setUnlimitedBoost(bool on);
@@ -122,4 +124,12 @@ void read(Snapshot& out);
 CarShape shape(int body);  // below NUM_BODIES
 V3 padPos(int i);
 bool padBig(int i);
+
+// For matches between devices. The host's physics decide. A guest runs the same ones a few ticks ahead of what it last heard from the
+// host, so that its own cars answer at once, and goes back to correct them each time it hears more
+void replica(bool on);                   // whether this is a guest: it leaves what only the host can know alone, such as demolitions by light walls
+size_t momentSize();
+void save(void* moment);                 // everything as it is now, except the light walls
+void load(const void* moment);
+void wire(lan::Wire& w);                 // the parts that the host sends. A guest reads them over what it had predicted for that tick
 }

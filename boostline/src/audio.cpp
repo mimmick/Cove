@@ -47,15 +47,15 @@ bool run(Voice& v, float dt, float& out) {
     // A bell: one sine bends the phase of another
     auto bell = [&](float ratio, float bend) { return osc(v.ph + osc(v.ph * ratio) * bend * fall(9)); };
     switch (v.s) {
-    case SFX_MOVE: len = .06f; f = 740; s = bell(2, .2f) * .17f * end(); break;
+    case SFX_MOVE: len = .075f; f = 540 + 420 * fall(35); s = (bell(2.01f, .14f) * .14f + low(noise(), .35f) * .06f) * end() * end(); break;
     case SFX_SELECT: len = .2f; f = t < .05f ? 587 : 880; s = bell(2, .3f) * .27f * end() * end(); break;
     case SFX_BACK: len = .18f; f = t < .05f ? 587 : 392; s = bell(2, .3f) * .25f * end() * end(); break;
     case SFX_COUNT_LOW: len = .24f; f = 440; s = low(saw(v.ph) + saw(v.ph * 1.006f), .22f) * .2f * end(); break;
     case SFX_COUNT_GO: len = .6f; f = 880; s = low(saw(v.ph) + saw(v.ph * 1.006f) + saw(v.ph * .5f), .1f + .3f * fall(6)) * .2f * end(); break;
     case SFX_JUMP: len = .15f; f = 150 + 1300 * t; s = osc(v.ph) * .36f * end() + low(noise(), .2f) * .22f * end(); break;
     case SFX_HIT:  // a thump, a click and a short ring
-        len = .34f; f = 58 + 180 * fall(25);
-        s = osc(v.ph) * .95f * fall(9) * end() + low(noise(), .5f) * .5f * fall(70) + osc(t * 640) * .13f * fall(28) * end();
+        len = .29f; f = 49 + 140 * fall(28);
+        s = osc(v.ph) * .78f * fall(8) * end() + low(noise(), .63f) * .46f * fall(95) + (osc(t * 520) + .4f * osc(t * 887)) * .12f * fall(38) * end();
         break;
     case SFX_BOUNCE: len = .22f; f = 74 + 90 * fall(30); s = osc(v.ph) * .55f * fall(14) * end() + low(noise(), .25f) * .12f * fall(60); break;
     case SFX_PAD: len = .16f; f = 1175; s = bell(1.5f, .25f) * .15f * end() * end(); break;
@@ -397,14 +397,14 @@ struct Crowd {
         k3 = w * 2350 * size;
     }
     void block(float* out, int n) {
-        const float air = .012f + .1f * puff + .05f * voiced;
+        const float air = .035f + .08f * puff + .07f * voiced;
         for (int i = 0; i < n; i++) {
             for (int q = 0; q < 3; q++) at[q] += by[q];
             const F4 f = __builtin_convertvector((I4)at[0], F4) * amp[0] + __builtin_convertvector((I4)at[1], F4) * amp[1] + __builtin_convertvector((I4)at[2], F4) * amp[2];
             const float x = breath.next();
             n1 += (x - n1) * .5f;
             const float in = (f[0] + f[1] + f[2] + f[3]) * .1f + n1 * air;
-            out[i] = (a.next(in, k1, .22f) + b.next(in, k2, .2f) * .6f + c.next(in, k3, .3f) * .28f) * level;
+            out[i] = (a.next(in, k1, .22f) + b.next(in, k2, .2f) * .55f + c.next(in, k3, .3f) * .25f + (x-n1)*.075f + n1*.11f) * level;
             if (clap > .02f) {  // hands: short bursts at random
                 if ((breath.x >> 9 & 1023) < uint32_t(clap * 22)) clapHit = .5f + .5f * fabsf(x);
                 clapHit *= .987f;
@@ -449,21 +449,22 @@ struct Hall {
 struct Engine {
     // All start at the bottom of their wave: where their overtones meet, it is this that makes them add up
     Osc a{1u << 31}, b{1u << 31}, c{1u << 31}, half{1u << 31}, three{1u << 31};
-    float sp = 0, th = 0, bo = 0, on = 0, l1 = 0, l2 = 0, lb = 0;
+    float sp = 0, th = 0, bo = 0, on = 0, l1 = 0, l2 = 0, lb = 0, exhaust = 0;
     Noise jet{55};
     void block(float* out, int n, float dt, float speed, float throttle, float boost, float active, float vol) {
         const float on1 = on + (active - on) * (.0005f * n), bo1 = bo + (boost - bo) * (.002f * n);
         const float up = (on1 - on) / n, more = (bo1 - bo) / n;
         if (on1 > .001f && vol > 0) {
             sp += (speed - sp) * (.0004f * n); th += (throttle - th) * (.0008f * n);
-            const float hz = 46 + 128 * sp + 14 * th, open = .03f + .07f * th + .06f * sp, loud = .13f + .13f * th;
+            const float hz = 39 + 165 * sp + 22 * th, open = .03f + .07f * th + .06f * sp, loud = .13f + .13f * th;
             a.hz(hz, dt); b.hz(hz * 1.01f, dt); c.hz(hz * 1.5f, dt); half.hz(hz * .5f, dt); three.hz(hz * 3, dt);
             for (int i = 0; i < n; i++) {
                 on += up; bo += more;
                 l1 += (a.next() + b.next() * .7f + c.next() * .5f - l1) * open;
                 l2 += (l1 - l2) * .2f;
                 const float w = half.next();
-                float x = l2 * loud - w * (1 - fabsf(w)) * .2f;
+                exhaust += (jet.next() - exhaust) * .085f;
+                float x = l2 * loud - w * (1 - fabsf(w)) * .28f + exhaust * (.025f + .075f * th) * (.5f + .5f * fabsf(w));
                 const float t = three.next();
                 if (bo > .01f) { lb += (jet.next() + t * .25f - lb) * .16f; x += lb * .5f * bo; }
                 out[i] += x * on * vol;
@@ -625,7 +626,7 @@ void audio::render(float* out, int n, int rate, int channels) {
         for (int i = 0, j = 0; i < len; i++) {
             float x = s[i];
             if (++mix.hold >= crush) { mix.hold = 0; mix.held = down(x * 72 + .5f) * (1 / 72.f); }  // fewer steps in time and in level
-            x += (mix.held - x) * .5f;
+            x += (mix.held - x) * .16f;
             float y = far[i];
             if (!mix.second) {
                 mix.wet0 = mix.wet1; mix.wet1 = wet[j]; mix.wide0 = mix.wide1; mix.wide1 = wide[j++];

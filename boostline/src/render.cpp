@@ -27,7 +27,7 @@ struct UV { float x, y; uint16_t u, v; float s; uint32_t c; };         // interf
 constexpr int MAX_DV = 12000, MAX_DI = 21000, MAX_UQ = 1400;
 // The world and the interface take turns in the same memory: a scene has gone to the driver before the interface over it
 // is drawn, and gfx::area() sends that off before the next scene
-union { DV dv[MAX_DV]; UV uv[MAX_UQ * 4]; };
+static union { DV dv[MAX_DV]; UV uv[MAX_UQ * 4]; };
 static_assert(sizeof(DV) * MAX_DV >= sizeof(UV) * MAX_UQ * 4);
 uint16_t di[MAX_DI];  // the corners of the triangles over them
 int ndv = 0, ndi = 0, nuv = 0;

@@ -1,5 +1,6 @@
 #pragma once
 #include "common.h"
+#include "platform.h"
 
 // Key codes are Android's, on every platform.
 namespace key {
@@ -58,7 +59,7 @@ public:
     bool touched() const;    // or a stick is not quite at rest
     int navX() const;        // the way a menu should move: D-pad, arrows, WASD or left stick
     int navY() const;
-    DeviceKind kind = REMOTE;  // of the device, or of the one used last
+    DeviceKind kind = PC ? KEYBOARD : REMOTE;  // of the device, or of the one used last
 protected:
     friend class Input;
     float read(uint16_t code) const;
@@ -74,6 +75,16 @@ protected:
 // In split screen each player has the Pad of one device.
 class Input : public Pad {
 public:
+    // Some input layers deliver A as a shared keyboard key. The analog
+    // trigger still identifies its own device. Latch it separately per pad.
+    bool joinPress(const InputEvent& e) {
+        if (!e.gamepad || e.code != (AXIS_FLAG | AX_RT)) return false;
+        bool& held = source(e.dev).joinHeld;
+        if (e.value < .25f) held = false;
+        if (held || e.value < .85f) return false;
+        held = true;
+        return true;
+    }
     void push(const InputEvent& e);
     bool popBefore(int64_t t, InputEvent& e);
     void apply(const InputEvent& e);
@@ -100,7 +111,7 @@ public:
     int32_t last = NOBODY;   // the device used last
     int playing = 0;         // during a split screen match, how many there are
 private:
-    struct Source : Pad { int32_t id = 0; bool used = false, seen = false; int64_t heard = 0, moved = 0; } src[16];
+    struct Source : Pad { int32_t id = 0; bool used = false, seen = false; bool joinHeld = false; int64_t heard = 0, moved = 0; } src[16];
     bool solo = false;
     int32_t driver = NOBODY;
     Source& source(int32_t device);

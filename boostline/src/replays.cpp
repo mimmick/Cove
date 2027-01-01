@@ -13,6 +13,7 @@ constexpr float REST = .55f;              // to see the explosion
 void Game::replayStart() {
     const float end = replay.length();
     numClips = 0;
+    for (Player& p : players) p.skip = false;
     if (end < .5f) { afterGoal(); return; }
     const int hero = scorer >= 0 ? scorer : touch[1 - lastGoal];
     float shot = -9;
@@ -114,8 +115,16 @@ void Game::replayTick() {
     for (Player& p : players) {  // only a new press of jump skips it
         if (!p.pad->held(A_JUMP)) p.jumpBlocked = false;
         else if (phaseTime < .3f) p.jumpBlocked = true;
-        else if (!p.jumpBlocked) { replayEnd(); return; }
+        else if (!p.jumpBlocked) p.skip = true;
     }
+    bool enough = false;  // for everyone who is there
+    if (!net.on) for (const Player& p : players) enough |= p.skip;
+    else if (!net.guest) {
+        int more = 0, there = 0;
+        for (int i = 0; i < cur.numCars; i++) if (human(i)) { there++; more += !(driver(i) >= 0 ? players[driver(i)].skip : netDrive(i).skip); }
+        enough = there && !more;
+    }
+    if (enough) { replayEnd(); return; }
     const Clip& c = clips[clip];
     const CarView& me = cur.cars[eyes.car];
     const float speed = pace(), then = replayAt;
@@ -171,6 +180,7 @@ void Game::replayTick() {
 }
 
 void Game::replayEnd() {
+    if (net.guest) { replayRest = 9; return; }  // it stays like this until the host goes on
     for (Particle& p : parts) p.life = 0;
     physics::clearWalls();
     physics::read(cur);
@@ -193,5 +203,5 @@ void Game::replayView() {
     gfx::text(52 + w / 2 - 7, 625, 38, rgba(C_WHITE), names[c.car], 1);
     if (c.car == scorer) snprintf(t, sizeof t, "%s   %.0f KM/H", c.what, goalSpeed * .036f); else snprintf(t, sizeof t, "%s", c.what);
     gfx::text(66 + w, 648, 30, rgba(C_YELLOW), t);
-    if (phaseTime > .3f) gfx::text(1228, 650, 28, rgba(0xc9c4ec), "JUMP TO SKIP", 2);
+    if (phaseTime > .3f) gfx::text(1228, 650, 28, rgba(0xc9c4ec), net.on && players[0].skip ? "WAITING FOR THE OTHERS" : "JUMP TO SKIP", 2);
 }

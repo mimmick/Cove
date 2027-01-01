@@ -1,0 +1,64 @@
+name: Line Up Android games
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-nogtiu]
+    paths: ['boostline/**','driftline/**','lan/**','.github/workflows/lineup-android.yml']
+permissions:
+  contents: read
+concurrency:
+  group: lineup-android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  qa:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update -q && sudo apt-get install -y -q clang libegl-dev libgles-dev libgl1-mesa-dri
+      - run: |
+          set -e
+          for game in boostline driftline; do
+            g++ -std=gnu++20 -fsyntax-only "$game/src/menu.cpp"
+            g++ -O2 -std=gnu++20 -D${game^^} lan/tests/menu_audio.cpp "$game/src/audio.cpp" -o "/tmp/$game-test"
+            "/tmp/$game-test"
+          done
+      - run: bash boostline/tests/run.sh
+      - run: bash driftline/tests/run.sh game
+  build:
+    needs: qa
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [boostline, driftline]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          log-accepted-android-sdk-licenses: false
+          packages: platform-tools
+      - run: sdkmanager "ndk;27.2.12479018" "build-tools;35.0.0" "platforms;android-35"
+      - name: Build both TV ABIs for offline signing
+        env:
+          GAME: ${{ matrix.game }}
+          UNSIGNED: '1'
+          CODES_URL: ${{ vars.CODES_URL }}
+        run: |
+          export NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          export PLATFORM="$ANDROID_HOME/platforms/android-35"
+          bash "$GAME/build.sh"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.game }}-android-unsigned
+          path: ${{ matrix.game }}/build/*-unsigned.apk
+          if-no-files-found: error

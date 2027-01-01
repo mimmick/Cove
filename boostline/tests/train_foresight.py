@@ -1,5 +1,6 @@
 # Trains src/foresight_net.h from the records of tests/foresight_play.cpp: python3 tests/train_foresight.py <folder with d*.bin> <epochs>
 import numpy as np, sys, glob, time
+if len(sys.argv)<4: raise SystemExit("usage: train_foresight.py records_dir epochs output_header [namespace]")
 NI=36; H1,H2=24,12; TAU=6.0
 fs=sorted(glob.glob(sys.argv[1]+'/d*.bin')); D=[np.fromfile(f,'f4').reshape(-1,2*NI+3) for f in fs]
 hold=max(1,len(D)//8); tr=np.concatenate(D[:-hold]); te=np.concatenate(D[-hold:])
@@ -27,7 +28,8 @@ for e in range(EP):
     if e%4==3 or e==EP-1: print(e,'%.0fs'%(time.time()-t0),report(P),flush=True)
 # eight bits for each weight
 S=[np.abs(p).max()/127 for p in P]; Q=[np.round(p/s).astype(int) for p,s in zip(P,S)]; print('in 8 bits',report([(q*s).astype('f4') for q,s in zip(Q,S)]))
-o='// Made by tests/train_foresight.py. Do not edit\n#pragma once\n#include <cstdint>\nnamespace foresight {\nconstexpr int H1 = %d, H2 = %d;\nconstexpr float S1 = %.8gf, S2 = %.8gf, S3 = %.8gf;\n'%(H1,H2,*S)
+namespace=sys.argv[4] if len(sys.argv)>4 else 'foresight'
+o='// Made by tests/train_foresight.py. Do not edit\n#pragma once\n#include <cstdint>\nnamespace '+namespace+' {\nconstexpr int H1 = %d, H2 = %d;\nconstexpr float S1 = %.8gf, S2 = %.8gf, S3 = %.8gf;\n'%(H1,H2,*S)
 for n,q in zip(('W1','W2','W3'),Q):
     w=q.T.ravel(); o+='constexpr int8_t %s[%d] = {\n'%(n,len(w))+'\n'.join('    '+' '.join('%d,'%v for v in w[i:i+30]) for i in range(0,len(w),30))+'\n};\n'
 open(sys.argv[3],'w').write(o+'}\n')

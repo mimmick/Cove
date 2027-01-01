@@ -16,6 +16,8 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 - Matches against bots, 1v1 to 5v5, at five levels: Rookie, Pro, All-out, Legend and Mythic. While all players are on one team, the bots on it are 0.4 of a level better than the others. A player who touches nothing for ten seconds, the camera included, is replaced by a bot as good as the opponents until they press or move anything, and while every player of a team is away its other bots drop to that level too. Bots rotate as a team: one challenges, one supports for the pass and one covers the goal. The one on the ball passes when a team-mate is better placed, ahead of them, and they run onto it. In the air they push early, then feather the boost, and go for a second touch. While they boost in the air, and only then, they may push themselves sideways a little, by 6% of what the boost gives on Rookie, 11% on Pro, 17% on All-out, 22% on Legend and 24% on Mythic, and less the nearer that is to the way the car faces. It turns their flight and never makes them faster. On the ground they feather the drift button for tight turns, sooner and harder with each level. They also hold it after an awkward landing, so that the car keeps its speed while the nose comes round, and land in a wave dash when they are going the right way. They go for a pinch first, then a purple shot, a flip reset, a gold shot and a red one, more often and more cleanly the higher the level. When you have the ball they shadow you, staying between it and their goal until a touch gets away from you. When one hits the ball, its new direction is bent towards the intended one, by at most 2.5 degrees on Rookie, 6 on Pro, 13 on All-out, 23 on Legend and 35 on Mythic, and by up to 20 for a pass to a person. They look for that pass more often than for one to another bot. After a flip reset they flip into the ball at once. Thirty times a second they work out where the ball will be over the next 3.6 seconds, bounces included, which is within a tenth of its radius 0.2 seconds ahead. For a ball on or near a side wall they drive up to it instead of spending boost on an aerial, and jump off the wall if it is just out of reach. The speed stays what the hit made it. They adapt a little to how well you play, and use the wall bumpers for a breakaway when you overcommit. They take a pass or a shot to the wall bumpers out of their own half, drive up to knock a ball back in that comes off the backboard, and open kickoffs and long runs with a diagonal flip that they boost through. Two of them agree on a moment and hit the ball together, and one joins in with a player who is on the way to it. The ones off the ball take their places for where it will be in most of a second, so they turn back before it is past them, and boost through the turn when they are caught out. When the ball has been fast for a while they take softer touches and pass more, and when it has been slow they flip, shoot and break away more. Before and after a touch they imagine where the ball could go (into the goal, to either side, to each team-mate), and a tiny network that has watched their own matches (`src/foresight.cpp`, about 1,200 weights of one byte each) says which of those is worth most. From the wrong side of the ball they go round it instead of knocking it at their own goal. Their judgement and habits were tuned over thousands of matches against themselves and older versions, with values of their own for 1v1. `tests/foresight_play.cpp` and `tests/train_foresight.py` record matches and train the network. `tests/train_bots.cpp` taught them their ground shots on the real physics
 - Boosting while supersonic leaves a wall of light standing for four seconds. Opponents who hit it are demolished and team-mates bounce off it, so the bots jump over walls, lay them across your path and guard their boost. Whoever hits a wall, friend or foe, breaks it, and the rest of it falls apart. A light cycle leaves one wall, and a car two lower ones, behind its rows of wheels
 - Split screen for two to four players, against each other or together, with bots in the empty places. On the join screen everyone presses a button on their own controller, then picks a car and a team. The views always fill the whole screen
+- **Same Wi-Fi**: matches between TVs and Windows PCs in one home network, for up to ten players on up to eight devices, with up to four at each screen. One device hosts and the others see it in the list. No server, no account and no internet: nothing leaves the network. Whoever comes in the middle of a match takes over from a bot, and a bot takes over from whoever goes. Everyone needs the same version. On a Windows PC that hosts, allow the game if the firewall asks; joining works without. How it works is at the top of `src/online.h` and `../lan/lan.h`, and `tests/test_net.cpp` plays whole matches between several copies, with a bad connection too. `tests/cross.cpp` does it between programs built for different systems.
+- **Join codes**: matches with friends in other homes. The host gets a code of five letters and the others type it in. The two connect directly, or through a relay where their routers don't allow that. It needs the small service in `../codes`, and a build made with its address in `CODES_URL`; without one the pages for it are left out.
 - Free play with four ball drills: a lob, a ball on the roof, a pass and a shot to save
 - [RocketSim](https://github.com/ZealanL/RocketSim) physics at a fixed 120 ticks a second
 - 1.3 MB download for 32-bit ARM. Android 8 or newer
@@ -35,6 +37,68 @@ Rocket-car football for Google TV and Android TV. It is one small native program
 - Every button can be changed, with camera, sensitivity and deadzone sliders. On a gamepad A or Cross jumps, R1 boosts, L1 slides and rolls, and X and B (Square and Circle) roll left and right. On a keyboard those are Space or Enter, either Shift, either Ctrl, Q and E
 
 Boostline is a free, unofficial project. It is not connected to Psyonix or Epic Games and contains none of their files. RocketSim's author asks people not to sell games made with it, so please don't.
+
+## Bot tactics and training
+
+The bot controller now chooses a shot, a timed pass or a bumper/rebound setup with
+the same risk scale, evaluating approach angle, reachable receiving positions and
+opponent intercept times. A shared pass commitment survives the first touch, and
+the receiver adjusts to the actual ball path. Coordinated pinches can use each
+car's natural approach angle and a shared contact deadline rather than requiring
+two fixed approach lines. Defensive coverage and real teammate motion matter:
+an announced plan is blended with observed driving, and an independent player
+need not understand any bot signal. The existing trained dodge shots, aerials,
+recoveries and arcade mechanics are retained, with their original physics and
+shot-assist caps. A bounded tactical search and a convex mastery curve spread
+the decisions and mechanical opportunities across the five existing levels.
+Lower levels choose a conservative throttle/boost pace, without changing the
+car physics, boost supply or ball speed.
+Top-level strategies are selected per team size rather than assuming a duel
+and a ten-car match play the same way.
+
+Teams of three or more reserve a keeper under defensive pressure, with
+hysteresis and replacement if the keeper is demolished or leaves position.
+The keeper may advance during safe attacks instead of giving away a permanent
+extra attacker. Field players defend outside the goalkeeper box unless the
+predicted threat requires one designated helper.
+Support lanes and boost routing account for teammates, with stronger spacing
+constraints in four- and five-car teams. A human already holding the keeper
+position can fill that role without requiring an explicit command.
+
+The highest-capacity teams additionally screen contact directions within the existing
+arcade assist envelope, including useful secondary-player touches. They select
+clear shooting lanes, early reachable contacts and emergency help for a keeper
+who cannot intercept the ball in time. They do not receive faster balls or
+stronger physical inputs than the existing difficulty allows.
+
+The two additional tiny int8 value evaluators were trained from actual self-play
+records, including a separate set focused on mixed 4v4 and 5v5 teams. The offline
+league supports old/new opponents, heterogeneous teammates, and independent
+player-like proxy controllers. A proxy is not a real-human playtest, and a
+Rocket League rank cannot be inferred from these game-specific simulations.
+
+Reproduce or continue training (Linux, C++20, Python/numpy for model training):
+
+```bash
+tests/bot_league.sh                         # builds real-physics league
+build/botlab/league 5 300 12300 150 255 -1 4 4 0
+# size, seconds, seed, mirrored pairs, candidate, opponent, levels, mix (0/1/2)
+# -1 is frozen 1.24.0 baseline; 255 is production; profile+32/+64 selects learned weights
+# 815 is the validated large-team contact-search/rotation policy (4v4 or 5v5).
+python tests/evolve_bots.py --size 5 --incumbent 255 \
+  --candidates 19 31 51 63 94 95 --rounds 3 --pairs 50 --mix 1
+```
+
+The league records actual goals, passes received by the planned recipient,
+assists, wall/floor pinches, team-pinches, bumpers and intended bumper contacts.
+For larger teams it also records keeper occupancy, unnecessary box crowding,
+and average nearest-field-teammate distance.
+Generation selection requires a candidate to beat the incumbent and checks it
+against the frozen baseline. Keep holdout seeds separate from tuning. Run at
+least 150 mirrored pairs (300 matches) for each team size before a release.
+See [bot training and validation results](docs/bot-training-results.md) for the
+initial candidate and its benchmark summary. See also [large-team competitive
+validation](docs/bot-competitive-results.md) for full-length follow-up matches.
 
 ## How a frame works
 

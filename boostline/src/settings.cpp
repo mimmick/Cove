@@ -14,7 +14,7 @@ constexpr uint32_t OLD_MAGIC = magic(1, OLD_COUNT);
 
 void Settings::defaults() {
     const float d[S_COUNT] = {
-        1, 8, 1, 2, 0,                          // v-sync on, unlimited, 720p, 4x, no counter
+        1, 8, PC ? RESOLUTIONS - 1.f : 1, 2, 0, // v-sync on, unlimited, 720p, 4x, no counter
         110, 270, 90, -4, 0.4f, 5, 1, 0,        // camera
         2.1f, 1.79f, 0.09f, 0.23f, 1,           // controls
         80, 60, 100,
@@ -59,6 +59,12 @@ void Settings::defaultBinds() {
         {BTN_SELECT, R, 0},                     // Reset ball (free play)
     };
     memcpy(bind, d, sizeof bind);
+#ifdef _WIN32
+    // The last column is the right half of a keyboard instead, with the arrow keys
+    constexpr uint16_t M = 41;
+    const uint16_t arrows[A_COUNT] = {DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT, ENTER, SHIFT_R, CTRL_R, CTRL_R, 0, 0, DPAD_DOWN, DPAD_UP, DPAD_LEFT, DPAD_RIGHT, M};
+    for (int a = 0; a < A_COUNT; a++) bind[a][2] = arrows[a];
+#endif
 }
 
 // Up to 1.22 boost was on B, sliding on X and the air rolls on the shoulder buttons. Whoever still has all of that gets the new buttons
@@ -96,7 +102,7 @@ void Settings::load(const char* dir) {
     if (got) {
         bool ok = true;
         for (float x : t.v) ok &= std::isfinite(x) && fabsf(x) < 1000;
-        ok &= t.i(S_FPS_LIMIT) >= 0 && t.i(S_FPS_LIMIT) < 9 && t.i(S_RESOLUTION) >= 0 && t.i(S_RESOLUTION) < 4 &&
+        ok &= t.i(S_FPS_LIMIT) >= 0 && t.i(S_FPS_LIMIT) < 9 && t.i(S_RESOLUTION) >= 0 && t.i(S_RESOLUTION) < RESOLUTIONS &&
               t.i(S_MSAA) >= 0 && t.i(S_MSAA) < 3 && t.i(S_TEAM_SIZE) >= 0 && t.i(S_TEAM_SIZE) < MAX_CARS / 2 &&
               t.i(S_BODY) >= 0 && t.i(S_BODY) < NUM_BODIES && t.i(S_BOT_SKILL) >= 0 && t.i(S_BOT_SKILL) < BOT_SKILLS && t.i(S_SPLIT) >= 0 && t.i(S_SPLIT) < 2 && fabsf(t.v[S_FORM]) <= 1 &&
               t.i(S_HDR) >= 0 && t.i(S_HDR) < 3 && t.i(S_SMOOTH) >= 0 && t.i(S_SMOOTH) < 2 && t.i(S_STEP) >= 0 && t.i(S_STEP) < 4 && t.i(S_REPLAYS) >= 0 && t.i(S_REPLAYS) < 2 && t.i(S_ARENA) >= 0 && t.i(S_ARENA) < ARENAS;
@@ -119,5 +125,8 @@ void Settings::save() const {
     if (!f) return;
     bool ok = fwrite(&MAGIC, 4, 1, f) == 1 && fwrite(this, sizeof *this, 1, f) == 1;
     ok &= fclose(f) == 0;
+#ifdef _WIN32
+    if (ok) remove(path);  // Windows does not rename over a file
+#endif
     if (ok) rename(tmp, path); else remove(tmp);
 }

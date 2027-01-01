@@ -2,13 +2,15 @@
 #include <algorithm>
 #include "audio.h"
 #include "bot.h"
+#include "online.h"
 #include "render.h"
 #include "replay.h"
 #include "settings.h"
 
 enum Mode : uint8_t { M_MENU, M_MATCH, M_FREE };
 enum Phase : uint8_t { P_COUNTDOWN, P_LIVE, P_GOAL, P_OVER, P_REPLAY };
-enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE, SC_JOIN, SC_SPLIT, SC_DRILLS, SC_DEVICES };
+enum Screen : uint8_t { SC_NONE, SC_MAIN, SC_PLAY, SC_SETTINGS, SC_VIDEO, SC_CAMERA, SC_CONTROLS, SC_BINDS, SC_AUDIO, SC_PAUSE, SC_RESULT, SC_HELP, SC_FREE, SC_JOIN, SC_SPLIT, SC_DRILLS, SC_DEVICES,
+                        SC_LAN, SC_LOBBY, SC_LAN_MATCH, SC_CODE };
 
 // Someone at the screen: their controller, their car, and the camera that follows it
 struct Player {
@@ -24,6 +26,7 @@ struct Player {
     float blend = 0, run = 0, fast = 0, lookYaw = 0, lookPitch = 0, shake = 0;
     float idle = 0;                   // seconds since they touched anything, and whether a bot drives for them
     bool away = false;
+    bool skip = false;                // wants no more of the replay
     float seek = 0;                   // 1 while the ball is out of view, with a short fade
     const char* cheer = nullptr;      // a word for what they have just done
     uint32_t cheerColor = 0;
@@ -32,7 +35,7 @@ struct Player {
     bool ballCam = true, rear = false, camDown = false, jumpBlocked = false;
     float x = 0, y = 0, w = 1280, h = 720, W = 1280, H = 720;  // its part of the screen, and the size of its interface
 };
-constexpr uint32_t PLAYER_COLOR[MAX_PLAYERS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff};
+constexpr uint32_t PLAYER_COLOR[MAX_CARS] = {0xffd21f, 0x7dffb2, 0xff4fa8, 0xb79bff, 0xff9d5c, 0x5ce1ff, 0xd8ff5c, 0xff8f8f, 0x8fb4ff, 0xf0b3ff};  // by the number of the player
 
 // What each car has done in a match. The points are Rocket League's, and some of its own for what only this game has.
 struct Tally { int points = 0; uint8_t goals = 0, assists = 0, saves = 0, shots = 0, demos = 0, targets = 0; };
@@ -52,7 +55,8 @@ public:
     void init(const char* saveDir, int64_t now);
     int update(int64_t now);          // returns ticks run
     void render(int w, int h);
-    void pause();                     // app lost focus
+    void pause(bool gone = false);    // app lost focus, or left the screen
+    bool online() const { return net.s.role != lan::OFF; }  // talks to other devices, so it has to go on
     void resync(int64_t now);         // after a gap in time
     bool quit = false, videoChanged = false;
     void notice(const char* text);    // a line across the top of the screen for a moment
@@ -74,7 +78,9 @@ private:
     void playerInput(Player& p, CarInput& c);
     int seat(int car) const { for (int p = 0; p < numPlayers; p++) if (players[p].car == car) return p; return -1; }   // whose car it is, or -1 for a bot's
     int driver(int car) const { const int p = seat(car); return p < 0 || autopilot || players[p].away ? -1 : p; }  // -1 while a bot drives it
-    bool allAway() const { for (int p = 0; p < numPlayers; p++) if (!players[p].away) return false; return true; }
+    bool human(int car) const { return seat(car) >= 0 ? driver(car) >= 0 : who[car] && !(net.away >> car & 1); }  // here or on another device
+    bool allAway() const { for (int i = 0; i < cur.numCars; i++) if (const int p = seat(i); who[i] && !(p >= 0 ? players[p].away : net.away >> i & 1)) return false; return true; }
+    void swapDriver(int car, bool human);  // from a bot to a player, or back
     void idlers();               // a bot drives for whoever has touched nothing for a while
     static constexpr float IDLE = 10;
     void layout();
@@ -105,7 +111,7 @@ private:
     void replayCamera(const Snapshot& s, float dt);
     void exhaust(int car);       // the flame of one that boosts
     void leaveTrails();
-    int side() const;
+    int side(bool everyone = false) const;
     float botLevel(int team) const;
     float levelOf(int car) const;
     static constexpr float MATES = .4f;  // how much better the bots on the side of the players are
@@ -131,10 +137,46 @@ private:
     void joinTick();
     void joinDraw();
     int joined() const { int n = 0; for (const Player& p : players) n += p.in; return n; }
-    bool allReady() const { for (const Player& p : players) if (p.in && !p.ready) return false; return joined() > 1; }
+    bool allReady() const { for (const Player& p : players) if (p.in && !p.ready) return false; return joined() > (screen != SC_LOBBY); }
     bool menuCovers() const;
     void world();
     void activate(int act);
+    // matches between devices (online.cpp)
+    void netOpen();
+    void netEnter();
+    void netAdd(int32_t device);
+    void netRemove(int p);
+    void netPicks();
+    void netLobby();
+    void netEnd();
+    void netLeave(const char* word = nullptr);
+    void netStart();
+    void netRules();
+    void netBegin();
+    void netWho(const LineUp& l);
+    void netSeats();
+    void netUpdate(int64_t now);
+    void netPacket(int machine, lan::Wire& w);
+    void netSend();
+    bool netTick();
+    const Drive& netDrive(int car) const;
+    void netLog();
+    void netSay(Say::Kind kind, int by, int on, int n, const char* text = "", V3 at = {});
+    void netOwn();
+    void netInputs(uint32_t frame);
+    void netKeep(uint32_t frame);
+    void netPredict();
+    void netTold();
+    void netWorld();
+    void netCorrect();
+    void netOver();
+    void lobbyDraw();
+    bool codeKey(const InputEvent& e);
+    void codeDraw();
+    char typed[lan::CODE + 1] = "";     // the code on SC_CODE, which stays for the next time
+    Online net;
+    void botNames(char (*names)[12]);
+    void naming(int car, const char* bot);
 
     int64_t tickTime = 0, lastFrame = 0;
     int64_t tickCount = 0;
@@ -178,12 +220,14 @@ private:
     int replayFrame = 0;
     int scorer = -1, helper = -1;        // of the last goal. Without a scorer it was an own goal
     float goalSpeed = 0;
+    V3 goalAt;
     Player eyes;                         // the view of a replay
     int64_t passTime[2] = {}, assistTime[2] = {}, saveTime[MAX_CARS] = {};
     CarBits resets = 0;          // cars whose flip in hand came from the ball
     Pulse pulses[MAX_PULSES];
     int pulseNext = 0;
     char names[MAX_CARS][12] = {};
+    uint8_t who[MAX_CARS] = {};  // the number of the player whose car it is, on this device or another, or 0 for a bot
     float shot = 0;              // free play: how fast the ball last left the car
     int goals = 0;
     Trail trails[MAX_CARS];
@@ -204,8 +248,10 @@ private:
     void springs();
 
     Screen stack[6];
-    int depth = 0, sel = 0, selOf[20] = {}, bindSlot = 0, scroll = 0;
+    int depth = 0, sel = 0, selOf[24] = {}, bindSlot = 0, scroll = 0;
     int navX = 0, navY = 0;
+    float deaf = 0;                   // seconds in which the page after a match between devices ignores every press
+    bool held = false;                // and whether a stick is still held from it, which moves nothing until it is let go
     float navTime = 0, waitBind = 0, enter = 0, bump = 0;  // enter and bump are menu motion, fading to 0
     bool settingsDirty = false;
     int menuBy = 0;              // the player who pressed last in a menu

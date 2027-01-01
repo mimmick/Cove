@@ -3,9 +3,10 @@
 #include <cstdio>
 
 void Game::award(int car, int points, const char* what) {
-    if (mode != M_MATCH || car < 0) return;
-    tally[car].points += points;
+    if (mode != M_MATCH || car < 0 || (net.guest && !net.telling)) return;
+    if (!net.guest) tally[car].points += points;  // a guest gets the whole table from the host
     if (!what) return;
+    netSay(Say::AWARD, car, -1, points, what);
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
         if (k.car != car) continue;
@@ -102,7 +103,7 @@ void Game::results() {
             order[k] = i;
         }
         for (int r = 0; r < n; r++, y += row) {
-            const int i = order[r], who = autopilot ? -1 : seat(i);
+            const int i = order[r], who = autopilot ? -1 : this->who[i] - 1;
             const Tally& a = tally[i];
             rect(100, y, 1080, row - 5, rgba(who >= 0 ? 0x3a2f7d : 0x201b4d, 240), -8);
             rect(100, y, 10, row - 5, rgba(NEON[team]), -8);
@@ -114,10 +115,12 @@ void Game::results() {
         }
         y += 16;
     }
-    static const char* const DO[] = {"REMATCH", "MAIN MENU"};
+    static const char* const DO[][2] = {{"REMATCH", "MAIN MENU"}, {"REMATCH", "LOBBY"}, {"STAY", "LEAVE"}};
+    const auto& words = DO[!net.on ? 0 : net.guest ? 2 : 1];
+    if (net.guest) text(640, 676, 24, W, "The host decides what comes next", 1);
     for (int i = 0; i < 2; i++) {
         const float x = 330 + i * 330.f;
         rect(x, 610, 300, 58, i == sel ? Y : rgba(C_INK, 235), -16);
-        text(x + 142, 615, 40, i == sel ? INK : W, DO[i], 1);
+        text(x + 142, 615, 40, i == sel ? INK : W, words[i], 1);
     }
 }

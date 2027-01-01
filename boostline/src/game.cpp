@@ -29,22 +29,45 @@ static const char* const BOT_NAMES[] = {
     "ROGUE", "STATIC", "TALON", "ULTRA"};
 static constexpr int NUM_NAMES = int(sizeof BOT_NAMES / sizeof *BOT_NAMES);
 
+void Game::botNames(char (*to)[12]) {
+    uint64_t used = 0;
+    for (int i = 0; i < MAX_CARS; i++) {
+        int k;
+        do k = int((rnd() + 1) * .5f * NUM_NAMES) % NUM_NAMES; while (used >> k & 1);
+        used |= 1ull << k;
+        snprintf(to[i], sizeof to[i], "%s", BOT_NAMES[k]);
+    }
+}
+void Game::naming(int i, const char* bot) {
+    if (who[i]) snprintf(names[i], sizeof names[i], "PLAYER %d", who[i]); else snprintf(names[i], sizeof names[i], "%s", bot);
+}
+
 void Game::start(Mode m) {
     mode = m;
     if (m == M_MENU) return;  // nothing to simulate
     physics::init();          // built on another thread since the game opened
     int n = m == M_FREE ? 1 : cfg.i(S_TEAM_SIZE) + 1, count[2] = {};
-    for (int p = 0; p < numPlayers; p++) count[players[p].team]++;
-    n = std::max({n, count[0], count[1]});  // bots fill whatever is left
     uint8_t bodies[MAX_CARS];
-    for (int i = 0; i < MAX_CARS; i++) bodies[i] = uint8_t((i * 3 + 1) % NUM_BODIES);
-    if (numPlayers == 1) { players[0] = Player(); players[0].body = uint8_t(cfg.i(S_BODY)); }
+    char bot[MAX_CARS][12];
+    if (net.on) {  // the host has seen to all of this
+        n = net.line.n;
+        memcpy(bodies, net.line.body, sizeof bodies);
+        memcpy(bot, net.line.bot, sizeof bot);
+        memcpy(who, net.line.who, sizeof who);
+    } else {
+        for (int p = 0; p < numPlayers; p++) count[players[p].team]++;
+        n = std::max({n, count[0], count[1]});  // bots fill whatever is left
+        for (int i = 0; i < MAX_CARS; i++) bodies[i] = uint8_t((i * 3 + 1) % NUM_BODIES);
+        if (numPlayers == 1) { players[0] = Player(); players[0].body = uint8_t(cfg.i(S_BODY)); }
+        for (uint8_t& w : who) w = 0;
+    }
     int next[2] = {0, n}, driven = 0;  // the blue cars come first
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
-        k.car = next[k.team]++;
+        if (!net.on) { k.car = next[k.team]++; who[k.car] = uint8_t(p + 1); } else k.team = k.car >= n;
         k.idle = 0;
-        k.away = false;
+        k.away = k.skip = false;
+        for (Player::Award& a : k.awards) a.t = 0;
         k.pad = numPlayers > 1 ? &input.player[p] : &input;
         k.ballCam = true;
         k.blend = k.shake = k.lookYaw = k.lookPitch = 0;
@@ -54,18 +77,13 @@ void Game::start(Mode m) {
     input.playing = numPlayers > 1 ? numPlayers : 0;
     layout();
     physics::newMatch(n, m == M_FREE ? 0 : n, bodies, cfg.v[S_DODGE_DEADZONE], driven);
+    physics::replica(net.guest);
     physics::setUnlimitedBoost(m == M_FREE && cfg.on(S_FREE_BOOST));
-    for (int i = 0; i < MAX_CARS; i++) { bots[i] = Bot(); bots[i].human = driver(i) >= 0; bots[i].rng = 1234567u * (i + 1) + rng; in[i] = CarInput(); }
+    for (int i = 0; i < MAX_CARS; i++) { bots[i] = Bot(); bots[i].human = human(i); bots[i].rng = 1234567u * (i + 1) + rng; in[i] = CarInput(); }
     rng ^= uint32_t(tickTime / 1000) | 1;  // so that matches differ
     if (!rng) rng = 7;
-    uint64_t used = 0;
-    for (int i = 0; i < MAX_CARS; i++) {
-        int k;
-        do k = int((rnd() + 1) * .5f * NUM_NAMES) % NUM_NAMES; while (used >> k & 1);
-        used |= 1ull << k;
-        snprintf(names[i], sizeof names[i], "%s", BOT_NAMES[k]);
-    }
-    for (int p = 0; p < numPlayers; p++) snprintf(names[players[p].car], sizeof names[0], "PLAYER %d", p + 1);
+    if (!net.on) botNames(bot);
+    for (int i = 0; i < MAX_CARS; i++) naming(i, bot[i]);
     for (Particle& p : parts) p.life = 0;
     shot = 0;
     goals = 0;
@@ -103,6 +121,7 @@ void Game::layout() {
 void Game::kickoff() {
     if (phase == P_GOAL && mode == M_MATCH) audio::play(SFX_LAND);
     physics::kickoff();
+    if (net.guest) netWorld(); else net.round++;
     physics::read(cur);
     prev = cur;
     phase = mode == M_MATCH ? P_COUNTDOWN : P_LIVE;
@@ -136,30 +155,44 @@ void Game::kickoff() {
 
 int Game::update(int64_t now) {
     int n = 0;
+    netUpdate(now);
+    const int64_t step = int64_t(float(SEC / TICK_HZ) * net.pace);
     // Ticks run as soon as the time they cover begins, with every input known so far. The picture can
     // then show the present moment inside the newest tick, instead of trailing it by a whole tick.
     while (tickTime < now) {
-        tickTime += SEC / TICK_HZ;
+        tickTime += step;
         InputEvent e;
         while (input.popBefore(tickTime, e)) {
+            const bool trigger = input.joinPress(e);
             const bool fresh = (e.code & AXIS_FLAG) || !input.down(e.dev, e.code);
             input.setSolo(screen == SC_NONE && numPlayers == 1);
             input.apply(e);
+            if (trigger && (screen == SC_JOIN || screen == SC_LOBBY)) {
+                InputEvent confirm = e;
+                confirm.code = key::BTN_A;
+                joinKey(confirm);
+                continue;
+            }
             if (!(e.code & AXIS_FLAG) && fresh && numPlayers > 1 && input.claim(e)) { audio::play(SFX_PAD_BIG); for (Player& p : players) p.jumpBlocked = true; if (!input.anyLost()) gone = false; continue; }
             if (!(e.code & AXIS_FLAG) && e.value > 0 && fresh) menuKey(e);
         }
         tick();
         if (++n == MAX_CATCH_UP) { tickTime = now; break; }
     }
-    alpha = clampf(1 - float(tickTime - now) / (SEC / TICK_HZ), 0, 1);
+    netSend();
+    alpha = clampf(1 - float(tickTime - now) / step, 0, 1);
     frameDt = clampf(float(now - lastFrame) / SEC, 0, .1f);
     lastFrame = now;
     return n;
 }
 
 // Which team the players are on, or -1 if they are on both
-int Game::side() const {
+int Game::side(bool everyone) const {
     int team = -1;
+    if (everyone) {
+        for (int i = 0; i < cur.numCars; i++) if (who[i]) { if (team >= 0 && cur.cars[i].team != team) return -1; team = cur.cars[i].team; }
+        return team;
+    }
     for (int p = 0; p < numPlayers; p++) {
         if (p && players[p].team != team) return -1;
         team = players[p].team;
@@ -169,19 +202,26 @@ int Game::side() const {
 // The chosen level, moved a little by how the player has been doing: opponents keep up with somebody who wins and ease off
 // for somebody who loses. With all the players on one team, its bots are a little better than the others, though not by a whole level
 float Game::botLevel(int team) const {
-    const int us = side();
+    const int us = side(true);
     if (us < 0) return cfg.v[S_BOT_SKILL];
     const float form = cfg.v[S_FORM], theirs = cfg.v[S_BOT_SKILL] + .6f * form;
     return team != us || allAway() ? theirs : fmaxf(theirs, cfg.v[S_BOT_SKILL]) + MATES;
 }
 void Game::adapt(int winner, float by) {
-    if (mode != M_MATCH || side() < 0 || autopilot || allAway()) return;
+    if (mode != M_MATCH || net.guest || side(true) < 0 || autopilot || allAway()) return;
     settingsDirty = true;
-    cfg.v[S_FORM] = clampf(cfg.v[S_FORM] + (winner == side() ? by : -by), -1, 1);
+    cfg.v[S_FORM] = clampf(cfg.v[S_FORM] + (winner == side(true) ? by : -by), -1, 1);
 }
 
 // Whoever sits in for a player is as good as the bots they play against
-float Game::levelOf(int car) const { const int team = cur.cars[car].team; return botLevel(seat(car) < 0 || autopilot || side() < 0 ? team : 1 - team); }
+float Game::levelOf(int car) const { const int team = cur.cars[car].team; return botLevel(!who[car] || autopilot || side(true) < 0 ? team : 1 - team); }
+void Game::swapDriver(int car, bool human) {
+    const uint32_t dice = bots[car].rng;
+    bots[car] = Bot();
+    bots[car].rng = dice;
+    bots[car].human = human;
+    in[car] = CarInput();
+}
 void Game::idlers() {
     for (int p = 0; p < numPlayers; p++) {
         Player& k = players[p];
@@ -190,11 +230,7 @@ void Game::idlers() {
         const bool away = k.idle >= IDLE;
         if (away == k.away) continue;
         k.away = away;
-        const uint32_t dice = bots[k.car].rng;
-        bots[k.car] = Bot();
-        bots[k.car].rng = dice;
-        bots[k.car].human = !away;
-        in[k.car] = CarInput();
+        swapDriver(k.car, !away);
     }
 }
 void Game::playerInput(Player& p, CarInput& c) {
@@ -232,7 +268,7 @@ void Game::tick() {
         audio::playMusic(!match || cfg.on(S_MATCH_MUSIC));
         audio::scene(!match ? 0 : screen == SC_NONE || phase == P_OVER ? 1 : .35f, match && phase != P_OVER ? late : 0, match && phase == P_GOAL);
     }
-    if (screen != SC_NONE) { audio::quiet(); return; }
+    if ((screen != SC_NONE && !net.on) || (net.on && !netTick())) { audio::quiet(); return; }  // a match with others goes on behind the menus
     phaseTime += TICK_DT;
     if (bannerTime > 0) bannerTime -= TICK_DT;
     if (noteTime > 0) noteTime -= TICK_DT;
@@ -249,15 +285,17 @@ void Game::tick() {
         const bool r = input.held(A_RESET);
         if (r && !resetDown && mode == M_FREE) drill(4);
         if (drillWait >= 0) { if (mode == M_FREE) drill(drillWait); drillWait = -1; }
-        if (mode == M_MATCH && numPlayers == 1 && !hinted && input.second > tickTime - SEC / 2) { hinted = true; notice("2 PLAYERS?  USE SPLIT SCREEN"); }
+        if (mode == M_MATCH && numPlayers == 1 && !net.on && !hinted && input.second > tickTime - SEC / 2) { hinted = true; notice("2 PLAYERS?  USE SPLIT SCREEN"); }
         resetDown = r;
     }
 
     prev = cur;
+    if (net.guest) netOwn();
     if (phase == P_COUNTDOWN) {
-        float before = phaseTime - TICK_DT;
-        if (int(before) != int(phaseTime) || before <= 0) audio::play(phaseTime >= 3 ? SFX_COUNT_GO : SFX_COUNT_LOW);
-        if (phaseTime >= 3) { phase = P_LIVE; phaseTime = 0; crowd(SFX_CLAP, .7f, 0); }
+        const float before = phaseTime - TICK_DT;
+        const bool go = phaseTime > 3 - TICK_DT / 2;  // after the same number of ticks on every device
+        if (go || int(before) != int(phaseTime) || before <= 0) audio::play(go ? SFX_COUNT_GO : SFX_COUNT_LOW);
+        if (go) { phase = P_LIVE; phaseTime = 0; crowd(SFX_CLAP, .7f, 0); }
         audio::engine(0, 0, false, true);
         engines();
         return;
@@ -265,34 +303,44 @@ void Game::tick() {
     if (phase == P_OVER) { audio::quiet(); return; }
     if (phase == P_REPLAY) { replayTick(); return; }
 
-    idlers();
-    int people = 0;
-    for (int i = 0; i < cur.numCars; i++) if (const int p = driver(i); p >= 0) { playerInput(players[p], in[i]); people++; }
-    // They look again right after a touch, and otherwise thirty times a second
-    if ((tickCount % 4 == 0 || (ev.lastTouch >= 0 && ev.ballHit > 100)) && cur.numCars > people) {
-        predictBall(cur, path);
-        timeCars(cur, path, cfg.v[S_BOT_SKILL]);
-        sharePlans(cur, path, bots);
-        for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) bots[i].think(cur, path, i, levelOf(i), bots);
-    }
-    for (int i = 0; i < cur.numCars; i++) if (driver(i) < 0) { bots[i].act(cur, i); in[i] = bots[i].out; }
-    if (phase == P_GOAL && mode != M_FREE) hideBall();
+    if (net.guest) netPredict(); else {
+        idlers();
+        int people = 0;
+        for (int i = 0; i < cur.numCars; i++) {
+            if (!human(i)) continue;
+            people++;
+            const int p = driver(i);
+            if (p < 0) in[i] = netDrive(i).c; else if (screen == SC_NONE) playerInput(players[p], in[i]); else in[i] = CarInput();
+        }
+        // They look again right after a touch, and otherwise thirty times a second
+        if ((tickCount % 4 == 0 || (ev.lastTouch >= 0 && ev.ballHit > 100)) && cur.numCars > people) {
+            predictBall(cur, path);
+            timeCars(cur, path, cfg.v[S_BOT_SKILL]);
+            sharePlans(cur, path, bots);
+            for (int i = 0; i < cur.numCars; i++) if (!human(i)) bots[i].think(cur, path, i, levelOf(i), bots);
+        }
+        for (int i = 0; i < cur.numCars; i++) if (!human(i)) { bots[i].act(cur, i); in[i] = bots[i].out; }
+        if (phase == P_GOAL && mode != M_FREE) hideBall();
 
-    physics::tick(in, cur, ev);
-    if (ev.lastTouch >= 0 && driver(ev.lastTouch) < 0) bots[ev.lastTouch].finish(cur, ev, levelOf(ev.lastTouch));
-    for (int i = 0; i < cur.numCars; i++) if (ev.reset >> i & 1 && driver(i) < 0) bots[i].fresh(cur, i);
+        physics::tick(in, cur, ev);
+        if (ev.lastTouch >= 0 && !human(ev.lastTouch)) bots[ev.lastTouch].finish(cur, ev, levelOf(ev.lastTouch));
+        for (int i = 0; i < cur.numCars; i++) if (ev.reset >> i & 1 && !human(i)) bots[i].fresh(cur, i);
+    }
     if (phase == P_LIVE && mode == M_MATCH) {
         CarBits ballCams = 0xffff;
         for (int p = 0; p < numPlayers; p++) if (!players[p].ballCam) ballCams &= ~(1 << players[p].car);
-        replay.add(cur, ev, ballCams);
-        if (ev.goalFor >= 0) replay.close(cur);
+        if (net.on && !net.guest) for (int i = 0; i < cur.numCars; i++) if (seat(i) < 0 && human(i) && !netDrive(i).ballCam) ballCams &= ~(1 << i);
+        if (!net.goalIn) replay.add(cur, ev, ballCams);  // a guest has seen the ball go in before it hears that it counts
+        if (ev.goalFor >= 0 && !net.guest) replay.close(cur);
     }
     events(ev);
+    if (net.guest) netTold(); else if (net.on) netLog();
     springs();
     for (int i = 0; i < cur.numCars; i++)
         wheelSpin[i] = fmodf(wheelSpin[i] + dot(cur.cars[i].vel, cur.cars[i].rot.f) * TICK_DT / 15, 2 * float(M_PI));
 
     if (phase == P_GOAL) {
+        if (net.guest) return;
         if (mode == M_FREE) {  // drive on: only the ball goes back
             if (phaseTime > 1.4f) { physics::placeBall({0, 0, 300}, {}); phase = P_LIVE; phaseTime = 9; }
         } else if (phaseTime > (cfg.on(S_REPLAYS) ? BRIEF : CELEBRATION)) {
@@ -310,7 +358,7 @@ void Game::tick() {
         for (int s = 10; s > 0; s--) if (passed(float(s))) audio::play(s > 3 ? SFX_COUNT_LOW : SFX_COUNT_GO, 1.2f);
     }
     if (clockRunning && overtime) clock += TICK_DT;
-    if (!overtime && clock <= 0 && cur.ballPos.z < 100) {
+    if (!net.guest && !overtime && clock <= 0 && cur.ballPos.z < 100) {
         audio::play(SFX_WHISTLE);
         audio::play(SFX_CHEER, score[0] == score[1] ? .6f : 1);
         if (score[0] == score[1]) {
@@ -355,6 +403,7 @@ void Game::springs() {
 }
 
 void Game::afterGoal() {
+    if (net.guest) return;  // the host knows
     if (mode == M_MATCH && (overtime || clock <= 0) && score[0] != score[1]) { phase = P_OVER; adapt(score[1] > score[0], .15f); open(SC_RESULT); }
     else kickoff();
 }
@@ -413,6 +462,8 @@ void Game::notice(const char* text) {
     audio::play(SFX_WARN);
 }
 void Game::feedAdd(int by, int on, const char* what) {
+    if (net.guest && !net.telling) return;
+    netSay(Say::FEED, by, on, 0, what);
     for (int i = 3; i > 0; i--) feed[i] = feed[i - 1];
     auto team = [&](int i) { return uint8_t(i >= 0 ? cur.cars[i].team : 0); };
     feed[0] = {int8_t(by), int8_t(on), team(by), team(on), what, 5};
@@ -453,6 +504,7 @@ void Game::drill(int k) {
 // Keeps score of passes and saves. Runs on every tick that a car touches the ball.
 void Game::touched(int by, bool caught) {
     const int team = cur.cars[by].team, other = 1 - team;
+    if (net.guest) { touch[team] = by; passTime[team] = tickCount; return; }  // only the host judges
     BallPath was, now;
     predictBall(prev, was);
     predictBall(cur, now);
@@ -461,7 +513,9 @@ void Game::touched(int by, bool caught) {
         const bool epic = was.goalTime < .4f;
         saved(by, epic);
         feedAdd(by, -1, epic ? "EPIC SAVE" : "SAVE");
-        crowd(SFX_CLAP, .45f + .85f * clampf(len(prev.ballVel) / 3500, 0, 1), 0);  // the faster the shot it stopped, the louder
+        const float loud = .45f + .85f * clampf(len(prev.ballVel) / 3500, 0, 1);  // the faster the shot it stopped, the louder
+        crowd(SFX_CLAP, loud, 0);
+        netSay(Say::CROWD, SFX_CLAP, -1, int(loud * 100));
         saveTime[by] = tickCount;
     }
     if (mode == M_MATCH && phase == P_LIVE) judge(by, was, now);
@@ -651,18 +705,18 @@ void Game::events(const TickEvents& e) {
             const int by = touch[e.goalFor];
             const bool special = by >= 0 && tickCount - passTime[e.goalFor] < 4 * TICK_HZ && ((stunt | offBall) >> by & 1);
             const float fast = clampf(fmaxf(len(prev.ballVel), len(cur.ballVel)) / 3500, 0, 1);
-            crowd(SFX_CHEER, (.5f + .6f * fast) * (special ? 1.4f : 1) * (numPlayers > 1 || e.goalFor == cur.cars[0].team ? 1 : .65f), 0);
+            crowd(SFX_CHEER, (.5f + .6f * (net.guest ? clampf(goalSpeed / 3500, 0, 1) : fast)) * (special ? 1.4f : 1) * (numPlayers > 1 || e.goalFor == cur.cars[players[0].car].team ? 1 : .65f), 0);
         }
         uint32_t t = e.goalFor ? C_ORANGE : C_BLUE;
+        if (!net.guest) goalAt = cur.ballPos;
         for (int k = 0; k < 110; k++)
-            emit(cur.ballPos, V3(rnd() * 1700, rnd() * 1700, 300 + rnd() * 1300), 48, 1.3f, k % 3 ? rgba(t) : rgba(C_WHITE));
-        physics::blast(cur.ballPos);
-        physics::placeBall({0, 0, 1700}, {0, 0, 0});
+            emit(goalAt, V3(rnd() * 1700, rnd() * 1700, 300 + rnd() * 1300), 48, 1.3f, k % 3 ? rgba(t) : rgba(C_WHITE));
+        if (!net.guest) { physics::blast(cur.ballPos); physics::placeBall({0, 0, 1700}, {0, 0, 0}); }
         if (mode != M_FREE) {
-            physics::gravity(false);
+            if (!net.guest) physics::gravity(false);
             audio::play(SFX_FLOAT);
             waveT = 0;
-            waveAt = cur.ballPos;
+            waveAt = goalAt;
         }
         goals++;
         cur.ballPos = {0, 0, 1700};
@@ -671,11 +725,13 @@ void Game::events(const TickEvents& e) {
             snprintf(banner, sizeof banner, "%s SCORES!", e.goalFor ? "ORANGE" : "BLUE");
             bannerTime = 4.5f;
             // As in Rocket League, the goal goes to the scoring team's last touch
+            if (net.guest) return;
             const int by = touch[e.goalFor], own = touch[1 - e.goalFor];
             helper = assist[e.goalFor];
             if (by < 0 || helper == by || tickCount - assistTime[e.goalFor] >= 8 * TICK_HZ) helper = -1;
             scorer = by;
             goalSpeed = fmaxf(len(prev.ballVel), len(cur.ballVel));
+            netSay(Say::GOAL, scorer, helper, int(goalSpeed), "", goalAt);
             scored(e.goalFor);
             if (helper >= 0) feedAdd(helper, -1, "ASSIST");
             if (by >= 0) feedAdd(by, -1, "GOAL"); else feedAdd(own, -1, "OWN GOAL");
@@ -985,7 +1041,7 @@ void Game::nameplates(const Snapshot& s, const Player& p) {
         const int a = int(255 * clampf((z - 120) / 120, 0, 1));
         gfx::rect(x - w / 2, top, w, h, rgba(C_INK, a * 190 / 255), -size * .22f);
         gfx::rect(x - w / 2 - size * .2f, top + h, w, size * .12f, rgba(NEON[c.team], a), 0);
-        gfx::text(x - size * .1f, top + size * .08f, size, rgba(seat(i) >= 0 && !autopilot ? PLAYER_COLOR[seat(i)] : C_WHITE, a), names[i], 1);
+        gfx::text(x - size * .1f, top + size * .08f, size, rgba(who[i] && !autopilot ? PLAYER_COLOR[who[i] - 1] : C_WHITE, a), names[i], 1);
         if (i != p.car && c.team == s.cars[p.car].team) {  // how much boost a team-mate has: a small bar, and the number
             const float bx = x + w / 2 + size * .15f, bw = size * 2.1f, full = clampf(c.boost / MAX_BOOST, 0, 1);
             const uint32_t col = charging(c) ? C_CHARGE : c.boost > 33 ? C_YELLOW : 0xff5a3c;
@@ -1107,7 +1163,7 @@ void Game::hud(const Snapshot& s, const Player& p) {
     }
     if (me.demoed) gfx::text(midX, H * .58f, 40, rgba(C_WHITE), "DEMOLISHED", 1);
     if (numPlayers > 1) {  // whose view this is
-        const int n = int(&p - players);
+        const int n = std::max(0, who[p.car] - 1);
         gfx::rect(52, H - 80, 58, 36, rgba(C_INK, 215), -8);
         gfx::rect(44, H - 44, 58, 4, rgba(PLAYER_COLOR[n]), -1);
         snprintf(t, sizeof t, "P%d", n + 1);
@@ -1222,6 +1278,14 @@ void Game::render(int w, int h) {
     if (screen == SC_JOIN)
         for (int i = 0; i < MAX_PLAYERS; i++)
             if (players[i].in) gfx::preview(players[i].body, players[i].team, 2.5f + time * .7f, 52 + i * 300.f, 256, 276, 150, players[i].ready);
+    if (screen == SC_LOBBY && net.s.active()) {
+        int column[2] = {};
+        for (int i = 0; i < net.s.room.seats; i++) {
+            const lan::Choice& c = net.s.room.seat[i].is;
+            const int team = c.team & 1;
+            gfx::preview(std::min<int>(c.body, NUM_BODIES - 1), team, 2.5f + time * .7f, 67 + column[team]++ * 236.f, 165 + team * 236.f, 216, 104, c.ready);
+        }
+    }
     if (screen == SC_MAIN) gfx::preview(body, 0, 2.5f + time * .5f, 0, 170, 680, 440);
     if (screen == SC_PLAY || screen == SC_FREE)  // the chosen car turns, the others wait at an angle
         for (int k = 0, i = firstPlate(); k < PLATES; k++, i++) gfx::preview(i, 0, i == body ? 2.5f + time * .8f : 2.5f, 67 + k * 192.f, 484, 186, 128, i == body);
@@ -1255,7 +1319,7 @@ void Game::react() {
     }
 }
 void Game::world() {
-    const bool frozen = screen != SC_NONE;
+    const bool frozen = screen != SC_NONE && (!net.on || phase == P_OVER);
     Scene sc;
     sc.s = blend(prev, cur, frozen ? 1 : alpha);
     if (!frozen)
@@ -1352,6 +1416,11 @@ void Game::world() {
 
 void Game::devices() {
     const int went = input.check(screen != SC_NONE);
+    if (screen == SC_LOBBY) {
+        for (int p = MAX_PLAYERS - 1; p >= 0; p--) if (went >> p & 1 && players[p].in) { netRemove(p); audio::play(SFX_BACK); }
+        if (!joined()) netLeave();
+        return;
+    }
     if (screen == SC_JOIN) {
         for (int p = 0; p < MAX_PLAYERS; p++) if (went >> p & 1) { players[p] = Player(); input.assign(p, Input::NOBODY); audio::play(SFX_BACK); }
         return;
@@ -1362,8 +1431,9 @@ void Game::devices() {
     if (screen == SC_NONE && phase != P_OVER) { open(SC_PAUSE); audio::play(SFX_WARN); }
 }
 
-void Game::pause() {
+void Game::pause(bool gone) {
     input.releaseAll();
-    if (mode != M_MENU && screen == SC_NONE) open(SC_PAUSE);
+    if (gone && net.s.active()) netLeave("You left, because the game was no longer on the screen.");  // nobody could reach it there
+    if (mode != M_MENU && screen == SC_NONE && !net.on) open(SC_PAUSE);
     if (settingsDirty) { cfg.save(); settingsDirty = false; }
 }
