@@ -53,7 +53,6 @@ const lineup=require('./lineup')(test?data:os.homedir(),(...a)=>home(...a),()=>w
 function rescan(force=false){
  const rows=lineup.tiles()
  if(!force&&rows.every(g=>apps.some(t=>t.id===g.id&&t.get===g.get)))return
- for(const g of rows)images.set(g.name,path.join(lineup.dir,g.name+'.png'))
  apps=apps.filter(t=>!rows.some(g=>g.id===t.id)).concat(rows)
  if(force){appsRev++;home('appsChanged')}
  else if(win){appsRev++;home('appsChanged')}
@@ -381,14 +380,21 @@ async function smoke(){
  assert.equal(await run("apps.filter(a=>a.storeGame&&!a.get&&a.id.startsWith('io.github')).length"),2)
  assert.equal(await run("tab=3;render();items.some(a=>a.name==='Boostline'&&!a.get)"),true)
  assert.equal(await run("tab=0;render();items.some(a=>a.name==='Driftline')"),true)
- assert.equal(await run("Array.from(grid.querySelectorAll('img')).filter(i=>i.src.startsWith('art:')&&i.naturalWidth>0).length"),2)
+ assert.equal(await run("Array.from(grid.querySelectorAll('img')).filter(i=>/Boostline|Driftline/.test(i.src)&&i.naturalWidth>0).length"),2)
  for(const id of ['4x3','5x4']){
   await run("layout='"+id+"';nodes.clear();grid.textContent='';render()")
   await new Promise(r=>setTimeout(r,300))
   const geom=await run("(()=>{let t=grid.querySelector('.banner'),s=getComputedStyle(t,'::before');return [innerWidth,innerHeight,s.backgroundImage,s.filter,grid.getBoundingClientRect().bottom]})()")
   console.log('Grid',id,geom)
+  assert.equal(await run("grid.querySelectorAll('.banner img.wide').length"),3)
   assert.notEqual(geom[2],'none');assert.match(geom[3],/blur/);assert.ok(geom[4]<geom[1])
   if(process.env.SHOTS)fs.writeFileSync(path.join(process.env.SHOTS,id+'.png'),(await win.webContents.capturePage()).toPNG())
+ }
+ for(const id of ['4x3','5x4']){
+  const bounds=await run("(()=>{layout='"+id+"';nodes.clear();grid.textContent='';tab=6;render();return [grid.getBoundingClientRect().bottom,innerHeight]})()")
+  console.log('Settings',id,bounds)
+  assert.ok(bounds[0]<=bounds[1])
+  if(process.env.SHOTS)fs.writeFileSync(path.join(process.env.SHOTS,'settings'+id+'.png'),(await win.webContents.capturePage()).toPNG())
  }
  console.log('PASS: real download, verification, installation, Home and Games, fullscreen arrow, controller return')
  assert.equal(await run('JSON.parse(Cove.read()).test'),true)

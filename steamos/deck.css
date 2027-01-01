@@ -15,3 +15,6 @@
  #grid.settingsGrid .label{font-size:clamp(15px,1.34vw,24px)}
  #selection,#count{font-size:1.63vw}
 }
+#grid.home .tile.banner img.wide{margin:0}
+#grid.home.size5x4 .tile.banner img.wide{height:var(--fit,87%)}
+#grid .getApp{z-index:2}

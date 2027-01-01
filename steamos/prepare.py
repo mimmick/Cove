@@ -76,3 +76,8 @@ s=s.replace('sheet.hidden=false;open=',"$('back').disabled=false;sheet.hidden=fa
 s=s.replace("['Start page','A search field from Cove',()=>save('')],","").replace("save('default')","save('https://fmhy.net/')")
 s=s.replace("['Check for updates','Version '","['Player version','Version '").replace("Sites can change how they show adverts, so some may still appear.","Network filtering only. Cosmetic filters and extension scripts are not supported.")
 p.write_text(s)
+
+for name in ['Boostline','Driftline']:
+ shutil.copy(root/'game-art'/name.lower()/'android/res/drawable-xhdpi/banner.png',out/(name+'.png'))
+p=out/'bar.html'
+p.write_text(p.read_text().replace('id="updates" title="Check for updates">Updates','id="updates" hidden title="Player version">Version'))

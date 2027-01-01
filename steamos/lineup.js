@@ -8,7 +8,7 @@ module.exports=function(root,send,win,refresh){
  const dir=path.join(root,'.local/opt/Cove-Games')
  const games=['Boostline','Driftline'].map(name=>({name,id:'io.github.mimmick.'+name.toLowerCase(),game:true,storeGame:true}))
  const ready=g=>{try{fs.accessSync(path.join(dir,g.name),fs.constants.X_OK);return fs.existsSync(path.join(dir,'libSDL3.so.0'))}catch{return false}}
- const tiles=()=>games.map(g=>({...g,get:!ready(g),icon:ready(g)?'art://steam/'+g.name:''}))
+ const tiles=()=>games.map(g=>({...g,get:!ready(g),wide:true,icon:g.name+'.png'}))
  const offers=()=>games.map(g=>({...g,label:g.name,installed:ready(g)?'0.3.5':'',version:'0.3.5',size:3522043,beta:true}))
  let busy=false,child
  async function install(id){
