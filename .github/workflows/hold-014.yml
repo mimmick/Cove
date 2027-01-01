@@ -1,0 +1,30 @@
+name: Hold Windows 0.1.14 for security review
+on:
+  push:
+    branches: [hold-windows-014]
+permissions:
+  contents: write
+jobs:
+  hold:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Move only verified 0.1.14 releases to drafts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for app in home player; do
+            tag="windows-$app-v0.1.14"
+            url="repos/mimmick/Cove/releases"
+            gh api "$url/tags/$tag" > "$app.json"
+            if [ "$app" = home ]; then hash=b30dcd4e7838fe0ba06b59e0790767b28fd9822bb3e7fbd9407e2d8d864e4115; else hash=504bea2757787634a1638b36f20bed799281bb6466fcc23a9a13c673e1a850c2; fi
+            jq -e --arg tag "$tag" --arg hash "sha256:$hash" '.tag_name==$tag and (.draft==false) and any(.assets[]; .digest==$hash)' "$app.json"
+          done
+          failed=0
+          for app in home player; do
+            id=$(jq -r .id "$app.json")
+            gh api -X PATCH "$url/$id" -F draft=true --jq '[.tag_name,.draft]' || failed=1
+            gh api "$url/$id" | jq -e --arg tag "windows-$app-v0.1.14" '{tag_name,draft,assets:[.assets[].name]} | ., (.tag_name==$tag and .draft)' || failed=1
+          done
+          exit "$failed"
