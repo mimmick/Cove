@@ -458,7 +458,29 @@ static struct Test {
         const float t = (nowNs() - began) / 1e9f;
         frames++;
         auto when = [&](int s, float sec) { if (step != s || t < sec) return false; step++; return true; };
-        if (when(0, 3)) { shot("1-menu"); press(SDL_GAMEPAD_BUTTON_SOUTH, true); }
+#ifdef COVE_STEAMOS
+        // Exercise the actual framebuffer after each window resize.
+        static const float smooth = cfg.v[S_SMOOTH];
+        static int layout = 0;
+        if (layout < 4) cfg.v[S_SMOOTH] = 0;
+        static const int sizes[][2] = {{1280,720},{960,720},{1260,540},{1280,800}};
+        if (step == 0 && layout < 4 && t >= .5f * (layout + 1)) {
+            const int* size = sizes[layout];
+            if (video.w != size[0] || video.h != size[1]) {
+                SDL_SetWindowSize(window, size[0], size[1]);
+                resized = true;
+                if (t < 6) return;
+                check(false, "native menu framebuffer size");
+            }
+            shot(layout == 0 ? "menu-wide" : layout == 1 ? "menu-standard" : layout == 2 ? "menu-ultrawide" : "1-menu");
+            if (++layout == 4) cfg.v[S_SMOOTH] = smooth;
+            return;
+        }
+        if (when(0, 3)) {
+#else
+        if (when(0, 3)) { shot("1-menu");
+#endif
+            press(SDL_GAMEPAD_BUTTON_SOUTH, true); }
         if (when(1, 3.2f)) press(SDL_GAMEPAD_BUTTON_SOUTH, false);
         if (when(2, 4)) { check(game.screen != SC_MAIN, "A on a gamepad opens a menu"); shot("2-page"); press(SDL_GAMEPAD_BUTTON_EAST, true); }
         if (when(3, 4.2f)) press(SDL_GAMEPAD_BUTTON_EAST, false);
@@ -593,7 +615,7 @@ int main(int argc, char** argv) {
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
     flags |= SDL_WINDOW_OPENGL;
 #endif
-    window = SDL_CreateWindow(GAME_NAME, 1280, testing ? 800 : 720, flags | SDL_WINDOW_HIGH_PIXEL_DENSITY | (full ? SDL_WINDOW_FULLSCREEN : 0));
+    window = SDL_CreateWindow(GAME_NAME, 1280, 720, flags | SDL_WINDOW_HIGH_PIXEL_DENSITY | (full ? SDL_WINDOW_FULLSCREEN : 0));
     if (!window) return fail("There is no window to play in.");
     SDL_SetWindowMinimumSize(window, 640, 360);
     SDL_HideCursor();  // nothing here is done with the mouse
