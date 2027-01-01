@@ -2562,7 +2562,7 @@ void gfx::arc(float cx, float cy, float r0, float r1, float from, float to, uint
         uiQuad(p, SOLID, 8, c);
     }
 }
-void gfx::end() {
+void gfx::end(bool backdrop) {
     if (!nuv) return;
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
@@ -2584,7 +2584,7 @@ void gfx::end() {
     glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(UV), (void*)16);
     const float scale = uiScale();
     const int width = int(uiW * scale + .5f), height = int(uiH * scale + .5f);
-    const bool fit = (width != frameW || height != frameH);
+    const bool fit = !backdrop && (width != frameW || height != frameH);
     if (fit) glViewport(frameX + (frameW - width)/2, frameY + (frameH - height)/2, width, height);
     glDrawElements(GL_TRIANGLES, nuv / 4 * 6, GL_UNSIGNED_SHORT, 0);
     if (fit) glViewport(frameX, frameY, frameW, frameH);

@@ -90,7 +90,7 @@ float text(float x, float y, float size, uint32_t color, const char* s, int alig
 float textWidth(float size, const char* s);
 void quad(const V3* corners, uint32_t color);  // top left, top right, bottom left, bottom right
 void arc(float cx, float cy, float r0, float r1, float from, float to, uint32_t color);
-void end();                        // draws the interface so far
+void end(bool backdrop = false);                        // draws the interface so far
 // One car on its own, drawn over a finished interface
 void preview(int body, int team, float angle, float x, float y, float w, float h, bool boosting = false);
 }

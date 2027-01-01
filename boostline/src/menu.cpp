@@ -674,6 +674,7 @@ void Game::menuDraw() {
             rect(1112, 0, 3, 720, rgba(NEON[0], 120), 190);
         }
     } else rect(0, 0, 1280, 720, rgba(C_INK, 150));
+    gfx::end(true);  // Extend the grid and dimming layer to the physical edges.
     if (screen == SC_JOIN) { joinDraw(); return; }
     if (screen == SC_LOBBY) { lobbyDraw(); return; }
     if (screen == SC_CODE) { codeDraw(); return; }
