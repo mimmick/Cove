@@ -88,6 +88,7 @@ function installed(dir){
  try{
   const digest=hashes(dir)
   if(digest==='6faf3bfa98b328447f086ba4a4a7a14a5acd857c0ee10a0cace99838c47bcc0a:991f6cafad476e278050cd427593f4265276e1aae1ffbaffcf83764d2c653dac'&&!fs.existsSync(path.join(dir,".cove-version")))return "0.3.5"
+  if(digest==='752b8e6fe0384a4325cc094e6dee4c2a603d62569c57068215b8f5241e12c82b:79a42666388ea4c1a656bd8e52504bc429fbeeae0bc22c795f1969d316019abb'&&!fs.existsSync(path.join(dir,".cove-version")))return "0.3.6"
   const marker=JSON.parse(fs.readFileSync(path.join(dir,'.cove-version'),'utf8'))
   if(marker.digest===digest&&valid.test(marker.version))return marker.version
  }catch{}
@@ -109,9 +110,9 @@ function plan(feed,version,dir){
  })
 }
 function bundled(){
- const tag='steamos-games-v0.3.5',name='Cove-Games-SteamOS-0.3.5-Setup.tar.gz'
- return select([{tag_name:tag,prerelease:true,assets:[{name,state:'uploaded',size:3522043,
+ const tag='steamos-games-v0.3.6',name='Cove-Games-SteamOS-0.3.6-Setup.tar.gz'
+ return select([{tag_name:tag,prerelease:true,assets:[{name,state:'uploaded',size:3524536,
   browser_download_url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+name,
-  digest:'sha256:20b4dd2ca08ee5f03c162b17ab37c728c333bfed4670cf67e3a21399fbd99b4a'}]}])
+  digest:'sha256:29491b116063e593b4ba7824900d93e2cbefdfd1c96a3133dc6e3b38ef5928dd'}]}])
 }
 module.exports={check,bundled,select,download,plan,hashes,installed,running}

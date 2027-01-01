@@ -1,0 +1,17 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'; form-action 'none'">
+<title>Cove · Google Drive</title>
+<style>
+*{box-sizing:border-box}body{background:linear-gradient(145deg,#242140,#071728);color:white;font:18px system-ui;margin:28px}
+h1{font-size:26px;margin:0 0 8px}p{font-size:16px;color:#caddec}input,button{padding:11px;border:0;border-radius:10px;font:inherit;color:white;background:#ffffff17}
+input{width:100%;margin-bottom:12px}button{margin-right:10px}button[type=submit]{background:#b6fff2;color:#0d2638}
+:focus-visible{outline:3px solid #6df6ed;outline-offset:2px}#error{color:#ffc481;margin:0 0 8px}
+</style>
+<h1>Unlock Google Drive</h1>
+<p>Enter your Cove passphrase for this profile. This unlocks sync until you quit Cove.</p>
+<form autocomplete="off">
+<input type=password maxlength=256 required aria-label="Cove passphrase" placeholder="Cove passphrase" autofocus>
+<input type=password maxlength=256 hidden aria-label="Confirm passphrase" placeholder="Confirm passphrase">
+<p role=alert id=error></p>
+<button type=submit>Unlock</button><button type=button>Cancel</button>
+</form><script src="pass.js"></script></html>

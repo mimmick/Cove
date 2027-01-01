@@ -11,7 +11,7 @@ for f in ['keys.js','keys.css','cove.css','home/windows.css','player/bar.css','p
  shutil.copy(ui/f,out)
 shutil.copy(src/'res/drawable-nodpi/web_banner.webp',out/'player.webp')
 for f in ['main.js','drive.js','preload.js','controls.js']: shutil.copy(f,out)
-(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.3',main='main.js')))
+(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.4',main='main.js')))
 # Apply the desktop transformations to the same TV layout as the Windows build.
 index=(out/'index.html').read_text()
 rules=(root/'windows/build.rs').read_text().split('p.text("home/index.html"')[1].split('p.text("home/pin.html"')[0]
@@ -82,3 +82,19 @@ for name in ['Boostline','Driftline']:
  shutil.copy(root/'game-art'/name.lower()/'android/res/drawable-xhdpi/banner.png',out/(name+'.png'))
 p=out/'bar.js'
 p.write_text(Path('update-ui.js').read_text()+'\n'+p.read_text())
+
+for f in ['steam_games.py','vault.js','pass-preload.js','pass.html','pass.js']: shutil.copy(f,out)
+p=out/'bridge.js'
+p.write_text(p.read_text().replace("'profileSignIn',","'profileSignIn','driveLocked','unlockDrive',"))
+p=out/'profiles.js'
+s=p.read_text().replace('function enterCode(){',"function enterCode(choice='default'){").replace("function send(op,data,key=state.active){","function send(op,data,key=state.active,choice='default'){").replace('JSON.stringify(data),key,nonce)','JSON.stringify(data),key,nonce,choice)').replace("send('claim',{code,owner:state.owner||''})","send('claim',{code,owner:state.owner||''},state.active,choice)")
+s=s.replace("['Enter pairing code',later(enterCode)]","['Remember with Cove passphrase',later(()=>enterCode('passphrase'))],['Connect for this session',later(()=>enterCode('temporary'))],['Use desktop keyring',later(()=>enterCode('default'))]")
+s=s.replace("if(state.connected){\n   rows.push([answer", """if(state.connected){
+   if(api.driveLocked(state.active))rows.push(['Unlock Google Drive',later(()=>{if(!api.unlockDrive(state.active))toast('Wait for sync to finish')})]);
+   rows.push([answer""")
+assert 'Unlock Google Drive' in s and 'Remember with Cove passphrase' in s and 'driveLocked' in (out/'bridge.js').read_text()
+p.write_text(s)
+
+p=out/'index.html'
+s=p.read_text().replace("if((layout==='4x3'||layout==='5x4')&&item.wide)","if(item.wide)")
+p.write_text(s)

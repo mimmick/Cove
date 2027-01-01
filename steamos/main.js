@@ -223,6 +223,23 @@ async function catalog(op,[ticket,kind,id,q]){
  }catch{}
  home('result',ticket,value)
 }
+function passphrase(create){
+ return new Promise((resolve,reject)=>{
+  const popup=new BrowserWindow({parent:win,modal:true,width:570,height:410,autoHideMenuBar:true,
+   webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,partition:'cove-pass',preload:local('pass-preload.js')}})
+  protect(popup.webContents)
+  function submit(e,value){
+   if(e.sender!==popup.webContents||e.senderFrame!==popup.webContents.mainFrame||typeof value!=='string'||value.length>256||value.length<(create?12:1))return
+   resolve(value);popup.destroy()
+  }
+  ipcMain.on('cove-pass',submit)
+  popup.once('closed',()=>{
+   ipcMain.removeListener('cove-pass',submit)
+   reject(Error('Cancelled. Local lists are unchanged.'))
+  })
+  popup.loadFile(local('pass.html'),{hash:create?'create':'unlock'}).catch(()=>{if(!popup.isDestroyed())popup.destroy()})
+ })
+}
 const drive=require('./drive')(safeStorage,async()=>{
  const result=await dialog.showMessageBox(win,{
   type:'question',title:'Google Drive',message:'Connect for this session only?',
@@ -232,10 +249,11 @@ const drive=require('./drive')(safeStorage,async()=>{
  return result.response===0
 },slot=>db.tokens?.[slot],(slot,value)=>save({tokens:{...db.tokens,[slot]:value}}))
 let busy=false
-async function sync([op,host,body,slot,nonce]){
+async function sync([op,host,body,slot,nonce,choice]){
  busy=true
  try{
-  const mode=op==='claim'?await drive.mode():null
+  const mode=op==='claim'?(choice==='passphrase'||choice==='temporary'?choice:await drive.mode()):null
+  const pass=mode==='passphrase'?await passphrase(true):null
   const headers={'Content-Type':'application/json'}
   if(op==='sync')headers.Authorization='Bearer '+drive.token(slot)
   const res=await fetch(cloud+'/'+op,{method:'POST',body,headers,redirect:'error',signal:AbortSignal.timeout(30000)})
@@ -244,7 +262,11 @@ async function sync([op,host,body,slot,nonce]){
   if(op==='claim'){
    const {owner}=JSON.parse(body)
    if(!/^[\w-]{43}$/.test(r.owner)||owner&&owner!==r.owner||!r.ticket?.includes('.'))throw Error('Check the selected account.')
-   drive.remember(slot,r.ticket,mode)
+   if(mode==='passphrase'){
+    const record=await require('./vault').seal(slot,r.ticket,pass)
+    if(!save({tokens:{...db.tokens,[slot]:record}}))throw Error('Could not save encrypted connection.')
+    drive.remember(slot,r.ticket,'temporary')
+   }else drive.remember(slot,r.ticket,mode)
    r={owner:r.owner,host}
   }
   home('cloud',op,r,nonce)
@@ -314,6 +336,15 @@ function handle(player,op,args){
   case 'profileApply':if(!JSON.parse(a).active||!Array.isArray(JSON.parse(b)))return false;rev++;return save({profiles:a,titles:b})
   case 'profileReload':setImmediate(()=>win.reload());return
   case 'profileSignIn':shell.openExternal(cloud);return true
+  case 'driveLocked':return drive.locked(a)
+  case 'unlockDrive':
+   if(busy||!drive.locked(a)||!/^(main|[a-f0-9]{32})$/.test(a))return false
+   busy=true
+   passphrase(false).then(pass=>require('./vault').open(a,db.tokens[a],pass)).then(ticket=>{
+    drive.remember(a,ticket,'temporary')
+    notice('toast','Drive unlocked · Sync now is available')
+   }).catch(e=>notice('toast',e.message)).finally(()=>{busy=false})
+   return true
   case 'profileForget':if(busy)return false;return drive.forget(a)
   case 'profileCloud':
    if(busy||!['claim','sync'].includes(a)||b!=='the-lineup'||!/^(main|[a-f0-9]{32})$/.test(d)||c.length>16000000)return false
@@ -418,6 +449,15 @@ async function smoke(){
  assert.equal(await run("tab=3;render();items.some(a=>a.name==='Boostline'&&!a.get)"),true)
  assert.equal(await run("tab=0;render();items.some(a=>a.name==='Driftline')"),true)
  assert.equal(await run("Array.from(grid.querySelectorAll('img')).filter(i=>/Boostline|Driftline/.test(i.src)&&i.naturalWidth>0).length"),2)
+ for(const [w,h] of [[960,720],[1280,720],[1260,540],[1280,800]]){
+  win.setContentSize(w,h)
+  await new Promise(r=>setTimeout(r,200))
+  for(const id of ['3x3','4x3','4x4','5x4','5x5']){
+   const result=await run("(()=>{layout='"+id+"';nodes.clear();grid.textContent='';render();let img=grid.querySelector('img.wide'),b=grid.getBoundingClientRect();return [innerWidth,innerHeight,getComputedStyle(img).objectFit,b.bottom,document.querySelector('footer').getBoundingClientRect().top,getComputedStyle(grid).gridTemplateRows]})()")
+   console.log('Adaptive grid',id,result)
+   assert.equal(result[2],'contain');assert.ok(result[3]<=result[4]+1);assert.equal(result[5].split(' ').length,+id[2])
+  }
+ }
  for(const id of ['4x3','5x4']){
   await run("layout='"+id+"';nodes.clear();grid.textContent='';render()")
   await new Promise(r=>setTimeout(r,300))
@@ -461,6 +501,7 @@ else app.whenReady().then(async()=>{
  delete process.env.COVE_START_CHECK
  if(marker&&path.basename(marker)==='ready'&&path.dirname(path.dirname(marker))===path.join(os.homedir(),'.local/opt')&&/^\.cove-update-[a-zA-Z0-9]+$/.test(path.basename(path.dirname(marker))))
   fs.writeFileSync(marker,version,{flag:'wx'})
+ if(!test&&!solo)lineup.register().then(msg=>{if(msg&&msg!=='Steam library ready')notice('toast',msg)})
  if(test)await smoke()
  else if(solo)play(homepage())
 }).catch(e=>{console.error(e);app.exit(1)})

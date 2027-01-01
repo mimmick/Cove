@@ -8,6 +8,13 @@ module.exports=function(root,send,win,refresh,version,restart){
  const games=['Boostline','Driftline'].map(name=>({name,id:'io.github.mimmick.'+name.toLowerCase(),game:true,storeGame:true}))
  const ready=g=>{try{fs.accessSync(path.join(dir,g.name),fs.constants.X_OK);return fs.existsSync(path.join(dir,'libSDL3.so.0'))}catch{return false}}
  const tiles=()=>games.map(g=>({...g,get:!ready(g),wide:true,icon:g.name+'.png'}))
+ async function register(){
+  if(!games.some(ready))return ''
+  try{
+   const {stdout}=await exec('python3',['-I',path.join(__dirname,'steam_games.py')],{env:{...process.env,HOME:root},timeout:15000})
+   return ({added:'Added to Steam',ready:'Steam library ready',pending:'Exit Steam fully to finish adding games',retry:'Exit Steam and reopen Cove to add games', 'no-account':'Sign in to Steam and reopen Cove'})[stdout.trim()]||''
+  }catch{return 'Steam setup unavailable. Check Python 3 and reopen Cove.'}
+ }
  let busy=false,child,feed
  async function check(){
   if(busy)throw Error('Installation already in progress.')
@@ -28,7 +35,7 @@ module.exports=function(root,send,win,refresh,version,restart){
   const jobs=releases.plan(feed,version,dir).reverse().filter(p=>id==='all'?p.newer:p.id===id&&(p.newer||p.optional))
   if(!jobs.length)return send('toast','No updates selected.')
   busy=true
-  let stage,done=false
+  let stage,done=false,steamStatus=''
   try{
    ensureIdle()
    const opt=path.dirname(dir)
@@ -47,7 +54,7 @@ module.exports=function(root,send,win,refresh,version,restart){
     if(job.id==='games'){
      if(!games.every(ready))throw Error('Game installation incomplete.')
      fs.writeFileSync(path.join(dir,'.cove-version'),JSON.stringify({version:u.version,digest:releases.hashes(dir)}))
-     refresh();done=true
+     refresh();done=true;steamStatus=await register()
      await fs.promises.rm(stage,{recursive:true,force:true});stage=null
     }else{
      for(const f of ['Cove','CovePlayer','electron','run.sh'])fs.accessSync(path.join(home,'.local/opt/Cove-SteamOS',f),fs.constants.X_OK)
@@ -57,7 +64,7 @@ module.exports=function(root,send,win,refresh,version,restart){
      return
     }
    }
-   send('toast','Boostline and Driftline installed · Open Games to play')
+   send('toast','Games installed · '+(steamStatus||'Open Games to play'))
   }catch(e){
    const msg=e.code==='ENOSPC'?'Not enough free space.':e.message.length>125?'Installation failed. Check disk space and try again.':e.message
    send('toast',(done?'Games updated. Cove update failed. ':'')+msg)
@@ -78,5 +85,5 @@ module.exports=function(root,send,win,refresh,version,restart){
   child.once('close',code=>{child=null;if(!win().isDestroyed()){win().show();win().focus();if(code)send('toast',g.name+' stopped unexpectedly')}})
   return true
  }
- return {tiles,check,launch,install,dir,isBusy:()=>busy}
+ return {register,tiles,check,launch,install,dir,isBusy:()=>busy}
 }

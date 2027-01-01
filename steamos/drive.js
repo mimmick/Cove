@@ -18,7 +18,9 @@ module.exports=function drive(storage,confirmSession,read,write){
   if(!write(slot,encrypted))throw Error('Could not save Drive connection.')
   temporary.delete(slot)
  }
+ function locked(slot){return !temporary.has(slot)&&read(slot)?.v===1}
  function token(slot){
+  if(locked(slot))throw Error('Open Profiles → Unlock Google Drive.')
   if(temporary.has(slot))return temporary.get(slot)
   const encrypted=read(slot)
   if(!encrypted)throw Error('Reconnect Google Drive for this session.')
@@ -31,5 +33,5 @@ module.exports=function drive(storage,confirmSession,read,write){
   temporary.delete(slot)
   return write(slot,undefined)
  }
- return {mode,remember,token,forget}
+ return {mode,remember,token,forget,locked}
 }
