@@ -11,7 +11,7 @@ for f in ['keys.js','keys.css','cove.css','home/windows.css','player/bar.css','p
  shutil.copy(ui/f,out)
 shutil.copy(src/'res/drawable-nodpi/web_banner.webp',out/'player.webp')
 for f in ['main.js','preload.js','controls.js']: shutil.copy(f,out)
-(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.1',main='main.js')))
+(out/'package.json').write_text(json.dumps(dict(name='cove-steamos',version='0.1.2',main='main.js')))
 # Apply the desktop transformations to the same TV layout as the Windows build.
 index=(out/'index.html').read_text()
 rules=(root/'windows/build.rs').read_text().split('p.text("home/index.html"')[1].split('p.text("home/pin.html"')[0]
@@ -35,19 +35,20 @@ bar='\n'.join(l for l in bar.splitlines() if not l.strip().startswith(("site.hos
 p=out/'bar.html'
 p.write_text(p.read_text().replace('ask.js','controls.js').replace('id="shield"','id="shield" hidden'))
 
-for f in ['lineup.js','shield.js']: shutil.copy(f,out)
+for f in ['lineup.js','shield.js','releases.js','swap.sh']: shutil.copy(f,out)
 with (out/'windows.css').open('a') as css: css.write(Path('deck.css').read_text())
 p=out/'index.html'
 p.write_text(p.read_text().replace('if(item.edge)d.style.setProperty','if(item.edge||item.icon)d.style.setProperty').replace("'+item.edge+'","'+(item.edge||item.icon)+'"))
 p=out/'windows.js'
-t=p.read_text().replace('Opening GitHub releases…','Checking The Line-Up…').replace('Check for updates','The Line-Up · Games')
-i=t.index(' function offer(u)')
-j=t.index(' function updates(',i)
-t=t[:i]+""" function offer(u){
-  menu('The Line-Up',[['Install both games',()=>ask('install',u.id)],['Cancel']],{text:'Download Boostline and Driftline for SteamOS (3.5 MB)? Cove verifies the download and adds both games to your library. Close running games first.'})
+t=p.read_text().replace('Opening GitHub releases…','Checking for updates…')
+i=t.index(' let wanted=null;')
+j=t.index(' const progress=',i)
+t=t[:i]+""" function get(id){toast('Checking The Line-Up…');ask('check',true)}
+ function updates(gameOnly,packages,error){
+  updatePanel(packages,error,gameOnly,(title,text,rows)=>menu(title,[...rows,['Close']],{text}),id=>ask('install',id))
  }
 """+t[j:]
-t=t.replace("for(const u of list)if(games.includes(u.id)&&!u.installed)rows.push(['Install '+u.label+' '+u.version,()=>offer(u)]);","if(list.length)rows.push([list.every(u=>u.installed)?'Reinstall both games':'Install both games',()=>offer(list[0])]);").replace("menu('Updates',[...rows","menu('The Line-Up',[...rows").replace("No newer versions found for installed apps.","SteamOS game package").replace("Available '+u.version","Package '+u.version")
+t=Path('update-ui.js').read_text()+'\n'+t
 p.write_text(t)
 p=out/'bar.html'
 p.write_text(p.read_text().replace('id="shield" hidden','id="shield"').replace('<header','<button id="reveal" hidden aria-label="Show controls">⌄</button><header'))
@@ -74,10 +75,10 @@ s=p.read_text().replace("function shut(){","""function menuBack(){
 function shut(){""").replace("if(k===4){shut();return}","if(k===4){menuBack();return}").replace('if(!shut()){if(padBar)','if(!menuBack()){if(padBar)').replace("$('back').onclick=()=>{shut();cove('back')}","$('back').onclick=()=>{if(open)menuBack();else cove('back')}").replace('sheet.hidden=false;steer', 'sheet.hidden=false;steer')
 s=s.replace('sheet.hidden=false;open=',"$('back').disabled=false;sheet.hidden=false;open=").replace('sheet.hidden=true;sheet.replaceChildren()',"$('back').disabled=!now.back;sheet.hidden=true;sheet.replaceChildren()").replace("disabled=!s.back","disabled=!open&&!s.back")
 s=s.replace("['Start page','A search field from Cove',()=>save('')],","").replace("save('default')","save('https://fmhy.net/')")
-s=s.replace("['Check for updates','Version '","['Player version','Version '").replace("Sites can change how they show adverts, so some may still appear.","Network filtering only. Cosmetic filters and extension scripts are not supported.")
+s=s.replace("Sites can change how they show adverts, so some may still appear.","Network filtering only. Cosmetic filters and extension scripts are not supported.")
 p.write_text(s)
 
 for name in ['Boostline','Driftline']:
  shutil.copy(root/'game-art'/name.lower()/'android/res/drawable-xhdpi/banner.png',out/(name+'.png'))
-p=out/'bar.html'
-p.write_text(p.read_text().replace('id="updates" title="Check for updates">Updates','id="updates" hidden title="Player version">Version'))
+p=out/'bar.js'
+p.write_text(Path('update-ui.js').read_text()+'\n'+p.read_text())

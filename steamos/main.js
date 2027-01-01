@@ -49,7 +49,31 @@ function scan(root=path.join(os.homedir(),'.local/share/Steam')){
 }
 const images=new Map()
 let appsRev=1,overlay=false,shield,nightTimer
-const lineup=require('./lineup')(test?data:os.homedir(),(...a)=>home(...a),()=>win,()=>rescan(true))
+const version=require('./package.json').version
+let restarting=false
+function notice(name,...args){
+ if(page){
+  if(name==='toast')cmd('error',args[0])
+  else if(name==='progress'&&args[0])cmd('error',args[1]===101?'Installing '+args[0]+'…':args[0]+' · '+args[1]+'%')
+  else if(name==='appsChanged')home(name,...args)
+ }else home(name,...args)
+}
+async function restart(stage){
+ if(test||busy)throw Error('Wait for profile sync to finish and try again.')
+ const helper=require('node:child_process').spawn('/bin/bash',['swap.sh',String(process.pid),page?'CovePlayer':'Cove'],{
+  cwd:stage,detached:true,stdio:'ignore',env:{...process.env,HOME:os.homedir()}
+ })
+ await require('node:events').once(helper,'spawn')
+ helper.unref()
+ restarting=true
+ setImmediate(()=>app.quit())
+}
+const lineup=require('./lineup')(test?data:os.homedir(),notice,()=>win,()=>rescan(true),version,restart)
+async function checkUpdates(player,gameOnly){
+ const target=player?bar?.webContents:win.webContents
+ try{tell(target,'updates',gameOnly,await lineup.check())}
+ catch(e){tell(target,'updates',gameOnly,[],e.message==='fetch failed'?'Unable to connect. Check your network and retry.':e.message)}
+}
 function rescan(force=false){
  const rows=lineup.tiles()
  if(!force&&rows.every(g=>apps.some(t=>t.id===g.id&&t.get===g.get)))return
@@ -226,11 +250,10 @@ async function sync([op,host,body,slot,nonce]){
 function handle(player,op,args){
  const [a,b,c,d]=args
 
- if(op==='ready')return {version:'0.1.1',lite:!!db.lite,uses:homepage(),homepage:homepage(),store:false}
+ if(op==='ready')return {version,lite:!!db.lite,uses:homepage(),homepage:homepage(),store:false}
  if(op==='about')return fs.readFileSync(local('NOTICE.txt'),'utf8')+'\nSteamOS preview. Steam games are indexed locally. Drive sync is optional. Player uses Chromium and Ghostery network filters. EasyList, EasyPrivacy and URLhaus domain rules are downloaded when enabled. Optional uBlock lists use compatible network rules only.'
- if(!player&&op==='check')return home('updates',a,lineup.offers())
- if(!player&&op==='install')return void lineup.install(a)
- if(player&&op==='update')return cmd('error','Cove Player 0.1.1 · SteamOS preview. Update with the Cove installer.')
+ if(op==='check'||op==='update')return void checkUpdates(player,!player&&!!a)
+ if(op==='install')return void lineup.install(a)
  if(player){
   const w=page.webContents,u=w.getURL()
   if(op.startsWith('shield')){const result=shield.handle(op,a);if(op!=='shield')paint();return result}
@@ -361,6 +384,10 @@ async function smoke(){
  assert.equal(hidden,true)
  moveMouse(0,0,true);assert.equal(hidden,false)
  full(false)
+ await br("cove('update')")
+ for(let i=0;i<100&&!await br("sheet.textContent.includes('Boostline')");i++)await new Promise(r=>setTimeout(r,200))
+ assert.ok(await br("sheet.textContent.includes('Cove Player')&&sheet.textContent.includes('Driftline')"))
+ await br("shut()")
  await br("blocker();shut();nightLight();shut();menu()")
  await new Promise(r=>setTimeout(r,300))
  if(process.env.SHOTS)fs.writeFileSync(path.join(process.env.SHOTS,'player.png'),(await bar.webContents.capturePage()).toPNG())
@@ -371,12 +398,16 @@ async function smoke(){
  console.log('PASS: live filter lists')
 
  assert.equal(await run("apps.filter(a=>a.get).length"),2)
+ const before=await lineup.check()
+ assert.equal(before[0].id,'apps');assert.ok(before[0].version)
+ assert.ok(before[1].optional)
  await run("tab=3;render();pos=items.findIndex(a=>a.get);openItem()")
  await new Promise(r=>setTimeout(r,300))
  assert.equal(await run("document.querySelector('#winSheet').textContent.includes('Install both games')"),true)
  await run("press(4)")
- await lineup.install('io.github.mimmick.boostline')
+ await lineup.install('games')
  await new Promise(r=>setTimeout(r,300))
+ assert.equal((await lineup.check())[1].installed,before[1].version)
  assert.equal(await run("apps.filter(a=>a.storeGame&&!a.get&&a.id.startsWith('io.github')).length"),2)
  assert.equal(await run("tab=3;render();items.some(a=>a.name==='Boostline'&&!a.get)"),true)
  assert.equal(await run("tab=0;render();items.some(a=>a.name==='Driftline')"),true)
@@ -414,11 +445,16 @@ else app.whenReady().then(async()=>{
  win=new BrowserWindow({width:1280,height:800,backgroundColor:'#101e32',autoHideMenuBar:true,fullscreen:!test,webPreferences:trusted})
  protect(win.webContents)
  win.on('resize',layout)
+ win.on('close',e=>{if(lineup.isBusy()&&!restarting){e.preventDefault();notice('toast','Please wait for installation to finish.')}})
  win.on('closed',()=>app.quit())
  win.on('focus',()=>{if(!page){rescan();home('resume')}})
  win.on('blur',()=>home('pause'))
  app.on('second-instance',(_,args)=>{win.show();win.focus();if(args.includes('--player')&&!page)play(homepage())})
  await win.loadFile(local('index.html'))
+ const marker=process.env.COVE_START_CHECK
+ delete process.env.COVE_START_CHECK
+ if(marker&&path.basename(marker)==='ready'&&path.dirname(path.dirname(marker))===path.join(os.homedir(),'.local/opt')&&/^\.cove-update-[a-zA-Z0-9]+$/.test(path.basename(path.dirname(marker))))
+  fs.writeFileSync(marker,version,{flag:'wx'})
  if(test)await smoke()
  else if(solo)play(homepage())
 }).catch(e=>{console.error(e);app.exit(1)})

@@ -4,6 +4,9 @@
  if(player)$('reveal').onclick=()=>deck.input('bar')
  deck.listen((name,...a)=>{
   if(player){
+   if(name==='updates')updatePanel(a[1],a[2],false,(title,text,rows)=>{
+    show(title,[words(text),list([...rows,['Close',shut]].map(([label,act])=>[label,'',act]))])
+   },id=>{shut();cove('install',id)})
    if(name==='overlay'){
     const fold=a[0]&&!a[1]
     $('reveal').hidden=!fold;document.body.classList.toggle('folded',fold)
