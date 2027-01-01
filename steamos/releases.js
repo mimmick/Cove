@@ -108,4 +108,10 @@ function plan(feed,version,dir){
    newer:!!(u&&valid.test(old)&&newer(u.version,old)),optional:!!(u&&!old)}
  })
 }
-module.exports={check,select,download,plan,hashes,installed,running}
+function bundled(){
+ const tag='steamos-games-v0.3.5',name='Cove-Games-SteamOS-0.3.5-Setup.tar.gz'
+ return select([{tag_name:tag,prerelease:true,assets:[{name,state:'uploaded',size:3522043,
+  browser_download_url:'https://github.com/'+repo+'/releases/download/'+tag+'/'+name,
+  digest:'sha256:20b4dd2ca08ee5f03c162b17ab37c728c333bfed4670cf67e3a21399fbd99b4a'}]}])
+}
+module.exports={check,bundled,select,download,plan,hashes,installed,running}

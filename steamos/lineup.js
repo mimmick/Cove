@@ -11,8 +11,13 @@ module.exports=function(root,send,win,refresh,version,restart){
  let busy=false,child,feed
  async function check(){
   if(busy)throw Error('Installation already in progress.')
-  feed=await releases.check()
-  return releases.plan(feed,version,dir)
+  try{feed=await releases.check()}
+  catch(e){
+   if(releases.installed(dir))throw e
+   feed=releases.bundled()
+   feed.games.fallback=true
+  }
+  return releases.plan(feed,version,dir).map(u=>({...u,fallback:!!feed.games?.fallback}))
  }
  function ensureIdle(){
   if(child||releases.running(dir))throw Error('Close Boostline and Driftline before updating.')

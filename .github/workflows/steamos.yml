@@ -32,6 +32,15 @@ jobs:
         run: |
           node test-updates.js
           node -e "require('./releases').check().then(x=>console.log('Release check',x)).catch(e=>console.warn(e.message))"
+      - name: Read public releases for display tests without sharing anonymous runner limits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in {1..10}; do
+            gh api "repos/mimmick/Cove/releases?per_page=30&page=$n" > "feed-$n.json"
+            if jq -s -e 'add|map(.tag_name)|any(startswith("steamos-games-v")) and any(startswith("steamos-apps-v"))' feed-*.json >/dev/null; then break; fi
+          done
+          NODE_OPTIONS="--require=$PWD/ci-feed.cjs" node -e "require('./releases').check().then(x=>{if(!x.apps||!x.games)throw Error('Missing package');console.log(x)})"
       - name: Package Linux Chromium and shared interfaces
         run: |
           npm install --no-save --no-audit --no-fund electron@45.8.3
@@ -47,7 +56,7 @@ jobs:
       - name: Check launcher and Player on a virtual Deck display
         run: |
           mkdir -p shots
-          SHOTS="$PWD/shots" XDG_CONFIG_HOME="$(mktemp -d)" timeout 150 xvfb-run -a -s '-screen 0 1280x800x24' dist/run.sh --smoke --no-sandbox --disable-gpu
+          SHOTS="$PWD/shots" NODE_OPTIONS="--require=$PWD/ci-feed.cjs" XDG_CONFIG_HOME="$(mktemp -d)" timeout 150 xvfb-run -a -s '-screen 0 1280x800x24' dist/run.sh --smoke --no-sandbox --disable-gpu
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -64,7 +73,7 @@ jobs:
           bash Cove-Apps-Setup/data/install.sh
           test -x "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
           grep -q -- --player "$HOME/.local/opt/Cove-SteamOS/CovePlayer"
-          XDG_CONFIG_HOME="$(mktemp -d)" timeout 150 xvfb-run -a -s '-screen 0 1280x800x24' "$HOME/.local/opt/Cove-SteamOS/Cove" --smoke --no-sandbox --disable-gpu
+          NODE_OPTIONS="--require=$PWD/ci-feed.cjs" XDG_CONFIG_HOME="$(mktemp -d)" timeout 150 xvfb-run -a -s '-screen 0 1280x800x24' "$HOME/.local/opt/Cove-SteamOS/Cove" --smoke --no-sandbox --disable-gpu
           tar czf Cove-SteamOS-0.1.2-Setup.tar.gz Cove-Apps-Setup
           sha256sum Cove-SteamOS-0.1.2-Setup.tar.gz
       - uses: actions/upload-artifact@v4
