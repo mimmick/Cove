@@ -1,0 +1,108 @@
+name: Publish Cove and Cove Player 0.1.2 preview
+on:
+  push:
+    branches: [publish-steamos-apps-0.1.2]
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_REPO: mimmick/Cove
+      GH_TOKEN: ${{ github.token }}
+      TAG: steamos-apps-v0.1.2
+      FILE: Cove-SteamOS-0.1.2-Setup.tar.gz
+      SHA: 162780d0603731042891fe07bb85dfd2a1706f29cf25c168b28b8f8684e640da
+    steps:
+      - name: Verify the tested archive
+        run: |
+          set -euo pipefail
+          gh run download 53175323267 -n Cove-SteamOS-x64
+          echo "$SHA  $FILE" | sha256sum -c
+      - name: Exercise the packaged updater and real Player restart on an isolated desktop
+        run: |
+          set -eu
+          mkdir fixture
+          tar -xzf "$FILE" -C fixture
+          export HOME="$(mktemp -d)/Deck Test"
+          export XDG_DATA_HOME="$HOME/.local/share"
+          export XDG_CONFIG_HOME="$HOME/.config"
+          mkdir -p "$HOME"
+          bash fixture/Cove-Apps-Setup/data/install.sh
+          cat > try.cjs <<'NODE'
+          const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict')
+          const {execFileSync}=require('node:child_process')
+          const home=process.env.HOME,file=process.env.FILE,tag=process.env.TAG
+          const url='https://github.com/mimmick/Cove/releases/download/'+tag+'/'+file
+          const rows=[{tag_name:tag,prerelease:true,assets:[{name:file,state:'uploaded',digest:'sha256:'+process.env.SHA,size:fs.statSync(file).size,browser_download_url:url}]}]
+          global.fetch=async target=>{
+            if(target===url)return new Response(fs.createReadStream(file))
+            assert.ok(target.startsWith('https://api.github.com/repos/mimmick/Cove/releases?'))
+            return new Response(JSON.stringify(rows))
+          }
+          const installed=path.join(home,'.local/opt/Cove-SteamOS')
+          const pkg=path.join(installed,'resources/app/package.json')
+          const previous=JSON.parse(fs.readFileSync(pkg))
+          previous.version='0.1.1'
+          fs.writeFileSync(pkg,JSON.stringify(previous))
+          let started=false
+          const lineup=require('./fixture/Cove-Apps-Setup/data/resources/app/lineup')(home,(op,msg)=>{if(op==='toast')console.log(msg)},()=>{},()=>{},previous.version,async stage=>{
+            const launcher=path.join(stage,'home/.local/opt/Cove-SteamOS/CovePlayer')
+            // Runner-only launch flags for Xvfb on hosted Ubuntu, never part of the uploaded file.
+            fs.writeFileSync(launcher,fs.readFileSync(launcher,'utf8').replace('--player','--player --no-sandbox --disable-gpu'))
+            execFileSync('bash',['swap.sh','2147483646','CovePlayer'],{cwd:stage,timeout:65000,stdio:'inherit'})
+            assert.equal(fs.existsSync(stage),false)
+            assert.equal(JSON.parse(fs.readFileSync(pkg)).version,'0.1.2')
+            started=true
+          })
+          ;(async()=>{
+            assert.equal((await lineup.check())[0].newer,true)
+            await lineup.install('all')
+            assert.equal(started,true)
+            console.log('PASS: verified archive, staged application replacement and real Player startup')
+          })()
+          NODE
+          timeout 110 xvfb-run -a -s '-screen 0 1280x800x24' node try.cjs
+      - name: Publish only after restart passed
+        run: |
+          set -euo pipefail
+          echo "$SHA  $FILE" | sha256sum -c
+          cat > notes.md <<'EOF'
+          ### Check all four from either app
+          Open **Cove → Settings → Check for updates** or **Cove Player → Updates**. The SteamOS updater checks both release packages, including previews.
+
+          - **Cove and Cove Player** update together. Save your place before confirming the restart.
+          - **Boostline and Driftline** update together. Close running games first. Installing the games is optional.
+          - **Update all** appears when both installed packages have newer versions. Downloads are checked against GitHub's size and SHA-256 before installation.
+
+          ### One-time upgrade from 0.1.1 or earlier
+          Close both apps and extract **Cove-SteamOS-0.1.2-Setup.tar.gz** in Desktop Mode. Open **Cove-Apps-Setup → Install Cove and Cove Player.desktop** and select **Install**. Existing shortcuts and profiles are kept. Leave Proton off.
+
+          Tested on Linux with a virtual display. Physical Steam Deck testing is pending.
+          EOF
+          echo >> notes.md
+          echo "SHA-256: $SHA" >> notes.md
+          for delay in 1 5 15; do
+            sleep "$delay"
+            if gh release view "$TAG" --json targetCommitish,isDraft,isPrerelease,assets > state.json; then
+              jq -e '.targetCommitish=="c4e40c2bd3509b9c503b45d239f1224ec79fd443" and .isPrerelease' state.json
+              if jq -e '.isDraft' state.json; then
+                if jq -e '.assets|length==0' state.json; then gh release upload "$TAG" "$FILE"; fi
+                gh release view "$TAG" --json assets | jq -e --arg name "$FILE" '.assets|length==1 and .[0].name==$name'
+                gh release edit "$TAG" --draft=false --prerelease --latest=false
+              fi
+              break
+            fi
+            gh release create "$TAG" "$FILE" --target c4e40c2bd3509b9c503b45d239f1224ec79fd443 --prerelease --latest=false --title "Cove and Cove Player 0.1.2 for SteamOS and Linux (Preview)" --notes-file notes.md && break
+          done
+      - name: Verify public release and download
+        run: |
+          set -euo pipefail
+          url="https://github.com/mimmick/Cove/releases/download/$TAG/$FILE"
+          gh api "repos/mimmick/Cove/releases/tags/$TAG" > release.json
+          jq -e --arg url "$url" '.prerelease and (.draft|not) and any(.assets[]; .browser_download_url == $url and .state == "uploaded")' release.json
+          jq -r '.html_url, .assets[].browser_download_url' release.json
+          curl -fsSL --retry 4 --retry-all-errors "$url" -o public.tar.gz
+          echo "$SHA  public.tar.gz" | sha256sum -c
