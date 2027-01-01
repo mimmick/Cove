@@ -64,7 +64,7 @@ jobs:
             grep -q '^PASSED' "$g-test/report.txt" || failed=1
           done
           exit "$failed"
-      - run: tar czf Cove-Games-SteamOS-0.3.5-x64.tar.gz Cove-Games
+      - run: bash steamos-games/package.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Cove-Games-SteamOS
