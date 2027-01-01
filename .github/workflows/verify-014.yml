@@ -1,0 +1,25 @@
+name: Verify installer metadata
+on:
+  push:
+    branches: [verify-windows-014]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          foreach ($tag in @("windows-player-v0.1.14","windows-home-v0.1.14")) {
+            $rel=gh api "repos/mimmick/Cove/releases/tags/$tag" | ConvertFrom-Json
+            $rel.assets | Select-Object name,digest,size | Format-List
+            gh release download "$tag" -R mimmick/Cove -p '*x64-setup.exe'
+            if ($LASTEXITCODE) { throw "Download failed" }
+          }
+          Get-ChildItem *.exe | ForEach-Object {
+            $_.Name
+            (Get-FileHash $_.FullName).Hash
+            (Get-AuthenticodeSignature $_.FullName).Status
+          }
