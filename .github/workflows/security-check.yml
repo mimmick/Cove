@@ -1,0 +1,13 @@
+name: Check scanner availability
+on:
+  push:
+    branches: [windows-security-check]
+permissions: {}
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - shell: pwsh
+        run: |
+          Get-MpComputerStatus | Format-List AMServiceEnabled, AntivirusEnabled,AntivirusSignatureVersion,AntivirusSignatureAge
+          Test-Path "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
