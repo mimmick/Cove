@@ -21,6 +21,7 @@ void Settings::defaults() {
         0, 0, 1, 1,              // button tips when they are useful, and the look of an old screen
         0, 0, 0,                 // nothing known yet about how well anybody drives
         0, 1, 0,                 // HDR only for who asks for it: not every device can show it at full speed. As sharp as stays smooth
+        1,
     };
     memcpy(v, d, sizeof v);
     defaultBinds();
@@ -71,7 +72,7 @@ void Settings::load(const char* dir) {
         t.v[S_COLOUR] = was >= 0 && was < 10 ? NOW[was] : CYAN;
     }
     static const struct { Setting s; int n; } LIMITS[] = {{S_FPS_LIMIT, 9}, {S_RESOLUTION, RESOLUTIONS}, {S_MSAA, 3}, {S_AUTO_GAS, 3}, {S_HELP, 3}, {S_CLASS, 3}, {S_BOT_SKILL, 3},
-        {S_MIRROR, 2}, {S_CUP, 4}, {S_TRACK, 16}, {S_BODY, NUM_BODIES}, {S_COLOUR, NUM_COLOURS}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}};
+        {S_MIRROR, 2}, {S_CUP, 4}, {S_TRACK, 16}, {S_BODY, NUM_BODIES}, {S_COLOUR, NUM_COLOURS}, {S_SPLIT, 2}, {S_SPLIT_RACE, 2}, {S_HINTS, 3}, {S_TUBE, 2}, {S_HDR, 3}, {S_SMOOTH, 2}, {S_STEP, 4}, {S_HORNS, 2}};
     for (auto& l : LIMITS) if (t.i(l.s) < 0 || t.i(l.s) >= l.n) return;
     if (n < S_LEVEL) {  // the camera moved back in 2.0: whoever never touched it gets the new one
         static constexpr float WAS[3] = {88, 330, 140};

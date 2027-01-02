@@ -69,11 +69,12 @@ void Race::start(int n, const uint8_t* bodies, const uint8_t* slots, const bool*
         asked[i] = 0;
         revs[i] = stall[i] = 0;
         nudge[i] = 5;
-        calm[i] = 0;
+        calm[i] = honked[i] = 0;
         order[racer[i].place] = i;
         if (trial && i < n) { racer[i].item = IT_SURGE; racer[i].count = 3; }
     }
     split();
+    meet(!same);
     for (Shot& s : shots) s = Shot();
     for (float& w : cubeWait) w = 0;
     for (float& w : dataWait) w = 0;
@@ -124,7 +125,10 @@ void Race::split() {
 void Race::herd() {
     float at[PACKS][MAX_CARS];
     int n[PACKS] = {};
-    for (int i = 0; i < cars; i++) if (!racer[i].human && !racer[i].done) { const int p = bots[i].pack; at[p][n[p]++] = physics::kart(i).progress; }
+    // Whoever keeps a player company is no measure for where their pack is, unless nobody else is left in it
+    for (int p = 0; p < packs; p++)
+        for (int with = 0; with < 2 && !n[p]; with++)
+            for (int i = 0; i < cars; i++) if (!racer[i].human && !racer[i].done && bots[i].pack == p && (with || bots[i].mate < 0)) at[p][n[p]++] = physics::kart(i).progress;
     for (int p = 0; p < packs; p++) if (n[p]) { std::nth_element(at[p], at[p] + n[p] / 2, at[p] + n[p]); pack[p].at = at[p][n[p] / 2]; }
     for (int p = packs - 1; p >= 0; p--)  // one that players have taken over is taken to be where it belongs
         if (pack[p].size <= 0) pack[p].at = p + 1 < packs ? pack[p + 1].at + (pack[p + 1].gap + 2.1f) * CLASS_BASE[speedClass] * 1.12f * tempo : pack[p - 1].at;
@@ -142,10 +146,65 @@ void Race::herd() {
     }
 }
 
+void Race::meet(bool anew) {
+    bool anybody = false, kept = !anew;
+    for (int i = 0; i < cars; i++) anybody |= racer[i].human;
+    for (int8_t r : rival) kept &= r >= 0 && r < cars && !racer[r].human;
+    if (!anybody || trial || cars < 4) { rival[0] = rival[1] = -1; return; }
+    if (kept) return;
+    // About as good as the player: on Easy not quite, on Hard the best there are
+    const int want = clampf(float(G_FAIR + skill) + fit(), G_FAIR, G_ACE);
+    rival[0] = rival[1] = -1;
+    const int from = int(rnd() % uint32_t(cars));
+    for (int8_t& r : rival)
+        for (int off = 0; off < 4 && r < 0; off++)
+            for (int k = 0; k < cars && r < 0; k++) {
+                const int i = (from + k) % cars;
+                if (!racer[i].human && !isRival(i) && abs(int(bots[i].grade) - want) == off) r = int8_t(i);
+            }
+}
+
+void Race::company() {
+    for (int i = 0; i < cars; i++) bots[i].mate = -1;
+    if (!fudge || trial || cars < 4) return;
+    int who[MAX_CARS], n = 0, bot = 0;
+    for (int i = 0; i < cars; i++) { if (!racer[i].human) bot++; else if (!racer[i].done) who[n++] = i; }
+    if (!n) return;
+    auto closest = [&](int to) {
+        int best = -1; float near = 1e9f;
+        for (int i = 0; i < cars; i++) {
+            if (racer[i].human || racer[i].done || bots[i].mate >= 0 || isRival(i)) continue;
+            const float d = fabsf(physics::kart(i).progress - physics::kart(to).progress);
+            if (d < near) { near = d; best = i; }
+        }
+        return best;
+    };
+    // The rivals go to one player each, or both to the only one
+    for (int k = 0; k < RIVALS; k++) if (rival[k] >= 0 && !racer[rival[k]].human) { bots[rival[k]].mate = int8_t(who[k % n]); bots[rival[k]].seat = uint8_t(k); }
+    for (int k = 0; k < std::max(1, n - 1) && bot > 5; k++) { const int j = closest(who[n - 1 - k % n]); if (j >= 0) { bots[j].mate = int8_t(who[n - 1 - k % n]); bots[j].seat = 2; } }
+}
+
+void Race::honk(int i, int to, ItemKind about, RaceEvents& ev) {
+    if (!isRival(i) || !racer[to].human || honked[i] > 0 || racer[i].done || racer[to].done) return;
+    honked[i] = 9;
+    ev.add(FX_HONK, i, physics::kart(i).pos, about, to);
+}
+
 float Race::rein(int i, float& off) const {
     const Bot& b = bots[i];
-    if (!packs || racer[i].human) return 0;
+    if (racer[i].human) return 0;
     const float second = CLASS_BASE[speedClass] * 1.12f * tempo;  // about how far a car gets in one
+    if (b.mate >= 0 && clock > 6) {
+        // Near its player, now ahead and now behind. What counts at the end is how everybody drives, so it lets go of them in
+        // the last fifth of the race
+        static constexpr float SEAT[3] = {.35f, -.15f, .1f}, MORE[3] = {.15f, .09f, .05f}, LESS[3] = {.17f, .13f, .09f};
+        const Kart& p = physics::kart(b.mate);
+        const float at = SEAT[b.seat] + .55f * sinf(clock * 2 * float(M_PI) / (19 + 5 * b.seat) + b.seat * 2.1f + odd);
+        const float gone = p.progress / (LAPS * track.length), hold = 1 - smooth(clampf((gone - .8f) / .18f, 0, 1));
+        off *= 1 - hold;
+        return clampf((p.progress + at * second - physics::kart(i).progress) / second * .1f, -LESS[skill], MORE[skill]) * hold;
+    }
+    if (!packs) return 0;
     // Its place among its own: not too far in front of their middle, nor behind it
     const float mine = (pack[b.pack].at - physics::kart(i).progress) / second, off0 = mine > .7f ? mine - .7f : mine < -.7f ? mine + .7f : 0;
     float by = clampf(off0 * .09f, -.16f, .2f);
@@ -213,6 +272,10 @@ bool Race::hit(int i, int by, bool tumble, ItemKind with, RaceEvents& ev) {
         return true;
     }
     physics::hurt(i, tumble, ev);
+    if (by >= 0 && by < cars && by != i) {
+        if (racer[i].human && bots[by].foe == i && bots[by].grudge > 0) honk(by, i, IT_SEEKER, ev);
+        else if (racer[by].human) honk(i, by, IT_GLITCH, ev);
+    }
     if (racer[i].human) {
         k.safe += .8f * (2 - skill);  // a longer breather for a player, unless it is on Hard
         calm[i] = fmaxf(1, 9 - 3 * skill - 3 * fit());
@@ -848,6 +911,7 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
         }
     }
     if (ticks % THINK == 0) herd();
+    if (ticks % (THINK * 8) == 0) company();
     for (int i = 0; i < cars; i++) {
         Racer& r = racer[i];
         Kart& k = physics::kart(i);
@@ -867,6 +931,15 @@ void Race::tick(KartInput* in, RaceEvents& ev) {
             k.pace = EVEN[skill] * (lerpf(b.pace(), .985f, packs ? .55f : 0) + swing) * (1 + held) * (1 + fit() * (fit() > 0 ? .028f : .055f)) + off * (off > 0 ? .014f + .008f * b.grade : (.145f - .012f * b.grade) * EASE[skill] * (r.lap >= LAPS ? .8f : 1));
             bots[i].held = held;
             bots[i].away -= realDt;
+            honked[i] -= realDt;
+            // It has come past its player, or they have come past it
+            if (b.mate >= 0 && running) {
+                const float lead = k.progress - physics::kart(b.mate).progress;
+                if (lead > 190 && b.lead < 0) { bots[i].chase = 0; bots[i].lead = lead; if (lead < 700) honk(i, b.mate, IT_NONE, ev); }
+                else if (lead < -190 && b.lead > 0) { bots[i].chase = 5; bots[i].lead = lead; }
+                else if (b.lead == 0) bots[i].lead = lead;
+                bots[i].chase = fmaxf(0, b.chase - realDt);
+            } else bots[i].lead = bots[i].chase = 0;
             // And now and then a push down a straight
             nudge[i] -= realDt;
             if ((off > .5f || held > .08f) && nudge[i] <= 0 && running && k.onGround && !k.drift && k.free <= 0 && k.slow <= 0 && k.spin <= 0 && k.at.cut < 0 && fabsf(track.road(k.at, 600).bend) < 1 / 5000.f) {
@@ -1071,6 +1144,7 @@ void Race::wire(lan::Wire& w, int ahead) {
         r.count = more & 3; r.spares = more >> 2 & 3; r.done = more >> 4 & 1; r.wrongWay = more >> 5 & 1; r.lap = more >> 6;
     }
     static_assert(LAPS <= 3 && IT_COUNT <= 16);
+    for (int8_t& r : rival) { w(r); if (w.in && (r < -1 || r >= cars)) r = -1; }
     // What is not there just now: boxes, modules and trojans. The host says when they are back
     auto gone = [&](float* wait, int n, float most, float fades) {
         for (int i = 0; i < n; i += 8) {

@@ -646,6 +646,13 @@ void Game::events(const RaceEvents& e) {
             if (mine && f.by >= 0 && f.by != f.car) tell(f.car, 0xff6a78, "%s HIT YOU", names[f.by]);
             if (his && f.by != f.car) { tell(f.by, C_YELLOW, "YOU HIT %s", names[f.car]); audio::play(SFX_TIER, .7f); }
             break;
+        case FX_HONK:  // a rival has something to say to this player
+            if (!his || !cfg.on(S_HORNS)) break;
+            audio::play(f.item == IT_NONE ? SFX_HONK : SFX_HONK_MAD, .8f);
+            for (float side : {-1.f, 1.f}) for (int k = 0; k < 4; k++) emit(c->pos + c->rot.r * (side * 30) + c->rot.f * (k & 1 ? 70.f : -74.f), c->vel + V3(rnd(), rnd(), rnd()) * 60, 15, .35f, rgba(k & 1 ? C_WHITE : 0xffc14d));
+            shock(c->pos, up, 190, 0xffc14d);
+            if (f.item == IT_NONE) tell(f.by, 0xffc14d, "%s GOT PAST YOU", names[f.car]);  // whoever hit whom is said already
+            break;
         case FX_BLOCK:
             audio::play(SFX_BLOCK, g);
             shock(f.at, up, 280, ITEMS[IT_SHIELD].color);

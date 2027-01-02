@@ -52,7 +52,7 @@ void io(Wire& w, News& n, int cars) {
         ioSpot(w, f.at);
         f.kind = FxKind(kind); f.item = ItemKind(item);
         // Nothing in here may point outside
-        if (w.in && (!w.ok || kind > FX_TOSS || item >= IT_COUNT || f.car >= cars || f.car < -1 || f.by >= cars || f.by < -1 - NUM_HAZARDS || (f.car < 0 && !nobody(f.kind)) || (kind == FX_CLASH && f.by < 0))) continue;
+        if (w.in && (!w.ok || kind > FX_HONK || item >= IT_COUNT || f.car >= cars || f.car < -1 || f.by >= cars || f.by < -1 - NUM_HAZARDS || (f.car < 0 && !nobody(f.kind)) || ((kind == FX_CLASH || kind == FX_HONK) && f.by < 0))) continue;
         n.e.fx[n.e.n++] = f;
     }
     n.drops = 0;

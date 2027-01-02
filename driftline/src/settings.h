@@ -12,6 +12,7 @@ enum Setting {
     S_LEVEL, S_LEVEL_LAST = S_LEVEL + 2,  // how well the player does on each difficulty, see Race::level. In no menu
     S_HDR, S_SMOOTH,
     S_STEP,                               // how many steps below the chosen resolution the picture is, see Governor. In no menu
+    S_HORNS,                              // rivals sound their horns and flash their lights
     // new settings go at the end, so that older files still load
     S_COUNT
 };

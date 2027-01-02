@@ -55,6 +55,12 @@ struct Bot {
     float hopAt = 0, planned = 0;  // planned: where the line was when it picked `to`
     int slideTo = 0;
     bool pure = false;  // pure: for tests and for learning, alone on the road
+    // A player it keeps company, or -1, and where: a place of its own that wanders from just ahead of them to just behind
+    int8_t mate = -1;
+    uint8_t seat = 0;
+    float chase = 0;              // seconds left of getting back at a player who has just come past: inside, and with all it has
+    float spell = 0;              // good and bad moments, -1 to 1: in a good one it attacks, in a bad one a player in its mirror unsettles it
+    float lead = 0;               // how far ahead of that player it last was
     int8_t foe = -1;              // who hit it last, and how many seconds it goes on minding
     float grudge = 0;
     float pressed = 0;            // seconds that a player has been right behind it
