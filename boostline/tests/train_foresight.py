@@ -1,7 +1,7 @@
 # Trains src/foresight_net.h from the records of tests/foresight_play.cpp: python3 tests/train_foresight.py <folder with d*.bin> <epochs>
 import numpy as np, sys, glob, time
-if len(sys.argv)<4: raise SystemExit("usage: train_foresight.py records_dir epochs output_header [namespace]")
-NI=36; H1,H2=24,12; TAU=6.0
+if len(sys.argv)<4: raise SystemExit("usage: train_foresight.py records_dir epochs output_header [namespace [H1 H2]]")
+NI=36; H1,H2=(int(sys.argv[5]),int(sys.argv[6])) if len(sys.argv)>6 else (24,12); TAU=6.0
 fs=sorted(glob.glob(sys.argv[1]+'/d*.bin')); D=[np.fromfile(f,'f4').reshape(-1,2*NI+3) for f in fs]
 hold=max(1,len(D)//8); tr=np.concatenate(D[:-hold]); te=np.concatenate(D[-hold:])
 def split(d):

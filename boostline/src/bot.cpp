@@ -4,7 +4,7 @@
 #include "strike.h"
 #include <cstdlib>
 static float env(const char* k, float d) { const char* e = getenv(k); return e ? atof(e) : d; }
-#define T_(k, d) ([]{ static const float v = env(#k, d); return v; }())
+#define T_(k, d) ([]{ static const float v = env("N_" #k, d); return v; }())
 #include "bot_moves.h"
 #include <algorithm>
 #include <initializer_list>
@@ -653,6 +653,9 @@ static float between(const float (&t)[BOT_SKILLS], float level) {
     const int k = std::clamp(int(x), 0, BOT_SKILLS - 2);
     return t[k] + (t[k + 1] - t[k]) * (x - k);
 }
+static float judge(int learned, const Snapshot& s, const BallPath& path, int team) {
+    return learned==3?foresight::valueNew(s,path,team):learned==2?foresight::valueMixed(s,path,team):learned==1?foresight::valueV2(s,path,team):foresight::value(s,path,team);
+}
 void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, const Bot* bots) {
     const CarView& c = s.cars[me];
     // Everyone defends half a level better than they attack
@@ -667,7 +670,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         constexpr uint8_t winning[5]={25,22,19,31,19};
         const int mode=std::clamp(count-1,0,4);
         profile=winning[mode];
-        learned=count==1;
+        learned=T_(NEW,1)>0?3:count==1;
         // Re-elected separately in the full-length 4v4/5v5 league. The additional
         // touch choices share the same arcade-assist envelope; no physics changes.
         // Trios elect one challenger and search reachable interception points.
@@ -1133,7 +1136,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                     for(int i=0;i<s.numCars;i++) then.cars[i].pos=i==me?meet-way*130:path.where(s,bots,c.team,i,fminf(T,1.2f));
                     then.cars[me].vel=way*1400;
                     predictBall(then,p);timeCars(then,p,level);
-                    return (learned==2?foresight::valueMixed(then,p,c.team):learned==1?foresight::valueV2(then,p,c.team):foresight::value(then,p,c.team))-(lone?.27f:.32f)*(1-dot(run,way));
+                    return (judge(learned,then,p,c.team))-(lone?.27f:.32f)*(1-dot(run,way));
                 };
                 const int k=(look=(look+1)%10)&1?look/2:choice;
                 const float q=worth(k);
@@ -1657,6 +1660,15 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         if (c.onGround && c.rot.u.z > .9f && !dodge && !air && len(flat(soon)) < 260 && soon.z > 150 && soon.z < 420) kick = soon.z > 260 ? 26 : 12;  // a jump up to it
         return;
     }
+    // How good the game looks for its team once it has hit the ball like that
+    auto prospect = [&](const strike::Result& r) {
+        Snapshot then = s; BallPath p;
+        then.ballPos = r.at; then.ballVel = r.ball; then.bumpers.by = int8_t(c.team);
+        for (int i = 0; i < s.numCars; i++) then.cars[i].pos = i == me ? r.at - norm(flat(r.ball)) * 130 : path.where(s, bots, c.team, i, r.when);
+        then.cars[me].vel = flat(r.ball) * .6f;
+        predictBall(then, p); timeCars(then, p, level);
+        return judge(learned,then,p,c.team);
+    };
     // ---- Dodges
     // The flip should land just as the car gets there, so it goes by the time left, and holds the jump for longer under a high ball
     V3 b = path.p[1] - (c.pos + c.vel * .2f);  // the ball in .2 s, bounces and all
@@ -1704,12 +1716,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             const float go = dot(v, want), wide = fmaxf(fabsf(dot(v, across)) - mouth * fmaxf(go, 0), 0), home = v.y * side < 0 ? -v.y * side : 0;
             float q = go * T_(GO, 1) - T_(WIDE, .9f) * wide - T_(HOME, .5f) * home - T_(WHEN, 250) * r.when - (r.ball.z > 1100 ? r.ball.z - 1100 : 0);
             if (T_(VAL, 8000) > 0) {
-                Snapshot then = s; BallPath p;
-                then.ballPos = r.at; then.ballVel = r.ball; then.bumpers.by = int8_t(c.team);
-                for (int i = 0; i < s.numCars; i++) then.cars[i].pos = i == me ? r.at - norm(v) * 130 : path.where(s, bots, c.team, i, r.when);
-                then.cars[me].vel = v * .6f;
-                predictBall(then, p); timeCars(then, p, level);
-                q += T_(VAL, 8000) * (learned==2?foresight::valueMixed(then,p,c.team):learned==1?foresight::valueV2(then,p,c.team):foresight::value(then,p,c.team));
+                q += T_(VAL, 8000) * prospect(r);
             }
             return q;
         };
@@ -1833,6 +1840,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             if (role != FIRST && !danger && f != F_PINCH && theirs < 1) break;
             if (climb && f != F_PINCH) continue;
             if (f == F_HIT ? nerve >= by(WINGS) * 1.07f : style >= by(TRICKS)) continue;
+            float most = -1e9f, bestT = 0;
+            V3 bestAt, bestWay;
+            int seen = 0;
             for (int i = f == F_WHEELS ? 7 : 5; i < 23; i++) {
                 const V3 p = path.p[i];
                 if (p.z < (f == F_PINCH ? 200 : 310) || p.z > (skill >= 3 ? 1750 : skill == 2 ? 1100 : 800)) continue;
@@ -1852,9 +1862,19 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
                 if (len(a) > 670 + 230 * bold || len(a) / 1060 * burn * 33.3f > c.boost - 4 + 4 * bold) continue;
                 const float into = dot(c.vel + a * burn, way);
                 if (f == F_PINCH ? into < 850 : f == F_WHEELS && into - dot(path.v[i], way) < 150) continue;
-                if (f == F_HIT && T_(GATE, 1) > 0 && !foresee(c, path, s.ballPos, f, way, T, true).r.hit) continue;  // it would not get there
+                if (f == F_HIT) {  // only if it gets there, and to the place from where the hit does the most good
+                    const strike::Result r = foresee(c, path, s.ballPos, f, way, T, true).r;
+                    if (!r.hit) continue;
+                    if (T_(BEST, 1) > 0) {
+                        const float q = prospect(r) - T_(SOON, .1f) * T;
+                        if (q > most) { most = q; bestT = T; bestAt = at; bestWay = way; }
+                        if (++seen < T_(MANY, 6)) continue;
+                        break;
+                    }
+                }
                 if (takeOff(c, f, at, way, T)) return;
             }
+            if (bestT > 0 && most > T_(WORTH, -9)) { takeOff(c, f, bestAt, bestWay, bestT); return; }
         }
     }
 
@@ -1977,7 +1997,7 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
             then.bumpers.by = int8_t(team);
             predictBall(then, path);
             timeCars(then, path, level);
-            const float neural=learned==2?foresight::valueMixed(then,path,team):learned==1?foresight::valueV2(then,path,team):foresight::value(then,path,team);
+            const float neural=judge(learned,then,path,team);
             if(profile<5 || profile==255) return neural;
             const float theirGoal=path.goal==1-team ? 1.f : path.goal==team ? -1.f : 0;
             float ours=9, theirs=9;
