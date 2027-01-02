@@ -1,0 +1,52 @@
+name: Publish tested Boostline bot update
+on:
+  push:
+    branches: [publish-boostline-127]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  release:
+    if: github.event.created && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    env:
+      SOURCE: 0a10b55db431c457b8f15850aff627c28214ff96
+      GH_REPO: mimmick/Cove
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: release037
+      - run: |
+          set -euo pipefail
+          for run in 53256155610 53256155608 53256155601; do
+            gh api "repos/mimmick/Cove/actions/runs/$run" | jq -e --arg sha "$SOURCE" '.head_sha==$sha and .conclusion=="success"'
+          done
+          gh run download 53256155610 -n Cove-Games-SteamOS
+          gh run download 53256155601 -n windows-games
+          for g in boostline; do gh run download 53256155608 -n "$g-android-unsigned"; done
+          python3 - <<'PY'
+          import base64,json,hashlib,pathlib
+          for p in pathlib.Path('release037').glob('*.apk.json'):
+              src,dst,parts=json.loads(p.read_text())
+              a=pathlib.Path(p.name.replace('.apk.json','-unsigned.apk')).read_bytes()
+              assert hashlib.sha256(a).hexdigest()==src
+              b=b''.join(base64.b64decode(t) if isinstance(t,str) else a[t[0]:t[0]+t[1]] for t in parts)
+              assert hashlib.sha256(b).hexdigest()==dst
+              pathlib.Path(p.stem).write_bytes(b)
+          PY
+          sha256sum -c release037/checksums
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          for file in *-v8a.apk *-v7a.apk; do "$signer" verify --print-certs "$file"; done
+          for tag in game-v1.27.0 steamos-games-v0.3.7; do
+            if gh release view "$tag" >/dev/null 2>&1 || gh api "repos/mimmick/Cove/git/ref/tags/$tag" >/dev/null 2>&1; then exit 1; fi
+          done
+          notes="Boostline bots now coordinate 3v3 challenges, rotate after demolitions and look for open teammates on keeper throws. All five levels use half the previous shot correction cap and sideways aerial assistance. Legend and Mythic adjust their timing for solo and doubles play. The SteamOS bundle also includes Driftline with unchanged gameplay."
+          gh release create game-v1.27.0 Boostline-1.27.0-{arm64-v8a,armeabi-v7a}.apk Boostline-Windows-0.3.7-x64-setup.exe --title "Boostline 1.27.0 for Android and 0.3.7 for Windows" --notes "$notes" --target "$SOURCE" --latest=false
+          gh release create steamos-games-v0.3.7 Cove-Games-SteamOS-0.3.7-Setup.tar.gz --title "Boostline and Driftline for SteamOS 0.3.7" --notes "$notes" --target "$SOURCE" --latest=false
+          while read -r sum file; do
+            case "$file" in Boostline*) tag=game-v1.27.0;; Cove*) tag=steamos-games-v0.3.7;; esac
+            curl -fsSL --retry 5 --retry-all-errors "https://github.com/mimmick/Cove/releases/download/$tag/$file" -o "public-$file"
+            echo "$sum  public-$file" | sha256sum -c
+          done < release037/checksums
