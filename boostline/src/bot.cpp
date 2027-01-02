@@ -1,6 +1,10 @@
 // Coordinated tactical planners backed by the trained ground and aerial mechanics.
 #include "bot.h"
 #include "foresight.h"
+#include "strike.h"
+#include <cstdlib>
+static float env(const char* k, float d) { const char* e = getenv(k); return e ? atof(e) : d; }
+#define T_(k, d) ([]{ static const float v = env(#k, d); return v; }())
 #include "bot_moves.h"
 #include <algorithm>
 #include <initializer_list>
@@ -1613,6 +1617,61 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             dodgeYaw = 0;
             return;
         }
+    }
+    // The best of them try the flip in their head first: several ways and moments, and driving on as well, each followed until it
+    // meets the ball. They make it once no later one looks better, and only if it sends the ball where they want it
+    if (challenge && flatOut && !gentle && !kickoff && skill >= 2 && !climb && touch < T_(TOUCH, .62f) && closing > 250 && c.boomer <= 0 && len(flat(intent - s.ballPos)) > 200 &&
+        (level >= 3 || int(rng >> 15) % 100 < 40 + 50 * (level - 2)) && s.holder < 0) {
+        const CarShape shape = physics::shape(c.body);
+        const V3 half = shape.size * .5f;
+        const V3 want = norm(flat(intent - s.ballPos)), across(-want.y, want.x, 0);
+        const float deep = fabsf(intent.y - s.ballPos.y), mouth = pass < 0 && !viaBumper ? clampf((GOAL_X - 150) / fmaxf(deep, 600), .05f, .7f) : .12f;
+        // How much of the ball's new speed goes the right way. At a goal anything between the posts is right
+        auto worth = [&](const strike::Result& r) {
+            if (!r.hit) return -900.f;
+            const V3 v = flat(r.ball);
+            const float go = dot(v, want), wide = fmaxf(fabsf(dot(v, across)) - mouth * fmaxf(go, 0), 0), home = v.y * side < 0 ? -v.y * side : 0;
+            float q = go * T_(GO, 1) - T_(WIDE, .9f) * wide - T_(HOME, .5f) * home - T_(WHEN, 250) * r.when - (r.ball.z > 1100 ? r.ball.z - 1100 : 0);
+            if (T_(VAL, 8000) > 0) {
+                Snapshot then = s; BallPath p;
+                then.ballPos = r.at; then.ballVel = r.ball; then.bumpers.by = int8_t(c.team);
+                for (int i = 0; i < s.numCars; i++) then.cars[i].pos = i == me ? r.at - norm(v) * 130 : path.where(s, bots, c.team, i, r.when);
+                then.cars[me].vel = v * .6f;
+                predictBall(then, p); timeCars(then, p, level);
+                q += T_(VAL, 8000) * (learned==2?foresight::valueMixed(then,p,c.team):learned==1?foresight::valueV2(then,p,c.team):foresight::value(then,p,c.team));
+            }
+            return q;
+        };
+        const float on = worth(strike::imagine(c, half, shape.offset, s.ballPos, s.ballVel, {}, out.steer, T_(FAR, .62f)));
+        float best = -1e9f, later = -1e9f, led = on;
+        // Which side of the ball to drive into
+        const V3 off = norm(flat(s.ballPos + s.ballVel * touch - c.pos)), beside(-off.y, off.x, 0);
+        strike::Plan line;
+        for (int k = -3; k <= 3; k++) {
+            strike::Plan p; p.led = true; p.to = flat(s.ballPos + s.ballVel * touch) + beside * (k * 32.f);
+            const float q = worth(strike::imagine(c, half, shape.offset, s.ballPos, s.ballVel, p, 0, T_(FAR, .62f)));
+            if (q > led + T_(LED, 40)) { led = q; line = p; }
+        }
+        if (line.led) { aimAt = line.to; gain = 3.5f; out.steer = clampf(atan2f(dot(aimAt - c.pos, c.rot.r), dot(aimAt - c.pos, c.rot.f)) * gain, -1, 1); }
+        strike::Plan pick;
+        const int lift = high > 215 ? 22 : high > 165 ? 14 : 8;
+        for (int k = 0; k < (T_(LIFTS, 1) > 0 ? 21 : 7); k++) {
+            const float a = bAng + (k % 7 - 3) * T_(STEP, .33f);
+            if (fabsf(a) > T_(ASIDE, 1.45f)) continue;
+            strike::Plan p; p.flip = true; p.hold = k < 7 ? lift : k < 14 ? (lift == 8 ? 14 : 8) : lift == 22 ? 14 : 22; p.pitch = -cosf(a); p.yaw = sinf(a);
+            const float q = worth(strike::imagine(c, half, shape.offset, s.ballPos, s.ballVel, p, out.steer, T_(FAR, .62f)));
+            if (q > best) { best = q; pick = p; }
+        }
+        for (int wait : {5, 10, 18}) { strike::Plan p = pick; p.wait = wait; later = fmaxf(later, worth(strike::imagine(c, half, shape.offset, s.ballPos, s.ballVel, p, out.steer, T_(FAR, .62f)))); }
+        if (best > led + T_(MORE, 120) && best > T_(LEAST, 300) && best >= later - T_(LATER, 20)) {
+            dodge = 1;
+            jumpFor = pick.hold;
+            move = -1;
+            dodgePitch = pick.pitch;
+            dodgeYaw = pick.yaw;
+            return;
+        }
+        if ((later > led + T_(MORE, 120) && later > T_(LEAST, 300)) || led > T_(FINE, 900)) return;  // it will be better in a moment, or needs no flip
     }
     // Over a low ball a quick, early flip brings the tail round into it
     if (challenge && flatOut && !soon && !kickoff && !danger && style < by(TRICKS) && high < 130 && theirs > touch && closing > 500 && touch < 46 * TICK_DT &&
