@@ -59,7 +59,7 @@ and larger teams approach kickoffs off-centre and hold a more central keeper.
 Top-level strategies are selected per team size rather than assuming a duel
 and a ten-car match play the same way.
 
-Teams of three or more reserve a keeper under defensive pressure, with
+Trios agree on a first challenger from a shared snapshot. A second attacker\ncan offer a diagonal outlet while the last driver covers the goal. Keepers\nlook for a reachable teammate with a clear throwing lane before clearing.\n\nTeams of three or more reserve a keeper under defensive pressure, with
 hysteresis and replacement if the keeper is demolished or leaves position.
 The keeper may advance during safe attacks instead of giving away a permanent
 extra attacker. Field players defend outside the goalkeeper box unless the

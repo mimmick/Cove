@@ -674,7 +674,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
             }
             if (r > room) { room = r; best = way; }
         }
-        if(profile>=20 && skill>=2) {
+        if(profile>=19 && skill>=2) {
             float bestPass=.55f;
             int chosen=-1; V3 chosenTarget;
             for(int j=0;j<s.numCars;j++) {
@@ -1144,6 +1144,11 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         if (nextY > Y - 3544) target = V3(-bx * 452, side * fminf(nextY - 2672, Y - 3844), 0);     // edge of the box, for the pass
         else if (last && nextY < 0) target = V3(backPost, -side * fminf(Y - 400, 4318 - nextY), 0);
         else if (nextY < 3544 - Y) target = V3(-bx * 500, -side * (Y - 2100), 0);              // where a clearance goes, as somebody has the far post
+        else if (mates == 2 && !last) {
+            // Give the challenger a diagonal outlet on the weak side. Leave the
+            // deep defender free to cover the goal if possession changes.
+            target = V3(-bx * 1300, next.y - side * (2700 * tune.spacing - 600 * ability), 0);
+        }
         else target = V3(last ? backPost * clampf(1.2f - nextY / 3000, 0, 1) : next.x * .41f, next.y - side * (3817 * tune.spacing - 600 * ability), 0);
         if(large&&(squadPlan&4)&&!danger&&!last&&cover>0&&ballY>-2500&&wing<=1) {
             const float gap=2000+500*(1-ability);
