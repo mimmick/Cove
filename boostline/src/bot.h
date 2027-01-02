@@ -55,6 +55,7 @@ enum Ruse : uint8_t { R_NONE, R_MISS, R_BUMP };
 
 // Each team rotates: one car challenges, the next supports, the last covers the
 // goal. A car that has had its go drops back behind the others by the far side.
+namespace strike { struct Flown; }
 struct Bot {
     Role role = FIRST;
     bool human = false;           // only there so that the bots know
@@ -139,6 +140,7 @@ private:
     void fly(const CarView& c, V3 ball);
     void puff(float share);
     float ease(const CarView& c) const;
+    strike::Flown foresee(const CarView& c, const BallPath& path, V3 ball, Flight f, V3 way, float T, bool jumps) const;
     bool takeOff(const CarView& c, Flight f, V3 at, V3 way, float T);
     // Whether a car can go through p in T seconds in the direction `in`, for a team pinch
     static bool inTime(const CarView& k, V3 p, V3 in, float T);

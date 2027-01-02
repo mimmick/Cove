@@ -25,6 +25,7 @@ inline bool charging(const CarView& c) { return !c.demoed && !c.boosting && !c.k
 struct Snapshot {
     V3 ballPos{0, 0, 93}, ballVel;
     Basis ballRot;
+    V3 ballSpin;  // in radians a second
     CarView cars[MAX_CARS];
     int numCars = 0;
     uint64_t pads = 0;  // bit set = boost pad ready

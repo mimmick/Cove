@@ -995,6 +995,7 @@ void physics::read(Snapshot& o) {
     rs::BallState b = arena->ball->GetState();
     o.ballPos = v(b.pos);
     o.ballVel = v(b.vel);
+    o.ballSpin = v(b.angVel);
     o.ballRot = {v(b.rotMat.forward), v(b.rotMat.right), v(b.rotMat.up)};
     o.numCars = numCars;
     for (int i = 0; i < numCars; i++) {
