@@ -29,5 +29,5 @@ touches in the air 1.95 to 2.83 and 6.06 to 7.83, passes that arrive .20 to .30 
 
 Tried without success: tuning 27 of their numbers by self-play (SPSA), and more rounds of learning for the 1v1 network.
 
-The physics, and the help that the bots get with shots and in the air, are as in 1.27.0. Thinking takes about twice as long as before, 11 to
-19 microseconds a tick on a desktop, against 18 for the physics in 5v5.
+The physics, and the help that the bots get with shots and in the air, are as in 1.27.0. Thinking takes two to three times as long as before, 9
+to 17 microseconds a tick on the build machine, against 18 for the physics in 5v5.
