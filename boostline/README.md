@@ -59,7 +59,11 @@ and larger teams approach kickoffs off-centre and hold a more central keeper.
 Top-level strategies are selected per team size rather than assuming a duel
 and a ten-car match play the same way.
 
-Trios agree on a first challenger from a shared snapshot. A second attacker\ncan offer a diagonal outlet while the last driver covers the goal. Keepers\nlook for a reachable teammate with a clear throwing lane before clearing.\n\nTeams of three or more reserve a keeper under defensive pressure, with
+Trios agree on a first challenger from a shared snapshot. A second attacker
+can offer a diagonal outlet while the last driver covers the goal. Keepers
+look for a reachable teammate with a clear throwing lane before clearing.
+
+Teams of three or more reserve a keeper under defensive pressure, with
 hysteresis and replacement if the keeper is demolished or leaves position.
 The keeper may advance during safe attacks instead of giving away a permanent
 extra attacker. Field players defend outside the goalkeeper box unless the
@@ -74,6 +78,16 @@ clear shooting lanes, early reachable contacts and emergency help for a keeper
 who cannot intercept the ball in time. They do not receive faster balls or
 stronger physical inputs than the existing difficulty allows.
 
+Since 1.28.0 the bots see where the ball will really go. Their forecast follows the
+arena's true shape, its round edges, the posts and the ball's spin, and after two
+seconds of free flight it is typically 4 uu off, where it used to be about 200.
+On top of it they picture a hit before they make it (`src/strike.h`): a ground hit
+in some fifteen ways and moments, and a flight from take-off to contact. They ask the
+value networks which of them leaves their team best off, and fly only where they
+can get to. Alone at a kickoff they pick from a mix of openings that no single
+answer beats. None of this changes the physics or the help they get.
+See [the results](docs/bot-1.28.0.md).
+
 The two additional tiny int8 value evaluators were trained from actual self-play
 records, including a separate set focused on mixed 4v4 and 5v5 teams. The offline
 league supports old/new opponents, heterogeneous teammates, and independent
@@ -84,7 +98,7 @@ Reproduce or continue training (Linux, C++20, Python/numpy for model training):
 
 ```bash
 tests/bot_league.sh                         # builds real-physics league
-# Side-swapped Mythic comparison against 6a91351 (300 games).
+# Side-swapped Mythic comparison against 6a91351 (300 games). BASE=0a10b55 compares with 1.27.0 instead.
 # Seeds set the starting conditions. Physics outcomes can vary across runs.
 for size in 1 2 3 4 5; do
   for seed in {70000..70029}; do

@@ -2,7 +2,7 @@ name: Line Up Android games
 on:
   workflow_dispatch:
   push:
-    branches: [claude/project-thread-nogtiu, games-native-aspect, boostline-127]
+    branches: [claude/project-thread-nogtiu, games-native-aspect, boostline-127, claude/project-thread-7xd4ed]
     paths: ['boostline/**','driftline/**','lan/**','.github/workflows/lineup-android.yml']
 permissions:
   contents: read
