@@ -20,7 +20,7 @@ find third_party/RocketSim -name '*.cpp' -print0 |
     o=$O/$(echo "$1" | tr / _).o
     if [[ ! -f "$o" || "$1" -nt "$o" ]]; then "$CXX" $FLAGS -c "$1" -o "$o"; fi
   ' _ {}
-LEGACY=()
+LEGACY=(${LEGACY_FLAGS:-})
 for pair in Bot:LegacyBot BallPath:LegacyBallPath Move:LegacyMove Role:LegacyRole Flight:LegacyFlight Ruse:LegacyRuse FIRST:LEGACY_FIRST SECOND:LEGACY_SECOND THIRD:LEGACY_THIRD F_HIT:LEGACY_F_HIT F_BOOMER:LEGACY_F_BOOMER F_PINCH:LEGACY_F_PINCH F_WHEELS:LEGACY_F_WHEELS F_SAVE:LEGACY_F_SAVE R_NONE:LEGACY_R_NONE R_MISS:LEGACY_R_MISS R_BUMP:LEGACY_R_BUMP BOT_SKILLS:LEGACY_BOT_SKILLS predictBall:legacyPredictBall timeCars:legacyTimeCars sharePlans:legacySharePlans foresight:legacyForesight strike:legacyStrike; do
     LEGACY+=("-D${pair/:/=}")
 done
