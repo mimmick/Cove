@@ -6,4 +6,4 @@ cp Cove-Games/{Boostline,Driftline,Boostline.png,Driftline.png,libSDL3.so.0,NOTI
 install -m755 steamos-games/install.sh Cove-Setup/data/
 install -m755 steamos-games/Install.desktop "Cove-Setup/Install Cove Games.desktop"
 cp steamos-games/README.md Cove-Setup/
-tar czf Cove-Games-SteamOS-0.3.6-Setup.tar.gz Cove-Setup
+tar czf Cove-Games-SteamOS-0.3.7-Setup.tar.gz Cove-Setup

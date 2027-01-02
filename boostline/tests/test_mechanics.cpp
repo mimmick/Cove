@@ -1065,6 +1065,22 @@ static void defence() {
     }
     CHECK(saved[0] > N * .2f && saved[1] > N * .42f, "a goalkeeper on its own stops %d%% of hard shots on Rookie and %d%% on Legend", saved[0] * 100 / N, saved[1] * 100 / N);
     // Under sustained pressure the elected keeper holds the far post. Field defenders may rotate independently.
+    {
+        physics::newMatch(3, 1, body, .5f);
+        Bot trio[MAX_CARS]; BallPath path;
+        physics::placeBall({300, 400, 93}, {});
+        physics::read(s);
+        predictBall(s, path);
+        timeCars(s, path, 4);
+        for (int i=0;i<3;i++) trio[i].think(s,path,i,4,trio);
+        sharePlans(s,path,trio);
+        const int first = path.primary[0];
+        Snapshot demo = s;
+        if (first>=0) demo.cars[first].demoed=true;
+        sharePlans(demo,path,trio);
+        CHECK(first>=0 && first<3 && path.primary[0]>=0 && path.primary[0]!=first,
+              "trios agree on a lead challenger and replace a demolished one");
+    }
     int post = 0, up = 0, tries = 0, replaced = 0;
     for (int k = 0; k < 6; k++) {
         const float bx = (k & 1 ? 1 : -1) * (1100 + 300.f * (k / 2));

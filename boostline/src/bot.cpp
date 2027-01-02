@@ -169,7 +169,7 @@ void sharePlans(const Snapshot& s, BallPath& path, const Bot* bots) {
             ++count; enabled|=bool(bots[i].squadPlan&1);
         }
         const int prior=path.primary[team];path.primary[team]=-1;
-        if(count<4||!enabled)continue;
+        if(count<3||!enabled)continue;
         const float side=team?-1.f:1.f, by=s.ballPos.y*side;
         const bool danger=path.goal==team;
         const int anchor=path.anchor[team];
@@ -607,6 +607,9 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         learned=count==1;
         // Re-elected separately in the full-length 4v4/5v5 league. The additional
         // touch choices share the same arcade-assist envelope; no physics changes.
+        // Trios elect one challenger and search reachable interception points.
+        // Leave corrections on supporting touches disabled for this lineup.
+        if(mode==2) squadPlan=1|16|32|64|128;
         if(mode>=3) { squadPlan=240; touchPlan=7; }
     }
     const Tactics& tune = policy(profile);
@@ -812,7 +815,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         mates++;
         if (order(i, t) < my) rank++;
     }
-    const bool shared=(squadPlan&1)&&skill>=2&&mates>=3&&!kickoff&&path.primary[c.team]>=0;
+    const bool shared=(squadPlan&1)&&skill>=2&&mates>=2&&!kickoff&&path.primary[c.team]>=0;
     if(shared) rank=path.primary[c.team]==me?0:std::max(rank,1);
     const bool went = role == FIRST;
     role = rank == 0 ? FIRST : rank == 1 ? SECOND : THIRD;
@@ -823,8 +826,8 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     else if (went && (mineAhead > -557 || c.boost < 25 || gave)) home = true;
     else if (home && (c.pos.y * side < 1500 - Y || kickoff)) home = false;
     wing = 0;
-    if (role != FIRST && mates > 2 && !kickoff) {
-        // Four or five of them: one goes, one supports, one stays back and the others take the wings. Which is which goes by how far back they are
+    if (role != FIRST && (mates > 2 || shared) && !kickoff) {
+        // Shared rotation: one goes, one supports, one stays back and the others take the wings. Which is which goes by how far back they are
         int first = -1;
         float least = 1e9f;
         for (int i = 0; i < s.numCars; i++)
@@ -869,7 +872,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         const int reachable = std::clamp(int(mine / BallPath::DT+.01f)-1,0,BallPath::N-1);
         if (chased || skill >= 2) step = std::max(step,reachable);
     }
-    if (((profile >= 5 && profile < 10)||((squadPlan&64)&&mates>=3)) && skill && !kickoff && role==FIRST && c.onGround && !danger) {
+    if (((profile >= 5 && profile < 10)||((squadPlan&64)&&mates>=2)) && skill && !kickoff && role==FIRST && c.onGround && !danger) {
         const int early = std::max(0, std::min(step, int(mine / BallPath::DT)-1)-3);
         float best = 9e9f;
         for (int k=early; k<BallPath::N && k<early+18; k++) {
@@ -911,7 +914,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     // or the goal is near. With somebody behind to cover, this car can afford to go in sooner.
     int cover = 0;
     for (int i = 0; i < s.numCars; i++) cover += i != me && !s.cars[i].demoed && s.cars[i].team == c.team && (ball.y - s.cars[i].pos.y) * side > 600;
-    const bool large=mates>=3&&skill>=2;
+    const bool large=mates>=2&&skill>=2;
     if(large&&(squadPlan&2)&&role==SECOND&&!last&&!designated&&cover>=1&&!danger&&ballY>-3000) {
         home=false; // stay in the attacking rotation when someone already covers
         if(raid&&theirs+.2f<mine)raid=0;

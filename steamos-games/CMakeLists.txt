@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(CoveGames VERSION 0.3.6 LANGUAGES C CXX)
+project(CoveGames VERSION 0.3.7 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(root "${CMAKE_CURRENT_SOURCE_DIR}/..")
 set(juice "${root}/lan/third_party/libjuice")

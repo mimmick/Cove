@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 source ../lan/release-codes.sh
-VERSION=1.26.4 VERSION_CODE=33 MIN_SDK=26
+VERSION=1.27.0 VERSION_CODE=34 MIN_SDK=26
 : "${NDK:?}" "${BUILD_TOOLS:?}" "${PLATFORM:?}"
 BIN=$(echo "$NDK"/toolchains/llvm/prebuilt/*/bin)
 GLUE=$NDK/sources/android/native_app_glue

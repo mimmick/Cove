@@ -1,7 +1,7 @@
 name: SteamOS games
 on:
   push:
-    branches: [steamos-games, games-native-aspect]
+    branches: [steamos-games, games-native-aspect, boostline-127]
   workflow_dispatch:
 permissions:
   contents: read
