@@ -269,7 +269,7 @@ void Game::map(float x, float y, float size, const Snapshot* s, int id, bool mir
         const Kart& k = s->kart[i];
         const V3 m = onMap(k.pos), p = P(m.x, m.y);
         const int d = number(i);
-        gfx::arc(p.x, p.y, 0, d >= 0 ? 10 : 7, 0, 2 * PI, rgba(d >= 0 ? C_WHITE : C_INK));
+        gfx::arc(p.x, p.y, 0, d >= 0 ? 10 : 7, 0, 2 * PI, rgba(d >= 0 ? C_WHITE : race.isRival(i) ? 0xffc14d : C_INK));
         gfx::arc(p.x, p.y, 0, d >= 0 ? 7 : 5, 0, 2 * PI, rgba(d >= 0 && (numPlayers > 1 || net.on) ? PLAYER_COLOR[d] : COLOURS[colours[i]].neon));
     }
 }
@@ -299,6 +299,11 @@ void Game::nameplates(const Snapshot& s, const Player& p) {
         const int a = int(255 * clampf((2600 - z) / 600, 0, 1)), d2 = number(i);
         gfx::rect(x - w / 2, y - size * 1.3f, w, size * 1.2f, rgba(C_INK, a * 170 / 255), -4);
         gfx::rect(x - w / 2 - 4, y - size * .14f, w, 3, rgba(COLOURS[colours[i]].neon, a), 0);
+        if (race.isRival(i)) {  // a mark above whoever races you for real
+            const float m = y - size * 1.75f, b = size * .32f;
+            const V3 q[4] = {{x - b, m, 0}, {x, m - b, 0}, {x, m + b, 0}, {x + b, m, 0}};
+            gfx::quad(q, rgba(0xffc14d, a));
+        }
         gfx::text(x - 2, y - size * 1.24f, size, rgba(d2 >= 0 ? PLAYER_COLOR[d2] : C_WHITE, a), names[i], 1);
     }
 }

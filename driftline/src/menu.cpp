@@ -92,7 +92,8 @@ const Item CONTROLS_[] = {DO("CHANGE BUTTONS", AC_BINDS), DO("CONTROLLERS", AC_P
                           SLIDE("Steering sensitivity", S_STEER_SENS, .3f, 3, .05f, "%.2f"),
                           SLIDE("Controller deadzone", S_DEADZONE, 0, .9f, .01f, "%.2f", "How far the stick moves before anything happens."), PICK("Button tips", S_HINTS, HINTS, "Shows the buttons of whatever each player holds, as they are set."), DO("Reset controls", AC_RESET_CTL)};
 const Item AUDIO_[] = {SLIDE("Master", S_VOL_MASTER, 0, 100, 5, "%.0f"), SLIDE("Engine", S_VOL_ENGINE, 0, 100, 5, "%.0f"), SLIDE("Effects", S_VOL_SFX, 0, 100, 5, "%.0f"),
-                       SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f", "0 turns it off.")};
+                       SLIDE("Music", S_VOL_MUSIC, 0, 100, 5, "%.0f", "0 turns it off."),
+                       PICK("Rivals' horns", S_HORNS, OFF_ON, "Your two rivals sound their horns and flash their lights at you.")};
 const Item PAUSE_[] = {DO("RESUME", AC_RESUME), DO("RESTART", AC_AGAIN), DO("CONTROLLERS", AC_PADS), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE RACE", AC_LEAVE)};
 const Item PAUSE_CUP_[] = {DO("RESUME", AC_RESUME), DO("CONTROLLERS", AC_PADS), DO("SETTINGS", AC_SETTINGS), DO("HOW TO PLAY", AC_HELP), DO("LEAVE CUP", AC_LEAVE)};
 const Item RESULT_[] = {DO("RACE AGAIN", AC_AGAIN), DO("CHANGE RACE", AC_CHANGE), DO("MAIN MENU", AC_LEAVE)};

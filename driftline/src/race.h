@@ -58,7 +58,9 @@ struct Racer {
     int points = 0;
 };
 enum FxKind : uint8_t { FX_BOX, FX_GOT, FX_USE, FX_HIT, FX_BLOCK, FX_BLAST, FX_EMP, FX_BOUNCE, FX_LAP, FX_LAST, FX_FINISH, FX_DRAFT, FX_START, FX_CUT, FX_SLAM, FX_DATA,
-                        FX_POPUP, FX_VIRUS, FX_TROJAN, FX_CLASH, FX_STALL, FX_SCRAPE, FX_SHIFT, FX_TOSS };
+                        FX_POPUP, FX_VIRUS, FX_TROJAN, FX_CLASH, FX_STALL, FX_SCRAPE, FX_SHIFT, FX_TOSS, FX_HONK };
+// A rival says something to a player. What it is about travels as the item: nothing when it has come past, a tracer when it
+// has paid them back, malware when they have hit it
 struct Fx { FxKind kind; int8_t car, by; ItemKind item; V3 at; };  // by: a car, or -2 and below for a hazard, -2 - its kind
 struct RaceEvents : KartEvents {
     Fx fx[32];
@@ -107,6 +109,11 @@ public:
     // The bots drive in two or three packs, the first of them the smallest, some seconds apart. Dealt out for every race
     static constexpr int PACKS = 3;
     struct Pack { int size = 0; float gap = 0, at = 0; } pack[PACKS];  // gap: seconds behind the one ahead. at: where its middle is
+    // Two rivals race the players for real: about as good as them, always near, and the same through a cup. One or two others
+    // who happen to be close keep company as well
+    static constexpr int RIVALS = 2;
+    int8_t rival[RIVALS] = {-1, -1};
+    bool isRival(int i) const { return i >= 0 && (rival[0] == i || rival[1] == i); }
     int packs = 0, odd = 0;       // odd: turns the packs' choice of ways
     // The rivals adapt to the player, by a little: from -1 for somebody who has trouble keeping up to 1 for somebody who
     // is always far in front. What earlier races told, and what this one does
@@ -168,6 +175,10 @@ private:
     void field();                 // who drives how well
     void split();                 // who drives in which pack
     void herd();                  // where the packs are
+    void meet(bool anew);         // who the rivals are
+    float honked[MAX_CARS] = {};  // seconds until this one says something again
+    void honk(int i, int to, ItemKind about, RaceEvents& ev);
+    void company();               // who stays near which player
     float rein(int i, float& off) const;  // how much faster or slower a bot has to go to stay in its place
     ItemKind draw(int i, uint8_t& n);  // and how many of it
     // Bots race round the players, by a little: from 0 to 1 for how far one is behind the best of them, and down

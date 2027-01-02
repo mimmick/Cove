@@ -34,7 +34,7 @@ struct Standing {  // how things are on the host after one of its ticks
 };
 
 struct Online {
-    static constexpr uint16_t VERSION = 1;  // changes with the physics, the cars, the tracks and everything that is sent: only equal ones play together
+    static constexpr uint16_t VERSION = 2;  // changes with the physics, the cars, the tracks and everything that is sent: only equal ones play together
     static constexpr int KEPT = 64;         // ticks that can be gone back to, and pieces of news that wait for whoever missed them
     static constexpr int AGAIN = 12;        // a guest sends each tick of input this many times
     static constexpr int FAR = 24;          // the furthest a guest runs ahead of what it has heard

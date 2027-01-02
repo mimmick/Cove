@@ -61,10 +61,14 @@ void Bot::think(const Race& r, int me) {
     bool chased = false;
     for (int i = 0; i < r.cars; i++) if (r.racer[i].human && i != me) { const float d = Race::distance(t, physics::kart(i).at.s, k.at.s); chased |= d > 0 && d < 900; }
     pressed = chased ? pressed + DT : 0;
-    if (pressed > 2.5f && grade < G_ACE) {
+    spell = sinf(r.clock * 2 * float(M_PI) / (41 + 5 * (me % 4)) + me * 2.4f);
+    if (pressed > (spell < -.5f ? 1.5f : 2.5f) && grade < G_ACE) {
         pressed = grade == G_RIVAL ? -4 : 0;
         if (frand() < (grade == G_RIVAL ? .35f : .6f)) { laneFor = 1.6f; lane = (k.at.lat > 0 ? 1.f : -1.f) * around(430, 80); }
     }
+    // The player it keeps company: how far ahead they are, and whether the two are side by side
+    const Kart* pal = mate >= 0 && mate < r.cars && mate != me && !r.racer[mate].done && physics::kart(mate).gone <= 0 && physics::kart(mate).at.cut == k.at.cut ? &physics::kart(mate) : nullptr;
+    const float ahead = pal ? Race::distance(t, k.at.s, pal->at.s) : 1e9f;
     arm(r, me, fabsf(t.road(k.at, 700, door).bend) < 1 / 4000.f);
 
     door = -1;
@@ -125,6 +129,17 @@ void Bot::think(const Race& r, int me) {
             if (d > 420 && d < 1500 && fabsf(off) < 420 && nature.draft > .25f && self.draft < 1.2f) aim = lerpf(aim, o.at.lat, fminf(1, nature.draft));
             else if (fabsf(d) < 130 && fabsf(off) > 90 && fabsf(off) < 330 && (nature.spite > 1.3f || i == foe) && o.safe <= 0 && k.data >= o.data && r.calm[i] <= 0) aim = o.at.lat;
         }
+    // A duel. Behind them it sits in their slipstream, then pulls out to whichever side the next bend makes the short one. Just
+    // passed, it cuts back underneath at once. Side by side it leaves them room
+    if (pal && !open && !back && door < 0 && k.spin <= 0) {
+        const float gap = pal->at.lat - k.at.lat;
+        if (fabsf(ahead) < 260) { if (fabsf(aim - pal->at.lat) < 230 && mate != foe) aim = pal->at.lat + (gap > 0 ? -230.f : 230.f); }
+        else if (ahead > 0 && ahead < (chase > 0 ? 1100.f : 620.f)) {
+            const float next = way(900 + speed * .5f).bend, in = fabsf(next) > 1 / 9000.f ? copysignf(1, next) : gap > 0 ? -1.f : 1.f;
+            const float go = pal->at.lat + in * 300;
+            if (fabsf(go) < road.half - 120) aim = lerpf(aim, go, chase > 0 ? .9f : .6f);
+        } else if (ahead > 0 && ahead < 1900 && fabsf(gap) < 500 && self.draft < 1.2f) aim = lerpf(aim, pal->at.lat, .7f);
+    }
     // Sludge: round it, unless there is boost to burn. With enough of that a wide inside is a way to cut the corner
     const bool carried = k.charge > .6f || k.free > .7f || k.boost > (nature.nerve > 1.03f ? 42 : 68);
     if (cutting && k.boost < 4 && !k.charge) cutting = false;
@@ -293,7 +308,7 @@ void Bot::think(const Race& r, int me) {
     }
     // And whether there is room for boost
     // The last lap is no time to save
-    const float use = (skill == 0 ? 55 : skill == 1 ? 35 : C.spend) * (self.lap >= LAPS ? fminf(1, nature.thrift) : nature.thrift);
+    const float use = (skill == 0 ? 55 : skill == 1 ? 35 : C.spend) * (self.lap >= LAPS ? fminf(1, nature.thrift) : nature.thrift) * (chase > 0 ? .4f : spell > .7f ? .7f : 1);
     const bool gap = way(700).flags & TF_GAP || way(0).flags & TF_GAP;
     if (cutting || (k.rough && k.boost > 3)) { boosting = k.boost > 1; return; }
     if (held < -.05f && !gap) { boosting = false; return; }  // it waits for the others
@@ -428,7 +443,7 @@ void Bot::weave(const Race& r, int me, float half) {
             const Kart& o = physics::kart(i);
             const float d = Race::distance(t, o.at.s, k.at.s);
             if (i == me || o.at.cut != k.at.cut || d < 260 || d > 900 || dot(o.vel, along) < go + 60) continue;
-            if (int(frand() * 100) < 55 * nature.spite) { guarding = 1.3f; guardAt = clampf(o.at.lat, k.at.lat - 260, k.at.lat + 260); } else guarding = 0;
+            if (int(frand() * 100) < (spell > .5f ? 75 : 50) * nature.spite) { guarding = 1.3f; guardAt = clampf(o.at.lat, k.at.lat - 260, k.at.lat + 260); } else guarding = 0;
             break;
         }
     if (guarding > 0) {
@@ -532,7 +547,7 @@ void Bot::arm(const Race& r, int me, bool straight) {
     // Something in the way of whoever follows, and not of nobody
     case IT_GLITCH: fire = guard ? behind < 700 && tail : tail || itemWait < (full ? -5 : -14); break;
     case IT_WALL: fire = (tail && behind < 1100) || itemWait < (full ? -5 : -14); break;
-    case IT_SURGE: fire = k.free <= 0 && !k.drift && (len(k.vel) < 900 || (straight && (k.boost < 45 || full || itemWait < -4))); break;
+    case IT_SURGE: fire = k.free <= 0 && !k.drift && (len(k.vel) < 900 || (chase > 0 && straight) || (straight && (k.boost < 45 || full || itemWait < -4))); break;
     // It lasts twelve seconds, so it is worth the most when something is already on its way
     case IT_SHIELD: fire = self.warn > .15f || (full && behind < 2500 && itemWait < -3) || itemWait < -16; break;
     case IT_EMP: fire = self.place * 3 >= r.cars || (self.place > 0 && ahead > 4000) || itemWait < -8; break;

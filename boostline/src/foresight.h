@@ -11,5 +11,6 @@ void look(const Snapshot& s, const BallPath& path, int team, float* in);
 // -1 when the other team is about to score, 1 when this one is. `path` belongs to s, with its reach filled in
 float value(const Snapshot& s, const BallPath& path, int team);
 float valueV2(const Snapshot& s, const BallPath& path, int team);
+float valueNew(const Snapshot& s, const BallPath& path, int team);
 float valueMixed(const Snapshot& s, const BallPath& path, int team);
 }

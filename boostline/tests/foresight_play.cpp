@@ -12,6 +12,7 @@ int main(int argc, char** v) {
     physics::init();
     const int sd = atoi(v[1]), M = atoi(v[2]), seconds=argc>4?atoi(v[4]):300;
     const bool largeMixed=argc>5 && atoi(v[5]);
+    const int only=argc>6?atoi(v[6]):0;  // that many a side: 1 to 5, or 9 for 2 to 5, with the bots as they ship
     FILE* f = fopen(v[3], "wb");
     uint32_t rng = sd * 7919 + 1;
     auto rnd = [&] {
@@ -26,7 +27,7 @@ int main(int argc, char** v) {
         int kind;
     };
     for (int m = 0; m < M; m++) {
-        const int n = largeMixed ? 4+(sd+m)%2 : 1+(sd+m)%5;
+        const int n = only==9 ? 2+(sd+m)%4 : only ? only : largeMixed ? 4+(sd+m)%2 : 1+(sd+m)%5;
         uint8_t body[10];
         for (int i = 0; i < 10; i++)
             body[i] = (i * 5 + m * 3 + sd) % 16;
@@ -42,6 +43,7 @@ int main(int argc, char** v) {
             b[i].rng = 77 * (i + 1) + 1000 * sd + 91 * m;
             const int profiles[5]={16,22,21,19,19};
             b[i].profile=uint8_t((m%5)==0 ? 10+(sd+m)%15 : profiles[n-1]);
+            if(only) b[i].profile=(i+m)%4 ? 255 : 10+(sd+m)%15;
             if(largeMixed) {
                 constexpr int peers[]={12,16,19,21,22,25,30,31};
                 b[i].profile=uint8_t(peers[(i+sd+m)%8]);

@@ -105,6 +105,9 @@ bool run(Voice& v, float dt, float& out) {
     case SFX_FINAL: { len = 1.5f; static const float n[8] = {659, 659, 880, 659, 880, 1109, 1319, 1319}; const float k = tune(n, 8, .1f); s = low(saw(v.ph) + saw(v.ph * 1.007f) + saw(v.ph * .5f), .1f + .3f / (1 + k * 8)) * .24f * end(); break; }
     case SFX_WIN: { len = 2.8f; static const float n[7] = {440, 554, 659, 880, 659, 880, 1109}; const float k = tune(n, 7, .13f); s = low(saw(v.ph) + saw(v.ph * 1.007f) + saw(v.ph * .7491f) + saw(v.ph * .5f), .07f + .35f / (1 + k * 6)) * .22f * end(); break; }
     case SFX_LOSE: { len = 1.8f; static const float n[4] = {659, 587, 523, 440}; const float k = tune(n, 4, .17f); s = low(saw(v.ph) + saw(v.ph * 1.007f) + saw(v.ph * .5f), .05f + .2f / (1 + k * 6)) * .24f * end(); break; }
+    // Two short toots, and a longer one from somebody who is cross
+    case SFX_HONK: len = .34f; f = 392; s = low(saw(v.ph) + saw(v.ph * 1.26f), .3f) * .2f * end() * fminf(1, t * 80) * (t > .12f && t < .17f ? 0.f : 1.f); break;
+    case SFX_HONK_MAD: len = .55f; f = 311 - 40 * t; s = low(saw(v.ph) + saw(v.ph * 1.19f), .3f) * .22f * end() * fminf(1, t * 60); break;
     default: return false;
     }
     v.ph += f * dt;

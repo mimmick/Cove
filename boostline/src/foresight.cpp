@@ -3,6 +3,8 @@
 #include "foresight_net.h"
 #include "foresight_net_v2.h"
 #include "foresight_net_mixed.h"
+#include "foresight_net_solo.h"
+#include "foresight_net_team.h"
 #endif
 #include <algorithm>
 
@@ -115,6 +117,32 @@ static float sideMixed(const float* in) {
         b[k]=fmaxf(x*n::S2,0);out+=n::W3[k]*n::S3*b[k];
     }
     return out;
+}
+// Learned from matches of the bots that see the ball's true path: one network for 1v1 and one for everything larger
+template <int H1, int H2> static float through(const int8_t* W1, const int8_t* W2, const int8_t* W3, float S1, float S2, float S3, const float* in) {
+    float a[H1], b[H2], out = W3[H2] * S3;
+    for (int k = 0; k < H1; k++, W1 += INPUTS + 1) {
+        float x = W1[INPUTS];
+        for (int i = 0; i < INPUTS; i++) x += W1[i] * in[i];
+        a[k] = fmaxf(x * S1, 0);
+    }
+    for (int k = 0; k < H2; k++, W2 += H1 + 1) {
+        float x = W2[H1];
+        for (int i = 0; i < H1; i++) x += W2[i] * a[i];
+        b[k] = fmaxf(x * S2, 0);
+        out += W3[k] * S3 * b[k];
+    }
+    return out;
+}
+float valueNew(const Snapshot& s, const BallPath& path, int team) {
+    float in[INPUTS], x[2];
+    for (int t = 0; t < 2; t++) {
+        look(s, path, t ? 1 - team : team, in);
+        { namespace n = foresight_solo; if (s.numCars <= 2) { x[t] = through<n::H1, n::H2>(n::W1, n::W2, n::W3, n::S1, n::S2, n::S3, in); continue; } }
+        namespace n = foresight_team;
+        x[t] = through<n::H1, n::H2>(n::W1, n::W2, n::W3, n::S1, n::S2, n::S3, in);
+    }
+    return tanhf(x[0] - x[1]);
 }
 float valueMixed(const Snapshot& s, const BallPath& path, int team) {
     float in[INPUTS],x[2];

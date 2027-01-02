@@ -55,6 +55,7 @@ enum Ruse : uint8_t { R_NONE, R_MISS, R_BUMP };
 
 // Each team rotates: one car challenges, the next supports, the last covers the
 // goal. A car that has had its go drops back behind the others by the far side.
+namespace strike { struct Flown; }
 struct Bot {
     Role role = FIRST;
     bool human = false;           // only there so that the bots know
@@ -121,6 +122,8 @@ struct Bot {
     float gain = 0;               // and how hard
     int jumpFor = 8;              // ticks that a dodge holds its first jump, longer for a higher ball
     V3 lastBall;                  // how the ball went when it last looked, to notice a touch
+    static constexpr int OPENINGS = 30;
+    int8_t opening = -1;          // how it goes into a kickoff on its own: which side of the ball, and how early it flips
     uint8_t nerve = 0, style = 0, style2 = 0; // drawn again at every touch: 0 to 99, below what a level manages it tries it
     uint32_t rng = 1;
     int8_t wing = 0;              // with four or five in a team: which one it is of those between the first and the last
@@ -139,6 +142,7 @@ private:
     void fly(const CarView& c, V3 ball);
     void puff(float share);
     float ease(const CarView& c) const;
+    strike::Flown foresee(const CarView& c, const BallPath& path, V3 ball, Flight f, V3 way, float T, bool jumps) const;
     bool takeOff(const CarView& c, Flight f, V3 at, V3 way, float T);
     // Whether a car can go through p in T seconds in the direction `in`, for a team pinch
     static bool inTime(const CarView& k, V3 p, V3 in, float T);
