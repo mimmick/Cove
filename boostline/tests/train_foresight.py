@@ -8,6 +8,7 @@ def split(d):
     own=d[:,2*NI+1].copy().view('i4'); y=np.exp(-d[:,2*NI]/TAU)*(1-2*own); return d[:,:NI].copy(),d[:,NI:2*NI].copy(),y.astype('f4'),d[:,2*NI],own
 A,B,Y,_,_=split(tr); a,b,y,tt,ow=split(te); print('records',len(A),len(a))
 rng=np.random.default_rng(1)
+H=np.flatnonzero(tr[:,2*NI+2].copy().view('i4'))  # right after a touch is when they ask it most, so those count three times
 P=[rng.normal(0,1/np.sqrt(NI),(NI+1,H1)).astype('f4'),rng.normal(0,1.2/np.sqrt(H1),(H1+1,H2)).astype('f4'),rng.normal(0,.1,(H2+1,1)).astype('f4')]
 def one(x): return np.concatenate([x,np.ones((len(x),1),'f4')],1)
 def fwd(P,x):
@@ -17,7 +18,7 @@ M=[np.zeros_like(p) for p in P]; V=[np.zeros_like(p) for p in P]; k=0; t0=time.t
 def report(P):
     q=pred(P,a,b); s=tt<8; return 'mse %.4f (none %.4f) r2 %.3f right about who scores within 8 s %.1f%%'%(((q-y)**2).mean(),(y**2).mean(),1-((q-y)**2).mean()/(y**2).mean(),100*((q[s]>0)==(ow[s]==0)).mean())
 for e in range(EP):
-    idx=rng.permutation(len(A))
+    idx=rng.permutation(np.concatenate([np.arange(len(A)),H,H]))
     for i in range(0,len(idx)-BS,BS):
         j=idx[i:i+BS]; G=[0,0,0]; ca=fwd(P,A[j]); cb=fwd(P,B[j]); q=np.tanh(ca[3]-cb[3]); d=(2*(q-Y[j])*(1-q*q)/BS)[:,None]
         for c,s in((ca,1),(cb,-1)):

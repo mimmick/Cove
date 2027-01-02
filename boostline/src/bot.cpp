@@ -792,6 +792,10 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     if (ruse == R_MISS && (!kickoff || dot(ball0 - c.pos, spot) < 0)) { ruse = R_BUMP; ruseLeft = 50; }
     else if (ruse == R_BUMP && !--ruseLeft) ruse = R_NONE;
     if (!kickoff) opener = -1;
+    else if (opening < 0) {  // the mixes that no other opening beats, from in front of the goal, beside it and the corners
+        static constexpr uint8_t MIX[3][10] = {{1, 3, 5, 7, 7, 7, 8, 11, 13, 13}, {0, 0, 0, 0, 2, 2, 2, 3, 4, 7}, {0, 0, 2, 2, 2, 2, 3, 3, 13, 13}};
+        opening = int8_t(MIX[fabsf(c.pos.x) < 100 ? 0 : fabsf(c.pos.x) < 1000 ? 1 : 2][(rng >> 11) % 10]);
+    }
 
     const bool danger = path.goal == c.team;
     // A keeper is reserved under defensive pressure, not glued to goal on a safe attack.
@@ -1165,7 +1169,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         target = meet - shot * 93 + lateral * aim;
         if (kickoff) {
             // With support behind us, approach across the centre of the ball.
-            const float offset = level >= 3 && mates >= 2 ? (c.pos.x > 0 ? -75.f : 75.f) : 0.f;
+            const float offset = level >= 3 && mates >= 2 ? (c.pos.x > 0 ? -75.f : 75.f) : lone && skill ? (opening % 5 - 2) * 28.f : 0.f;
             target = V3(offset, -side * 60, 0);
         }
         else if (danger && path.goalTime < .47f) {
@@ -1765,7 +1769,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         return;
     }
     // In doubles keep the wheels down longer to adjust to a late touch.
-    const int flipLead = level >= 3 && mates == 1 && !kickoff ? 20 :
+    const int flipLead = level >= 3 && mates == 1 && !kickoff ? 20 : kickoff && lone && skill ? 36 + opening / 5 * 16 :
                          profile>=5 && profile<10 && skill>=2 ? 27 : lone ? 59 : 47;
     if (challenge && flatOut && !soon && high < (skill >= 2 ? 320 : 230) &&
         touch < (hold + flipLead) * TICK_DT && closing > 114 && len(missed) < (profile>=5 && profile<10 && skill>=2 ? 230 : 332) &&
@@ -1999,7 +2003,7 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
             predictBall(then, path);
             timeCars(then, path, level);
             const float neural=judge(learned,then,path,team);
-            if(profile<5 || profile==255) return neural;
+            if(profile<5 || profile==255 || lone) return neural;
             const float theirGoal=path.goal==1-team ? 1.f : path.goal==team ? -1.f : 0;
             float ours=9, theirs=9;
             for(int i=0;i<then.numCars;i++) if(!then.cars[i].demoed) {
@@ -2023,7 +2027,7 @@ void Bot::finish(Snapshot& s, const TickEvents& ev, float level) {
             if(squadPlan&16) return .72f*neural+.36f*possession+.16f*progress+1.15f*threat;
             return .56f*neural+.28f*possession+.23f*progress+threat;
         };
-        float most = worth(best) + (!meant ? 0 : pass >= 0 && toPlayer ? .12f : profile>=5 && pass>=0 ? .10f : profile>=5 && viaBumper ? .08f : .021f);  // a reason to change its mind
+        float most = worth(best) + (!meant || lone ? 0 : pass >= 0 && toPlayer ? .12f : profile>=5 && pass>=0 ? .10f : profile>=5 && viaBumper ? .08f : .021f);  // a reason to change its mind
         if(touchPlan&1) {
             // Sometimes the physical hit is already better than the planned
             // correction. Consider leaving it alone, and search the *same*
