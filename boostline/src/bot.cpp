@@ -793,7 +793,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     else if (ruse == R_BUMP && !--ruseLeft) ruse = R_NONE;
     if (!kickoff) opener = -1;
     else if (opening < 0) {  // the mixes that no other opening beats, from in front of the goal, beside it and the corners
-        static constexpr uint8_t MIX[3][10] = {{1, 3, 5, 7, 7, 7, 8, 11, 13, 13}, {0, 0, 0, 0, 2, 2, 2, 3, 4, 7}, {0, 0, 2, 2, 2, 2, 3, 3, 13, 13}};
+        static constexpr uint8_t MIX[3][10] = {{2, 4, 7, 8, 8, 11, 13, 13, 20, 23}, {0, 2, 2, 2, 2, 4, 8, 8, 9, 10}, {2, 2, 3, 5, 5, 7, 12, 13, 27, 27}};
         opening = int8_t(MIX[fabsf(c.pos.x) < 100 ? 0 : fabsf(c.pos.x) < 1000 ? 1 : 2][(rng >> 11) % 10]);
     }
 
@@ -1769,7 +1769,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
         return;
     }
     // In doubles keep the wheels down longer to adjust to a late touch.
-    const int flipLead = level >= 3 && mates == 1 && !kickoff ? 20 : kickoff && lone && skill ? 36 + opening / 5 * 16 :
+    const int flipLead = level >= 3 && mates == 1 && !kickoff ? 20 : kickoff && lone && skill ? (opening < 20 ? 36 + opening / 5 * 16 : 44 + (opening - 20) / 5 * 16) :
                          profile>=5 && profile<10 && skill>=2 ? 27 : lone ? 59 : 47;
     if (challenge && flatOut && !soon && high < (skill >= 2 ? 320 : 230) &&
         touch < (hold + flipLead) * TICK_DT && closing > 114 && len(missed) < (profile>=5 && profile<10 && skill>=2 ? 230 : 332) &&
@@ -1785,7 +1785,7 @@ void Bot::think(const Snapshot& s, const BallPath& path, int me, float level, co
     // boost, and it goes on boosting through them
     const bool straightOn = flatOut && fabsf(ang) < .12f && fabsf(c.rot.r.z) < .05f && speed > (kickoff ? 650 : 900);
     static constexpr float FLIPS[BOT_SKILLS] = {0, 28, 53, 78, 100};
-    if (straightOn && (kickoff ? (profile!=25 && profile!=27 && profile!=29) && role == FIRST && speed < 1500 && dist > 2300 && nerve < by(FLIPS) * 1.04f
+    if (straightOn && (kickoff ? (lone && skill ? opening >= 20 : profile!=25 && profile!=27 && profile!=29) && role == FIRST && speed < 1500 && dist > 2300 && nerve < by(FLIPS) * 1.04f
                            : speed < 1750 && dist > (late ? 1800 : 3000) && (!danger || late) && !raid && !wait && out.throttle > .8f && (hurry || c.boost < 12) && s.holder != me && (role != FIRST || (mine > 1.7f && s.ballPos.z < 600)) &&
                              len(flat(s.ballPos + s.ballVel - c.pos - c.vel)) > (late ? 900 : 1500) && (rng >> 13) % 100 < by(FLIPS) * 1.04f)) {
         flip = 1;

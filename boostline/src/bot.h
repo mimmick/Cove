@@ -122,7 +122,7 @@ struct Bot {
     float gain = 0;               // and how hard
     int jumpFor = 8;              // ticks that a dodge holds its first jump, longer for a higher ball
     V3 lastBall;                  // how the ball went when it last looked, to notice a touch
-    static constexpr int OPENINGS = 20;
+    static constexpr int OPENINGS = 30;
     int8_t opening = -1;          // how it goes into a kickoff on its own: which side of the ball, and how early it flips
     uint8_t nerve = 0, style = 0, style2 = 0; // drawn again at every touch: 0 to 99, below what a level manages it tries it
     uint32_t rng = 1;
